@@ -30,7 +30,9 @@ def contrast(a: str, b: str) -> float:
 
 SHADES = {name: rule(f'[data-look="{name}"]') for name in re.findall(r'^\[data-look="(\w+)"\] \{', CSS, re.M)}
 DARK = rule(":root[data-dark]")
+# [kit
 LANES = rule(":root[data-dark] .explorer")
+# kit]
 
 
 class Shades(unittest.TestCase):
@@ -64,7 +66,10 @@ class Shades(unittest.TestCase):
 
     def test_marks_stand_out(self):
         for name, v in SHADES.items():
+            # [kit
             for mark, colour in {**LANES, **{k: DARK[k] for k in ("high", "medium", "low")}, "none": v["none"]}.items():
+            # kit]
+            # pii: for mark, colour in {**{k: DARK[k] for k in ("high", "medium", "low")}, "none": v["none"]}.items():
                 for ground in ("panel", "side"):
                     self.assertGreaterEqual(contrast(colour, v[ground]), 3, f"{name}: {mark} on {ground}")
 
@@ -74,7 +79,10 @@ class Shades(unittest.TestCase):
             self.assertRegex(head, r"look\.js|\{\{LOOK\}\}", page)
 
     def test_no_colour_waits_for_the_device_on_its_own(self):
+        # [kit
         for name in ("explorer.css", "toolkit.css"):
+        # kit]
+        # pii: for name in ("explorer.css",):
             self.assertNotIn("prefers-color-scheme", (ROOT / "web" / name).read_text(encoding="utf-8"))
 
 

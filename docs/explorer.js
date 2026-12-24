@@ -27,8 +27,10 @@ window.Explorer = (() => {
     ["Nothing else about the name agrees", "Something else agrees: a second rule, or the name and a folder"],
     ["There are other words in the name too", "The name is nothing but that word"],
   ];
+  // [kit
   // How much an Investigate finding matters: artefacts.RULES gives each rule a weight.
   const WEIGHTS = { 3: "Look at first", 2: "Worth a look", 1: "Collect" };
+  // kit]
   // The five labels, in the words of the written guide.
   const LABELS = [
     [3, "The name matches a rule for the most sensitive records, such as payroll, health, identity documents or passwords."],
@@ -58,6 +60,7 @@ window.Explorer = (() => {
     try { localStorage.setItem(OFFERED, "1"); } catch { /* not kept */ }
   };
 
+  // [kit
   // A time as it is written, with seconds, or the listing's own words where it is not a date we can read.
   const clock = (text) => { const ms = V.timeOf(text); return ms === null ? text : V.sayTime(ms) + (text.length >= 19 ? text.slice(16, 19) : ""); };
 
@@ -106,9 +109,12 @@ window.Explorer = (() => {
     const words = (name, apart) => (apart ? name.replace(/([a-z])([A-Z])/g, "$1 $2") : name).replace(/\.[a-z0-9]{1,4}$/i, "").toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 1 && !SHARED.test(w));
     return [false, true].some((apart) => { const x = words(a, apart), y = words(b, apart); return x.length > 0 && x[0] === y[0] && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w))); });
   }
+  // kit]
 
-  function open(root, source, { left = [], right = [], say = () => {}, start = "", report = null, review = null, clear = null, resume = null, changed = null } = {}) {
+  function open(root, source, { left = [], right = [], say = () => {}, start = "", /*[kit*/report = null, review = null,/*kit]*/ clear = null, resume = null, changed = null } = {}) {
+    // [kit
     // ``review`` saves what was done by hand to a file, and puts it back from one: { save, load }, where there is one.
+    // kit]
     // ``resume`` is a snapshot from before a refresh, and ``changed`` is told when there is a new one to keep.
     const past = resume && resume.v === 1 && Array.isArray(resume.stack) && resume.stack.length ? resume : null;
     const key = past ? past.key : "explorer" + Date.now() + Math.random();
@@ -210,6 +216,7 @@ window.Explorer = (() => {
     const edge = el("div", { className: "edge", title: "Drag to resize", ariaHidden: "true" });
     edge.onpointerdown = (e) => { e.preventDefault(); edge.setPointerCapture(e.pointerId); };
     edge.onpointermove = (e) => { if (edge.hasPointerCapture(e.pointerId)) app.style.setProperty("--side-width", Math.max(230, Math.min(innerWidth * 0.55, e.clientX - app.querySelector(".panes").getBoundingClientRect().left)) + "px"); };
+    // [kit
     // Triage is the file browser. Investigate is the same listing read for signs of an intrusion. Evidence, where
     // a version has it, is what else a collection held and what was read from it.
     const APART = new Set(["investigate", "evidence", "toolkit", "report"]), hasKit = !!(source.toolkit && window.Toolkit);
@@ -223,14 +230,20 @@ window.Explorer = (() => {
     };
     const modes = source.findings ? el("div", { className: "choice mode" + (source.evidence ? " numbered" : ""), role: "group", ariaLabel: "What to do with this listing" },
       ...(source.evidence ? [mode("evidence", "Evidence")] : []), mode("triage", "Triage"), mode("investigate", icon("pulse"), "Investigate"), ...(hasKit ? [mode("toolkit", "Toolkit")] : []), ...(report ? [mode("report", "Report")] : [])) : "";
+    // kit]
     const help = menu("Help", "help", [
+      // [kit
       source.evidence ? ["Tutorial", () => startTour("steps"), "The five steps, from what was collected to the report"] : null,
+      // kit]
+      // [kit
       ["Take the tour", () => startTour("page"), source.evidence ? "A click-through of each part of Triage" : "A click-through of each part of this page"],
+      // kit]
+      // pii: ["Take the tour", () => startTour(), "A click-through of each part of this page"],
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
       source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null,
       clear ? ["Clear what Trawl keeps", clear, "See what is kept on this computer, and delete it"] : null]);
     const app = el("div", { className: "explorer" },
-      el("header", { className: "titlebar" }, ...left, modes, el("span", { className: "gap" }), help, Look.picker(), ...right),
+      el("header", { className: "titlebar" }, ...left,/*[kit*/ modes,/*kit]*/ el("span", { className: "gap" }), help, Look.picker(), ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
       el("div", { className: "commands" }, views, options, barBox, banner),
       el("div", { className: "panes" }, side, edge, main, details), status);
@@ -270,6 +283,7 @@ window.Explorer = (() => {
     addEventListener("popstate", onPop);
 
     // Where someone is and what they have chosen, for the page to keep. No names from the listing are in it, only
+    // [kit
     // folder numbers, beside anything typed into a search. A file open in the Toolkit is kept as a number made from
     // its path, and a filter there only when its choices are not names.
     const KEPT = ["tool", "sort", "desc", "from", "to"], KEPT_FILTERS = ["what", "type", "place", "where", "src"];
@@ -282,34 +296,50 @@ window.Explorer = (() => {
       return { ...place, tk };
     };
     let chosenByHand = { ticks: [], checked: {}, relevant: {}, aside: {} }, noting = 0;
+    // kit]
+    // pii: // folder numbers, beside anything typed into a search.
+    // pii: let chosenByHand = { ticks: [] }, noting = 0;
     function snapshot() {
       const from = Math.max(0, pos - 40);
+      // [kit
       return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11).map(plainly), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand,
         inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q } };
+      // kit]
+      // pii: return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand };
     }
     function note() {
       if (!changed) return;
       clearTimeout(noting);
       noting = setTimeout(() => { if (app.isConnected && pos >= 0) { at().top = main.scrollTop; changed(snapshot()); } }, 400);
     }
+    // [kit
     const readChoices = async () => { if (changed && source.choices) { const { ticks, checked, relevant, aside } = await source.choices({}); chosenByHand = { ticks, checked, relevant, aside }; note(); } };
+    // kit]
+    // pii: const readChoices = async () => { if (changed && source.choices) { const { ticks } = await source.choices({}); chosenByHand = { ticks }; note(); } };
     main.addEventListener("scroll", note, { passive: true });
     // Put back what a snapshot holds. The browser's own entries from before a refresh are still there, so its
     // Back and Forward keep working when they carry this key.
     async function putBack() {
       if (Object.hasOwn(HINTS, past.view) || VIEWS.some(([id]) => id === past.view)) view = past.view;
       by = past.by || by; group = past.group || group; sort = past.sort || sort;
+      // [kit
       Object.assign(inv, past.inv, { from: new Set((past.inv && past.inv.from) || []), kept: true });
       if (source.choices && ((past.ticks || []).length || ["checked", "relevant", "aside"].some((k) => Object.keys(past[k] || {}).length))) {
         const { ticks, checked, relevant, aside } = await source.choices({ ticks: past.ticks || [], checked: past.checked || {}, relevant: past.relevant || {}, aside: past.aside || {} });
         chosenByHand = { ticks, checked, relevant, aside };
       }
+      // kit]
+      // pii: if (source.choices && (past.ticks || []).length) chosenByHand = { ticks: (await source.choices({ ticks: past.ticks })).ticks };
       if (past.bar && source.bar) sure = await source.bar(past.bar);
+      // [kit
       const marks = past.stack.map((p) => p.tk && p.tk.mark).filter(Boolean);
       if (marks.length && source.named) {
         const paths = await source.named({ marks });
         for (const p of past.stack) if (p.tk && p.tk.mark) { const path = paths[p.tk.mark]; p.tk = { ...p.tk, ...(path ? { path } : {}) }; delete p.tk.mark; }
       }
+      // kit]
+      // pii: // A place kept before Trawl DFIR Kit was a tool of its own may be one that only it has. That opens its folder.
+      // pii: for (const p of past.stack) if (!["folder", "find", "hot", "log", "guide", "index"].includes(p.place)) p.place = "folder";
       await plant();
       await readBar();
       const own = history.state?.key === key, there = own ? history.state.pos - (past.base || 0) : -1;
@@ -317,7 +347,9 @@ window.Explorer = (() => {
       else { stack = [past.stack[past.pos] || past.stack[0]]; pos = 0; }
       history.replaceState({ key, pos }, "");
       await guard(show)(true);
+      // [kit
       noteSigns();
+      // kit]
     }
 
     async function show(moved) {
@@ -359,7 +391,7 @@ window.Explorer = (() => {
         if (last) b.setAttribute("aria-current", "page");
         return el("span", {}, i ? icon("chevron") : "", b);
       });
-      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low", investigate: "Investigate", evidence: "Evidence", toolkit: "Toolkit", report: "Report" }[place])));
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low"/*[kit*/, investigate: "Investigate", evidence: "Evidence", toolkit: "Toolkit", report: "Report"/*kit]*/ }[place])));
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
@@ -377,16 +409,20 @@ window.Explorer = (() => {
         quickItem("High sensitivity files", dot(3), only && only.severity === 3, () => find({ severity: 3 }, 0), all[0]),
         quickItem("Medium sensitivity files", dot(2), only && only.severity === 2, () => find({ severity: 2 }, 0), all[1]),
         quickItem("Folders to check first", icon("flag"), place === "hot", () => go({ place: "hot", folder: 0, severity: 3 })),
+        // [kit
         ...(signs === null ? [] : [quickItem("Signs to investigate", icon("pulse"), false, () => go({ place: "investigate", folder: 0 }), signs)]),
+        // kit]
         ...(source.log ? [quickItem("Review log", icon("clock"), place === "log", () => go({ place: "log", folder: 0 }))] : []));
       const total = sum(f.counts);
       status.replaceChildren(el("span", {}, `${plural(here.folders.length, "folder")} and ${plural(f.direct, "file")} here. ${num(total)} with everything below.`), V.legend(f.counts, f.state === "off" ? null : (o) => find(o)));
     }
     function paintViews() {
       for (const b of views.querySelectorAll("button")) b.ariaPressed = String(at().place === "folder" && b.dataset.view === view);
+      // [kit
       const now = at().place, apart = APART.has(now);
       app.classList.toggle("investigating", apart);
       if (modes) for (const b of modes.children) b.ariaPressed = String(b.dataset.mode === (apart ? now : "triage"));
+      // kit]
     }
 
     // --------------------------------------------------------------- the tree
@@ -497,7 +533,9 @@ window.Explorer = (() => {
     // ----------------------------------------------------------- the main pane
 
     async function paintMain() {
+      // [kit
       closeAbout();
+      // kit]
       if (!here) return;
       const mine = turn, now = at();
       options.replaceChildren();
@@ -506,10 +544,12 @@ window.Explorer = (() => {
       if (now.place === "log") return log(mine);
       if (now.place === "guide") return guide();
       if (now.place === "index") return labelIndex(mine);
+      // [kit
       if (now.place === "investigate") return investigate(mine);
       if (now.place === "evidence") return evidencePage(mine);
       if (now.place === "toolkit" && hasKit) return toolkitPage();
       if (now.place === "report" && report) return reportPage(mine);
+      // kit]
       const box = el("div", { className: "view " + view }), parts = [box], f = here.folder;
       if (f.state === "off") parts.unshift(el("p", { className: "notice" }, "This folder is left out of the totals. ", el("button", { type: "button", onclick: guard(async () => { await source.tick(f, true); await ticksChanged(); }) }, "Put it back")));
       if (view === "list" || view === "tiles") {
@@ -679,12 +719,16 @@ window.Explorer = (() => {
         el("td", { className: "late go-in" }, el("button", { type: "button", className: "enter", tabIndex: -1, onclick: enterFolder(f) }, "Open", icon("chevron"))));
       return selectable(row, { folder: f }, () => enter(f.seq));
     }
+    // [kit
     const signOf = (f) => flagged.get(((f.folder ? f.folder + "\\" : "") + f.name).toLowerCase());
+    // kit]
     function fileRow(f, withFolder) {
+      // [kit
       const sign = signOf(f);
+      // kit]
       return selectable(el("tr", { className: "is-file" + (!withFolder && here.folder.state === "off" ? " off" : "") },
         el("td", {}, el("div", { className: "cell" }, V.fileArt(f.name, f.severity), el("span", {}, el("button", { type: "button", className: "name" }, f.name),
-          sign ? el("small", { className: "sign" }, icon("pulse"), sign.rule.title) : "", withFolder ? pathLine(f.folder) : ""))),
+          /*[kit*/sign ? el("small", { className: "sign" }, icon("pulse"), sign.rule.title) : "", /*kit]*/withFolder ? pathLine(f.folder) : ""))),
         el("td", {}, pill(f.severity), f.below ? el("small", { className: "below-bar" }, meter(f.confidence), "Left out: " + f.below.rule) : el("small", {}, f.rule ? meter(f.confidence) : "", f.rule || "")),
         el("td", { className: "n" }, size(f.size)), el("td", { className: "late" }, day(at().opened ? f.accessed : f.modified).split(" ")[0])), { file: f });
     }
@@ -777,11 +821,14 @@ window.Explorer = (() => {
         source.bar ? ["Raise the bar on weak matches.", "Confidence, above the list, is how sure a match has to be before it counts. Slide it to the right and the weakest matches count as no match in every total, chart and download. The columns show how many matches there are at each number of points, and the link beside them lists what has been left out."] : null,
         source.review ? ["Record a decision.", "Pick a folder and use Your decision in the Details panel. Decisions are kept as a log and are never overwritten."] : null,
         ["Take it with you.", "Download saves the files on show, or a summary of every folder, as a spreadsheet."],
+        // [kit
         source.findings ? ["Look for signs of an intrusion.", "Investigate, at the top, reads the same listing for the files an investigator asks about: tools that ran, remote access, things set to start by themselves, saved passwords and more. It puts them on a time line and gives a checklist to work through. A $MFT gives the most, because it has created and last opened times and deleted records."] : null];
+        // kit]
+        // pii: ];
       main.replaceChildren(el("div", { className: "guide" },
         el("div", { className: "results-top" }, el("h2", {}, "How it works"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Close")),
         el("p", {}, "This page reads a list of file and folder names and marks the files whose names suggest personal data. No file is opened, so the results are a guide to what to check. They do not prove what a file holds."),
-        el("p", {}, el("button", { type: "button", className: "main-button", onclick: () => startTour() }, source.evidence ? "Start the tutorial" : "Take the tour")),
+        el("p", {}, el("button", { type: "button", className: "main-button", onclick: () => startTour() }, /*[kit*/source.evidence ? "Start the tutorial" : /*kit]*/"Take the tour")),
         el("h3", {}, "What the labels mean"),
         el("dl", {}, ...LABELS.flatMap(([s, about]) => [el("dt", {}, pill(s)), el("dd", {}, about)])),
         source.index ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => openIndex() }, "See what counts as High, Medium and Low")) : "",
@@ -802,6 +849,7 @@ window.Explorer = (() => {
         el("p", {}, "Sensitivity and confidence are separate. \u201CBank\u201D in a folder five levels up is still a Medium match, but a weak one.")));
     }
 
+    // [kit
     // ------------------------------------------------------------ explainers
 
     // A small "?" beside the name of a kind of record. It opens a card: what the record is, why it matters, what
@@ -1740,6 +1788,7 @@ window.Explorer = (() => {
         inside.append(...doc.body.childNodes);
       } catch (e) { if (mine === turn) sheet.replaceChildren(el("p", { className: "notice" }, String((e && e.message) || e))); }
     }
+    // kit]
 
     // What counts as High, Medium and Low: every rule, by section and level.
     const openIndex = () => go({ place: "index", folder: at().folder });
@@ -1808,38 +1857,55 @@ window.Explorer = (() => {
     // ------------------------------------------------------------- the tour
 
     // A click-through. Each step rings one part of the page and says what it is for. The page
+    // [kit
     // stays live underneath, so the part can be tried on the spot. "page" is the file browser,
     // and "steps", where there is evidence, goes through the five steps, opening each one.
+    // kit]
+    // pii: // stays live underneath, so the part can be tried on the spot.
     let endTour = null, offer = null;
     // A small card in the corner, the first time. It does not get in the way.
     function offerTour() {
       if (wasOffered() || endTour || offer) return;
       const answer = (start) => { markOffered(); offer.remove(); offer = null; if (start) startTour(); };
       offer = el("div", { className: "tour-offer", role: "region", ariaLabel: "Tour of this page" },
-        el("b", {}, "New here?"), el("p", {}, source.evidence ? "A short tutorial goes through the five steps, from what was collected to the report. You can also start it from Help."
-          : "A short tour shows what each part of this page is for. You can also start it from Help."),
+        el("b", {}, "New here?"), el("p", {}, /*[kit*/source.evidence ? "A short tutorial goes through the five steps, from what was collected to the report. You can also start it from Help."/*kit]*/
+          /*[kit*/: /*kit]*/"A short tour shows what each part of this page is for. You can also start it from Help."),
         el("div", { className: "tour-buttons" }, el("button", { type: "button", onclick: () => answer(false) }, "Skip"),
-          el("button", { type: "button", className: "main-button", onclick: () => answer(true) }, source.evidence ? "Start the tutorial" : "Take the tour")));
+          el("button", { type: "button", className: "main-button", onclick: () => answer(true) }, /*[kit*/source.evidence ? "Start the tutorial" : /*kit]*/"Take the tour")));
       app.append(offer);
     }
+    // [kit
     async function startTour(which = source.evidence ? "steps" : "page", after = null) {
+    // kit]
+    // pii: function startTour() {
       if (endTour) endTour();
       markOffered();
       if (offer) { offer.remove(); offer = null; }
+      // [kit
       // The tour of the page is about the file browser, so it starts there.
       if (which === "page" && APART.has(at().place)) await go({ place: "folder", folder: at().folder });
+      // kit]
       // Both side panels are shown for the tour, then put back. On a phone the
       // folders cover the list, so they are only open for the steps about them.
       const before = { ...panes }, wasOpen = app.classList.contains("side-open");
       const showSide = (open) => { app.classList.toggle("side-open", open); paintPanes(); };
+      // [kit
       // The five steps move about, so where someone was, or ``after``, is opened at the end.
       const five = which === "steps", home = five ? after || at() : null;
+      // kit]
+      // [kit
       if (!five) {
         panes.side = panes.details = true;
         showSide(true);
       }
+      // kit]
+      // pii: panes.side = panes.details = true;
+      // pii: showSide(true);
       const seen = (node) => node && node.getClientRects().length > 0;
+      // [kit
       const inside = (name) => () => main.querySelector(name);
+      // kit]
+      // [kit
       const steps = five ? [
         { place: "evidence", part: () => modes, title: "Five steps, left to right", text: "They go from what was collected to a finished report. Work through them in order, or jump to the one you need. Nothing here changes the files you opened." },
         { place: "evidence", part: inside(".ev.kinds"), title: "1. Evidence: what you have", text: "Each record the machine kept, the question it answers, and whether it was read. Press ? beside one for what it is and how to look at it yourself. Anything missing says where to find it." },
@@ -1851,6 +1917,8 @@ window.Explorer = (() => {
         { place: "report", off: !report, part: inside(".report-sheet"), title: "5. Report: take it away", text: "The case report, with what you marked relevant first. Download it here with the time line and the findings. It holds names from the machine, so check it before you send it." },
         { place: report ? "report" : "investigate", part: () => [...app.querySelectorAll(".titlebar > button")].find((b) => b.textContent.includes("Open another")) || help, title: "Now your own", text: "Open another goes to the start page. The collector there puts a machine\u2019s records into one zip: drop that zip on the page. This tutorial stays in Help." },
       ].filter((s) => !s.off) : [
+      // kit]
+      // pii: const steps = [
         { part: () => quick, side: true, title: "Start here", text: "Click High sensitivity files to see every one in a single list. Folders to check first ranks the folders that hold the most." },
         { part: () => tree, side: true, title: "Folders", text: "Click a folder\u2019s name to open it. The red number is how many highly sensitive files are inside. Untick a folder to leave it out of the totals, charts and downloads." },
         { part: () => main, list: true, title: "What is in this folder", text: "Folders and files, most sensitive first. Click a row to see it in the Details panel. Click Open to go inside." },
@@ -1860,10 +1928,12 @@ window.Explorer = (() => {
         { part: () => searchBox, title: "Search", text: "Type part of a name and press Enter. The results can be narrowed by sensitivity, group, type of data, date and file type." },
         { part: () => status.querySelector(".legend"), title: "What the colours mean", text: "High, Medium and Low mean a rule matched the name. No match means nothing in the name points to personal data, though the file could still hold some. Click a label to list its files." },
         { part: () => [...app.querySelectorAll(".titlebar .menu")].find((m) => m !== help && m.querySelector("summary").textContent.includes("Download")), title: "Take it with you", text: "Download saves the files on show, or a summary of every folder, as a spreadsheet." },
+        // [kit
         { part: () => modes, title: "Investigate", text: "Switch here to read the same listing for signs of an intrusion: tools that ran, remote access, saved passwords and more, on a time line with a checklist." + (source.evidence ? " Evidence lists what else was read with it, such as the change journal and Prefetch, and what would add more." : "") },
+        // kit]
         { part: () => help, title: "That is the tour", text: "Run it again from Help at any time. \u201CHow it works\u201D there has the same in writing." },
       ].filter((s) => seen(s.part()));
-      const called = five ? "Tutorial" : "Tour of this page";
+      const called = /*[kit*/five ? "Tutorial" : /*kit]*/"Tour of this page";
       if (!steps.length) return;
       // The part of a node that can be seen: a long folder tree is cut off by its pane.
       const onShow = (node) => {
@@ -1910,13 +1980,18 @@ window.Explorer = (() => {
         n += by;
         const step = steps[n];
         // Some steps talk about the plain list of a folder: go back to it.
+        // [kit
         if (step.place && at().place !== step.place) await go({ place: step.place, folder: at().folder }, true);
         // One this listing has nothing for, such as a finding when there are none.
         if (step.place && endTour && !seen(step.part())) return move(by);
+        // kit]
         if (step.list && at().place !== "folder") { view = "list"; await go({ place: "folder", folder: at().folder }); }
         else if (step.list && view !== "list") { view = "list"; paintViews(); await guard(paintMain)(); }
         if (!endTour) return;
+        // [kit
         if (!five) showSide(!!step.side);
+        // kit]
+        // pii: showSide(!!step.side);
         skip.hidden = n === steps.length - 1;
         count.textContent = `${n + 1} of ${steps.length}`;
         title.textContent = step.title;
@@ -1936,7 +2011,9 @@ window.Explorer = (() => {
       function end(closing) {
         if (!endTour) return;
         endTour = null;
+        // [kit
         const stayed = steps[n] && at().place === steps[n].place;
+        // kit]
         clearInterval(timer);
         removeEventListener("resize", place);
         document.removeEventListener("keydown", onKey);
@@ -1945,7 +2022,9 @@ window.Explorer = (() => {
         Object.assign(panes, before);
         showSide(wasOpen);
         if (closing || !app.isConnected) return;
+        // [kit
         if (home && stayed) go(home, true);
+        // kit]
         help.querySelector("summary").focus({ preventScroll: true });
       }
       endTour = end;
@@ -1962,7 +2041,7 @@ window.Explorer = (() => {
       folderDetails(chosen?.folder || here.folder, !!chosen);
     }
     function fileDetails(f) {
-      const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : [], sign = signOf(f), b = f.below;
+      const line = (t, d) => d ? [el("dt", {}, t), el("dd", {}, d)] : []/*[kit*/, sign = signOf(f)/*kit]*/, b = f.below;
       // How sure the match is, and the four answers the points came from.
       const how = hasPoints(f.confidence) && f.why ? el("div", { className: "why" }, el("span", {}, meter(f.confidence), `${SURE[sureLevel(f.confidence)]}, ${f.confidence} of ${MOST} points`),
         el("ul", {}, ...f.why.map((points, k) => el("li", { className: points ? "" : "nil" }, el("i", {}, "+" + points), WHY[k][points])))) : "";
@@ -1971,8 +2050,10 @@ window.Explorer = (() => {
           ...line("Left out", b && `Matched ${b.rule}: \u201C${b.term}\u201D in the ${MATCHED[b.evidence] || "name"}. That is fewer points than the confidence bar asks for, so the file counts as no match.`),
           ...line("Confidence", how), ...line("Size", size(f.size)), ...line("Likely contents", f.contents),
           ...line("Last changed", day(f.modified)), ...line("Last opened", day(f.accessed)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
+        // [kit
         sign ? el("div", { className: "sign-box" }, el("h3", {}, icon("pulse"), "Worth investigating"), el("p", {}, el("b", {}, sign.rule.title)), el("p", { className: "small" }, sign.rule.shows),
           el("button", { type: "button", className: "link", onclick: () => { inv.picked = sign.index; go({ place: "investigate", folder: 0 }); } }, "See it in Investigate")) : "",
+        // kit]
         at().place === "find" ? el("button", { type: "button", onclick: () => openFolder(f.folder_seq) }, "Go to its folder") : "",
         el("p", { className: "small" }, "Judged from the names, type and size only. The file has not been opened."));
     }
@@ -2055,8 +2136,10 @@ window.Explorer = (() => {
 
     // ----------------------------------------------------------------- start
 
+    // [kit
     // Once the first folder is up, find out what Investigate would point at, and mark it in Triage.
     const noteSigns = () => { if (source.findings) findings().then((data) => { if (!data.ready || !app.isConnected) return; paintBars(); if (flagged.size && ["folder", "find"].includes(at().place)) guard(repaint)(); }, () => {}); };
+    // kit]
     async function plant() {
       nodes.clear();
       stop = null;
@@ -2074,28 +2157,42 @@ window.Explorer = (() => {
       await readBar();
       while (!n.f.direct && n.all?.length === 1) n = nodes.get(n.all[0].seq);
       await openFolder(n.f.seq);
+      // [kit
       // The demo of a break-in opens on Investigate.
       if (start === "investigate" && modes) go({ place: "investigate", folder: at().folder });
       else if (start === "tour") startTour(undefined, modes ? { place: "investigate", folder: at().folder } : null);
+      // kit]
+      // pii: if (start === "tour") startTour();
       else offerTour();
+      // [kit
       noteSigns();
+      // kit]
     })();
+    // [kit
     const refresh = () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await readBar(); await show(true); noteSigns(); })();
+    // kit]
+    // pii: const refresh = () => guard(async () => { await plant(); await readBar(); await show(true); })();
     return {
       // The numbers have changed, such as the status filter: read them again and stay here.
       refresh,
+      // [kit
       // For a saved review: the chosen dates, and drawing everything again once one is put back. Dates chosen here stay.
       dates: () => inv.dates,
       restored: (dates) => { if (dates && !inv.dates) { inv.dates = dates; inv.zoom = "all"; } readChoices(); return refresh(); },
+      // kit]
+      // pii: // For a saved review: draw everything again once it is put back.
+      // pii: restored: () => { readChoices(); return refresh(); },
       // The files on show, for the download.
+      // [kit
       // What Investigate is limited to, for the report: the chosen dates, and where each finding in them is put.
       async scope() {
         if (!inv.dates || !source.findings) return null;
         const data = await findings();
         return data.ready ? { ...inv.dates, at: Object.fromEntries(data.items.filter((it) => !it.run).map((it) => [it.f.id, it.t === null ? "" : new Date(it.t).toISOString().slice(0, 19).replace("T", " ")])) } : null;
       },
+      // kit]
       filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
-      close: () => { if (endTour) endTour(true); closeAbout(); removeEventListener("click", closeAbout); removeEventListener("popstate", onPop); root.replaceChildren(); },
+      close: () => { if (endTour) endTour(true); /*[kit*/closeAbout(); removeEventListener("click", closeAbout); /*kit]*/removeEventListener("popstate", onPop); root.replaceChildren(); },
       tour: () => startTour(),
       snapshot,
     };
@@ -2112,6 +2209,9 @@ window.Explorer = (() => {
     box.addEventListener("keydown", (e) => { if (e.key === "Escape") { box.open = false; box.querySelector("summary").focus(); } });
     return box;
   }
+  // [kit
   // ``toured`` is for the start page, which offers the tutorial too. The last is for the tests: how a finding's records are read.
-  return { open, menu, toured: { was: wasOffered, mark: markOffered }, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName } };
+  // kit]
+  // pii: // ``toured`` is for the start page, which offers the tour too.
+  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName }/*kit]*/ };
 })();

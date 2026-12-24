@@ -365,9 +365,12 @@ window.Visuals = (() => {
     return { each, group(name) { by = name; draw(true); } };
   }
 
+  // [kit
   // ------------------------------------------------------------ investigate
+  // kit]
+  // pii: // ------------------------------------------------------------------ dates
 
-  const MINUTE = 6e4, HOUR = 36e5, DAY = 864e5, MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const /*[kit*/MINUTE = 6e4, HOUR = 36e5, DAY = 864e5, /*kit]*/MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const two = (n) => String(n).padStart(2, "0");
   // "2024-03-13 22:02:11" as milliseconds, or null for no date or one written another way.
   function timeOf(text) {
@@ -378,6 +381,7 @@ window.Visuals = (() => {
     const d = new Date(ms);
     return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` + (clock ? ` ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}` : "");
   }
+  // [kit
   const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
   const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const sayDay = (ms) => WEEKDAYS[new Date(ms).getUTCDay()] + " " + sayTime(ms, false);
@@ -769,6 +773,7 @@ window.Visuals = (() => {
       checked(i, on_) { nodes[i].node.classList.toggle("checked", on_); },
     };
   }
+  // kit]
 
   // Redraw when the box changes width, and stop once it has left the page.
   function resized(box, fn) {
@@ -1107,5 +1112,5 @@ window.Visuals = (() => {
     return 4294967296 * (2097151 & b) + (a >>> 0);
   }
 
-  return { markOf, LEVELS, NAMES, noDate, timeOf, sayTime, sayLength, dayOf, investigate, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+  return { markOf, LEVELS, NAMES, noDate, timeOf, sayTime/*[kit*/, sayLength, dayOf, investigate/*kit]*/, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
 })();

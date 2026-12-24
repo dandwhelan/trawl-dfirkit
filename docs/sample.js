@@ -47,6 +47,7 @@ window.JEB_SAMPLE = (() => {
       cells.set(key, cell);
     }
   }
+  // [kit
   // ------------------------------------------------------------ made-up break-ins
   // The same drive after a break-in, so Investigate has something to show. Nothing here is real.
   // A row is: folder, name, bytes, created, last changed, last opened, "gone" for a deleted record or "back" for a
@@ -1203,4 +1204,9 @@ window.JEB_SAMPLE = (() => {
     return out;
   }
   return { cells: [...cells.values()], stories: STORIES.map(({ id, title, days, line, steps }) => ({ id, title, days, line, steps })), file, collection };
+  // kit]
+  // pii: return {
+  // pii:   cells: [...cells.values()],
+  // pii:   file: () => new File(["FullName,Length,LastWriteTimeUtc\r\n" + rows.map((r) => `"${r[0]}",${r[1]},${r[2]}`).join("\r\n")], "Made-up example.csv", { type: "text/csv" }),
+  // pii: };
 })();

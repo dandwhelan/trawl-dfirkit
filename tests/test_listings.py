@@ -570,7 +570,9 @@ class HttpTests(_PiiTestBase):
         small = ask("POST", "/api/listings?name=Small&file=s.csv", MFT.encode())[1]["id"]
         for one in (big, small):
             self.assertEqual(ask("POST", f"/api/listing/{one}/ticks", b'{"ticks": {"": false}}')[0], 200)
+            # [kit
             self.assertEqual(ask("POST", f"/api/listing/{one}/check", b'{"rule": "tool-attack", "on": true}')[0], 200)
+            # kit]
         for name in ("upload-abcd_123", "upload-notes.json", "upload-abcdefgh.csv", "upload-inuse_00"):
             (config.DATA_DIR / name).write_bytes(b"x" * 1000)
         space_mod.uploading.add("upload-inuse_00")
@@ -588,7 +590,10 @@ class HttpTests(_PiiTestBase):
         self.assertEqual(ask("DELETE", f"/api/listing/{small}/files")[0], 404)
         conn = self.open_db()
         count = lambda table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        # [kit
         self.assertEqual((count("listing_ticks"), count("listing_checks"), count("listing_files")), (1, 1, 2))  # Small keeps its own
+        # kit]
+        # pii: self.assertEqual((count("listing_ticks"), count("listing_files")), (1, 2))  # Small keeps its own
 
         conn.execute("BEGIN IMMEDIATE")  # as an import does while it saves
         with mock.patch.object(handlers, "get_db", lambda: _impatient(get_db())):
@@ -628,6 +633,7 @@ class HttpTests(_PiiTestBase):
         self.assertEqual((rows["UK payroll forms"]["severity"], rows["UK payroll forms"]["region"]), (3, "GB"))
         self.assertEqual({row["region"] for row in data["rows"]}, {"", *pii.regions.CODES})
 
+    # [kit
     def test_a_finding_is_marked_from_the_page(self):
         cookie = self.request("GET", "/review.html?token=k3y")[0].getheader("Set-Cookie").split(";")[0]
         listing = "FullName,Length,LastWriteTime\nC:\\Tools\\mimikatz.exe,10,2026-03-01 10:00:00\n"
@@ -644,6 +650,7 @@ class HttpTests(_PiiTestBase):
         got = read()
         self.assertEqual((got["relevant"][str(key)][1], got["aside"]), ("Seen running", {}))
         self.assertEqual(json.loads(send({"key": key, "as": ""}, Cookie=cookie)[1]), {"relevant": {}, "aside": {}})
+    # kit]
 
     def test_offline_copy_download(self):
         cookie = self.request("GET", "/review.html?token=k3y")[0].getheader("Set-Cookie").split(";")[0]

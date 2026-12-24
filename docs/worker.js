@@ -15,8 +15,11 @@ window.JEB_WORKER = function jebWorker() {
   const MAX_UNPACKED = 20 * 1024 ** 3;
   const MAX_JSON = 250 * 1024 ** 2;
   // Unpacked files are kept as one Blob, which the browser can put on disk: all the zips inside a zip, the files of
+  // [kit
   // a tar that Trawl reads, and the small ones it does not.
-  const MAX_INNER = 16 * 1024 ** 3, MAX_TAR = 200 * 1024 ** 3, KEEP_READ = 2 * 1024 ** 3, KEEP_SMALL = 8 * 1024 ** 2, KEEP_OTHERS = 512 * 1024 ** 2;
+  // kit]
+  // pii: // a tar that Trawl reads.
+  const MAX_INNER = 16 * 1024 ** 3, MAX_TAR = 200 * 1024 ** 3, KEEP_READ = 2 * 1024 ** 3/*[kit*/, KEEP_SMALL = 8 * 1024 ** 2, KEEP_OTHERS = 512 * 1024 ** 2/*kit]*/;
   const OPEN = self.TRAWL_OPEN || null; // docs/unpack.js, which an offline copy does without
   const MAX_RECORD_CHARS = 16 * 1024 ** 2;
 
@@ -68,7 +71,9 @@ window.JEB_WORKER = function jebWorker() {
   // ---------------------------------------------------------------- rules
 
   let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, bandsOf, fitting, maxWords = 1;
+  // [kit
   let A = null; // the Investigate rules, indexed as artefacts.Spotter does
+  // kit]
 
   function setRules(rules) {
     R = rules;
@@ -85,6 +90,7 @@ window.JEB_WORKER = function jebWorker() {
     fitting = new Set(R.confidence ? R.confidence.fits : []);
     weights.clear();
     lengths.clear();
+    // [kit
     A = null;
     if (R.artefacts) {
       const rules = R.artefacts.rules.map((r) => ({ ...r, nameSet: new Set(r.names), skipSet: new Set(r.skip), skipLike: r.skip_like ? new RegExp(r.skip_like) : null,
@@ -98,6 +104,7 @@ window.JEB_WORKER = function jebWorker() {
       });
       A = { rules, byName, byEnd, placed, nested: new RegExp(R.artefacts.nested), calm: R.artefacts.calm.map((c) => ({ ...c, rx: new RegExp(c.where) })), any: new RegExp(placed.map((i) => "(?:" + rules[i].where + ")").join("|")) };
     }
+    // kit]
     index = new Map();
     R.patterns.forEach((pattern, i) => {
       for (const keyword of pattern.keywords) {
@@ -349,10 +356,13 @@ window.JEB_WORKER = function jebWorker() {
       // sure is false for an offline copy from before there was one. bar is the fewest points that count.
       why: new Numbers(Uint8Array), sure: true, bar: 0, real: null,
       lastPath: "", lastFolder: 0, badStatus: 0, hasStatus: false, warnings: [],
+      // [kit
       // Investigate: last opened as Unix seconds, and what the artefact rules found.
       accessed: new Numbers(Uint32Array), spots: new Map(), copies: new Set(), hereOf: [], examined: 0, goneSeen: 0,
       checked: new Map(),
       relevant: new Map(), aside: new Map(), // findings marked by hand as relevant or not: the finding's key, then when and the note
+      // kit]
+      // pii: accessed: new Numbers(Uint32Array), // last opened, as Unix seconds
     };
   }
 
@@ -396,6 +406,7 @@ window.JEB_WORKER = function jebWorker() {
   }
   const stampOf = (s) => (s ? new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ") : "");
 
+  // [kit
   // As artefacts.Spotter.see. ``f`` is the folder's number, or -1 for a deleted
   // file that is not listed. ``more`` holds the times only some listings have.
   const NO_RULES = [], NO_MORE = { created: "", changed: "", born: "", gone: false, zero: false, accessed: "" };
@@ -446,6 +457,7 @@ window.JEB_WORKER = function jebWorker() {
       }
     }
   }
+  // kit]
 
   function addFile(folder, name, size, modified, status, more) {
     const f = folderIndex(folder);
@@ -468,7 +480,9 @@ window.JEB_WORKER = function jebWorker() {
     L.why.push(c.why);
     L.status.push(number);
     L.accessed.push(more ? secondsOf(more.accessed) : 0);
+    // [kit
     if (A) spot(f, folder, name, size, modified, more || NO_MORE);
+    // kit]
     if (L.names.length > 20e6) throw new ListingError("More than 20 million files. Split the listing.");
   }
 
@@ -505,7 +519,9 @@ window.JEB_WORKER = function jebWorker() {
           L.also = new Strings();
           L.sure = Number.isInteger(row.bar);
           L.pack.bar = L.sure ? Math.min(Math.max(row.bar, 0), R.confidence.most) : 0;
+          // [kit
           L.spots = null; // a copy holds triage results only
+          // kit]
         } else if (typeof row === "string") {
           folder = row;
         } else if (Array.isArray(row) && typeof row[0] === "string") {
@@ -723,7 +739,9 @@ window.JEB_WORKER = function jebWorker() {
       if (small) head.set(entry, n); else big.set(entry, n);
       return false;
     }
+    // [kit
     const goneSeen = new Set();
+    // kit]
     const parse = csvParser(",", (row) => {
       const cell = (i) => (i >= 0 && i < row.length ? row[i] : "");
       if (!header) return;
@@ -732,24 +750,35 @@ window.JEB_WORKER = function jebWorker() {
       const folder = cleanPath(cell(col.parent));
       const name = cell(col.name);
       if (cell(col.dir) === "True") {
+        // [kit
         const listed = name !== "." && name && (includeDeleted || !gone), whole = folder ? folder + "\\" + name : name;
         const id = listed ? folderIndex(whole) : -1;
         if (L.dirs) noteDir(Number(cell(col.entry)), Number(cell(col.seq)), name === "." ? 0 : id, gone, whole);
+        // kit]
+        // pii: if (name !== "." && name && (includeDeleted || !gone)) folderIndex(folder ? folder + "\\" + name : name);
         return;
       }
       if (!name) return;
+      // [kit
       // MFTECmd leaves a 0x30 time empty when it is the same as the 0x10 one.
       const created = cell(col.created);
       const more = { created: created.slice(0, 19), changed: cell(col.changed).slice(0, 19), born: (cell(col.born) || created).slice(0, 19),
         gone, zero: created.length > 20 && !/[^0]/.test(created.slice(20)), accessed: cell(col.accessed).slice(0, 19) };
+      // kit]
+      // [kit
       if (gone && !includeDeleted) {
         // A deleted file is not listed, but Investigate still looks at it.
         const key = cell(col.entry) + "|" + cell(col.seq) + "|" + cell(col.pentry) + "|" + name;
         if (A && !goneSeen.has(key)) { goneSeen.add(key); spot(-1, folder, name, toInt(cell(col.size)), cell(col.modified).slice(0, 19), more); }
         return;
       }
+      // kit]
+      // pii: if (gone && !includeDeleted) return;
       if (seen(Number(cell(col.entry)), Number(cell(col.seq)), Number(cell(col.pentry)), name)) return;
+      // [kit
       addFile(folder, name, toInt(cell(col.size)), cell(col.modified).slice(0, 19), "", more);
+      // kit]
+      // pii: addFile(folder, name, toInt(cell(col.size)), cell(col.modified).slice(0, 19), "", { accessed: cell(col.accessed).slice(0, 19) });
     });
     return {
       line(text, eol) {
@@ -804,11 +833,14 @@ window.JEB_WORKER = function jebWorker() {
             if (includeDeleted || !gone) folderIndex(folder ? folder + "\\" + name : name);
             return;
           }
+          // [kit
           const more = { created: when(cell(c.created)), changed: when(cell(c.changed)), born: when(cell(c.born)), gone, zero: false,
             accessed: when(cell(c.accessed)) };
           // A deleted file is not listed, but Investigate still looks at it.
           if (gone && !includeDeleted) { if (A) spot(-1, folder, name, toInt(cell(c.size)), when(cell(c.date)), more); }
           else addFile(folder, name, toInt(cell(c.size)), when(cell(c.date)), cell(c.status), more);
+          // kit]
+          // pii: if (!gone || includeDeleted) addFile(folder, name, toInt(cell(c.size)), when(cell(c.date)), cell(c.status), { accessed: when(cell(c.accessed)) });
         });
       },
       end: () => { if (parse) parse.end(); },
@@ -845,9 +877,12 @@ window.JEB_WORKER = function jebWorker() {
         if (!full) return;
         if (r.folder) { if (includeDeleted || !r.gone) folderIndex(full); return; }
         const cut = full.lastIndexOf("\\"), folder = cut < 0 ? "" : full.slice(0, cut), name = full.slice(cut + 1);
+        // [kit
         const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed };
         if (r.gone && !includeDeleted) { if (A) spot(-1, folder, name, r.size, r.modified, more); }
         else addFile(folder, name, r.size, r.modified, "", more);
+        // kit]
+        // pii: if (!r.gone || includeDeleted) addFile(folder, name, r.size, r.modified, "", { accessed: r.accessed });
       },
       end() {},
     };
@@ -1004,15 +1039,22 @@ window.JEB_WORKER = function jebWorker() {
     return out;
   }
 
+  // [kit
   // What only a Windows collection has. A log or a settings file could be anybody's, or the collector's own.
   const COLLECTED = new Set(["index", "journal", "registry", "logs", "prefetch", "srum"]);
   const collected = (list) => list.some((s) => COLLECTED.has(placeOf(s.inside || s.path).kind));
+  // kit]
+  // pii: // Whether some files have a drive's own list of its files among them.
+  // pii: const collected = (list) => list.some((s) => placeOf(s.inside || s.path).kind === "index");
   // Some collectors put the collection's zip inside another zip, beside their logs. When the outer zip is not a
   // collection itself, the zips in it are opened too, one level deep and no more.
   async function innerZips(members, opening) {
     const boxes = members.filter((s) => /\.zip$/i.test(s.path) && s.size > 0 && !(s.m.flags & 1));
     if (!boxes.length || collected(members)) return members;
+    // [kit
     if (boxes.reduce((n, s) => n + s.size, 0) > MAX_INNER) throw new ListingError("The zips inside this zip are too large for the browser. Unzip it first, then drop the one with the collection here.");
+    // kit]
+    // pii: if (boxes.reduce((n, s) => n + s.size, 0) > MAX_INNER) throw new ListingError("The zips inside this zip are too large for the browser. Unzip it first, then drop the one with the listing here.");
     const onRead = opening("Unpacking the zips inside the zip", boxes.reduce((n, s) => n + s.packed, 0));
     const out = members.filter((s) => !boxes.includes(s)), found = [];
     for (const box of boxes) {
@@ -1025,8 +1067,11 @@ window.JEB_WORKER = function jebWorker() {
       if (collected(files)) found.push(box.path.split("/").pop());
       for (const s of files) out.push(s);
     }
+    // [kit
     // Two machines on one time line would be wrong, and nothing here says whether they are the same one.
     if (found.length > 1) throw new ListingError(`This zip holds ${found.length} collections (${found.slice(0, 4).join(", ")}). They may be from different machines, so unzip it and open one at a time.`);
+    // kit]
+    // pii: if (found.length > 1) throw new ListingError(`This zip holds ${found.length} zips with a $MFT in each (${found.slice(0, 4).join(", ")}). Unzip it and open one at a time.`);
     return out;
   }
 
@@ -1051,13 +1096,21 @@ window.JEB_WORKER = function jebWorker() {
   async function tarFiles(file, magic, opening) {
     const gzip = magic[0] === 0x1f && magic[1] === 0x8b;
     const onRead = opening("Unpacking the archive", file.size);
+    // [kit
     let others = 0;
+    // kit]
+    // [kit
     const want = (name, size) => {
+    // kit]
+    // pii: const want = (name) => {
       if (!gzip) return false;
+      // [kit
       if (BODYFILE.test(name) || placeOf(insideTar(name)).kind !== "other") return true;
       if (size > KEEP_SMALL || others + size > KEEP_OTHERS) return false;
       others += size;
       return true;
+      // kit]
+      // pii: return BODYFILE.test(name) || placeOf(insideTar(name)).kind === "index";
     };
     const got = await OPEN.untar(await openSource({ file, gzip }, onRead, MAX_TAR), want, KEEP_READ);
     if (gzip && got.blob.size) await kept(got.blob);
@@ -1113,6 +1166,7 @@ window.JEB_WORKER = function jebWorker() {
     };
   }
 
+  // [kit
   // The whole of a small source.
   async function wholeOf(s, most, onRead) {
     const next = await openSource(s, onRead, most), parts = [];
@@ -1120,6 +1174,7 @@ window.JEB_WORKER = function jebWorker() {
     for (let chunk; (chunk = await next());) { parts.push(chunk); total += chunk.length; }
     return join(parts, total);
   }
+  // kit]
 
   function join(parts, total) {
     const out = new Uint8Array(total);
@@ -1145,12 +1200,17 @@ window.JEB_WORKER = function jebWorker() {
     const baseEntry = new Numbers(Float64Array, -1), baseSeq = new Numbers(Uint16Array);
     const recSize = new Numbers(Float64Array, -1);
     const recTime = new Numbers(Float64Array, Infinity); // Unix seconds
+    // [kit
     // For Investigate: created, record changed and last opened, and when each name was written. 0 is unknown.
     const recCreated = new Numbers(Uint32Array), recChanged = new Numbers(Uint32Array), recAccessed = new Numbers(Uint32Array);
     const linkBorn = new Numbers(Uint32Array);
+    // kit]
+    // pii: const recAccessed = new Numbers(Uint32Array); // last opened, as Unix seconds. 0 is unknown.
     const whole = (b, o) => { const s = seconds(b, o); return s > 0 && s < 4294967296 ? s : 0; };
+    // [kit
     // No fraction of a second: the 64-bit time divides by ten million.
     const noFraction = (b, o) => { const low = u32(b, o), high = u32(b, o + 4); return (low || high) && ((high % 1e7) * 4967296 + low) % 1e7 === 0; };
+    // kit]
     const linkRec = new Numbers(Int32Array), linkParent = new Numbers(Float64Array);
     const linkParentSeq = new Numbers(Uint16Array), linkSpace = new Numbers(Uint8Array);
     const linkName = new Strings();
@@ -1183,7 +1243,7 @@ window.JEB_WORKER = function jebWorker() {
       }
       const flags = u16(b, 22);
       const used = Math.min(u32(b, 24), recordSize);
-      recFlags.set(number, 1 | (flags & 1 ? 2 : 0) | (flags & 2 ? 4 : 0)); // 8 is added for a created time with no fraction
+      recFlags.set(number, 1 | (flags & 1 ? 2 : 0) | (flags & 2 ? 4 : 0)); /*[kit*/// 8 is added for a created time with no fraction/*kit]*/
       recSeq.set(number, u16(b, 16));
       const base = u32(b, 32) + u16(b, 36) * 4294967296;
       if (base || u16(b, 38)) { baseEntry.set(number, base); baseSeq.set(number, u16(b, 38)); }
@@ -1199,9 +1259,12 @@ window.JEB_WORKER = function jebWorker() {
           if (c + contentLen > at + len) { damaged++; return; }
           if (type === 0x10 && contentLen >= 16) {
             recTime.set(number, seconds(b, c + 8));
+            // [kit
             recCreated.set(number, whole(b, c));
             if (noFraction(b, c)) recFlags.a[number] |= 8;
             if (contentLen >= 32) { recChanged.set(number, whole(b, c + 16)); recAccessed.set(number, whole(b, c + 24)); }
+            // kit]
+            // pii: if (contentLen >= 32) recAccessed.set(number, whole(b, c + 24));
           } else if (type === 0x30 && contentLen >= 66) {
             const nameLen = b[c + 64];
             if (66 + nameLen * 2 > contentLen) { damaged++; return; }
@@ -1209,7 +1272,9 @@ window.JEB_WORKER = function jebWorker() {
             linkParent.push(u32(b, c) + u16(b, c + 4) * 4294967296);
             linkParentSeq.push(u16(b, c + 6));
             linkSpace.push(b[c + 65]);
+            // [kit
             linkBorn.push(whole(b, c + 8));
+            // kit]
             linkName.push(utf16.decode(b.subarray(c + 66, c + 66 + nameLen * 2)));
           } else if (type === 0x80 && !named) recSize.set(number, contentLen);
         } else if (type === 0x80 && !named && len >= 64) {
@@ -1305,12 +1370,15 @@ window.JEB_WORKER = function jebWorker() {
       if (first[n] < 0 || !(recFlags.get(n) & 1)) continue;
       const gone = !(recFlags.get(n) & 2), listed = includeDeleted || !gone;
       const isFolder = recFlags.get(n) & 4;
+      // [kit
       if (L.dirs && n === 5) noteDir(5, recSeq.get(5), 0, false, "");
       if (!listed && isFolder && L.dirs && primary(n) >= 0) {
         const up = folderOf(primary(n));
         noteDir(n, recSeq.get(n), -1, true, (up ? up + "\\" : "") + linkName.get(primary(n)));
       }
       if (!listed && (!A || isFolder)) continue;
+      // kit]
+      // pii: if (!listed) continue;
       let long = false;
       for (let i = first[n]; i >= 0; i = after[i]) if (linkSpace.a[i] !== 2) long = true;
       const seen = new Set();
@@ -1320,24 +1388,31 @@ window.JEB_WORKER = function jebWorker() {
         if (!name || (name === "." && n === 5)) continue;
         const folder = folderOf(i);
         if (isFolder) {
+          // [kit
           const id = folderIndex(folder ? folder + "\\" + name : name);
           if (L.dirs) noteDir(n, recSeq.get(n), id, gone, "");
+          // kit]
+          // pii: folderIndex(folder ? folder + "\\" + name : name);
           break;
         }
         const key = folder + "\\" + name;
         if (seen.has(key)) continue;
         seen.add(key);
+        // [kit
         const more = { created: stampOf(recCreated.get(n)), changed: stampOf(recChanged.get(n)), born: stampOf(linkBorn.a[i]), gone,
           zero: !!(recFlags.get(n) & 8), accessed: stampOf(recAccessed.get(n)) };
         // A deleted file is not listed, but Investigate still looks at it.
         if (listed) addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", more);
         else spot(-1, folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), more);
+        // kit]
+        // pii: addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", { accessed: stampOf(recAccessed.get(n)) });
       }
     }
     if (damaged) L.warnings.push(damaged.toLocaleString("en-GB") + " damaged records or attributes were skipped, so some files may be missing.");
     if (hugeSizes) L.warnings.push(hugeSizes.toLocaleString("en-GB") + " files have an impossible size. It is shown as 0.");
   }
 
+  // [kit
   // ---------------------------------------------------------------- evidence
   // What a collection holds besides its list of files: the change journal ($J), Prefetch files and Recycle
   // Bin records. Each has times the file list does not. Only the website reads them; the server does not yet.
@@ -1377,6 +1452,7 @@ window.JEB_WORKER = function jebWorker() {
     // Every other log or settings file the text reader knows. It keeps the list.
     ["tools", { test: (at) => { const reader = (self.TRAWL_READ || {}).text; return !!(reader && reader.knows && reader.knows(at)); } }],
   ];
+  // kit]
 
   // Where a collected file came from, and what kind it is. Collectors keep the path, each under folders of
   // its own (C\Windows, uploads\auto\C%3A\Windows), so what follows the drive letter is the path on the machine.
@@ -1387,17 +1463,21 @@ window.JEB_WORKER = function jebWorker() {
     let drive = -1;
     for (let i = 0; i < Math.min(5, parts.length - 1) && drive < 0; i++) if (/^[a-z]:?$/i.test(parts[i])) drive = i;
     const kept = parts.slice(drive + 1), name = kept.pop() || "", low = name.toLowerCase(), letter = drive < 0 ? "" : parts[drive][0].toLowerCase();
-    const folder = kept.join("\\"), whole = (folder ? folder + "\\" : "").toLowerCase() + low;
+    const folder = kept.join("\\")/*[kit*/, whole = (folder ? folder + "\\" : "").toLowerCase() + low/*kit]*/;
     let kind = "other";
+    // [kit
     if (/^live\\[^\\]+\.csv$/.test(whole) && low !== "files.csv") kind = "live"; // what Trawl's own collector noted of the running machine
     else if (low === "$mft") kind = "index";
     else if (low === "$j" || /^\$usnjrnl.{0,3}\$j$/.test(low)) kind = "journal";
     else if (low.endsWith(".pf")) kind = "prefetch";
     else if (/^\$i[a-z0-9]{6}(?:\..*)?$/.test(low)) kind = "bin";
     else for (const [k, rx] of LATER) if (rx.test(whole)) { kind = k; break; }
+    // kit]
+    // pii: if (low === "$mft") kind = "index";
     return { kind, folder, name, drive: letter };
   }
 
+  // [kit
   // Which record each folder is, so a journal record's parent can be turned into a path. A deleted record's
   // sequence number went up by one when it was freed.
   function noteDir(entry, seq, id, gone, path) {
@@ -2836,11 +2916,15 @@ window.JEB_WORKER = function jebWorker() {
     const view = await open.session.view({ at: "", q: "", filters: {}, sort: "", desc: true, offset: 0, limit: 200, ...ask });
     return { ...view, path, kind: s.kind };
   }
+  // kit]
 
   // ---------------------------------------------------------------- loading
 
   const FORMATS = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", chainsaw: "Chainsaw $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output",
+    // [kit
     body: "Bodyfile", text: "Text list of paths", pack: "Trawl offline copy", collection: "Files in the collection" };
+    // kit]
+    // pii: body: "Bodyfile", text: "Text list of paths", pack: "Trawl offline copy", collection: "Files in the archive" };
 
   // The listing itself: a $MFT, or one of the other ways of listing files. Returns which it was.
   async function readListing(s, includeDeleted, onRead) {
@@ -2882,10 +2966,15 @@ window.JEB_WORKER = function jebWorker() {
     return format;
   }
 
+  // [kit
   // ``given`` is what was dropped: one listing, or the files of a collection, loose or in a zip.
+  // kit]
+  // pii: // ``given`` is what was dropped: one listing, or a zip or folder with one in it.
   async function load(given, includeDeleted) {
     L = newListing();
+    // [kit
     E = null;
+    // kit]
     // Unpacking what is inside an archive comes before the reading, whose size is not known until it is done.
     let before = 0, opened = 0, told = 0, soFar = 0;
     const opening = (what, size) => {
@@ -2904,22 +2993,30 @@ window.JEB_WORKER = function jebWorker() {
       Object.assign(s, placeOf(s.inside || s.path));
       if (s.tar && s.file && BODYFILE.test(s.path)) s.kind = "index";
     }
+    // [kit
     // One file that is not evidence is a listing, as before. Anything more is a collection.
-    const plain = sources.length === 1 && !willRead(sources[0]);
+    // kit]
+    // pii: // One file is the listing. In a zip or a folder it has to be found.
+    const plain = sources.length === 1 /*[kit*/&& !willRead(sources[0])/*kit]*/;
     let index = plain ? sources[0] : null;
     if (!plain) {
+      // [kit
       E = newEvidence();
       E.sources = sources;
       for (const s of sources) { E.byPath.set(s.path, s); E.byPlace.set((s.folder + "\\" + s.name).toLowerCase(), s); }
       L.dirs = { f: new Numbers(Int32Array, -1), seq: new Numbers(Uint16Array), lost: new Map() };
+      // kit]
+      // [kit
       // The file list is the largest $MFT, or failing that the one listing that came with the evidence.
+      // kit]
+      // pii: // The largest $MFT, or failing that the one listing there is.
       for (const s of sources) if (s.kind === "index" && (!index || s.size > index.size)) index = s;
       const lists = sources.filter((s) => s.kind === "other" && !s.tar && /\.(?:csv|tsv|txt|gz)$/i.test(s.name));
       // Trawl's own collector script has no $MFT: its file list is Live\files.csv, beside other tables.
       const own = lists.find((s) => /^live$/i.test(s.folder) && s.name.toLowerCase() === "files.csv");
       if (!index) index = own || (lists.length === 1 ? lists[0] : null);
     }
-    const reading = sources.filter((s) => s === index || (!plain && s.kind !== "index" && willRead(s)));
+    const reading = sources.filter((s) => s === index /*[kit*/|| (!plain && s.kind !== "index" && willRead(s))/*kit]*/);
     const total = reading.reduce((n, s) => n + s.packed, 0);
     let read = 0, posted = 0, what = "";
     const onRead = (n) => {
@@ -2928,18 +3025,26 @@ window.JEB_WORKER = function jebWorker() {
       posted = performance.now();
       self.postMessage({ type: "progress", fraction: soFar + (1 - soFar) * (total ? Math.min(1, read / total) : 1), files: L.names.length, what });
     };
+    // [kit
     // Several listings together are not a collection: there is nothing to read beside them.
     if (!index && sources.every((s) => s.kind === "other" && !s.tar)) throw new ListingError(`These ${sources.length.toLocaleString("en-GB")} files have no $MFT, change journal, Prefetch files or Recycle Bin records among them. Open one listing at a time, or a collection.`);
+    // kit]
+    // pii: if (!index && sources.every((s) => s.kind === "other" && !s.tar)) throw new ListingError(`None of these ${sources.length.toLocaleString("en-GB")} files is the only listing, so it is not clear which to read. Drop one listing at a time.`);
     let format = "collection";
     if (index) format = await readListing(index, includeDeleted, onRead);
     else {
       for (const s of sources) addFile(s.folder, s.name, s.size, s.when, "", null);
+      // [kit
       L.warnings.push("There is no $MFT in this collection, so the file list is only the files that were collected.");
+      // kit]
+      // pii: L.warnings.push("There is no list of files in this archive, so these are the files in the archive itself.");
     }
+    // [kit
     if (E) {
       E.index = index ? format : "";
       await readEvidence(sources.filter((s) => s !== index), onRead, (text) => { what = text; posted = 0; onRead(0); }, index && index.kind === "index" ? index.drive : "");
     }
+    // kit]
     self.postMessage({ type: "progress", fraction: 1, files: L.names.length, sorting: true });
     finish(format);
   }
@@ -2964,7 +3069,9 @@ window.JEB_WORKER = function jebWorker() {
 
   // Number folders depth first, then total everything.
   function finish(format) {
+    // [kit
     settle();
+    // kit]
     L.names.seal();
     L.modified.seal();
     if (L.term) { L.term.seal(); L.also.seal(); }
@@ -2983,6 +3090,7 @@ window.JEB_WORKER = function jebWorker() {
     }
     const seqOf = new Int32Array(n);
     order.forEach((old, seq) => { seqOf[old] = seq; });
+    // [kit
     // A finding's folder, by its new number. A deleted file's folder may have been listed after it.
     if (L.spots) {
       for (const row of L.spots.values()) {
@@ -2992,6 +3100,7 @@ window.JEB_WORKER = function jebWorker() {
     }
     L.hereOf = null;
     if (L.dirs) for (let i = 0; i < L.dirs.f.length; i++) if (L.dirs.f.a[i] >= 0) L.dirs.f.a[i] = seqOf[L.dirs.f.a[i]];
+    // kit]
 
     // As listings._drop_repeats: not for either kind of $MFT.
     const removed = new Uint8Array(files);
@@ -3025,7 +3134,7 @@ window.JEB_WORKER = function jebWorker() {
 
     const from = L.pack ? { name: L.pack.name, made: L.pack.made, source: L.pack.source, countries: L.pack.countries,
       reviews: [...L.pack.reviews].map(([path, r]) => ({ path, decision: r.decision, note: r.note || "", reviewer: r.reviewer || "", reviewed_at: r.reviewed_at || "" })) } : null;
-    self.postMessage({ type: "done", summary: { format: FORMATS[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from, evidence: !!E } });
+    self.postMessage({ type: "done", summary: { format: FORMATS[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from/*[kit*/, evidence: !!E/*kit]*/ } });
   }
 
   // ---------------------------------------------------------------- the confidence bar
@@ -3125,7 +3234,10 @@ window.JEB_WORKER = function jebWorker() {
   // ---------------------------------------------------------------- queries
   // The same answers as folders, folder_map, cells and hot_folders in listings.py.
 
+  // [kit
   // The collected files behind numbers a refreshed page kept in place of their paths. The same sum as in visuals.js.
+  // kit]
+  // pii: // A path as a number.
   function markOf(text) {
     let a = 0xdeadbeef, b = 0x41c6ce57;
     for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
@@ -3133,46 +3245,73 @@ window.JEB_WORKER = function jebWorker() {
     b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
     return 4294967296 * (2097151 & b) + (a >>> 0);
   }
+  // [kit
   function named({ marks }) {
     const wanted = new Set(marks), found = {};
     if (E) for (const path of E.byPath.keys()) { const m = markOf(path); if (wanted.has(m)) found[m] = path; }
     return found;
   }
+  // kit]
   // The choices made by hand, so a page that was refreshed can put them back. Folders are given by number.
+  // [kit
   const listed = (marks) => Object.fromEntries(marks);
+  // kit]
+  // [kit
   function choices({ ticks, checked, relevant, aside }) {
+  // kit]
+  // pii: function choices({ ticks }) {
     if (ticks) { L.ticks = new Map(ticks.filter(([seq]) => L.paths[seq] !== undefined).map(([seq, on]) => [L.paths[seq], !!on])); applyTicks(); }
+    // [kit
     if (checked) L.checked = new Map(Object.entries(checked).map(([rule, when]) => [rule, String(when)]));
     for (const [as, given] of [["relevant", relevant], ["aside", aside]]) if (given) L[as] = new Map(Object.entries(given).map(([key, [when, why]]) => [key, [String(when), String(why)]]));
+    // kit]
     const out = [];
     if (L.ticks.size) L.paths.forEach((path, seq) => { if (L.ticks.has(path)) out.push([seq, L.ticks.get(path)]); });
-    return { custom: L.ticks.size > 0, ticks: out, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside) };
+    return { custom: L.ticks.size > 0, ticks: out/*[kit*/, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside)/*kit]*/ };
   }
 
+  // [kit
   // A review is what a person did here, saved as a file to carry on from another day or on another computer: folders
   // ticked, kinds checked, findings marked, notes and the chosen dates. Folders and findings are numbers (markOf), so
   // the only words in it are the listing's name and what was typed.
+  // kit]
+  // pii: // A review is which folders a person ticked, saved as a file to carry on from another day or on another computer.
+  // pii: // Folders are numbers (markOf), so the only words in it are the listing's name. Trawl DFIR Kit reads and writes the
+  // pii: // same file, with what was marked there.
   const REVIEW = "Trawl review", isTime = (x, shape) => typeof x === "string" && shape.test(x) && Number.isFinite(Date.parse(x));
-  const isStamp = (x) => isTime(x, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/), isDay = (x) => isTime(x, /^\d{4}-\d\d-\d\d$/);
+  const isStamp = (x) => isTime(x, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)/*[kit*/, isDay = (x) => isTime(x, /^\d{4}-\d\d-\d\d$/)/*kit]*/;
   const printOf = () => markOf(L.paths.length + "\n" + L.paths.join("\n"));
+  // [kit
   function review({ name, dates = null }) {
     const made = { what: REVIEW, v: 1, saved: nowStamp(), listing: { name: String(name || ""), files: L.examined, print: printOf() },
       ticks: [...L.ticks].map(([path, on]) => [markOf(path), on]), checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside), dates };
+  // kit]
+  // pii: function review({ name }) {
+  // pii:   const made = { what: REVIEW, v: 1, saved: nowStamp(), listing: { name: String(name || ""), files: L.names.length, print: printOf() },
+  // pii:     ticks: [...L.ticks].map(([path, on]) => [markOf(path), on]), checked: {}, relevant: {}, aside: {}, dates: null };
     return new Blob([JSON.stringify(made, null, 1), "\n"], { type: "application/json" });
   }
   // Put a saved review back. It could come from anywhere, so nothing in it is used that is not of the right shape.
+  // [kit
   // One from another listing is only described, until ``sure``. What is marked here already stays, unless the file's
   // mark on the same finding is newer: two people's reviews can be put together like that.
+  // kit]
+  // pii: // One from another listing is only described, until ``sure``.
   function restore({ text, sure = false }) {
     let r = null;
     try { r = JSON.parse(String(text).replace(/^\ufeff/, "")); } catch { /* said below */ }
     if (!r || r.what !== REVIEW) throw new ListingError("That is not a saved review. Choose a file that Save review made.");
     if (r.v !== 1) throw new ListingError("That review was saved by a newer copy of Trawl than this one. Use the newer copy to load it.");
+    // [kit
     const pairs = (x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.entries(x) : []);
     const marks = (as) => pairs(r[as]).filter(([key, v]) => /^\d{1,16}$/.test(key) && Array.isArray(v) && isStamp(v[0])).map(([key, [when, why]]) => [key, as, when, noteOf(why)]);
     const got = findings(), here = new Set(got.ready ? got.findings.map((f) => String(f.key)) : []), kinds = new Set(got.ready ? got.catalogue.rules.map((x) => x.id) : []);
     const marked = [...marks("relevant"), ...marks("aside")], fits = marked.filter(([key]) => here.has(key)).length;
+    // kit]
+    // pii: // What was marked in Investigate is for Trawl DFIR Kit. It is counted, so the page can say so.
+    // pii: const count = (x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.keys(x).length : 0), marks = count(r.relevant) + count(r.aside) + count(r.checked);
     const from = r.listing && typeof r.listing === "object" ? r.listing : {};
+    // [kit
     const same = from.print === printOf() || (marked.length > 0 && fits === marked.length);
     if (!same && !sure) return { other: true, name: String(from.name || "").slice(0, 200), files: Number(from.files) || 0, saved: isStamp(r.saved) ? r.saved : "", marks: marked.length, fits };
     for (const [key, as, when, why] of marked) {
@@ -3184,13 +3323,18 @@ window.JEB_WORKER = function jebWorker() {
     }
     let checked = 0;
     for (const [rule, when] of pairs(r.checked)) if (kinds.has(rule) && isStamp(when)) { checked++; if (!(L.checked.get(rule) > when)) L.checked.set(rule, when); }
+    // kit]
+    // pii: if (from.print !== printOf() && !sure) return { other: true, name: String(from.name || "").slice(0, 200), files: Number(from.files) || 0, saved: isStamp(r.saved) ? r.saved : "" };
     const ticks = new Map((Array.isArray(r.ticks) ? r.ticks : []).filter((x) => Array.isArray(x) && Number.isSafeInteger(x[0])).map(([mark, on]) => [mark, !!on]));
     let ticked = 0;
     if (ticks.size) for (const path of L.paths) { const mark = markOf(path); if (ticks.has(mark)) { L.ticks.set(path, ticks.get(mark)); ticked++; } }
     if (ticked) applyTicks();
+    // [kit
     const day = (x) => (isDay(x) ? x : ""), d = r.dates && typeof r.dates === "object" ? { from: day(r.dates.from), to: day(r.dates.to) } : null;
     const fit = (as) => marked.filter(([key, is]) => is === as && here.has(key)).length;
     return { relevant: fit("relevant"), aside: fit("aside"), checked, ticked, missing: marked.length - fits, custom: L.ticks.size > 0, dates: d && (d.from || d.to) && !(d.from && d.to && d.from > d.to) ? d : null };
+    // kit]
+    // pii: return { ticked, custom: L.ticks.size > 0, marks };
   }
 
   const nameOf = (path) => path.slice(path.lastIndexOf("\\") + 1);
@@ -3419,6 +3563,7 @@ window.JEB_WORKER = function jebWorker() {
     return { files: Array.from(found.subarray(offset, offset + limit), fileRow), has_more: offset + limit < found.length, total: found.length };
   }
 
+  // [kit
   // ---------------------------------------------------------------- Investigate
 
   // Why a finding from the file list looks ordinary, or nothing. As artefacts.calm.
@@ -3513,8 +3658,12 @@ window.JEB_WORKER = function jebWorker() {
       examined: L.examined, gone: L.goneSeen, ...L.found, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside),
       unread: E && !E.journal && E.kinds.get("journal") ? ["journal"] : [] };
   }
+  // kit]
+  // pii: // ---------------------------------------------------------------- downloads
+  // pii: 
 
-  const nowStamp = () => new Date().toISOString().slice(0, 19) + "Z", noteOf = (text) => String(text || "").trim().slice(0, 300);
+  const nowStamp = () => new Date().toISOString().slice(0, 19) + "Z"/*[kit*/, noteOf = (text) => String(text || "").trim().slice(0, 300)/*kit]*/;
+  // [kit
   // Mark one finding "relevant" or "aside" (not relevant), with a note or without, or take its mark off.
   function mark({ key, as, why }) {
     L.relevant.delete(String(key));
@@ -3528,6 +3677,7 @@ window.JEB_WORKER = function jebWorker() {
     if (on) L.checked.set(rule, new Date().toISOString().slice(0, 19) + "Z"); else L.checked.delete(rule);
     return { checked: Object.fromEntries(L.checked) };
   }
+  // kit]
 
   // The same guard as the Python export: Excel must not run a name as a formula.
   function csvLine(values) {
@@ -3538,7 +3688,10 @@ window.JEB_WORKER = function jebWorker() {
     }).join(",") + "\r\n";
   }
 
+  // [kit
   function csv({ kind, filters, scope }) {
+  // kit]
+  // pii: function csv({ kind, filters }) {
     const parts = ["\ufeff"];
     let lines = [];
     const write = (values) => {
@@ -3554,6 +3707,7 @@ window.JEB_WORKER = function jebWorker() {
         write([r.folder, r.name, r.size, r.modified, r.status, R.severities[r.severity], r.rule, r.category, r.evidence, r.term, r.also,
           r.confidence === null ? "" : sureWords(r.confidence) + (r.below ? " (not counted)" : "")]);
       }
+    // [kit
     } else if (kind === "timeline" || kind === "findings") {
       const got = findings();
       if (!got.ready) throw new ListingError(got.why);
@@ -3614,6 +3768,7 @@ window.JEB_WORKER = function jebWorker() {
         });
         while (k < rest.length) write(rest[k++][1]);
       }
+    // kit]
     } else {
       write(["Folder", "Files", "Size (bytes)", "High", "Medium", "Low", "No match", "System files", "Likely data types"]);
       for (let s = 0; s < L.paths.length; s++) {
@@ -3635,6 +3790,7 @@ window.JEB_WORKER = function jebWorker() {
     return new Blob(parts, { type: "text/csv;charset=utf-8" });
   }
 
+  // [kit
   // ---------------------------------------------------------------- the case report
   // One page of HTML to keep or print: what was read, the machine, and every finding by question with what
   // it shows, what it cannot show and what to do next. Nothing in it runs, and every name is escaped, because
@@ -3796,8 +3952,12 @@ window.JEB_WORKER = function jebWorker() {
     put("<h2>Not found</h2>\n<p>Trawl looked for ", many(got.catalogue.rules.length, "kind"), " of file or event and found ", n(new Set(whole.findings.map((f) => f.rule)).size), ". Not finding one is not proof it was never there: files are renamed and deleted, and logs roll over.</p>\n</body>\n</html>\n");
     return new Blob(out, { type: "text/html" });
   }
+  // kit]
 
+  // [kit
   const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, report };
+  // kit]
+  // pii: const operations = { folders, map, cells, hot, files, csv, tick, pack, review, restore, bar, choices };
 
   self.onmessage = async ({ data }) => {
     try {

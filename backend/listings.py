@@ -17,7 +17,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
+# [kit
 from . import artefacts, confidence, config, contents, pii, regions
+# kit]
+# pii: from . import confidence, config, contents, pii, regions
 from .names import DETECTORS, FOLDER_DETECTORS, NOTES, for_regions
 from .readers import FORMATS, PARTIAL, ListingError, clean_path, read_listing
 
@@ -224,22 +227,29 @@ def import_listing(
     folder_status.sort(key=lambda x: len(x[0]), reverse=True)  # the closest folder wins
 
     with _clear_errors():
+        # [kit
         kind, entries = read_listing(source, include_deleted=include_deleted, traces=True)
+        # kit]
+        # pii: kind, entries = read_listing(source, include_deleted=include_deleted)
     progress(f"Reading {FORMATS[kind]}")
     if kind == "chainsaw":
         progress(f"WARNING: {PARTIAL}")
     by_folder: dict[str, list[tuple]] = defaultdict(list)
     matched_status = 0
+    # [kit
     spotter = artefacts.Spotter()
+    # kit]
     with _clear_errors():
         for entry in entries:
             folder, fname, size, modified, status = entry[:5]
+            # [kit
             if fname:
                 # Investigate looks at deleted records too, listed or not.
                 spotter.see(folder, fname, size, modified, entry.created, entry.changed, entry.born,
                             entry.gone, entry.zero, entry.accessed)
             if entry.gone and not include_deleted:
                 continue
+            # kit]
             rows = by_folder[folder]
             if not fname:
                 continue
@@ -305,16 +315,20 @@ def import_listing(
             stack.extend((c, False) for c in sorted(children[path], key=str.lower, reverse=True))
         conn.executemany("INSERT INTO listing_folders (listing_id, seq, end_seq, parent_seq, name, path) VALUES (?, ?, ?, ?, ?, ?)", folder_rows)
 
+        # [kit
         # High and Medium files last opened on each day, for the strip under the timeline.
         opened: dict[str, int] = defaultdict(int)
+        # kit]
 
         def file_rows() -> Iterator[tuple]:
             for path, rows in by_folder.items():
                 seq = seq_of[path]
                 for fname, size, modified, status, accessed in rows:
                     found = classifier.classify(path, fname)
+                    # [kit
                     if found[0] >= 2 and _ISO_DAY.fullmatch(accessed[:10]):
                         opened[accessed[:10]] += 1
+                    # kit]
                     yield (listing_id, seq, fname, pii.split_ext(fname)[1], size, modified, accessed, status, *found)
 
         progress("Sorting files by likely data type")
@@ -324,7 +338,9 @@ def import_listing(
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", file_rows())
         _count(conn, listing_id)
         _apply_ticks(conn, listing_id, name)
+        # [kit
         _store_findings(conn, listing_id, kind, spotter, by_folder, opened)
+        # kit]
         conn.commit()
     except BaseException:
         conn.rollback()
@@ -1010,6 +1026,7 @@ def review_log(conn: sqlite3.Connection, listing_id: int) -> dict:
            WHERE listing_name = ? ORDER BY id DESC""", (name,))]}
 
 
+# [kit
 # ---------------------------------------------------------------------------
 # Investigate: what backend/artefacts.py found at import
 # ---------------------------------------------------------------------------
@@ -1122,6 +1139,7 @@ def set_check(conn: sqlite3.Connection, listing_id: int, data: dict) -> dict:
     conn.commit()
     return {"checked": dict(conn.execute("SELECT rule, checked_at FROM listing_checks WHERE listing_name = ?",
                                          (name,)).fetchall())}
+# kit]
 
 
 # ---------------------------------------------------------------------------

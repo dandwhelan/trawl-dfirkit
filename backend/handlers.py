@@ -259,7 +259,9 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
         "map": listings_mod.folder_map,
         "cells": listings_mod.cells,
         "files": listings_mod.files,
+        # [kit
         "findings": listings_mod.findings,
+        # kit]
         "confidence": listings_mod.confidence_of,
     }
 
@@ -317,7 +319,10 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
         parts = path.strip("/").split("/")
         if parts == ["api", "listings"]:
             return self._handle_listing_upload(params)
+        # [kit
         if len(parts) != 4 or parts[1] != "listing" or parts[3] not in ("review", "rescan", "ticks", "check", "mark"):
+        # kit]
+        # pii: if len(parts) != 4 or parts[1] != "listing" or parts[3] not in ("review", "rescan", "ticks"):
             return self._error_response(HTTPStatus.NOT_FOUND, "Unknown endpoint")
         body = None
         if parts[3] != "rescan":
@@ -330,10 +335,12 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
                 return self._json_response(listings_mod.set_ticks(conn, int(parts[2]), body))
             if parts[3] == "review":
                 return self._json_response(listings_mod.add_review(conn, int(parts[2]), body))
+            # [kit
             if parts[3] == "check":
                 return self._json_response(listings_mod.set_check(conn, int(parts[2]), body))
             if parts[3] == "mark":
                 return self._json_response(listings_mod.set_mark(conn, int(parts[2]), body))
+            # kit]
             listings_mod.get_listing(conn, int(parts[2]))
             return self._json_response(listings_mod.rescan_listing(conn, int(parts[2])))
         except LookupError as exc:

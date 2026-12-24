@@ -13,6 +13,29 @@ single-command local web app for importing, browsing, and analyzing file
 listings and JSON directory exports with built-in PII risk detection. Backend is Python stdlib + SQLite; frontend is React 19 + Vite +
 Tailwind v4. Runs entirely on `127.0.0.1` with no external services.
 
+## The code both repositories have
+
+This repository holds the master copy. `python3 tools/make_pii.py <folder of
+trawlpiicheck>` writes the file browser, its readers, the personal data rules and
+their tests over there, without the forensic parts, and builds its generated files.
+So a fix to the file browser or a new country is made here, tested here, and
+copied across; never change those files over there.
+
+- What only the kit has is marked where it stands: whole lines between `// [kit`
+  and `// kit]` (`#` in Python, `/* [kit */` in CSS, `<!-- [kit -->` in HTML), or
+  `/*[kit*/ … /*kit]*/` inside a line, never inside quotes. `// pii: code` is a
+  line only the other one has. No mark goes inside another.
+- A new forensic part in a shared file needs marks. `tests/test_make_pii.py` fails
+  if a mark has no partner, if what is left is not JavaScript or Python, or if a
+  forensic word is left on the page. Run the other repository's tests too.
+- `FILES` in the script says what is shared, `KIT_ONLY` what is not. The other
+  one's README, CLAUDE.md, `docs/index.html` and pictures are its own.
+- Both sites have the same address, so what each keeps in the browser has a name
+  of its own (`trawl-dfir-…` here, `trawl-…` there; the script changes them). The
+  colours and countries are shared on purpose.
+- A saved review is one format for both. Trawl PII Check uses the ticked folders
+  and counts the marks.
+
 ## Common commands
 
 ```bash
