@@ -330,7 +330,7 @@ if ($null -ne $m) {
     Check 'manifest: start and end' (([datetime]$m.startedUtc).ToUniversalTime() -eq (New-Object System.DateTime(2026, 1, 2, 3, 4, 5, [System.DateTimeKind]::Utc)) -and $null -ne $m.endedUtc)
     Check 'manifest: elevated is a boolean' ($m.elevated -is [bool] -and $m.elevated -eq $false)
     Check 'manifest: parameters' ($m.parameters.out -ceq 'C:\out "x"' -and $m.parameters.noListing -eq $true -and $m.parameters.includeSecrets -eq $false)
-    Check 'manifest: notes' (@($m.notes).Count -eq 2 -and @($m.notes)[1] -ceq 'a note')
+    Check 'manifest: notes' (@($m.notes).Count -eq 3 -and @($m.notes)[0] -like '*-IncludeToolSettings*' -and @($m.notes)[1] -like '*-IncludeContent*' -and @($m.notes)[2] -ceq 'a note')
     Check 'manifest: what was left out on purpose' (@($m.notCollected).Count -eq $settings.Count + $content.Count -and @($m.notCollected | Where-Object { $_.source -cnotlike ($script:Tree + '*') -or ($_.reason -notlike '*-IncludeToolSettings*' -and $_.reason -notlike '*-IncludeContent*') }).Count -eq 0)
     Check 'manifest: no contents of what was left out' (-not $text.Contains('made-up file'))
     Check 'manifest: what the listing left out' ($m.listing.files -eq $all.Count -and $m.listing.foldersSkipped -eq [int]$haveJunction -and $m.listing.foldersSkippedBy.link -eq [int]$haveJunction -and $m.listing.filesFailed -eq 0 -and @($m.listing.filesFailedFirst).Count -eq 0)
