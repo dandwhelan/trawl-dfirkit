@@ -126,6 +126,11 @@ class ContainerTests(unittest.TestCase):
         for name, magic in (("7z", b"7z\xbc\xaf\x27\x1c"), ("xz", b"\xfd7zXZ\0"), ("rar", b"Rar!\x1a\x07\x01\0")):
             self.assertIn(f"This archive is {name}", self.open({"in": magic + bytes(600)}, fails=True))
 
+    def test_an_offline_copy_opens(self):
+        got = self.open({"list.csv": LARGE})
+        self.assertEqual(got["copy"]["files"], [[*f[:4], "", f[5]] for f in got["files"]])  # it leaves out when each was last opened
+        self.assertEqual((got["copy"]["summary"]["files"], got["copy"]["summary"]["high"]), (3, got["summary"]["high"]))
+
     def test_a_review_goes_back_on_its_own_listing(self):
         got = self.open({"list.csv": LARGE})["review"]
         saved = got["saved"]

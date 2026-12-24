@@ -50,7 +50,8 @@ KIT_ONLY = (
     "tests/worker_toolkit.js", "tests/test_make_pii.py", "tools/evidence/*", "tools/make_pii.py",
 )
 # Both sites have the same address, so each keeps its things in the browser under names of its own.
-NAMES = (("trawl-dfir-", "trawl-"), ('"trawl-dfir"', '"trawl"'))
+NAMES = (("trawl-dfir-", "trawl-"), ('"trawl-dfir"', '"trawl"'),
+         ("trawl-dfirkit/blob/main/tools/", "trawlpiicheck/blob/main/tools/"))
 
 _OPEN = re.compile(r"^\s*(?://|#|/\*|<!--) \[kit(?: \*/| -->)?$")
 _CLOSE = re.compile(r"^\s*(?://|#|/\*|<!--) kit\](?: \*/| -->)?$")

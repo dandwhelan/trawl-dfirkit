@@ -1,5 +1,5 @@
 // Opens made-up files with docs/worker.js in Node, the way the website does, and prints the files it found and what
-// becomes of a saved review, as JSON. tests/test_containers.py reads it.
+// becomes of a saved review and of an offline copy, as JSON. tests/test_containers.py reads it.
 // Usage: node worker_open.js <repo> <deleted: 0 or 1> <file on disk>=<path it was dropped with> ...
 const path = require("path"), fs = require("fs");
 const [root, deleted, ...pairs] = process.argv.slice(2);
@@ -11,7 +11,7 @@ global.TRAWL_OPEN = new Function("return (" + window.TRAWL_UNPACK.toString() + "
 global.TRAWL_READ = {};
 const R = window.JEB_RULES, on = new Set(R.defaultRegions), keep = (x) => !x.region || on.has(x.region);
 const rules = { ...R, patterns: R.patterns.filter(keep), detectors: R.detectors.filter(keep), folderDetectors: R.folderDetectors.filter(keep) };
-let id = 0;
+let id = 0, copied = null;
 const waiting = new Map();
 const ask = (type, args) => new Promise((done, fail) => { waiting.set(++id, [done, fail]); global.onmessage({ data: { type, id, ...args } }); });
 const stop = (message) => { console.error(message); process.exit(1); };
@@ -40,8 +40,12 @@ global.postMessage = async (data) => {
       out.review.sure = await load(JSON.stringify(r), true);
       out.review.spoiled = [await load("{"), await load("[]"), await load(JSON.stringify({ ...r, v: 2 }), true), await load(JSON.stringify({ ...r, ticks: [["x", 1], 5, null] }), true)];
     }
-    process.stdout.write(JSON.stringify(out));
-    process.exit(0);
+    // The offline copy: its results have no file name, and are opened as they are.
+    if (copied) { process.stdout.write(JSON.stringify({ ...copied, copy: { summary: out.summary, files: out.files } })); process.exit(0); }
+    copied = out;
+    await ask("choices", { ticks: [] });
+    const pack = await ask("pack", { name: "A share", countries: [] });
+    global.onmessage({ data: { type: "load", file: new Blob([Buffer.from(await pack.data.text(), "base64")]), rules, includeDeleted: false } });
   } catch (e) { stop(String(e && e.stack || e)); }
 };
 window.JEB_WORKER();
