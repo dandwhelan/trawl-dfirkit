@@ -21,7 +21,7 @@ window.Toolkit = (() => {
   // The "?" card for an opened file's kind, where it has another name.
   const LEARN_OF = { history: "powershell", tools: "remote-tools" };
   // Each question keeps the colour it has on the Investigate page.
-  const HUES = { "What ran": 0, "In and out": 1, "Who was here": 2, "Set to start": 3, "What changed": 4, "What people did": 5, "The machine": 6 };
+  const HUES = { "What ran": 0, "In and out": 1, "Who was here": 2, "Set to start": 3, "What changed": 4, "What people did": 5, "The machine": 6, "To look things up": 6 };
   // What each tool is for, short enough for one line of the board. The tool's own page has the full sentence.
   const BRIEF = {
     prefetch: "Programs that ran, how often, and their last runs", amcache: "Programs seen here, with maker and hash", remembered: "Which account started what, and when",
@@ -29,7 +29,7 @@ window.Toolkit = (() => {
     signins: "Who signed in, from where, and who failed to", logs: "What Windows wrote down as it happened", remote: "Sessions in AnyDesk, TeamViewer and the like",
     browser: "Pages visited, files downloaded, words searched for", network: "How much each program sent and received", drives: "Drives plugged in and shared folders used",
     opened: "From shortcuts and recent lists, on any drive", web: "Requests to a web server that are worth reading", starts: "Services, sign-in programs and scheduled tasks",
-    lists: "The Run box, typed paths and recent files",
+    lists: "The Run box, typed paths and recent files", notes: "What each record answers, and where it is kept", codes: "Event numbers and error codes, in words",
   };
   const ruler = document.createElement("canvas").getContext("2d");
 
@@ -374,15 +374,25 @@ window.Toolkit = (() => {
     // Every kind of record on the same days. A mark is a day with something from it, and pointing at a day reads
     // that day off every row at once: three kinds of record on one day is where to start reading.
     function paintHome() {
-      const some = tools.some((t) => t.n), none = tools.filter((t) => !t.n), top = el("div", { className: "results-top" }, el("h2", { tabIndex: -1 }, "Toolkit"));
+      const some = tools.some((t) => t.n && !t.ref), none = tools.filter((t) => !t.n), top = el("div", { className: "results-top" }, el("h2", { tabIndex: -1 }, "Toolkit"));
       const absent = !none.length ? "" : el("section", { className: "tk-none" }, el("h3", {}, some ? "Nothing here for" : "What a collection can hold"),
         el("dl", {}, ...none.map((t) => el("div", {}, el("dt", {}, t.name), el("dd", {}, whyNone(t))))));
       root.replaceChildren(el("div", { className: "tk-home" }, top, some
         ? el("p", { className: "tk-lead" }, axis ? "Everything this collection recorded, on the same days. A mark is a day with something in it, and taller means more. Days when several kinds light up together are the ones to read first: click a day to open it, or a row to see all of it."
           : "Everything this collection recorded. Click a row to open it.")
         : el("p", { className: "tk-lead" }, "There is nothing to open yet. Add a collection, or a few of its files, on the Evidence page, and what they hold is laid out here by day."),
-      some ? board() : "", absent));
+      some ? board() : "", lookUp(), absent));
       clear();
+    }
+
+    // The tools that are the same whatever was opened.
+    function lookUp() {
+      const here = tools.filter((t) => t.ref && t.n);
+      return !here.length ? "" : el("section", { className: "tk-ref" }, el("h3", {}, here[0].group), el("div", {}, ...here.map((t) => {
+        const b = el("button", { type: "button", className: "tk-lane", onclick: () => jump({ tool: t.id }) }, el("span", { className: "tk-name" }, el("b", {}, t.name), el("small", {}, t.what)), el("span", { className: "tk-total" }, el("b", {}, num(t.n)), el("small", {}, unitOf(t.n, t.unit))));
+        b.dataset.tool = t.id;
+        return b;
+      })));
     }
 
     function board() {
@@ -396,7 +406,7 @@ window.Toolkit = (() => {
       mondays.forEach((i, k) => { const d = el("span", { className: k % 2 ? "odd" : "" }, shortDay(from + i * step)); d.style.left = at(i); dates.append(d); });
       dates.append(flag);
       const node = el("div", { className: "tk-board" + (early ? " tk-early" : "") }, axis ? el("div", { className: "tk-axis" }, read, el("span", { className: "tk-ago" }, early ? "Earlier" : ""), dates, sum) : "",
-        ...groups().map(([group, here]) => el("section", { className: "tk-group " + hueOf(here[0]) }, el("h3", {}, group), ...here.map(lane))), told);
+        ...groups().filter(([, here]) => !here[0].ref).map(([group, here]) => el("section", { className: "tk-group " + hueOf(here[0]) }, el("h3", {}, group), ...here.map(lane))), told);
 
       function lane(t) {
         const d = axis && t.days && (t.days.before || t.days.after || t.days.n.some(Boolean)) ? t.days : null, marks = [], n = el("b", {}, num(t.n)), unit = el("small", {}, unitOf(t.n, t.unit));
@@ -1021,6 +1031,8 @@ window.Toolkit = (() => {
       const act = (words, run, cls = "") => el("button", { type: "button", className: cls, onclick: run }, words), acts = [];
       if (row.open) acts.push(act("Open this file", () => follow(row), "main-button"));
       else if (state.path && nextAt(row)) acts.push(act("Step in", () => follow(row), "main-button"));
+      if (row.go) acts.push(act(row.goes || "Open", () => { keep(); jump({ tool: row.go }); }, "main-button"));
+      if (row.site && /^https:\/\//.test(row.site.href)) acts.push(el("a", { className: "tk-site", href: row.site.href, target: "_blank", rel: "noopener noreferrer" }, row.site.label));
       if (row.name && ctx.findFile) acts.push(act("Show in folders", () => { keep(); ctx.findFile({ folder: row.folder || "", name: row.name }); }));
       if (isTime(row.t || 0) && ctx.showTime) acts.push(act("Show on the time line", () => { keep(); ctx.showTime(Number(row.t)); }));
       const full = (v, type) => (type === "time" && !isUtc() ? inFull(v, type).replace(/ UTC$/, "") : inFull(v, type));

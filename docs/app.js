@@ -29,7 +29,7 @@
     // [kit
     // The readers in docs/evidence go in as text, ahead of the worker: each is one function with all it needs.
     const readers = Object.entries(window.TRAWL_READERS || {}).map(([kind, reader]) => `try { self.TRAWL_READ[${JSON.stringify(kind)}] = (${reader.toString()})(); } catch (e) { /* that kind is left unread */ }\n`);
-    const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_READ = {};\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n", ...readers, "(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
+    const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_READ = {};\nself.TRAWL_NOTES = ', JSON.stringify(window.TRAWL_NOTES || null), ';\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n", ...readers, "(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
     // kit]
     // pii: const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
     const w = new Worker(url);
@@ -626,7 +626,7 @@
       clear: askToClear,
       // [kit
       // The Report page: the case report as it will be downloaded, and the rest there is to take away.
-      report: { preview: () => caseReport(name), items: [
+      report: { preview: () => caseReport(name), ai: () => aiText(name), items: [
         ["Report", "one HTML file", "What was read, the machine, every finding with what it shows, and how to check each one by hand. Prints to PDF.", () => report(name)],
         ["Time line", "CSV", "Every finding and everything the evidence saw, oldest first. Opens in Excel, Timeline Explorer and Timesketch.", () => download("timeline")],
         ["Findings", "CSV", "The checklist: what was found, what it shows, what it cannot show, ticked or not.", () => download("findings")],
@@ -648,6 +648,7 @@
           // [kit
           ["Save review", () => saveReview(name), "Your ticks, marks, notes and dates in one small file, to carry on from later or hand to a colleague"],
           ["Load review", () => $("review").click(), "Put back a review that was saved, once its collection is open"],
+          ["AI export", () => aiText(name), "The key findings and their time line as plain text, to paste into an AI chat. Names can be hidden"],
           ["Case report", () => report(name), "One page to keep or print: what was read, the machine, and every finding with what it shows and what to do next"],
           // kit]
           // pii: ["Save review", () => saveReview(name), "The folders you ticked, in one small file, to carry on from later or hand to a colleague"],
@@ -697,6 +698,49 @@
   }
 
   // [kit
+  // The AI export: the text on show, with a way to copy it, save it and say what goes in. It is made again when a
+  // choice changes, so it is ready when Copy is pressed: a browser only lets a page copy at the press itself.
+  function aiText(name) {
+    const SIZES = [["short", "Short: fits most chats"], ["long", "Long: for large models"], ["all", "Everything"]];
+    const hide = el("input", { type: "checkbox", checked: true }), size = el("select", {}, ...SIZES.map(([value, words]) => el("option", { value }, words)));
+    const text = el("textarea", { readOnly: true, spellcheck: false, ariaLabel: "The text" }), told = el("p", { className: "ai-told", role: "status" }), key = el("details", { className: "ai-key", hidden: true });
+    const copy = el("button", { type: "button", className: "main-button" }, "Copy"), save = el("button", { type: "button" }, "Download as text");
+    const box = el("dialog", { className: "story ai" }, el("h2", {}, "AI export"),
+      el("p", {}, "What Trawl found and when, in plain text, with a note to the AI on how to read it. It was made in this tab and has gone nowhere. Pasting it into an AI chat does share it, so check you are allowed to."),
+      el("div", { className: "ai-choices" }, el("label", { className: "check" }, hide, el("span", {}, el("b", {}, "Hide names"), el("small", {}, "Accounts, computers and addresses become stand-ins. File names, commands and web pages stay, so read it before you share it."))),
+        el("label", { className: "ai-size" }, el("span", {}, "How much"), size)),
+      told, text, key, el("div", { className: "review-buttons" }, copy, save, el("button", { type: "button", onclick: () => box.close() }, "Close")));
+    let turn = 0;
+    async function make() {
+      const mine = ++turn;
+      copy.disabled = save.disabled = true;
+      told.textContent = "Writing it.";
+      try {
+        const got = await ask("aiExport", { hide: hide.checked, size: size.value, scope: await live.explorer.scope() });
+        if (mine !== turn || !box.open) return;
+        text.value = got.text;
+        text.scrollTop = 0;
+        // About four characters to a token in plain words; times and paths take more, so three and a half.
+        told.textContent = `${num(got.findings)} ${got.findings === 1 ? "finding" : "findings"} and ${got.moments < got.all ? num(got.moments) + " of " + num(got.all) : num(got.all)} moments on the time line. About ${num(Math.ceil(got.text.length / 3500) * 1000)} tokens.`
+          + (got.moments < got.all ? " The weakest were left out: the text says so." : "");
+        key.hidden = !got.key.length;
+        key.replaceChildren(el("summary", {}, `Who is who (${num(got.key.length)})`), el("p", {}, "To read the AI's answer with. This list is not in the text."),
+          el("dl", {}, ...got.key.slice(0, 500).map(([stand, real]) => el("div", {}, el("dt", {}, stand), el("dd", {}, real)))));
+        copy.disabled = save.disabled = false;
+        copy.textContent = "Copy";
+      } catch (e) { if (mine === turn) told.textContent = e.message; }
+    }
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(text.value); copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1600); }
+      catch { text.focus(); text.select(); told.textContent = "The browser did not allow it. The text is selected: press Ctrl+C, or Command+C on a Mac."; }
+    };
+    save.onclick = () => saveAs(new Blob([text.value], { type: "text/plain;charset=utf-8" }), "trawl-ai-export.txt");
+    hide.onchange = size.onchange = make;
+    box.addEventListener("close", () => { turn++; box.remove(); });
+    document.body.append(box);
+    box.showModal();
+    make();
+  }
   const caseReport = async (name) => ask("report", { name, learn: window.TRAWL_LEARN || {}, scope: await live.explorer.scope() });
   async function report(name) {
     say("");

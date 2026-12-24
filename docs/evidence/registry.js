@@ -781,6 +781,12 @@
         if (command) x.event({ t: k.t, kind: "autostart", what: "Set to start in place of another program", path: program(command), command,
           detail: `Starts whenever ${k.name} is started (its Debugger). The time is when the ${k.name} key last changed`, from: x.from(k, "Debugger") });
       }
+      // The same trick at the other end: a program to start whenever another one closes.
+      for (const wow of BOTH) for (const k of h.subkeys(h.key(wow + CURRENT + "\\SilentProcessExit"), MOST.keys)) {
+        const command = h.text(h.values(k), "MonitorProcess");
+        if (command) x.event({ t: k.t, kind: "autostart", what: "Set to start when another program closes", path: program(command), command,
+          detail: `Starts whenever ${k.name} closes (SilentProcessExit). The time is when the ${k.name} key last changed`, from: x.from(k, "MonitorProcess") });
+      }
     }
     function installed(x) {
       const h = x.h;
@@ -854,6 +860,73 @@
           if (shortcuts) said.push({ label: "Started from", value: "a shortcut" });
           if (path !== name) said.push({ label: "Written in the hive as", value: name });
           kept += x.program({ path, by: "userassist", who: x.who, last, count, facts: said, from: x.from(k, v.name) });
+        }
+      }
+    }
+    // Port forwards made with netsh: "listen address/port" as the value's name and "address/port" as what it holds.
+    function portForwards(x) {
+      const h = x.h;
+      for (const way of ["v4tov4", "v4tov6", "v6tov4", "v6tov6"]) {
+        const k = h.key(x.ccs + "\\Services\\PortProxy\\" + way + "\\tcp");
+        for (const v of h.values(k).values()) {
+          const to = h.str(v).split("/"), at = v.name.split("/");
+          if (to.length === 2 && at.length === 2) x.event({ t: k.t, kind: "port-forward", what: "Port forward set", host: to[0], detail: `Port ${at[1]} on ${at[0] === "*" || at[0] === "0.0.0.0" ? "every address" : at[0]} is passed to ${to[0]}, port ${to[1]}. The time is when the list last changed`, from: x.from(k, v.name) });
+        }
+      }
+    }
+    // The certificate server's setting that lets anyone asking for a certificate write in the name it is for.
+    function certificateServer(x) {
+      const h = x.h;
+      for (const ca of h.subkeys(h.key(x.ccs + "\\Services\\CertSvc\\Configuration"), 50)) {
+        const k = h.child(h.child(ca, "PolicyModules"), "CertificateAuthority_MicrosoftDefault.Policy"), flags = k ? h.int(h.values(k), "EditFlags") || 0 : 0;
+        if (flags & 0x40000) x.event({ t: k.t, kind: "cert-setting", what: "Certificate server lets the asker name anyone", detail: `${ca.name}: EDITF_ATTRIBUTESUBJECTALTNAME2 is on. The time is when its settings last changed`, from: x.from(k, "EditFlags") });
+      }
+    }
+    // COM objects registered for one account, from anywhere but the Windows folder. Windows looks here first.
+    function comServers(x) {
+      const h = x.h, all = h.key("CLSID") || h.key("Software\\Classes\\CLSID");
+      for (const id of h.subkeys(all, MOST.keys)) {
+        for (const way of ["InprocServer32", "LocalServer32"]) {
+          const k = h.child(id, way), v = k ? h.values(k) : null, command = v ? h.text(v, "") : "";
+          if (!command) continue;
+          const script = h.text(h.values(h.child(id, "ScriptletURL")), ""), base = h.text(v, "CodeBase");
+          if (!script && !base && /^"?(?:%systemroot%|%windir%|[a-z]:\\windows)\\/i.test(command)) continue;
+          if (!script && !base && !/[\\/]/.test(command)) continue;
+          const runs = script ? "scriptlet " + script : base ? base.replace(/^file:\/\/\//i, "").replace(/\//g, "\\") : command;
+          x.event({ t: k.t, kind: "com-server", what: "COM object registered for one account", who: x.who, path: script ? "" : way === "LocalServer32" ? program(runs) : runs.replace(/^"([^"]*)"$/, "$1"), command: runs,
+            detail: `${id.name}${h.text(h.values(id), "") ? " (" + h.text(h.values(id), "") + ")" : ""}. The time is when its key last changed`, from: x.from(k) });
+        }
+      }
+    }
+    // Linux systems inside Windows.
+    function linuxInside(x) {
+      const h = x.h;
+      for (const k of h.subkeys(h.key("Software\\Microsoft\\Windows\\CurrentVersion\\Lxss"), 100)) {
+        const v = h.values(k), name = h.text(v, "DistributionName");
+        if (name) x.event({ t: k.t, kind: "wsl", what: "Linux set up inside Windows", who: x.who, path: h.text(v, "BasePath").replace(/^\\\\\?\\/, ""), detail: `${name}. The time is when its key last changed`, from: x.from(k) });
+      }
+    }
+    // Each Sysinternals tool asks once for its licence to be accepted, and writes down that it was.
+    function licences(x) {
+      const h = x.h;
+      for (const k of h.subkeys(h.key("Software\\Sysinternals"), 300)) {
+        if (h.int(h.values(k), "EulaAccepted") === 1) x.event({ t: k.t, kind: "tool-used", what: "Sysinternals tool's licence accepted", who: x.who, detail: `${k.name}. The time is when its key last changed, usually its first run under this account`, from: x.from(k, "EulaAccepted") });
+      }
+    }
+    // Documents this account trusted: a time, some numbers, and FF FF FF 7F at the end when it was macros that were allowed.
+    function trusted(x) {
+      const h = x.h;
+      for (const version of h.subkeys(h.key("Software\\Microsoft\\Office"), 100)) {
+        if (!/^\d+\.\d+$/.test(version.name)) continue;
+        for (const app of h.subkeys(version, 100)) {
+          const k = h.child(h.child(h.child(app, "Security"), "Trusted Documents"), "TrustRecords"), values = h.values(k);
+          for (const v of values.values()) {
+            const d = h.raw(values, v.name), n = d ? d.length : 0;
+            if (n < 20) continue;
+            const macros = d[n - 4] === 0xff && d[n - 3] === 0xff && d[n - 2] === 0xff && d[n - 1] === 0x7f;
+            x.event({ t: fileTime(d, 0), kind: macros ? "macros-allowed" : "opened", what: macros ? `Macros allowed in ${app.name}` : `Editing allowed in ${app.name}`, who: x.who, path: v.name.replace(/^file:\/\/\//i, "").replace(/\//g, "\\"),
+              detail: `The time is the one ${app.name} keeps with the document, which can be when the file was made and not when it was trusted`, from: x.from(k, v.name) });
+          }
         }
       }
     }
@@ -1072,14 +1145,14 @@
     const has = (...paths) => (h) => paths.some((path) => h.key(path));
     const account = (h) => h.key("Software\\Microsoft") && ["Control Panel", "Environment", "AppEvents", "Console", "Keyboard Layout"].some((name) => h.key(name));
     const HIVES = [
-      { id: "SYSTEM", is: has("ControlSet001\\Control", "ControlSet001\\Services", "ControlSet002\\Control", "Select"), read: [controlSet, facts, zone, services, usb, bam, shimCache] },
+      { id: "SYSTEM", is: has("ControlSet001\\Control", "ControlSet001\\Services", "ControlSet002\\Control", "Select"), read: [controlSet, facts, zone, services, portForwards, certificateServer, usb, bam, shimCache] },
       { id: "SAM", is: has("SAM\\Domains\\Account"), read: [accounts] },
       { id: "SECURITY", is: has("Policy\\PolAdtEv", "Policy\\Secrets") },
       { id: "Amcache.hve", is: has("Root\\InventoryApplicationFile", "Root\\InventoryApplication", "Root\\File", "Root\\Programs"), read: [amcacheFiles, amcacheApps] },
       { id: "SOFTWARE", is: (h) => h.key(CURRENT + "\\ProfileList") || (!account(h) && has(CURRENT, "Microsoft\\Windows\\CurrentVersion")(h)), soft: "",
         read: [facts, profiles, autostarts, winlogon, debuggers, installed, defender, networks] },
-      { id: "UsrClass.dat", is: (h) => h.key("Local Settings") && !account(h), user: true, read: [muiCache, bags] },
-      { id: "NTUSER.DAT", is: (h) => account(h) || has("Software\\Microsoft", "Software\\Classes")(h), soft: "Software\\", user: true, read: [autostarts, winlogon, installed, userAssist, rdpOut, shares, lists, office, typed, dialogs, remotes, bags] },
+      { id: "UsrClass.dat", is: (h) => h.key("Local Settings") && !account(h), user: true, read: [muiCache, comServers, bags] },
+      { id: "NTUSER.DAT", is: (h) => account(h) || has("Software\\Microsoft", "Software\\Classes")(h), soft: "Software\\", user: true, read: [autostarts, winlogon, installed, userAssist, rdpOut, shares, lists, office, typed, dialogs, remotes, trusted, linuxInside, licences, bags] },
       { id: "BCD", is: (h) => h.key("Objects") && h.key("Description") },
     ];
 

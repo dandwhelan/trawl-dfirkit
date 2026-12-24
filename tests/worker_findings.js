@@ -23,7 +23,7 @@ global.postMessage = async (data) => {
     const opened = await ask("files", { filters, offset: 0, limit: 500 });
     const { checked } = await ask("check", { rule: got.findings[0].rule, on: true });
     process.stdout.write(JSON.stringify({ ...got, catalogue: got.catalogue.rules.length, files: data.summary.files, opened_files: opened.files.map((f) => f.name).sort(), checked: Object.keys(checked) }));
-    process.exit(0);
+    process.stdout.write("", () => process.exit(0));
   } catch (e) { stop(String(e)); }
 };
 window.JEB_WORKER();

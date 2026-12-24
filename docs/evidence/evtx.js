@@ -318,6 +318,122 @@
     const sysmonFile = (d) => ({ what: "File created", who: d.User || "", path: d.TargetFilename || "", detail: has(d.Image) ? "By " + d.Image : "" });
     const sysmonDns = (d) => ({ what: "Name looked up", who: d.User || "", path: d.Image || "", detail: list(d.QueryName, has(d.QueryResults) && "answer: " + String(d.QueryResults).slice(0, 1000).replace(/;$/, "")) });
 
+    // ---- events the JWDFIR field notes (https://jwdfir.com/field-notes/) say to look for. Most of these logs hold
+    // far more ordinary events than telling ones, so each function gives null for the ordinary ones.
+    const ipOf = (d) => address(d.IpAddress || d.ClientAddress || d.ClientIPAddress);
+    // The numbers Kerberos answers with (4768, 4769 and 4771), for the ones that mean something to a reader.
+    const KERBEROS = { "0x6": "no such account", "0x7": "no such service", "0x9": "the account has no key", "0xc": "not allowed from there or at that hour", "0x12": "the account is locked, disabled or expired", "0x17": "the password has expired",
+      "0x18": "wrong password", "0x25": "the clocks are too far apart" };
+    const RC4 = /^0x(?:17|18)$/i, isMachine = (name) => /\$(?:@|$)/.test(name || "");
+    // The name is often written "j.example@EXAMPLE.TEST" with the domain beside it: once is enough.
+    const asker = (d) => account(d.TargetDomainName, String(d.TargetUserName || "").split("@")[0]);
+    // 4768: a sign-in ticket. Kept when no password was needed for it (AS-REP roasting asks for these) or when it
+    // was asked for with a certificate.
+    function ticketAsked(d) {
+      const name = asker(d), status = String(d.Status).toLowerCase();
+      if (status !== "0x0") return KERBEROS[status] && /^0x(?:6|12|17)$/.test(status) && !isMachine(d.TargetUserName) ? { what: "Failed to sign in (Kerberos)", who: name, detail: line(KERBEROS[status], ipOf(d) && "from " + ipOf(d)), as: "logon-failed" } : null;
+      if (has(d.CertIssuerName) || has(d.CertThumbprint)) return { what: "Kerberos ticket given for a certificate", who: name, detail: line("certificate from " + (has(d.CertIssuerName) ? d.CertIssuerName : "an issuer not given"), has(d.CertSerialNumber) && "serial number " + d.CertSerialNumber, ipOf(d) && "from " + ipOf(d)) };
+      return d.PreAuthType === "0" && !isMachine(d.TargetUserName) ? { what: "Kerberos ticket given with no password asked for", who: name, detail: line(RC4.test(d.TicketEncryptionType) && "with old RC4 encryption", ipOf(d) && "from " + ipOf(d)) } : null;
+    }
+    // 4769: a ticket for a service. A service's account that is a person's kind of account, asked for with RC4, is
+    // what Kerberoasting leaves. Computers' own accounts and krbtgt are the ordinary traffic of a domain.
+    const serviceTicket = (d) => (/^0x0$/i.test(d.Status) && RC4.test(d.TicketEncryptionType) && has(d.ServiceName) && !isMachine(d.ServiceName) && !/^krbtgt$/i.test(d.ServiceName) && !isMachine(d.TargetUserName)
+      ? { what: "Kerberos ticket for a service, with old RC4 encryption", who: asker(d), detail: line("for " + d.ServiceName, ipOf(d) && "from " + ipOf(d)) } : null);
+    const kerberosFailed = (d) => (isMachine(d.TargetUserName) ? null : { what: "Failed to sign in (Kerberos)", who: asker(d), detail: line(KERBEROS[String(d.Status).toLowerCase()] || "code " + d.Status, ipOf(d) && "from " + ipOf(d)) });
+    const ntlmFailed = (d) => (/^0x0$/i.test(d.Status) || !has(d.TargetUserName) || isMachine(d.TargetUserName) ? null : { what: "Failed to sign in (NTLM)", who: d.TargetUserName, detail: line(WHY[String(d.Status).toLowerCase()] || "status " + d.Status, has(d.Workstation) && "workstation " + d.Workstation) });
+    const lockedOut = (d) => ({ what: "Account locked out", who: d.TargetUserName || "", detail: has(d.TargetDomainName) ? "Tries came from " + d.TargetDomainName : "" });
+    const renamed = (d) => ({ what: "Account renamed", who: subject(d), detail: list(d.OldTargetUserName + " became " + d.NewTargetUserName, d.TargetSid) });
+    const removedFromGroup = (d) => ({ what: "Removed from a group", who: subject(d), detail: (has(d.MemberName) ? d.MemberName : d.MemberSid || "An account") + " removed from " + (account(d.TargetDomainName, d.TargetUserName) || d.TargetSid || "a group") });
+    const windowMoved = (what) => (d) => (address(d.ClientAddress) && !/^local$/i.test(d.ClientAddress) ? { what, who: account(d.AccountDomain, d.AccountName), detail: line("from " + address(d.ClientAddress), has(d.ClientName) && "workstation " + d.ClientName) } : null);
+    // 4662: the rights to copy every password hash out of a domain controller, named by number. Domain controllers do
+    // this to each other all day, with their computer accounts; any other account doing it is DCSync.
+    const COPIES = /1131f6a[ad]-9c07-11d1-f79f-00c04fc2dcd2|89e95b76-444d-4c62-991a-0facbeda640c/i;
+    const directoryUsed = (d) => (COPIES.test(d.Properties) && !isMachine(d.SubjectUserName) ? { what: "Asked a domain controller for its secrets", who: subject(d), detail: "Used the right to copy the whole directory, password hashes included" } : null);
+    // 5136 and 5137: a change to the directory. Kept for the parts an intruder changes.
+    const TELLING = { gpcmachineextensionnames: "what a Group Policy does to computers", gpcuserextensionnames: "what a Group Policy does to people", gplink: "which computers a Group Policy reaches", "msds-allowedtoactonbehalfofotheridentity": "who may act as anyone on this computer", "msds-allowedtodelegateto": "where this account may act as others",
+      "msds-keycredentiallink": "a sign-in key added to the account", serviceprincipalname: "a service name on the account", scriptpath: "the script that runs at sign-in", ntsecuritydescriptor: "who has rights over it", altsecurityidentities: "which certificates may sign in as it", "mspki-certificate-name-flag": "whose name a certificate may be asked for in" };
+    function directoryChanged(d) {
+      const about = TELLING[String(d.AttributeLDAPDisplayName).toLowerCase()];
+      if (!about || d.OperationType === "%%14675") return null; // the old value going away; the new one has an event of its own
+      const policy = /^groupPolicyContainer$/i.test(d.ObjectClass) || /^gplink$/i.test(d.AttributeLDAPDisplayName);
+      // Rights over the whole domain or over the object that guards the administrators are worth a line; over anything else, no.
+      if (/^ntsecuritydescriptor$/i.test(d.AttributeLDAPDisplayName) && !/^(?:DC=|CN=AdminSDHolder,)/i.test(d.ObjectDN || "")) return null;
+      return { what: policy ? "Group Policy changed" : "Directory object changed", who: subject(d), detail: list(d.ObjectDN, d.AttributeLDAPDisplayName + " (" + about + ")", !policy && has(d.AttributeValue) && !/^ntsecuritydescriptor$/i.test(d.AttributeLDAPDisplayName) && String(d.AttributeValue).slice(0, 120)) };
+    }
+    const directoryMade = (d) => (/^groupPolicyContainer$/i.test(d.ObjectClass) ? { what: "Group Policy created", who: subject(d), detail: d.ObjectDN || "" } : null);
+    // 5145: one line for each file asked for in a share. Kept for writing to the administrators' shares and to SYSVOL,
+    // which is how a tool is put on another machine, and for the pipes that remote control tools talk through.
+    const PIPES = /^(?:svcctl|atsvc|psexesvc|remcom_\w+|paexec\w*|csexec\w*|winreg)$/i;
+    function shareFile(d) {
+      const share = String(d.ShareName || "").replace(/^\\\\\*\\/, ""), wrote = (parseInt(d.AccessMask, 16) || 0) & 0x6, file = String(d.RelativeTargetName || ""), from = ipOf(d);
+      if (isMachine(d.SubjectUserName) || !has(file) || file === "\\") return null;
+      if (/^IPC\$$/i.test(share)) return PIPES.test(file) ? { what: "Reached a control pipe over the network", who: subject(d), detail: line(file + (/svcctl/i.test(file) ? " (services)" : /atsvc/i.test(file) ? " (scheduled tasks)" : /winreg/i.test(file) ? " (registry)" : ""), from && "from " + from) } : null;
+      if (!wrote || !/^(?:admin\$|[a-z]\$|sysvol)$/i.test(share)) return null;
+      const place = String(d.ShareLocalPath || "").replace(/^\\\?\?\\/, "").replace(/\\$/, "");
+      return { what: "File written through an administrators' share", who: subject(d), path: place ? place + "\\" + file : "", detail: line(share, from && "from " + from) };
+    }
+    const POLICY = { "0cce9215": "sign-ins", "0cce922b": "programs starting", "0cce9210": "security state changes", "0cce9227": "other object access", "0cce923b": "directory object use", "0cce923c": "directory changes", "0cce9235": "account changes", "0cce9237": "group changes", "0cce9242": "Kerberos sign-ins", "0cce9240": "Kerberos tickets", "0cce9224": "file shares", "0cce9244": "files in shares" };
+    function auditPolicy(d) {
+      // 8448 is success removed, 8449 success added, 8450 failure removed, 8451 failure added
+      const removed = /%%8448|%%8450/.test(d.AuditPolicyChanges);
+      return removed ? { what: "Windows told to record less in the Security log", who: subject(d), detail: "No longer records " + (/%%8448/.test(d.AuditPolicyChanges) ? "success" : "failure") + " of " + (POLICY[String(d.SubcategoryGuid).slice(1, 9).toLowerCase()] || "category " + d.SubcategoryGuid) } : null;
+    }
+    // 4616: the clock. Windows sets it by seconds all the time, so it takes ten minutes to be worth a line.
+    function clockSet(d) {
+      const was = Date.parse(d.PreviousTime), now = Date.parse(d.NewTime), by = Math.abs(now - was) / 1000;
+      if (!(by >= 600) || SYSTEM[d.SubjectUserSid]) return null;
+      return { what: "Computer's clock changed by hand", who: subject(d), path: has(d.ProcessName) ? d.ProcessName : "", detail: "From " + new Date(was).toISOString().slice(0, 19).replace("T", " ") + " to " + new Date(now).toISOString().slice(0, 19).replace("T", " ") };
+    }
+    const taskDeleted = (d, e) => (/^\\Microsoft\\/i.test(d.TaskName || "") ? null : { what: "Scheduled task deleted", who: subject(d) || (has(d.UserName) ? d.UserName : owner(e.sid)), detail: d.TaskName || "" });
+    const madeComputer = (d) => ({ what: "Computer account created", who: subject(d), detail: account(d.TargetDomainName, d.TargetUserName) });
+    // 4887: a certificate given out. The name asked for is in Attributes as "SAN:upn=...".
+    const certificate = (d) => { const san = /san:([^\r\n]+)/i.exec(d.Attributes || ""), kind = /CertificateTemplate:([^\r\n]+)/i.exec(d.Attributes || ""); return { what: san ? "Certificate given out in another name" : "Certificate given out", who: d.Requester || "", detail: list(san && "for " + san[1].trim(), kind && "template " + kind[1].trim(), has(d.RequestId) && "request " + d.RequestId, has(d.Subject) && d.Subject) }; };
+    const networkPolicy = (ok) => (d) => ({ what: ok ? "Signed in through the network policy server" : "Failed to sign in (network policy server)", who: account(d.SubjectDomainName, d.SubjectUserName), detail: line(!ok && has(d.Reason) && flat(d.Reason).slice(0, 120), has(d.CallingStationID) && "from " + d.CallingStationID, has(d.ClientIPAddress) && "through " + d.ClientIPAddress) });
+
+    // 7040: how a service starts was changed. Kept for the ones that protect, record or restore.
+    const GUARDS = /defender|antimalware|\bsense\b|firewall|event ?log|sysmon|volume shadow|backup|system restore|security (?:center|health)|veeam/i;
+    const guardChanged = (d, e) => (/disabled/i.test(d.param3) && GUARDS.test(d.param1 + " " + d.param4) ? { what: "Protection or recovery service turned off", who: owner(e.sid), detail: d.param1 + ": was " + d.param2 + ", now " + d.param3 } : null);
+    const FIREWALL = "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall";
+    // The settings and profiles as numbers: type 1 is whether the firewall is on; its value is four bytes.
+    const firewallSetting = (d) => (String(d.SettingType) === "1" && /^0*$/.test(String(d.SettingValue || "").replace(/^0x/i, "")) ? { what: "Windows Firewall turned off", who: owner(d.ModifyingUser), path: has(d.ModifyingApplication) ? d.ModifyingApplication : "", detail: "" } : null);
+    // Windows, its Store apps and installers add rules all day. One for incoming traffic, added by a command or for a
+    // program out of its place, is worth a line.
+    const BY_COMMAND = /\\(?:netsh|powershell|pwsh|wmiprvse|cmd)\.exe$/i, HAND_MADE = /\\(?:users|programdata|temp|perflogs|windows\\temp)\\/i;
+    const firewallRule = (d) => (String(d.Direction) === "1" && String(d.Action) !== "2" && (BY_COMMAND.test(d.ModifyingApplication) || (HAND_MADE.test(d.ApplicationPath) && !/\\appdata\\local\\(?:microsoft|programs)\\/i.test(d.ApplicationPath)))
+      ? { what: "Firewall opened to let something in", who: owner(d.ModifyingUser), path: has(d.ApplicationPath) && /[\\/]/.test(d.ApplicationPath) ? d.ApplicationPath : "", detail: list(d.RuleName, has(d.LocalPorts) && d.LocalPorts !== "*" && "port " + d.LocalPorts, has(d.ModifyingApplication) && "added by " + d.ModifyingApplication) } : null);
+    // 5861: a WMI subscription that stays. Two come with Windows: SCM Event Log and, on some makers' machines, BVT.
+    const WMI_OWN = /SCM Event Log (?:Filter|Consumer)|BVT(?:Filter|Consumer)/i;
+    const wmiStays = (d) => (WMI_OWN.test(d.ESS + " " + d.CONSUMER) ? null : { what: "WMI set to run something by itself", command: String(d.PossibleCause || "").slice(0, 4000), detail: list(d.CONSUMER, has(d.ESS) && "when " + d.ESS, d.Namespace) });
+    const remoteShell = (what, out) => (d, e) => { const to = String(d.connection || "").split("/")[0]; return out && (!to || /^(?:localhost|127\.|\[?::1)/i.test(to)) ? null : isMachine(owner(e.sid)) ? null : { what, who: owner(e.sid), detail: out ? "To " + to : flat(d.resourceUri || d.ResourceUri || "").split("/").pop() }; };
+    // The Remote Desktop gateway: who came through it, from where, to which machine, and how much was carried.
+    const gateway = (what) => (d) => ({ what, who: d.Username || "", detail: line("from " + address(String(d.IpAddress || "").replace(/:\d+$/, "")), has(d.Resource) && "to " + d.Resource, has(d.SessionDuration) && "for " + d.SessionDuration + " seconds", has(d.BytesReceived) && count(d.BytesReceived) + " bytes in and " + count(d.BytesTransfered || d.BytesTransferred || 0) + " out", has(d.ErrorCode) && d.ErrorCode !== "0" && "error " + d.ErrorCode) });
+    // 325 to 327: the database engine made, opened or closed a file. A copy of ntds.dit has every hash in the domain.
+    function databaseUsed(what) {
+      return (d) => {
+        const file = Object.values(d).find((v) => /\\ntds[^\\]*\.dit$|\\[^\\]*\.dit$/i.test(String(v)));
+        return file && !/^(?:[a-z]:)?\\windows\\ntds\\ntds\.dit$/i.test(file) && !/^\\\\\?\\(?:globalroot|volume)/i.test(file) ? { what, path: file, detail: "The database engine wrote this down, whatever made the copy" } : null;
+      };
+    }
+    const SQL = /^MSSQL(?:SERVER|\$)/i, sqlAt = (v) => { const m = /CLIENT: ([^\]]+)/i.exec(v || ""); return m && !/local machine/i.test(m[1]) ? address(m[1].trim()) : ""; };
+    const sqlSetting = (d, e) => (SQL.test(e.provider) && /^(?:xp_cmdshell|Ole Automation Procedures|clr enabled|external scripts enabled|Ad Hoc Distributed Queries)$/i.test(String(d[0]).trim()) && String(d[2]).trim() === "1" && String(d[1]).trim() !== "1" ? { what: "SQL Server allowed to run other programs", detail: String(d[0]).trim() + " turned on" } : null);
+    const sqlFailed = (d, e) => (SQL.test(e.provider) ? { what: "Failed to sign in (SQL Server)", who: String(d[0] || ""), detail: line(flat(d[1]).replace(/^Reason: /i, "").replace(/\.\s*$/, "").slice(0, 120), sqlAt(d[2]) && "from " + sqlAt(d[2])) } : null);
+    // ScreenConnect's own service writes in the Application log who joined, and what was run or sent.
+    const CONNECT = /^ScreenConnect(?: Client| Security Manager)?\b/i;
+    const connect = (what) => (d, e) => (CONNECT.test(e.provider) ? { what, detail: flat(Object.values(d).join(" ")).slice(0, 280) } : null);
+    // The Exchange log of management commands. A web address to export a mailbox to, or a new virtual directory, is how
+    // the well-known attacks left a web shell.
+    const MAIL = /^(?:New-MailboxExportRequest|New-ManagementRoleAssignment|Set-(?:Oab|Owa|Ecp|WebServices|ActiveSync)VirtualDirectory|New-(?:Oab|Owa|Ecp)VirtualDirectory|New-(?:Inbox|Transport)Rule|Set-(?:Inbox|Transport)Rule|Add-MailboxPermission|Add-RecipientPermission|Remove-MailboxExportRequest|New-ExchangeCertificate|Install-TransportAgent|Enable-TransportAgent)$/i;
+    const mailCommand = (d) => { const name = String(d[0] || "").trim(); return MAIL.test(name) ? { what: "Exchange management command worth reading", who: String(d[2] || ""), command: (name + " " + flat(d[1])).slice(0, 4000), detail: name } : null; };
+    // Sysmon: a program opened the one that holds passwords, with rights to read its memory.
+    const HELD = /\\(?:windows\\(?:system32|syswow64)\\(?:wbem\\)?(?:svchost|wininit|csrss|services|lsm|wmiprvse|msiexec|taskmgr)|program files(?: \(x86\))?\\[^:]*|programdata\\microsoft\\windows defender\\[^:]*)\.exe$/i;
+    const lsassRead = (d) => (/\\lsass\.exe$/i.test(d.TargetImage) && (parseInt(d.GrantedAccess, 16) || 0) & 0x10 && !HELD.test(d.SourceImage || "") ? { what: "A program read the memory that holds passwords", who: d.SourceUser || "", path: d.SourceImage || "", detail: "Opened lsass.exe with access " + d.GrantedAccess } : null);
+    const timeChanged = (d) => { const was = Date.parse(String(d.PreviousCreationUtcTime).replace(" ", "T") + "Z"), now = Date.parse(String(d.CreationUtcTime).replace(" ", "T") + "Z"); return was - now > 86400000 ? { what: "File given an older creation time", who: d.User || "", path: d.TargetFilename || "", detail: line("from " + d.PreviousCreationUtcTime + " to " + d.CreationUtcTime, has(d.Image) && "by " + d.Image) } : null; };
+    const threadMade = (d) => (has(d.TargetImage) && !/\\windows\\system32\\(?:csrss|wininit|winlogon|services|svchost|wbem\\wmiprvse)\.exe$/i.test(d.SourceImage || "") ? { what: "A program started code inside another", who: d.SourceUser || "", path: d.SourceImage || "", detail: "Inside " + d.TargetImage } : null);
+    const sysmonWmi = (what) => (d) => (WMI_OWN.test(list(d.Name, d.Consumer, d.Filter)) ? null : { what, who: d.User || "", command: has(d.Destination) ? d.Destination : has(d.Query) ? d.Query : "", detail: list(d.Name, d.Type, d.Consumer, d.Filter) });
+    const tampered = (d) => ({ what: "A running program's code was swapped", who: d.User || "", path: d.Image || "", detail: d.Type || "" });
+    // A program library the DNS server loads as itself, which on a domain controller is SYSTEM.
+    const dnsServer = (d, e) => (/serverlevelplugindll/i.test(d.Setting || d.PropertyKey || "") && has(d.NewValue) ? { what: "DNS server told to load a plug-in", who: owner(e.sid), path: flat(d.NewValue), detail: "ServerLevelPluginDll" } : null);
+
     // One row for each event worth a line on the time line: the log it is in (its channel), its number, the
     // provider when the number alone is not enough ("" for any), the kind, and a function that is given the
     // event's named values and the event, and says what happened or returns null to leave it out. To add an
@@ -339,6 +455,27 @@
       ["Security", 4702, "", "task", taskSet("Scheduled task changed")],
       ["Security", 4697, "", "service-installed", serviceAudited],
       ["Security", 5140, "", "share", shareOpened],
+      ["Security", 4616, "", "clock", clockSet],
+      ["Security", 4662, "", "directory-copy", directoryUsed],
+      ["Security", 4699, "", "task-deleted", taskDeleted],
+      ["Security", 4719, "", "audit-policy", auditPolicy],
+      ["Security", 4725, "", "account", accountChange("Account disabled")],
+      ["Security", [4729, 4733, 4757], "", "group", removedFromGroup],
+      ["Security", 4740, "", "lockout", lockedOut],
+      ["Security", 4741, "", "computer-account", madeComputer],
+      ["Security", 4768, "", "ticket", ticketAsked],
+      ["Security", 4769, "", "ticket", serviceTicket],
+      ["Security", 4771, "", "logon-failed", kerberosFailed],
+      ["Security", 4776, "", "logon-failed", ntlmFailed],
+      ["Security", 4778, "", "rdp-in", windowMoved("Remote Desktop session reconnected")],
+      ["Security", 4779, "", "rdp-in", windowMoved("Remote Desktop session disconnected")],
+      ["Security", 4781, "", "account", renamed],
+      ["Security", 4887, "", "certificate", certificate],
+      ["Security", 5136, "", "directory", directoryChanged],
+      ["Security", 5137, "", "directory", directoryMade],
+      ["Security", 5145, "", "share-file", shareFile],
+      ["Security", 6272, "", "gateway", networkPolicy(true)],
+      ["Security", 6273, "", "logon-failed", networkPolicy(false)],
       ["System", 7045, SCM, "service-installed", serviceInstalled],
       ["System", 104, "Microsoft-Windows-Eventlog", "log-cleared", logCleared],
       ["System", 6005, "EventLog", "power", say("Computer started", "The event log service started")],
@@ -347,6 +484,16 @@
       ["System", 12, KERNEL, "power", windowsStarted],
       ["System", 13, KERNEL, "power", say("Computer shut down", "Windows shut down")],
       ["System", 7036, SCM, "service-stopped", guardStopped],
+      ["System", 7040, SCM, "service-stopped", guardChanged],
+      ["Application", 325, "ESENT", "database-copy", databaseUsed("Copy of a directory database made")],
+      ["Application", 326, "ESENT", "database-copy", databaseUsed("Copy of a directory database opened")],
+      ["Application", 327, "ESENT", "database-copy", databaseUsed("Copy of a directory database closed")],
+      ["Application", 15457, "", "sql-setting", sqlSetting],
+      ["Application", 18456, "", "logon-failed", sqlFailed],
+      ["Application", 100, "", "remote-session", connect("ScreenConnect: someone came in")],
+      ["Application", 101, "", "remote-session", connect("ScreenConnect: someone left")],
+      ["Application", 200, "", "remote-session", connect("ScreenConnect: a command was run")],
+      ["Application", 201, "", "remote-session", connect("ScreenConnect: a file transfer")],
       [LSM, 21, "", "rdp-in", session("Remote Desktop session started", true)],
       [LSM, 22, "", "rdp-in", session("Remote Desktop session ready", true)],
       [LSM, 23, "", "rdp-in", sessionOver],
@@ -360,17 +507,40 @@
       ["Windows PowerShell", [400, 600], "", "powershell", hostStarted],
       [DEFENDER, 1116, "", "defender-found", threat("Defender found a threat")],
       [DEFENDER, 1117, "", "defender-found", threat("Defender acted on a threat")],
+      [DEFENDER, 1118, "", "defender-found", threat("Defender could not act on a threat")],
+      [DEFENDER, 1119, "", "defender-found", threat("Defender could not act on a threat")],
       [DEFENDER, 5001, "", "defender-off", say("Defender real-time protection turned off")],
       [DEFENDER, 5010, "", "defender-off", say("Defender spyware scanning turned off")],
       [DEFENDER, 5012, "", "defender-off", say("Defender virus scanning turned off")],
       [DEFENDER, 5007, "", "defender-exclusion", exclusion],
       ["Microsoft-Windows-TaskScheduler/Operational", 106, "", "task", (d) => ({ what: "Scheduled task registered", who: has(d.UserContext) ? d.UserContext : "", detail: d.TaskName || "" })],
       ["Microsoft-Windows-TaskScheduler/Operational", 200, "", "task-ran", (d) => ({ what: "Scheduled task started a program", path: d.ActionName || "", detail: d.TaskName || "" })],
+      ["Microsoft-Windows-TaskScheduler/Operational", 141, "", "task-deleted", taskDeleted],
       ["Microsoft-Windows-Bits-Client/Operational", 59, "", "download", (d, e) => (has(d.url) ? { what: "Background download started", who: owner(e.sid), detail: d.url } : null)],
       [SYSMON, 1, "", "process", sysmonStart],
       [SYSMON, 3, "", "connection", sysmonNet],
       [SYSMON, 11, "", "file-made", sysmonFile],
       [SYSMON, 22, "", "dns", sysmonDns],
+      [SYSMON, 2, "", "time-changed", timeChanged],
+      [SYSMON, 8, "", "injected", threadMade],
+      [SYSMON, 10, "", "memory-read", lsassRead],
+      [SYSMON, 19, "", "wmi", sysmonWmi("WMI filter added")],
+      [SYSMON, 20, "", "wmi", sysmonWmi("WMI consumer added")],
+      [SYSMON, 21, "", "wmi", sysmonWmi("WMI filter tied to a consumer")],
+      [SYSMON, 25, "", "injected", tampered],
+      ["Microsoft-Windows-WMI-Activity/Operational", 5861, "", "wmi", wmiStays],
+      ["Microsoft-Windows-WinRM/Operational", 6, "", "remote-shell", remoteShell("Remote PowerShell or WinRM to another computer", true)],
+      ["Microsoft-Windows-WinRM/Operational", 91, "", "remote-shell", remoteShell("Remote PowerShell or WinRM shell opened here", false)],
+      ["Microsoft-Windows-TerminalServices-Gateway/Operational", 302, "", "gateway", gateway("Came through the Remote Desktop gateway")],
+      ["Microsoft-Windows-TerminalServices-Gateway/Operational", 303, "", "gateway", gateway("Left the Remote Desktop gateway")],
+      ["Microsoft-Windows-TerminalServices-Gateway/Operational", [201, 301, 304], "", "logon-failed", gateway("Failed to sign in (Remote Desktop gateway)")],
+      [FIREWALL, [2003, 2082], "", "firewall", firewallSetting],
+      [FIREWALL, [2004, 2071, 2097], "", "firewall", firewallRule],
+      ["Microsoft-Windows-Backup", 524, "", "backup", say("The system's backup catalogue was deleted")],
+      ["Application", 524, "Microsoft-Windows-Backup", "backup", say("The system's backup catalogue was deleted")],
+      ["System", 524, "Microsoft-Windows-Backup", "backup", say("The system's backup catalogue was deleted")],
+      ["Microsoft-Windows-DNSServer/Audit", 541, "", "dns-server", dnsServer],
+      ["MSExchange Management", [1, 6], "", "mail-command", mailCommand],
     ];
     const BY_CHANNEL = new Map();
     for (const [channel, ids, provider, kind, make] of TABLE) {
@@ -384,7 +554,9 @@
       "microsoft-windows-terminalservices-remoteconnectionmanager/operational": "Remote Desktop connections event log",
       "microsoft-windows-terminalservices-rdpclient/operational": "Remote Desktop client event log",
       "microsoft-windows-windows defender/operational": "Windows Defender event log", "microsoft-windows-taskscheduler/operational": "Task Scheduler event log",
-      "microsoft-windows-bits-client/operational": "Background downloads (BITS) event log", "microsoft-windows-sysmon/operational": "Sysmon event log" };
+      "microsoft-windows-bits-client/operational": "Background downloads (BITS) event log", "microsoft-windows-sysmon/operational": "Sysmon event log",
+      "microsoft-windows-wmi-activity/operational": "WMI event log", "microsoft-windows-winrm/operational": "Remote management (WinRM) event log", "microsoft-windows-terminalservices-gateway/operational": "Remote Desktop gateway event log",
+      "microsoft-windows-windows firewall with advanced security/firewall": "Windows Firewall event log", "microsoft-windows-dnsserver/audit": "DNS server event log", "msexchange management": "Exchange management event log", "microsoft-windows-backup": "Windows Backup event log" };
     const logName = (channel) => (channel ? LOGS[channel.toLowerCase()] || channel + " event log" : "Windows event log");
     const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
 
@@ -778,7 +950,7 @@
         for (const row of list) {
           if (row.provider && row.provider !== rProvider.toLowerCase()) continue;
           const made = row.make(e.data, e, memory);
-          if (made) add(rT, row.kind, made, rId);
+          if (made) add(rT, made.as || row.kind, made, rId);
         }
         while (memory.late.length) add(...memory.late.pop()); // what a row was holding back and has let go of
       }

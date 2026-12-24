@@ -337,6 +337,150 @@
       look: "Parse the folder with Eric Zimmerman's SumECmd. First check for addresses outside your network and accounts seen from new addresses.",
       more: [["User Access Logging, by Microsoft", "https://learn.microsoft.com/en-us/windows-server/administration/user-access-logging/get-started-with-user-access-logging"]]
     },
+    directory: {
+      name: "Active Directory changes",
+      what: "A domain controller holds every account in the organisation. Its Security log can record each change to that directory, and each request to copy password data out of it.",
+      why: "It shows an account being given more rights, a Group Policy being changed, or somebody asking for every password at once, which only another domain controller should do.",
+      cannot: "Anything on a computer that is not a domain controller, or a change that auditing was not set to record. Most of it is off by default.",
+      where: "Security.evtx on each domain controller: events 4662, 5136, 5137 and 4741",
+      look: "Find the account that made the change, then its sign-in just before it. Ask whether that person made it."
+    },
+    lsass: {
+      name: "Access to LSASS",
+      what: "LSASS is the Windows program that checks passwords, and it keeps them, or something as good, in memory while people are signed in.",
+      why: "A program that reads its memory can take the password of everyone signed in to the machine.",
+      cannot: "That a password was taken. Security products and Windows itself open LSASS all day.",
+      where: "Sysmon event 10, and .dmp files in the file list",
+      look: "Check the program that opened it: its folder, its maker and what started it. Then treat every account signed in at the time as known to the intruder."
+    },
+    kerberos: {
+      name: "Kerberos tickets",
+      what: "In a domain, an account shows a ticket instead of its password. Domain controllers record each ticket they give out.",
+      why: "One account asking for many tickets in the old RC4 kind within minutes is how passwords of service accounts are stolen, to be guessed elsewhere.",
+      cannot: "That a password was guessed. Older services still use RC4 tickets for ordinary work.",
+      where: "Security.evtx on each domain controller: events 4768, 4769 and 4771",
+      look: "Look at which services were asked for and from which address. Change the passwords of those service accounts, and make them long."
+    },
+    certificates: {
+      name: "Certificate services",
+      what: "A Windows certificate server gives out certificates, and some of them can be used to sign in in place of a password.",
+      why: "An intruder who gets one in an administrator's name keeps that access after the password is changed.",
+      cannot: "What the certificate was used for. The server only records requests when its auditing is turned on.",
+      where: "Security.evtx on the certificate server: events 4886 to 4900, and its settings in the registry",
+      look: "Compare who asked with whose name is on the certificate. Revoke any that do not match."
+    },
+    "group-policy": {
+      name: "Group Policy",
+      what: "Group Policy sends settings, scripts and scheduled tasks from a domain controller to many computers.",
+      why: "Whoever can change one policy can run a program on every computer it reaches. Ransomware is often started this way.",
+      cannot: "That the computers ran it. Each keeps its own record of that.",
+      where: "\\\\domain\\SYSVOL\\domain\\Policies, and events 5136 and 5137 on the domain controllers",
+      look: "List what changed under Policies in the days before, and read any ScheduledTasks.xml or script."
+    },
+    wmi: {
+      name: "WMI subscriptions",
+      what: "WMI can be told to run something each time a set thing happens, such as at start-up. Such an order is called a subscription.",
+      why: "It starts again after a restart and is in none of the usual start-up lists, so intruders use it to stay.",
+      cannot: "That it is harmful: some makers' management tools use one too.",
+      where: "Microsoft-Windows-WMI-Activity/Operational event 5861, Sysmon 19 to 21, and System32\\wbem\\Repository",
+      look: "Read the command or script in it. SCM Event Log Consumer is Windows' own."
+    },
+    "port-forward": {
+      name: "Port forwards",
+      what: "Windows can pass anything that arrives on one of its ports to another computer. The netsh command sets it up.",
+      why: "An intruder uses it to reach machines that cannot be reached from outside, through this one.",
+      cannot: "That it was used, or who set it up.",
+      where: "HKLM\\SYSTEM\\CurrentControlSet\\Services\\PortProxy, and netsh in the process log",
+      look: "Ask whether anyone knows why it is there. Look at the computer it leads to next."
+    },
+    winrm: {
+      name: "Remote PowerShell",
+      what: "WinRM lets one computer run commands on another. Remote PowerShell uses it.",
+      why: "It shows which computer commands were sent to, or that a remote shell was opened on this one.",
+      cannot: "What was run. The PowerShell and process logs have that.",
+      where: "Microsoft-Windows-WinRM/Operational: event 6 on the computer that connects, 91 on the one it reaches",
+      look: "Find the sign-in at the same minute for the account and address, then read the PowerShell log."
+    },
+    gateway: {
+      name: "Remote Desktop gateway and network policy",
+      what: "A gateway lets people reach computers inside from the internet. Network Policy Server decides who may come in by VPN or Wi-Fi.",
+      why: "It has the address someone really came from. The computer they reached only sees the gateway.",
+      cannot: "What was done once inside.",
+      where: "Microsoft-Windows-TerminalServices-Gateway/Operational, and Security events 6272 and 6273",
+      look: "Look for an address or a country the account does not usually come from, and for many refusals before one success."
+    },
+    backup: {
+      name: "Backups and shadow copies",
+      what: "Windows keeps earlier copies of files (shadow copies) and may have its own backups. A few commands delete them all.",
+      why: "Ransomware deletes them just before it starts, so it is a warning and a time to work from.",
+      cannot: "That there were copies to delete, or that backups kept elsewhere were touched.",
+      where: "The process and PowerShell logs, and event 524 in the Application log",
+      look: "Check the backups that are not on this machine now, before anything else."
+    },
+    "audit-policy": {
+      name: "Audit settings",
+      what: "These settings decide what Windows writes in its Security log.",
+      why: "Turning one off hides what comes after, without clearing a log.",
+      cannot: "What was not written down. Group Policy changes these settings too.",
+      where: "Security.evtx event 4719",
+      look: "See who changed it. Then treat a quiet log after that time as a gap, not as proof of calm."
+    },
+    firewall: {
+      name: "Firewall rules",
+      what: "Windows Firewall decides which programs and ports other machines can reach. Each change to a rule is recorded.",
+      why: "A rule added by hand can let an intruder in, or let their tool out.",
+      cannot: "That the rule was used. Installers add rules all the time.",
+      where: "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall.evtx",
+      look: "Check the program and the account behind each rule, and take out any that nobody can explain."
+    },
+    clickfix: {
+      name: "Commands pasted by a trick",
+      what: "A web page says there is a problem and tells the person to paste a command into the Run box or a terminal to fix it. The page has already put the command on the clipboard.",
+      why: "The person runs it themselves, so nothing was broken into and there may be no download to find.",
+      cannot: "Which page it came from. The browser history may say.",
+      where: "The Run box list in each account's NTUSER.DAT, the process log and the PowerShell log",
+      look: "Decode the command, note the address it reaches, and read the browser history for the minutes before."
+    },
+    sql: {
+      name: "SQL Server",
+      what: "SQL Server can run Windows commands when one setting, xp_cmdshell, is turned on. It is off unless somebody turns it on.",
+      why: "An intruder who can sign in to the database turns it on to run commands on the machine.",
+      cannot: "Which commands. The process log has those, started by sqlservr.exe.",
+      where: "Application.evtx event 15457, and the ERRORLOG files",
+      look: "Look for many failed sign-ins before it (event 18456) and the address they came from."
+    },
+    exchange: {
+      name: "Exchange management commands",
+      what: "An Exchange server records each management command, with who ran it and how.",
+      why: "It shows mailboxes being exported, mail being forwarded, or a web shell being written by an export.",
+      cannot: "What was in the mail.",
+      where: "MSExchange Management.evtx events 1 and 6, and Logging\\CmdletInfra",
+      look: "Search for New-MailboxExportRequest, New-InboxRule and New-ManagementRoleAssignment, and ask who ran them."
+    },
+    com: {
+      name: "COM servers",
+      what: "Programs share parts by number. The registry says which file goes with each number, and an account's own list is read before the machine's.",
+      why: "Adding a number to the account's list makes ordinary programs load an intruder's file, with no administrator needed.",
+      cannot: "That it was loaded. Many programs, such as OneDrive and Teams, add their own.",
+      where: "Each account's UsrClass.dat, under CLSID",
+      look: "Check the file it names: its folder, its maker and when it was made."
+    },
+    macros: {
+      name: "Office's trusted documents",
+      what: "When someone presses Enable Editing or Enable Content on a document, Office remembers it.",
+      why: "It is close to proof that this person opened that document and let its macros run.",
+      cannot: "What the macro did.",
+      where: "NTUSER.DAT, under Software\\Microsoft\\Office\\...\\Security\\Trusted Documents\\TrustRecords",
+      look: "Find where the document came from, in the mail or the browser history, and what ran in the next minute."
+    },
+    wsl: {
+      name: "Linux inside Windows",
+      what: "Windows can run a whole Linux system in one file.",
+      why: "What is run inside it leaves little in Windows' own records.",
+      cannot: "What was run. The history is in the Linux system's own files.",
+      where: "NTUSER.DAT under Software\\Microsoft\\Windows\\CurrentVersion\\Lxss, and ext4.vhdx",
+      look: "Collect the ext4.vhdx file and read the shell history in it."
+    },
     timeline: {
       name: "Time line",
       what: "A time line puts events from many sources into one list in time order.",
@@ -347,4 +491,58 @@
       more: [["Timeline Explorer (on the tools page)", "https://ericzimmerman.github.io/"], ["Timesketch", "https://timesketch.org/"], ["SANS Windows forensics poster", "https://www.sans.org/posters/windows-forensic-analysis"]]
     }
   };
+  // The page of the JWDFIR field notes about each, by Joseph Williams.
+  const NOTES = {
+    mft: "file-and-folder-access/#a-win-mft",
+    journal: "file-and-folder-access/#a-win-usnjrnl",
+    prefetch: "execution/#a-win-prefetch",
+    bin: "file-and-folder-access/#a-win-recycle-bin",
+    services: "persistence/#a-win-services-key",
+    autostart: "persistence/#a-win-run-keys",
+    usb: "data-exfiltration/#a-win-usb-devices",
+    userassist: "badusb/#a-userassist",
+    bam: "execution/#a-win-bam",
+    shimcache: "execution/#a-win-shimcache",
+    amcache: "ai-enabled-attacks/#a-win-amcache",
+    mru: "badusb/#a-runmru",
+    "rdp-out": "lateral-movement/#a-win-rdp-outbound",
+    shares: "data-exfiltration/#a-win-shares",
+    accounts: "account-misuse/#a-win-account-created",
+    logon: "account-misuse/#a-4624",
+    "rdp-in": "lateral-movement/#a-win-rdp-lsm",
+    "log-cleared": "backup-tampering/#a-win-log-cleared",
+    "service-installed": "persistence/#a-win-service-install",
+    process: "ai-enabled-attacks/#a-4688",
+    powershell: "badusb/#a-4104",
+    defender: "defence-evasion/#a-win-defender-config",
+    srum: "data-exfiltration/#a-win-srum",
+    links: "file-and-folder-access/#a-win-lnk",
+    jumplists: "file-and-folder-access/#a-win-jumplists",
+    tasks: "persistence/#a-win-task-files",
+    browser: "ai-enabled-attacks/#a-win-browser-history",
+    weblog: "exchange-server/#a-iis",
+    "remote-tools": "lateral-movement/#a-win-anydesk",
+    rclone: "data-exfiltration/#a-win-rclone",
+    shellbags: "file-and-folder-access/#a-win-shellbags",
+    ual: "active-directory/#a-win-ual",
+    directory: "account-misuse/#a-win-5136",
+    lsass: "credential-access/#a-win-lsass-access",
+    kerberos: "active-directory/#a-win-kerberos",
+    certificates: "active-directory/#a-win-adcs-ca-events",
+    "group-policy": "active-directory/#a-win-gpo-sysvol",
+    wmi: "persistence/#a-win-wmi-subscription",
+    "port-forward": "lateral-movement/#a-win-portproxy",
+    winrm: "lateral-movement/#a-win-winrm",
+    gateway: "lateral-movement/#a-win-rdgw-events",
+    backup: "backup-tampering/#a-win-shadow-deletion",
+    "audit-policy": "defence-evasion/",
+    firewall: "data-exfiltration/#a-win-firewall-log",
+    clickfix: "clickfix/",
+    sql: "execution/#a-win-sql-xpcmdshell",
+    exchange: "exchange-server/#a-win-exch-cmdlet-audit",
+    com: "persistence/#a-win-com-hijack",
+    macros: "phishing/#a-win-office-trust",
+    wsl: "data-exfiltration/#a-win-wsl"
+  };
+  for (const [id, page] of Object.entries(NOTES)) root.TRAWL_LEARN[id].more = [...(root.TRAWL_LEARN[id].more || []), ["JWDFIR field notes", "https://jwdfir.com/field-notes/windows/" + page]];
 })(typeof window !== "undefined" ? window : globalThis);

@@ -20,8 +20,9 @@ Only looking for personal data on a drive or share? [Trawl PII Check](https://gi
 - **Evidence**: reads the change journal, Prefetch, registry, event logs, SRUM, shortcuts, browser history, web server logs, remote tool logs and more; see [Evidence](#evidence-reading-a-collection)
 - **Triage**: a file browser that marks where personal data is likely to be, for when you need to know what somebody could have taken; see [Whole-drive listings](#whole-drive-listings)
 - **Investigate**: signs of an intrusion on one time line, with a checklist, dates, and marks for what is relevant and what is not; see [Investigate](#investigate)
-- **Toolkit**: each kind of record as a tool of its own, on a shared line of days
+- **Toolkit**: each kind of record as a tool of its own, on a shared line of days, with the [JWDFIR field notes](https://jwdfir.com/field-notes/) and an event code look-up beside them
 - **Report**: a case report, a time line and the findings, to save from the browser
+- **AI export**: the case as plain text, to copy or save and give to an AI assistant, with names swapped for stand-ins; see [AI export](#ai-export)
 - **Collector**: a PowerShell script and a small Go program that gather those records from a Windows machine into one zip, and list what is still set to run on it; see [`collector/`](collector/README.md)
 - **Local version**: a Python server with a database, for listings of millions of files. It has Triage and Investigate, and does not read evidence yet; see [Quick start](#quick-start)
 
@@ -36,10 +37,10 @@ inside the tab, beside the file list:
 | Change journal | `C:\$Extend\$J` | Every file created, renamed or deleted over the last days or weeks, with the time, including files that are gone from the drive |
 | Prefetch | `C:\Windows\Prefetch\*.pf` | Which programs ran, how many times, and the last eight times each ran |
 | Recycle Bin records | `$I` files in `C:\$Recycle.Bin` | What was deleted, when, how big it was and where it had been |
-| Registry hives | `SYSTEM`, `SOFTWARE`, `SAM`, `Amcache.hve`, and `NTUSER.DAT` and `UsrClass.dat` in each profile | Services, USB drives, programs set to start by themselves, which account ran what (UserAssist, BAM, ShimCache, Amcache), Remote Desktop use, folders opened (shellbags), file dialog history, typed addresses, the time zone, and saved PuTTY and WinSCP connections |
+| Registry hives | `SYSTEM`, `SOFTWARE`, `SAM`, `Amcache.hve`, and `NTUSER.DAT` and `UsrClass.dat` in each profile | Services, USB drives, programs set to start by themselves, which account ran what (UserAssist, BAM, ShimCache, Amcache), Remote Desktop use, folders opened (shellbags), file dialog history, typed addresses, ports passed on to other machines, Office documents whose macros were allowed, the time zone, and saved PuTTY and WinSCP connections |
 | SRUM | `C:\Windows\System32\sru\SRUDB.dat` | How much data each program sent and received, hour by hour, and under which account |
 | User Access Logging | `C:\Windows\System32\LogFiles\Sum\*.mdb`, on Windows Server only | Each account and address that used the server's roles, such as file sharing, with the first day, the last day and a count, kept for up to two years |
-| Event logs | `C:\Windows\System32\winevt\Logs\*.evtx` | Sign-ins and failed sign-ins, new accounts, services and tasks, PowerShell scripts, Remote Desktop, Defender finding or being turned off, BITS downloads, and logs being cleared |
+| Event logs | `C:\Windows\System32\winevt\Logs\*.evtx` | Sign-ins and failed sign-ins, new accounts, services and tasks, PowerShell scripts, Remote Desktop, Defender finding or being turned off, BITS downloads, logs being cleared, and the signs listed under [Signs from the JWDFIR field notes](#signs-from-the-jwdfir-field-notes) |
 | Shortcuts and jump lists | `Recent` in each profile | Files, folders and drives that were opened, including ones on USB drives and network shares |
 | Scheduled tasks | `C:\Windows\System32\Tasks` | What is set to run by itself, its command, and who set it up |
 | PowerShell history | `ConsoleHost_history.txt` in each profile | The commands each account typed |
@@ -200,10 +201,54 @@ library behind it. How far each has been checked:
 A reader that cannot make sense of a file says so on the Evidence page and
 reads the rest. Check anything that matters with the tool the **?** card names.
 
+### AI export
+
+**AI export** on the Report page writes the case as one plain text: what the
+machine is, which records were read and which are missing, the findings with
+what each cannot show, and the time line of the moments that matter. Copy it or
+save it as a `.txt`, and give it to whichever AI assistant you use. Trawl makes
+the text in the tab and sends it nowhere.
+
+![AI export: the case as plain text, with names hidden, to copy or save](screenshots/ai-export.jpg)
+
+- **Hide names** is on to begin with. Accounts, computers, addresses, AnyDesk numbers, email
+  addresses and account numbers become stand-ins such as `ACCOUNT-1`, the same
+  one each time. **Who is who** lists them, so you can read the answer back.
+  Keep that list to yourself.
+- File names, folder names, commands and web pages are **not** hidden, because
+  the story is in them. Read the text before you paste it anywhere.
+- **Short** keeps the most telling moments and fits most assistants. **Long** and
+  **Everything** keep more, and the text says what was left out.
+
+### Signs from the JWDFIR field notes
+
+Joseph Williams' [field notes](https://jwdfir.com/field-notes/) set out which
+record answers which question. What they say about Windows is built in, used with
+permission:
+
+- **Passwords**: DCSync, copies of `ntds.dit`, reads of LSASS, Kerberoasting,
+  certificates asked for in another name
+- **Other machines**: administrators' shares, WinRM, the Remote Desktop gateway,
+  ports passed on
+- **Ways back in**: WMI subscriptions, Group Policy, COM objects, new computer
+  accounts, SQL Server and Exchange commands
+- **Covering up**: audit policy, the clock, firewall rules, shadow copies and
+  backups, commands that clear records, deleted tasks
+- **How it started**: commands pasted into the Run box, macros that were allowed
+
+Two tools in the Toolkit work with or without a collection. **Field notes** is an
+index of all 425 notes, for the 13 systems the site covers, by the question you
+are asking. For a collection it says which of the files a note names you have.
+**Look up a code** says what an event number or logon type means. Each row opens
+the full note on the site. Trawl reads evidence from Windows, and a little from
+Linux, so for the other systems the notes are for looking up only.
+
+These signs were tested on made-up records, not on logs from a break-in.
+
 ## Investigate
 
 The **Triage | Investigate** switch at the top reads the same listing for signs
-of an intrusion. It looks for about 95 kinds of file that an investigator asks
+of an intrusion. It looks for about 145 kinds of file that an investigator asks
 about, grouped by the question each one helps to answer:
 
 | Question | Examples |
@@ -828,7 +873,8 @@ Both numbers are for triage. They come from names alone and are not a compliance
 │   ├── importer.py           # Schema validation, store_export, startup sync
 │   ├── handlers.py           # HTTP handler + route dispatch
 │   └── server.py             # Main entry (ThreadingHTTPServer)
-├── tools/                    # build_static.py, and offline/ (the offline copy's page)
+├── docs/                     # The website: runs in the browser, readers in evidence/
+├── tools/                    # build_static.py, field_notes.py, and offline/ (the offline copy's page)
 ├── tests/                    # stdlib unittest suite
 ├── data/                     # Raw JSON files (backup + startup sync source)
 ├── db/                       # SQLite database (auto-created, gitignored)
@@ -862,6 +908,7 @@ rewritten for this. No list is copied in whole.
 
 | Source | Licence | Used for |
 | ------ | ------- | -------- |
+| [JWDFIR](https://jwdfir.com) by Joseph Williams: the [field notes](https://jwdfir.com/field-notes/) and the [Windows event reference](https://jwdfir.com/tools/windows-event-reference/) | Used with the author's permission | Which record answers which question: the signs above, the Field notes and Look up a code tools, and the links on the **?** cards |
 | [LOLRMM](https://github.com/magicsword-io/LOLRMM) | Apache-2.0 | Remote access programs and where they keep their logs |
 | [LOLDrivers](https://github.com/magicsword-io/LOLDrivers) | Apache-2.0 | Drivers that attackers bring with them |
 | [KapeFiles](https://github.com/EricZimmerman/KapeFiles) | MIT | Where records are kept |

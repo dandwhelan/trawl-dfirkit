@@ -5,7 +5,8 @@ const [root, story] = process.argv.slice(2);
 if (typeof File === "undefined") process.exit(3); // needs Node 20 or later
 global.window = {};
 global.self = global;
-for (const name of ["patterns.js", "worker.js", "sample.js"]) require(path.join(root, "docs", name));
+for (const name of ["patterns.js", "fieldnotes.js", "worker.js", "sample.js"]) require(path.join(root, "docs", name));
+global.TRAWL_NOTES = window.TRAWL_NOTES;
 const evidence = path.join(root, "docs", "evidence");
 for (const f of fs.readdirSync(evidence).sort()) if (f.endsWith(".js")) require(path.join(evidence, f));
 global.TRAWL_READ = {};
@@ -38,7 +39,7 @@ global.postMessage = async (data) => {
       asked: { filtered: await ask("tool", { tool: "browser", filters: { kind: [what] } }), searched: await ask("tool", { tool: "prefetch", q: "chisel" }), day: await ask("tool", { tool: "prefetch", from, to: from + 86399 }),
         up: await ask("tool", { tool: "journal", sort: "t", desc: false, limit: 5 }), page: await ask("tool", { tool: "journal", offset: 5, limit: 5 }) },
       secret: await ask("look", { path: "C/no/such" }).then(() => "opened", (e) => e.message) }));
-    process.exit(0);
+    process.stdout.write("", () => process.exit(0));
   } catch (e) { stop(String(e && e.stack || e)); }
 };
 window.JEB_WORKER();

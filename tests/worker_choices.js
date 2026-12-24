@@ -68,7 +68,7 @@ global.postMessage = async (data) => {
   out.dates = [];
   for (const dates of [{ from: "2026-05-01", to: "2026-04-01" }, { from: "2026-13-01", to: "" }, { from: ["2026-05-01"], to: "2026-06-01" }]) out.dates.push((await load({ ...review, dates })).dates);
   process.stdout.write(JSON.stringify(out));
-  process.exit(0);
+  process.stdout.write("", () => process.exit(0));
 };
 window.JEB_WORKER();
 const R = window.JEB_RULES;

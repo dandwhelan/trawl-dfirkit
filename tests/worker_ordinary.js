@@ -52,7 +52,7 @@ global.postMessage = async (data) => {
     process.stdout.write(JSON.stringify({ findings: found, still: ev.collector && ev.collector.still, opens: all.rows.filter((r) => r.open).map((r) => r.open),
       leaks: [...Object.entries({ ...opened, findings: JSON.stringify(found), still: JSON.stringify(ev), lists: JSON.stringify(lists) })].filter(([, v]) => v.includes(SECRET)).map(([k]) => k),
       named: await ask("named", { marks: [window.V ? 0 : 1] }) }));
-    process.exit(0);
+    process.stdout.write("", () => process.exit(0));
   } catch (e) { stop(String(e && e.stack || e)); }
 };
 window.JEB_WORKER();
