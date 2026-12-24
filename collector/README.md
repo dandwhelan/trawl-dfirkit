@@ -23,6 +23,10 @@ listing.
 
 ## How to run
 
+Both are on the [releases page](https://github.com/dandwhelan/trawl-dfirkit/releases),
+with their SHA-256 sums. The program is not signed, so Windows SmartScreen may
+warn about it.
+
 Open an **administrator** prompt. Write the output to a drive other than the
 one you are collecting from if you can: an external drive or a network share.
 
@@ -82,11 +86,11 @@ go build -trimpath -o trawl-collect.exe .
 At the end both tools look at everything that starts by itself on the running
 machine. The window shows two things:
 
-- **What is in each place**: every registry key, folder and list that was looked
-  in, by its real path, with what is there: the name, whether its file is signed,
-  gone or turned off, and the command. A place with nothing in it says so, and so
-  does one that could not be read. `!!` marks what to look at first, `!` what is
-  worth a look.
+- **What is in each place**: each registry key, folder and list that holds
+  something, by its real path, with what is there: the name, whether its file is
+  signed, gone or turned off, and the command. One that could not be read says so.
+  Places with nothing in them are only counted; the text file beside the zip names
+  them. `!!` marks what to look at first, `!` what is worth a look.
 - **Look at first** and **Worth a look**, at most 12 items: what each is, where it
   is set, why it stands out, when it was set up and how to turn it off by hand.
   They come last, so they are what is on the screen when the tool is done.
@@ -98,7 +102,6 @@ Start-up entries (3)
        SecurityHealth  signed       %windir%\system32\SecurityHealthSystray.exe
   HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Run   (PC\pat)
        OneDrive        off          "C:\Program Files\Microsoft OneDrive\OneDrive.exe" /background
-  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce: nothing there
 ```
 
 Long lists are cut short in the window: a place shows 15 entries, or more if more
@@ -139,8 +142,8 @@ their points and the words are in `persist.json`.
 - `SetUpUtc` is when the registry key or task file was last written, or when the
   file was made. A machine that was set up in the last days has only new things on
   it, so what came within two days of that does not count as new.
-- **An empty list does not mean the machine is clean.** The list says
-  what was looked in and what could not be read. Without administrator rights that is
+- **An empty list does not mean the machine is clean.** The text
+  file says what was looked in and what could not be read. Without administrator rights that is
   the tasks and registry of other people and what Defender was told to ignore.
 - The script cannot see when a registry key was written, or tasks that were hidden
   from Windows' own list. The program sees both, the second only as an administrator.

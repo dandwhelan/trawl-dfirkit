@@ -155,8 +155,9 @@ func proseWidth(width int) int {
 	return 90
 }
 
-// placeLines shows every place that was looked in and what is there. With a
-// width it is for the screen, and with 0 everything is written out.
+// placeLines shows the places that were looked in and what is there. With a width
+// it is for the screen, where the places with nothing there are only counted, and
+// with 0 everything is written out.
 func (r *persistRules) placeLines(places []*Place, width int) []Line {
 	var out []Line
 	say := func(tone, format string, a ...interface{}) {
@@ -172,6 +173,7 @@ func (r *persistRules) placeLines(places []*Place, width int) []Line {
 		}
 		return tidyText(text)
 	}
+	hidden := 0
 	for i := 0; i < len(places); {
 		step := places[i].Step
 		var full, away, empty []*Place
@@ -188,6 +190,12 @@ func (r *persistRules) placeLines(places []*Place, width int) []Line {
 				empty = append(empty, p)
 			}
 		}
+		if width > 0 {
+			hidden += len(empty)
+			if empty = nil; len(full)+len(away) == 0 {
+				continue
+			}
+		}
 		say(tonePlain, "")
 		say(toneHead, "%s (%d)", strings.ToUpper(step[:1])+step[1:], n)
 		for _, p := range full {
@@ -200,16 +208,18 @@ func (r *persistRules) placeLines(places []*Place, width int) []Line {
 		for _, p := range away {
 			say(toneLook, "  %s: %s", title(p), r.Words["noread"])
 		}
-		for j, p := range empty {
-			if width > 0 && j >= r.ShowEmpty && len(empty) > r.ShowEmpty+1 {
-				say(toneFaint, "  %s", strings.ReplaceAll(r.Words["emptymore"], "{n}", strconv.Itoa(len(empty)-j)))
-				break
-			}
+		for _, p := range empty {
 			words := p.Empty
 			if words == "" {
 				words = r.Words["empty"]
 			}
 			say(toneFaint, "  %s: %s", title(p), words)
+		}
+	}
+	if hidden > 0 {
+		say(tonePlain, "")
+		for _, line := range wrap(strings.ReplaceAll(r.Words["hidden"], "{n}", strconv.Itoa(hidden)), proseWidth(width)) {
+			say(toneFaint, "%s", line)
 		}
 	}
 	return out

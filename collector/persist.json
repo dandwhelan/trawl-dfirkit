@@ -2,7 +2,6 @@
  "recentDays": 30,
  "show": 12,
  "showPlace": 15,
- "showEmpty": 6,
  "words": {
   "title": "Still set to run on this machine",
   "first": "Look at first",
@@ -15,7 +14,7 @@
   "key": "!! look at first   ! worth a look   no mark: ordinary",
   "whole": "Long lists are cut short here. The text file beside the zip has every entry and every place.",
   "empty": "nothing there",
-  "emptymore": "and {n} more places with nothing there",
+  "hidden": "{n} more places were looked in and had nothing there. The text file beside the zip names each one.",
   "itemsmore": "and {n} more here, {own} of them files of Windows",
   "noread": "could not be read",
   "partly": "and some that could not be read",

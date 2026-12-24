@@ -1445,7 +1445,6 @@ $script:PersistJson = @'
  "recentDays": 30,
  "show": 12,
  "showPlace": 15,
- "showEmpty": 6,
  "words": {
   "title": "Still set to run on this machine",
   "first": "Look at first",
@@ -1458,7 +1457,7 @@ $script:PersistJson = @'
   "key": "!! look at first   ! worth a look   no mark: ordinary",
   "whole": "Long lists are cut short here. The text file beside the zip has every entry and every place.",
   "empty": "nothing there",
-  "emptymore": "and {n} more places with nothing there",
+  "hidden": "{n} more places were looked in and had nothing there. The text file beside the zip names each one.",
   "itemsmore": "and {n} more here, {own} of them files of Windows",
   "noread": "could not be read",
   "partly": "and some that could not be read",
@@ -3700,7 +3699,7 @@ $script:KeyServices = 'HKLM\SYSTEM\CurrentControlSet\Services'
 function Get-PersistRules {
     if ($null -ne $script:Rules) { return $script:Rules }
     $j = $script:PersistJson | ConvertFrom-Json
-    $r = @{ RecentDays = [int]$j.recentDays; Show = [int]$j.show; ShowPlace = [int]$j.showPlace; ShowEmpty = [int]$j.showEmpty; Tools = @($j.tools) }
+    $r = @{ RecentDays = [int]$j.recentDays; Show = [int]$j.show; ShowPlace = [int]$j.showPlace; Tools = @($j.tools) }
     foreach ($part in 'words', 'signs', 'kinds', 'folders', 'patterns', 'known') {
         $h = @{}
         foreach ($p in $j.$part.PSObject.Properties) { $h[$p.Name] = $p.Value }
@@ -4048,11 +4047,13 @@ function Get-ItemLines($Place, [int]$Width) {
     }
 }
 
-# Every place that was looked in, and what is there.
+# The places that were looked in, and what is there. On the screen the ones with
+# nothing there are only counted.
 function Get-PlaceLines($Places, [int]$Width) {
     $r = Get-PersistRules
     $all = @($Places)
     $at = 0
+    $hidden = 0
     while ($at -lt $all.Count) {
         $step = $all[$at].Step
         $full = @(); $shut = @(); $empty = @(); $n = 0
@@ -4060,6 +4061,11 @@ function Get-PlaceLines($Places, [int]$Width) {
             $p = $all[$at]
             $n += $p.Items.Count
             if ($p.Items.Count -gt 0) { $full += $p } elseif ($p.Away) { $shut += $p } else { $empty += $p }
+        }
+        if ($Width -gt 0) {
+            $hidden += $empty.Count
+            $empty = @()
+            if ($full.Count + $shut.Count -eq 0) { continue }
         }
         # An account number is long: on the screen its middle is left out.
         $title = {
@@ -4077,12 +4083,11 @@ function Get-PlaceLines($Places, [int]$Width) {
             if ($p.Away) { New-Line ('       ' + $r.words.partly) 'look' }
         }
         foreach ($p in $shut) { New-Line ('  ' + (& $title $p) + ': ' + $r.words.noread) 'look' }
-        $j = 0
-        foreach ($p in $empty) {
-            if ($Width -gt 0 -and $j -ge $r.ShowEmpty -and $empty.Count -gt $r.ShowEmpty + 1) { New-Line ('  ' + $r.words.emptymore.Replace('{n}', [string]($empty.Count - $j))) 'faint'; break }
-            $j++
-            New-Line ('  ' + (& $title $p) + ': ' + $(if ($p.Empty) { $p.Empty } else { $r.words.empty })) 'faint'
-        }
+        foreach ($p in $empty) { New-Line ('  ' + (& $title $p) + ': ' + $(if ($p.Empty) { $p.Empty } else { $r.words.empty })) 'faint' }
+    }
+    if ($hidden -gt 0) {
+        New-Line ''
+        foreach ($line in @(Format-Wrapped $r.words.hidden.Replace('{n}', [string]$hidden) ([math]::Min(90, $Width)))) { New-Line $line 'faint' }
     }
 }
 

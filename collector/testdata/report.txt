@@ -121,20 +121,12 @@
 79|place|  C:\Windows\System32\Tasks
 79|first|    !! \Sync                       not signed   powershell.exe -w hidden -f ...
 79||       ...LongNameThatGoesOnAndOn  signed       C:\Windows\System32\defrag.e...
-79|faint|  HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree: no task is hidden from the list
 79||
 79|head|Start-up entries (2)
 79|place|  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run
 79||       OneDrive  signed       "C:\Program Files\Microsoft OneDrive\OneDrive....
 79||       Gone      file gone    C:\Program Files\Old\old.exe
 79|look|       and some that could not be read
-79|faint|  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce: nothing there
-79|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Run   (PC\pat): nothing there
-79|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run   (PC\pat): nothing there
-79|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce   (PC\pat): nothing there
-79|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce   (PC\pat): nothing there
-79|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run   (PC\pat): nothing there
-79|faint|  and 2 more places with nothing there
 79||
 79|head|People's own components (1)
 79|place|  HKU\S-1-5-21-...-1001_Classes\CLSID   (PC\pat)
@@ -148,6 +140,9 @@
 79|head|Administrators (1)
 79|place|  local group of administrators
 79||       pat
+79||
+79|faint|9 more places were looked in and had nothing there. The text file beside the
+79|faint|zip names each one.
 79||
 79|head|LOOK AT FIRST
 79|head|-------------------------------------------------------------------------------
@@ -205,20 +200,12 @@
 119|place|  C:\Windows\System32\Tasks
 119|first|    !! \Sync                                    not signed   powershell.exe -w hidden -f C:\Users\Public\s.ps1
 119||       ...fragWithAVeryLongNameThatGoesOnAndOn  signed       C:\Windows\System32\defrag.exe -c -h -o -$
-119|faint|  HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree: no task is hidden from the list
 119||
 119|head|Start-up entries (2)
 119|place|  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run
 119||       OneDrive  signed       "C:\Program Files\Microsoft OneDrive\OneDrive.exe" /background
 119||       Gone      file gone    C:\Program Files\Old\old.exe
 119|look|       and some that could not be read
-119|faint|  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce: nothing there
-119|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Run   (PC\pat): nothing there
-119|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run   (PC\pat): nothing there
-119|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce   (PC\pat): nothing there
-119|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce   (PC\pat): nothing there
-119|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run   (PC\pat): nothing there
-119|faint|  and 2 more places with nothing there
 119||
 119|head|People's own components (1)
 119|place|  HKU\S-1-5-21-...-1001_Classes\CLSID   (PC\pat)
@@ -232,6 +219,9 @@
 119|head|Administrators (1)
 119|place|  local group of administrators
 119||       pat
+119||
+119|faint|9 more places were looked in and had nothing there. The text file beside the zip names
+119|faint|each one.
 119||
 119|head|LOOK AT FIRST
 119|head|----------------------------------------------------------------------------------------------------

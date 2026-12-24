@@ -350,7 +350,7 @@ func TestQuietMachine(t *testing.T) {
 		t.Errorf("the driver's file: %+v", e)
 	}
 	screen := strings.Join(plain(r.report(list, c, now, 119)), "\n")
-	if !strings.Contains(screen, r.Words["none"][:20]) || !strings.Contains(screen, keyServices) {
+	if !strings.Contains(screen, r.Words["none"][:20]) || !strings.Contains(screen, keyServices) || !strings.Contains(screen, "more places were looked in") {
 		t.Errorf("a quiet machine must say what was looked at:\n%s", screen)
 	}
 	if strings.Contains(strings.ToLower(screen), "clean") {

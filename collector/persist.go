@@ -51,7 +51,6 @@ type persistRules struct {
 	RecentDays    int                  `json:"recentDays"`
 	Show          int                  `json:"show"`      // how many that stand out are on the screen in full
 	ShowPlace     int                  `json:"showPlace"` // how many entries of one place are on the screen
-	ShowEmpty     int                  `json:"showEmpty"` // how many places with nothing there are on the screen
 	Words         map[string]string    `json:"words"`
 	Signs         map[string]sign      `json:"signs"`
 	Kinds         map[string][3]string `json:"kinds"` // the name shown, how to turn it off, and where to do that by hand

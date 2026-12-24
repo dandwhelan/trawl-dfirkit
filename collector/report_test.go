@@ -78,6 +78,15 @@ func TestReportShowsPlaces(t *testing.T) {
 		if !strings.Contains(screen, "Zebra") || !strings.Contains(screen, "more here, ") || strings.Contains(screen, "Own39") {
 			t.Errorf("a long list must keep what is not Windows' own and say how many are left out")
 		}
+		empty := 0
+		for _, x := range c.Places {
+			if len(x.Items) == 0 && !x.Away {
+				empty++
+			}
+		}
+		if strings.Contains(screen, ": nothing there") || !strings.Contains(screen, fmt.Sprintf("%d more places were looked in", empty)) || !strings.Contains(screen, "could not be read") {
+			t.Error("the screen must count the empty places, not list them, and must name what could not be read")
+		}
 		for _, l := range lines {
 			if strings.HasPrefix(l.Text, "    !! ") && l.Tone != toneFirst {
 				t.Errorf("%q has the tone %q", l.Text, l.Tone)
