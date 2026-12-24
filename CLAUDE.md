@@ -590,6 +590,15 @@ tens of GB. Key facts for planning:
 - Frontend: `npx tsc -b` and `npm run lint`. No unit-test framework is set up;
   propose one before adding tests.
 
+## Releases
+
+`.github/workflows/release.yml` tests every pull request, the collectors on a real
+Windows too. To release: raise the version in `collector/manifest.go` and
+`collector/Collect-Trawl.ps1` (both, the workflow checks), write
+`.github/releases/v<version>.md` for the notes, merge, then push the tag
+`v<version>` or press "Run workflow" on `main`. What the Windows run collects stays
+on GitHub's machine and must never be uploaded.
+
 ## Roadmap (future ideas — not started)
 
 - Optional PII content scanning for small text-based files (opt-in).
