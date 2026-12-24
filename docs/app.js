@@ -624,7 +624,7 @@
         ["Findings", "CSV", "The checklist: what was found, what it shows, what it cannot show, ticked or not.", () => download("findings")],
         ["Offline copy", "one HTML file", "The file browser with this listing inside, to reopen later or hand to a colleague.", () => offline(name)]] },
       // kit]
-      left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "Trawl", el("small", { title: name }, name))],
+      left: [el("span", { className: "brand" }, Visuals.logo(), "Trawl", el("small", { title: name }, name))],
       right: [
         // [kit
         ...(told ? [el("button", { type: "button", title: "The story: what happened, to check against what was found", onclick: () => tell(told) }, icon("book"), "The story")] : []),
@@ -897,7 +897,7 @@
   };
   // kit]
 
-  $("brand").prepend(Visuals.folderArt([1, 1, 1, 0, 0]));
+  $("brand").prepend(Visuals.logo());
   $("drop-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));
   $("working-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));
   Visuals.terminals($("ways"));

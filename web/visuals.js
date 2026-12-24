@@ -158,6 +158,33 @@ window.Visuals = (() => {
     holder.append(defs);
     document.body.append(holder);
   }
+  // The boat at the top of each page: path, fill, line, and how wide the line is. tools/build_static.py makes
+  // favicon.svg from this list. The kit's is green and Trawl PII Check's is blue. An offline copy can load no picture, so it is drawn.
+  const LOGO = [
+    // [kit
+    ["M14.5 0H49.5A14.5 14.5 0 0 1 64 14.5V49.5A14.5 14.5 0 0 1 49.5 64H14.5A14.5 14.5 0 0 1 0 49.5V14.5A14.5 14.5 0 0 1 14.5 0Z", "#2f7461", "none", 0],
+    // kit]
+    // pii: ["M14.5 0H49.5A14.5 14.5 0 0 1 64 14.5V49.5A14.5 14.5 0 0 1 49.5 64H14.5A14.5 14.5 0 0 1 0 49.5V14.5A14.5 14.5 0 0 1 14.5 0Z", "#2459cf", "none", 0],
+    ["M19 12a3 3 0 0 1 3-3H36.5L45 17.5V38H19Z", "#ffffff", "none", 0],
+    // [kit
+    ["M36.5 9L45 17.5H38.5a2 2 0 0 1-2-2Z", "#8fe0c9", "none", 0],
+    // kit]
+    // pii: ["M36.5 9L45 17.5H38.5a2 2 0 0 1-2-2Z", "#bcd6ff", "none", 0],
+    ["M24.5 24.5h8", "none", "#ff7a86", 3.8],
+    ["M24.5 31.5h15", "none", "#f9a857", 3.8],
+    // [kit
+    ["M8.5 37.5H48L56.5 34C56 42 52.5 49.5 47.5 49.5H18.5C13.5 49.5 9.5 45 8.5 37.5Z", "#d0f0e5", "#1b4237", 1.6],
+    // kit]
+    // pii: ["M8.5 37.5H48L56.5 34C56 42 52.5 49.5 47.5 49.5H18.5C13.5 49.5 9.5 45 8.5 37.5Z", "#dbe8ff", "#173a94", 1.6],
+    // [kit
+    ["M7 55q4.2-4 8.4 0t8.4 0t8.4 0t8.4 0t8.4 0t8.4 0", "none", "#8fe0c9", 3.8]];
+    // kit]
+    // pii: ["M7 55q4.2-4 8.4 0t8.4 0t8.4 0t8.4 0t8.4 0t8.4 0", "none", "#bcd6ff", 3.8]];
+  function logo() {
+    const s = svg("svg", { viewBox: "0 0 64 64", class: "logo", "aria-hidden": "true" });
+    for (const [d, fill, stroke, width] of LOGO) s.append(svg("path", { d, fill, stroke, "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+    return s;
+  }
   // A folder with a sheet of paper for each sensitivity found inside it.
   function folderArt(counts, cls = "") {
     shades();
@@ -1112,5 +1139,5 @@ window.Visuals = (() => {
     return 4294967296 * (2097151 & b) + (a >>> 0);
   }
 
-  return { markOf, LEVELS, NAMES, noDate, timeOf, sayTime/*[kit*/, sayLength, dayOf, investigate/*kit]*/, el, svg, icon, tip, bar, choice, legend, splitBar, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+  return { markOf, LEVELS, NAMES, noDate, timeOf, sayTime/*[kit*/, sayLength, dayOf, investigate/*kit]*/, el, svg, icon, tip, bar, choice, legend, splitBar, logo, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
 })();

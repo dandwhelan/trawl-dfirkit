@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/logo-dark.svg">
+  <img src="screenshots/logo-light.svg" alt="" width="330">
+</picture>
+
 # Trawl DFIR Kit
 
 **Work out what happened on a Windows machine, in a browser tab.**
