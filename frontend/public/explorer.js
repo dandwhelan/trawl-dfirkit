@@ -861,7 +861,7 @@ window.Explorer = (() => {
     const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", weblog: "Web server logs", bin: "Recycle Bin", ual: "Server access" };
     const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
-      [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"]];
+      [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"]];
     // Places to read more, and the tools that open the record. Each opens in a new tab.
     const readMore = (x) => (x.more || []).flatMap(([label, href], i) => [i ? " · " : "", el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label)]);
     const learnOf = (rule) => rule.learn || (RULE_LEARN.find(([rx]) => rx.test(rule.id)) || [])[1] || "";
@@ -1765,12 +1765,14 @@ window.Explorer = (() => {
     async function reportPage(mine) {
       const top = el("div", { className: "results-top" }, el("h2", {}, "Report"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
       const sheet = el("div", { className: "report-sheet" });
-      const item = ([title, format, words, run], i) => el("li", {}, el("div", {}, el("b", {}, title), el("small", {}, format), el("span", {}, words)),
-        el("button", { type: "button", className: i ? "" : "main-button", onclick: run }, "Download"));
+      const items = [...report.items];
+      if (report.ai) items.splice(1, 0, ["AI export", "plain text", "The key findings and their full time line, to paste into an AI chat. Names can be swapped for stand-ins first.", report.ai, "Make the text"]);
+      const item = ([title, format, words, run, press], i) => el("li", {}, el("div", {}, el("b", {}, title), el("small", {}, format), el("span", {}, words)),
+        el("button", { type: "button", className: i ? "" : "main-button", onclick: run }, press || "Download"));
       main.replaceChildren(top, el("div", { className: "ev-layout report-layout" },
         el("div", { className: "ev-main" }, el("p", { className: "report-eyebrow" }, "Report preview"), sheet),
         el("aside", { className: "ev-side" },
-          el("section", { className: "takeaway" }, el("h3", {}, "Download the case"), el("p", {}, "Made in this browser. Each file opens without Trawl."), el("ul", {}, ...report.items.map(item))),
+          el("section", { className: "takeaway" }, el("h3", {}, "Download the case"), el("p", {}, "Made in this browser. Each file opens without Trawl."), el("ul", {}, ...items.map(item))),
           review ? el("section", { className: "takeaway" }, el("h3", {}, "Save your review"), el("p", {}, "Your ticks, marks, notes and dates in one small file. Load it with the same collection to carry on, on this computer or another."),
             el("div", { className: "review-buttons" }, el("button", { type: "button", onclick: review.save }, "Save review"), el("button", { type: "button", onclick: review.load }, "Load review"))) : "",
           el("section", { className: "plain" }, el("h3", {}, "Treat these like the evidence"), el("p", {}, "They hold file names, account names and times from the machine. Nothing is sent anywhere unless you send it.")),

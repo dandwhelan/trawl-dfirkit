@@ -43,10 +43,10 @@ FILES = (
 # What only the kit has. Any of these found over there is deleted, if git has it: a file git does not know is
 # somebody's own, such as a collection left in collector/, and is never touched.
 KIT_ONLY = (
-    "backend/artefacts.py", "collector/**/*", "docs/evidence/*", "docs/targets.js", "docs/toolkit.*", "docs/learn.js", "docs/preview.*",
+    "backend/artefacts.py", "collector/**/*", "docs/evidence/*", "docs/targets.js", "docs/toolkit.*", "docs/learn.js", "docs/fieldnotes.js", "tools/field_notes.py", "docs/preview.*",
     "web/toolkit.*", "web/learn.js", "frontend/public/toolkit.*", "frontend/public/learn.js",
     "tests/data/**/*", "tests/evidence_*.js", "tests/test_evidence*.py", "tests/test_artefacts.py", "tests/test_choices.py", "tests/test_ordinary.py", "tests/test_open_archives.py",
-    "tests/test_toolkit.py", "tests/explorer_reads.js", "tests/worker_choices.js", "tests/worker_evidence.js", "tests/worker_findings.js", "tests/worker_ordinary.js",
+    "tests/test_toolkit.py", "tests/test_field_notes.py", "tests/test_ai_export.py", "tests/test_collector_places.py", "tests/worker_ai.js", "tests/test_signs.py", "tests/worker_signs.js", "tests/explorer_reads.js", "tests/worker_choices.js", "tests/worker_evidence.js", "tests/worker_findings.js", "tests/worker_ordinary.js",
     "tests/worker_toolkit.js", "tests/test_make_pii.py", "tools/evidence/*", "tools/make_pii.py",
 )
 # Both sites have the same address, so each keeps its things in the browser under names of its own.

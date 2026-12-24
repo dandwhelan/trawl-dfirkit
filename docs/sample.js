@@ -531,11 +531,11 @@ window.JEB_SAMPLE = (() => {
         ["Wed 4 Mar", "AnyDesk, a remote control tool, is installed."],
         ["Thu 5 and Fri 6 Mar", "Looking around: network scanners, AdFind and SharpHound."],
         ["Mon 9 Mar", "Passwords: mimikatz, a memory dump, copies of the password registry files, and every saved password, key and vault opened."],
-        ["Tue 10 Mar", "Moving to other machines with PsExec and Remote Desktop, tunnels out, and a copy of the Active Directory database."],
+        ["Tue 10 Mar", "Moving to other machines with PsExec and Remote Desktop, tunnels out, a port passed on to another machine, and a copy of the Active Directory database."],
         ["Wed 11 Mar", "Ways back in: a new account named support, scheduled tasks, start-up items, a sign-in script, and two programs with their created times set back."],
         ["Thu 12 Mar", "The shares are read, a USB drive is looked through, and archives are packed."],
         ["Fri 13 Mar", "Sending it out with MEGAsync, rclone and WinSCP."],
-        ["Sat 14 Mar", "Logs cleared, shadow copies removed, tools deleted. The backup agent's copy of two of the logs, from 02:00, was missed."],
+        ["Sat 14 Mar", "Sign-ins no longer recorded, logs cleared, shadow copies removed, tools deleted. The backup agent's copy of two of the logs, from 02:00, was missed."],
         ["Fri 20 Mar", "Back again through AnyDesk."],
       ],
       tell() {
@@ -673,6 +673,9 @@ window.JEB_SAMPLE = (() => {
         x.signIn(at(10, "22:08:10"), B, 10, "127.0.0.1"); x.session(B, at(10, "22:08:12"), at(10, "22:51:00"), "127.0.0.1");
         x.sent(pub + "ngrok.exe", J, at(10, "22:03:30"), at(10, "23:50:00"), 12e7, 3e7);
         x.putty(J, "tunnel", { host: "tunnel.example.net", user: "ops", t: at(10, "22:26:00") });
+        // And a way through this machine to the other one: a port passed on, and the firewall opened for it.
+        x.command(at(10, "22:32:05"), J, "C:\\Windows\\System32\\netsh.exe", "netsh interface portproxy add v4tov4 listenport=8443 connectaddress=WS01 connectport=3389", CMD);
+        x.forward(at(10, "22:32:05"), 8443, "WS01", 3389); x.letIn(at(10, "22:33:10"), J, "Web Management", 8443);
         x.service("IntelGraphicsHelper", intel, at(10, "22:45:30"), J, 2, "Intel Graphics Helper");
         x.service("ScreenConnect Client (a1b2c3d4e5f6a7b8)", `"${support}ScreenConnect.ClientService.exe" "?e=Access&y=Guest&h=relay.example.net&p=8041"`, at(10, "23:40:20"), J, 2);
         x.installed("ScreenConnect Client (a1b2c3d4e5f6a7b8)", "25.2.4.9229", "ScreenConnect Software", at(10, "23:40:22"), support);
@@ -712,7 +715,9 @@ window.JEB_SAMPLE = (() => {
         x.sent(pub + "WinSCP.exe", A, at(13, "23:04:00"), at(13, "23:31:00"), 8.9e8, 9e6);
         // Saturday 14 March: the logs. Friday 20 March: back again.
         x.shell(at(14, "02:01:48"), J, "wevtutil cl Security; wevtutil cl System");
+        x.unrecorded(at(14, "01:59:20"), J);
         x.cleared(J, at(14, "02:02:09"));
+        x.command(at(14, "02:03:10"), J, "C:\\Windows\\System32\\vssadmin.exe", "vssadmin delete shadows /all /quiet", CMD);
         x.process(at(20, "09:11:40"), J, any, `"${any}"`, DESKTOP);
         x.task("GoogleUpdaterTaskSystem127", { who: J, command: python, args: "-m http.client", trigger: { kind: "daily", every: 60 } });
         // A service with an old password fails over and over too: not every run of failures is somebody guessing.
@@ -785,7 +790,7 @@ window.JEB_SAMPLE = (() => {
     "excel.exe": OFFICE, "winword.exe": OFFICE, "outlook.exe": OFFICE, "explorer.exe": W, "adfind.exe": PUB, "procdump64.exe": PD };
   // Where the folders with a shortcut of their own are, under Example Ltd.
   const SHARED = { HR: "HR", "Staff files": "HR\\Staff files", Payroll: "Payroll", Payslips: "Payroll\\Payslips", Pensions: "Payroll\\Pensions", Finance: "Finance", Bank: "Finance\\Bank", Customers: "Customers", Accounts: "Customers\\Accounts", Legal: "Legal", IT: "IT", Admin: "IT\\Admin" };
-  const AUDIT = "Microsoft-Windows-Security-Auditing", SCM = "Service Control Manager", RDP_LOG = "Microsoft-Windows-TerminalServices-LocalSessionManager", GUARD = "Microsoft-Windows-Windows Defender",
+  const AUDIT = "Microsoft-Windows-Security-Auditing", SCM = "Service Control Manager", RDP_LOG = "Microsoft-Windows-TerminalServices-LocalSessionManager", GUARD = "Microsoft-Windows-Windows Defender", WALL = "Microsoft-Windows-Windows Firewall With Advanced Security",
     TIMER = "Microsoft-Windows-TaskScheduler", BITS = "Microsoft-Windows-Bits-Client", SHELL = "Microsoft-Windows-PowerShell", CLEARED = "http://manifests.microsoft.com/win/2004/08/windows/eventlog";
   const CV = "Microsoft\\Windows NT\\CurrentVersion", WCV = "Microsoft\\Windows\\CurrentVersion\\", CS = "ControlSet001\\", SVC = CS + "Services\\", EXPLORER = "Software\\" + WCV + "Explorer\\";
   const STICK = { drive: "removable", label: "BACKUP", serial: "1A2B-3C4D" };
@@ -877,6 +882,13 @@ window.JEB_SAMPLE = (() => {
         event(GUARD + "/Operational", { id: 5007, t, provider: GUARD, level: 4, sid: SIDS.SYSTEM, data: { "Product Name": "Microsoft Defender Antivirus", "Old Value": "", "New Value": `HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Exclusions\\Paths\\${path} = 0x0` } });
         software["Microsoft\\Windows Defender\\Exclusions\\Paths"] = { t, values: { [path]: 0 } };
       },
+      // ---- openings and covers. No random numbers in these either.
+      command: (t, who, path, command, parent) => audit(4688, t, { ...by(who), NewProcessId: hex64(4400 + t % 400 * 4), NewProcessName: path, TokenElevationType: "%%1936", ProcessId: hex64(4396), CommandLine: command,
+        TargetUserSid: sid("S-1-0-0"), TargetUserName: "-", TargetDomainName: "-", TargetLogonId: hex64(0), ParentProcessName: parent }),
+      forward(t, port, to, toPort) { system[SVC + "PortProxy\\v4tov4\\tcp"] = { t, values: { ["0.0.0.0/" + port]: `${to}/${toPort}` } }; },
+      letIn: (t, who, name, port) => event(WALL + "/Firewall", { id: 2004, t, provider: WALL, sid: SIDS["LOCAL SERVICE"] || "S-1-5-19", data: { RuleId: `{A0000001-0000-4000-8000-00000000${port}}`, RuleName: name, Direction: 1, Protocol: 6, LocalPorts: String(port), RemotePorts: "*", Action: 3, Profiles: 2147483647,
+        LocalAddresses: "*", RemoteAddresses: "*", ApplicationPath: "", ServiceName: "", Active: 1, ModifyingUser: sid(sidOf(who)), ModifyingApplication: "C:\\Windows\\System32\\netsh.exe" } }),
+      unrecorded: (t, who) => audit(4719, t, { ...by(who), CategoryId: "%%8274", SubcategoryId: "%%12544", SubcategoryGuid: "{0CCE9215-69AE-11D9-BED3-505054503030}", AuditPolicyChanges: "%%8448, %%8450" }),
       // ---- ways back in
       service(name, image, t, who, start, shown) {
         services.push([name, image, t, start, shown]);

@@ -54,6 +54,7 @@ func run() int {
 	secrets := flag.Bool("secrets", false, "also collect the SAM and SECURITY hives (they hold password hashes)")
 	settings := flag.Bool("tool-settings", false, "also collect the settings of remote access and copying tools and of web servers, and saved Remote Desktop files (they can hold saved passwords or tokens)")
 	screens := flag.Bool("screens", false, "also collect the Remote Desktop picture cache: pieces of the screens of machines this one connected to")
+	content := flag.Bool("content", false, "also collect what people wrote and looked at: open Notepad tabs, requests to AI assistants, small pictures of files and the search index, which can be several GB")
 	strange := flag.Bool("strange", true, "collect small text and script files from folders where they are unusual; -strange=false leaves them out")
 	webDays := flag.Int("web-days", defaultWebDays, "take web server logs written in this many days before now (0 = no limit)")
 	webMaxMB := flag.Int64("web-max-mb", defaultWebMaxMB, "take at most this many MB of web server logs, the newest first (0 = no limit)")
@@ -98,7 +99,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "-web-days: not a sensible number of days")
 		return 2
 	}
-	opt := Options{Secrets: *secrets, Settings: *settings, Screens: *screens, Strange: *strange, Live: *live, Persist: *persist,
+	opt := Options{Secrets: *secrets, Settings: *settings, Screens: *screens, Content: *content, Strange: *strange, Live: *live, Persist: *persist,
 		MaxEvtx: *maxEvtxMB << 20, WebAge: time.Duration(*webDays) * 24 * time.Hour, WebMax: *webMaxMB << 20}
 
 	if !*quiet && isConsole(os.Stdout) {
@@ -112,6 +113,8 @@ func run() int {
 			bufio.NewReader(os.Stdin).ReadString('\n')
 		}()
 	}
+
+	defer useColour()()
 
 	start := time.Now().UTC()
 	host := hostName()
@@ -142,7 +145,7 @@ func run() int {
 	man := NewManifest(host, start, elevated)
 	man.Parameters = map[string]interface{}{
 		"out": absOut, "drive": drive, "secrets": *secrets, "toolSettings": *settings, "live": *live, "maxEvtxMb": *maxEvtxMB,
-		"screens": *screens, "strange": *strange, "webDays": *webDays, "webMaxMb": *webMaxMB, "persist": *persist,
+		"screens": *screens, "content": *content, "strange": *strange, "webDays": *webDays, "webMaxMb": *webMaxMB, "persist": *persist,
 	}
 	man.Notes = append(man.Notes,
 		"Not collected as files: documents, Recycle Bin $R contents, memory.",
@@ -156,7 +159,7 @@ func run() int {
 	liveFiles := map[string][]byte{}
 	err = collect(arch, absOut, drive, opt, seen, liveFiles)
 	// Last, so that whatever happens here every record is already in the zip.
-	var still []string
+	var still answer
 	if err == nil && opt.Persist {
 		still, err = checkStill(arch, drive, liveFiles)
 	}
@@ -172,29 +175,27 @@ func run() int {
 		return 1
 	}
 
-	logf("")
-	logf("What was picked up:")
-	for _, line := range summary(man.Looked) {
-		logf("%s", line)
+	width := consoleWidth()
+	show(heading("What was picked up", width)...)
+	show(pickedUp(summary(man.Looked))...)
+	beside, besideErr := "", error(nil)
+	if len(still.File) > 0 {
+		logf("")
+		show(still.Screen...)
+		beside = strings.TrimSuffix(zipPath, ".zip") + "-still-running.txt"
+		besideErr = os.WriteFile(beside, []byte(strings.Join(still.File, "\r\n")+"\r\n"), 0o600)
 	}
-	logf("")
+	// Last, so that it is what is still on the screen.
+	show(heading("Saved", width)...)
 	logf("%s, %s of evidence, %s noted in collection.json", plural(len(man.Files), "file"), humanBytes(arch.Bytes), plural(len(man.Errors), "problem"))
 	if n := len(man.NotCollected); n > 0 {
 		logf("%s left out on purpose: see notCollected in collection.json", plural(n, "thing"))
 	}
-	logf("Wrote %s", zipPath)
-	if len(still) > 0 {
-		beside := strings.TrimSuffix(zipPath, ".zip") + "-still-running.txt"
-		logf("")
-		for _, line := range still {
-			logf("%s", line)
-		}
-		if err := os.WriteFile(beside, []byte(strings.Join(still, "\r\n")+"\r\n"), 0o600); err != nil {
-			logf("This list could not be written to a file: %v", err)
-		} else {
-			logf("This list is also in %s", beside)
-		}
-		logf("")
+	show(Line{"Collection       " + zipPath, tonePlace})
+	if besideErr != nil {
+		logf("The list of what is still set to run could not be written to a file: %v", besideErr)
+	} else if beside != "" {
+		show(Line{"Still set to run " + beside, tonePlace})
 	}
 	if !elevated {
 		logf("Run this from an administrator prompt to collect $MFT, $J and locked files.")
@@ -552,19 +553,19 @@ var checkReads = map[string]bool{"wmi_subscriptions.csv": true, "bits_jobs.csv":
 	"local_users.csv": true, "local_group_members.csv": true, "tcp_connections.csv": true}
 
 // checkStill looks at what is still set to run, adds all of it to the zip and
-// returns the list to show. Only an error writing the zip is returned.
-func checkStill(arch *Archive, drive string, live map[string][]byte) ([]string, error) {
+// returns the lists to show and to keep. Only an error writing the zip is returned.
+func checkStill(arch *Archive, drive string, live map[string][]byte) (answer, error) {
 	const label = "Still set to run:"
 	now := time.Now().UTC()
-	a, err := askCheck(live, checkTimeout)
+	a, err := askCheck(question{Live: live, Width: consoleWidth()}, checkTimeout)
 	if err != nil {
 		logf("%-44s not checked (%s)", label, shortError(err))
 		arch.Man.AddError(persistID, "", err.Error())
-		return nil, nil
+		return answer{}, nil
 	}
 	if _, err := arch.AddFile("Live/persistence.csv", "services, tasks, start-up entries and the other places programs start from, as they are on the running machine", methodGenerated, "", now, 0, bytes.NewReader(a.Table)); err != nil {
 		if errors.Is(err, errOutput) {
-			return nil, err
+			return answer{}, err
 		}
 		arch.Man.AddError(persistID, "", err.Error())
 	}
@@ -575,9 +576,10 @@ func checkStill(arch *Archive, drive string, live map[string][]byte) ([]string, 
 	arch.Man.Notes = append(arch.Man.Notes, note)
 	logf("%-44s %d entries, %d that stand out (%s)", label, a.Entries, a.First+a.Look, time.Since(now).Round(100*time.Millisecond))
 	if !strings.EqualFold(drive+":", os.Getenv("SystemDrive")) {
-		a.Screen = append(a.Screen, "This is about the machine the tool ran on, not about what is on drive "+drive+":.")
+		note := "This is about the machine the tool ran on, not about what is on drive " + drive + ":."
+		a.Screen, a.File = append(a.Screen, Line{note, toneLook}), append(a.File, note)
 	}
-	return a.Screen, nil
+	return a, nil
 }
 
 // lastLines returns the last n non-empty lines of s on one line.

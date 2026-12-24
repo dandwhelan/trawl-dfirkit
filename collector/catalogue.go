@@ -44,6 +44,7 @@ const (
 	switchSecrets  = "-secrets"
 	switchSettings = "-tool-settings"
 	switchScreens  = "-screens"
+	switchContent  = "-content"
 )
 
 // readCatalogue parses targets.json.
@@ -70,6 +71,7 @@ type Options struct {
 	Secrets  bool // SAM and SECURITY
 	Settings bool // settings that can hold saved passwords
 	Screens  bool // the Remote Desktop picture cache
+	Content  bool // what people wrote and looked at
 	Strange  bool // small files from places they do not belong
 	Live     bool
 	Persist  bool // the check of what is still set to run
@@ -87,6 +89,7 @@ const (
 	maxScriptBytes  = 5 << 20   // the largest file taken from a start-up or policy scripts folder
 	maxStrangeBytes = 1 << 20   // the largest file taken from a strange place
 	maxStrangeTotal = 50 << 20  // and all of them together
+	maxNamed        = 20        // of the files left out for want of a switch, how many are named on the screen
 )
 
 func defaultOptions() Options {
@@ -104,6 +107,8 @@ func (o Options) given(sw string) bool {
 		return o.Settings
 	case switchScreens:
 		return o.Screens
+	case switchContent:
+		return o.Content
 	}
 	return false
 }
@@ -123,30 +128,33 @@ const (
 )
 
 var rules = map[string]rule{
-	"prefetch":         {must: true},
-	"amcache":          {must: true, whole: true},
-	"srum":             {must: true, whole: true},
-	"event-logs":       {must: true, whole: true, evtx: true},
-	"registry-system":  {must: true, whole: true},
-	"registry-secrets": {must: true, whole: true},
-	"registry-users":   {whole: true},
-	"task-files":       {must: true},
-	"user-access":      {whole: true},
-	"activities":       {whole: true},
-	"chromium-history": {whole: true},
-	"firefox-history":  {whole: true},
-	"wmi":              {whole: true},
-	"bits":             {whole: true},
-	"startup":          {noPrograms: true},
-	"policy-scripts":   {noPrograms: true},
-	"iis-logs":         {way: wayWeb},
-	"http-errors":      {way: wayWeb},
-	"apache-logs":      {way: wayWeb},
-	"nginx-logs":       {way: wayWeb},
-	"tomcat-logs":      {way: wayWeb},
-	"exchange-logs":    {way: wayWeb},
-	"strange-files":    {way: wayStrange},
-	"strange-scripts":  {way: wayStrange},
+	"prefetch":          {must: true},
+	"amcache":           {must: true, whole: true},
+	"srum":              {must: true, whole: true},
+	"event-logs":        {must: true, whole: true, evtx: true},
+	"registry-system":   {must: true, whole: true},
+	"registry-secrets":  {must: true, whole: true},
+	"registry-users":    {whole: true},
+	"task-files":        {must: true},
+	"user-access":       {whole: true},
+	"activities":        {whole: true},
+	"chromium-history":  {whole: true},
+	"firefox-history":   {whole: true},
+	"wmi":               {whole: true},
+	"bits":              {whole: true},
+	"search-index":      {whole: true},
+	"startup":           {noPrograms: true},
+	"policy-scripts":    {noPrograms: true},
+	"domain-scripts":    {noPrograms: true},
+	"iis-logs":          {way: wayWeb},
+	"http-errors":       {way: wayWeb},
+	"apache-logs":       {way: wayWeb},
+	"nginx-logs":        {way: wayWeb},
+	"tomcat-logs":       {way: wayWeb},
+	"exchange-logs":     {way: wayWeb},
+	"exchange-commands": {way: wayWeb},
+	"strange-files":     {way: wayStrange},
+	"strange-scripts":   {way: wayStrange},
 }
 
 const (

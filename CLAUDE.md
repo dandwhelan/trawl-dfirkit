@@ -390,6 +390,31 @@ Frontend (`frontend/src/`):
   is sent as `tool`. One file is opened by its reader's `look(bytes, where)`;
   files that hold passwords or keys (`SECRET`) never are.
   `tests/test_toolkit.py` runs it all on a made-up break-in.
+- The Toolkit's look-up tools (`notes`, `codes`: `ref: true`) read `docs/fieldnotes.js`,
+  an index of the JWDFIR field notes (Joseph Williams, https://jwdfir.com, used
+  with permission; keep the credit in the README). `tools/field_notes.py <folder of
+  saved pages>` writes it: titles, the question, where to look and short answers,
+  each with a link to the note, never the note's whole text. `docs/app.js` hands it
+  to the worker as `TRAWL_NOTES`. `HELD` in the worker says which kind of evidence
+  a note's files are, so a row can say whether the collection has them. `NOTES` in
+  `web/learn.js` puts a link to the right note on a "?" card.
+- The signs from those notes are events in the `evtx` and `registry` readers and
+  `ev-*` rules in `EV_RULES`. The reader leaves out the ordinary record (a
+  computer account, a system folder), so an event means something. A new one
+  needs a telling record and an ordinary one beside it in `tests/worker_signs.js`.
+  `guarded(e)` says which finding a switched-off service belongs to.
+- The AI export is `aiExport` in the worker ("the AI export") and `aiText` in
+  `docs/app.js`. `standIns` swaps accounts, computers, addresses, emails and SIDs
+  for stand-ins, everywhere in the text at once, and gives the key back apart from
+  the text. Anything new that prints a name has to go through it, and
+  `tests/test_ai_export.py` looks for leaks. File names, commands and web pages are
+  not hidden, and the dialog says so. It is only ever copied or saved: nothing is
+  sent. `LIST_RULES` are the rules made from lists and not from single events;
+  whatever names a rule's question needs them beside `EV_RULES`.
+- `placeOf` undoes percent signs in a path, but a log's "%4" stands for "/":
+  `...Security%4Firewall.evtx` is not `...SecurityOirewall.evtx`.
+- A test script that prints JSON ends with `process.stdout.write(text, () =>
+  process.exit(0))`. A bare `process.exit` cuts a pipe off at 64 KB.
 - Which record a finding came from is `chipOf` in the worker and `seenBy` in
   `web/explorer.js`; the Investigate filters are drawn from it (`paintPicker`).
 - `calm` on a finding is why it looks ordinary: `CALM` in
@@ -459,7 +484,14 @@ Frontend (`frontend/src/`):
   `collector/persist.json`; both tools and the website work from them. The
   check of what is still set to run only ever reads, and its tests use made-up
   cases (`testdata/`): never make a real service, task or Run key to test it.
+  The list it prints is `report.go` and `Get-Report`: every place looked in with what
+  is there (`look` / `Add-Place`, called before a key or folder is read), and what
+  stands out in full. A new place needs that call in both. `testdata/report.json` is
+  written by both and must come out as `testdata/report.txt`, line for line.
   Its README says what was and was not tested as an administrator.
+  A new Windows file rule needs a place in `targets.json` too, or a line in `LEFT` in
+  `tests/test_collector_places.py` and the reason in the collector's README. What can
+  hold a password goes behind `-tool-settings`, what people wrote behind `-content`.
 - The case report is `report` in `docs/worker.js`: one HTML page, every name
   escaped, with a policy that lets nothing run. The worker goes into the
   offline page, so it must not hold `</style` as text.

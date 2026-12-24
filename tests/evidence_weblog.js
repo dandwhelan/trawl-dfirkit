@@ -56,6 +56,7 @@ const OTHER = {
   ftpAnywhere: [place("log.txt"), file(...HEAD, "#Fields: date time c-ip cs-method cs-uri-stem sc-status", "2026-03-07 03:12:00 192.0.2.7 USER s.sample 331")],
   firewall: [place("pfirewall.log"), file("#Version: 1.5", "#Fields: date time action protocol src-ip dst-ip src-port dst-port", "2026-03-07 03:12:00 DROP TCP 192.0.2.7 10.0.0.5 50000 443")],
   tracking: [place("MSGTRK2026030703-1.LOG"), file("#Software: Microsoft Exchange Server", "#Log-type: Message Tracking Log", "#Fields: date-time,client-ip,client-hostname", "2026-03-07T03:12:00.000Z,10.0.0.5,EX01")],
+  policy: [place("IN260307.log", "Windows\\System32\\LogFiles"), file('"NPS01","IAS",03/07/2026,03:12:00,1,"EXAMPLE\\s.sample",,"192.0.2.7",,,,"10.0.0.5"')],
   json: [APACHE, file('{"a": 1, "b": [1, 2, 3]}')], csv: [place("access.csv"), file("name,size", "a,1")],
 };
 

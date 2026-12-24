@@ -47,6 +47,11 @@
     Also copy the Remote Desktop picture cache: small pieces of the screens of
     machines this one connected to. Without it, the files are only named.
 
+.PARAMETER IncludeContent
+    Also copy what people wrote and looked at: open Notepad tabs, what was
+    asked of AI assistants, small pictures of files, and the Windows Search
+    index, which can be several GB. Without it, the files are only named.
+
 .PARAMETER NoStrange
     Do not collect small text and script files from folders where they are
     unusual, such as C:\Users\Public and C:\Windows\Temp.
@@ -94,6 +99,7 @@ param(
     [switch]$NoListing,
     [switch]$NoCloud,
     [switch]$IncludeScreens,
+    [switch]$IncludeContent,
     [switch]$NoStrange,
     [ValidateRange(0, 36500)][int]$WebDays = 60,
     [ValidateRange(0, 1000000)][int]$WebMaxMB = 2048,
@@ -105,7 +111,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $script:ToolName = 'Collect-Trawl.ps1'
-$script:ToolVersion = '0.2.0'
+$script:ToolVersion = '0.3.0'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:Utf8 = New-Object System.Text.UTF8Encoding($false)      # UTF-8 without a byte order mark
 $script:TimeFormat = 'yyyy-MM-ddTHH:mm:ss.fffffffZ'
@@ -425,6 +431,13 @@ $script:CatalogueJson = @'
         ],
         "why": "When a program crashes Windows notes its path and time, and attack tools crash often.",
         "kind": "", "tools": "both", "switch": "", "server": false
+      },
+      {
+        "id": "ollama",
+        "name": "AI models run on this machine",
+        "where": ["C:\\Users\\*\\AppData\\Local\\Ollama\\server*.log"],
+        "why": "Ollama runs AI models without the internet, and its log has each start and the addresses it listened on.",
+        "kind": "", "tools": "both", "switch": "", "server": false
       }
     ]
   },
@@ -453,6 +466,40 @@ $script:CatalogueJson = @'
         "where": ["C:\\Windows\\System32\\LogFiles\\Firewall\\pfirewall*"],
         "why": "Lists connections that were allowed or refused, if somebody had turned this on.",
         "kind": "", "tools": "both", "switch": "", "server": false
+      },
+      {
+        "id": "dhcp-log",
+        "name": "DHCP server log",
+        "where": [
+          "C:\\Windows\\System32\\dhcp\\DhcpSrvLog-*.log",
+          "C:\\Windows\\System32\\dhcp\\DhcpV6SrvLog-*.log"
+        ],
+        "why": "Says which computer had which address, and each file is written over after a week.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "dns-log",
+        "name": "DNS server log",
+        "where": [
+          "C:\\Windows\\System32\\dns\\dns.log",
+          "C:\\Windows\\System32\\winevt\\Logs\\Microsoft-Windows-DNSServer%4Analytical.etl"
+        ],
+        "why": "Every name each computer asked for, if somebody had turned this on.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "gateway-log",
+        "name": "Network policy and VPN sign-ins",
+        "where": ["C:\\Windows\\System32\\LogFiles\\IN*.log"],
+        "why": "Who was let in through a VPN, Wi-Fi or Remote Desktop gateway that asks this server, and who was refused.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "sql-log",
+        "name": "SQL Server log",
+        "where": ["C:\\Program Files*\\Microsoft SQL Server\\*\\MSSQL\\Log\\ERRORLOG*"],
+        "why": "Failed sign-ins to the database with their address, and settings that were changed, such as one that lets it run commands.",
+        "kind": "", "tools": "both", "switch": "", "server": true
       }
     ]
   },
@@ -558,6 +605,60 @@ $script:CatalogueJson = @'
         "where": ["C:\\Users\\*\\AppData\\Local\\Microsoft\\Terminal Server Client\\Cache\\*"],
         "why": "Small pictures of the screens of machines this one connected to, so they are only taken when asked for.",
         "kind": "", "tools": "both", "switch": "-screens", "server": false
+      },
+      {
+        "id": "notepad-tabs",
+        "name": "Notepad tabs",
+        "where": ["C:\\Users\\*\\AppData\\Local\\Packages\\Microsoft.WindowsNotepad_8wekyb3d8bbwe\\LocalState\\TabState\\*.bin"],
+        "why": "Windows 11 keeps what is typed in each open Notepad tab, saved or not, so it can hold anything, passwords included.",
+        "kind": "", "tools": "both", "switch": "-content", "server": false
+      },
+      {
+        "id": "ai-sessions",
+        "name": "What was asked of AI assistants",
+        "where": [
+          "C:\\Users\\*\\.claude\\projects\\**",
+          "C:\\Users\\*\\.claude\\history.jsonl",
+          "C:\\Users\\*\\.gemini\\tmp\\**",
+          "C:\\Users\\*\\.copilot\\session-state\\**",
+          "C:\\Users\\*\\.copilot\\logs\\*.log",
+          "C:\\Users\\*\\AppData\\Roaming\\Claude\\logs\\mcp*.log"
+        ],
+        "why": "Every request and every command an AI coding assistant ran, often with source code and sometimes with passwords.",
+        "kind": "", "tools": "both", "switch": "-content", "server": false
+      },
+      {
+        "id": "small-pictures",
+        "name": "Small pictures of files",
+        "where": ["C:\\Users\\*\\AppData\\Local\\Microsoft\\Windows\\Explorer\\thumbcache_*.db"],
+        "why": "Small copies of pictures, videos and documents that were shown in a folder, even of files that are gone.",
+        "kind": "", "tools": "both", "switch": "-content", "server": false
+      },
+      {
+        "id": "search-index",
+        "name": "Windows Search index",
+        "where": [
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.edb",
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.db",
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.db-wal",
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows-gather.db",
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows-gather.db-wal"
+        ],
+        "why": "Names and some of the text of files and mail, deleted ones included, in a file that can be several GB.",
+        "kind": "", "tools": "both", "switch": "-content", "server": false
+      },
+      {
+        "id": "ai-settings",
+        "name": "What AI assistants may start",
+        "where": [
+          "C:\\Users\\*\\AppData\\Roaming\\Claude\\claude_desktop_config.json",
+          "C:\\Users\\*\\.claude.json",
+          "C:\\Users\\*\\.claude\\settings*.json",
+          "C:\\Users\\*\\.gemini\\settings.json",
+          "C:\\Users\\*\\.copilot\\mcp-config.json"
+        ],
+        "why": "Names the helper programs an AI assistant starts by itself, but can hold keys that still work.",
+        "kind": "", "tools": "both", "switch": "-tool-settings", "server": false
       }
     ]
   },
@@ -1121,6 +1222,32 @@ $script:CatalogueJson = @'
         "kind": "", "tools": "both", "switch": "", "server": false
       },
       {
+        "id": "domain-scripts",
+        "name": "Scripts sent to every computer",
+        "where": [
+          "C:\\Windows\\SYSVOL\\domain\\Policies\\*\\Machine\\Scripts\\**",
+          "C:\\Windows\\SYSVOL\\domain\\Policies\\*\\User\\Scripts\\**",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\Policies\\*\\Machine\\Scripts\\**",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\Policies\\*\\User\\Scripts\\**",
+          "C:\\Windows\\SYSVOL\\domain\\scripts\\**",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\scripts\\**"
+        ],
+        "why": "On a domain controller, the start-up and sign-in scripts of the whole domain; programs are named, not copied.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "domain-tasks",
+        "name": "Tasks sent to every computer",
+        "where": [
+          "C:\\Windows\\SYSVOL\\domain\\Policies\\*\\Machine\\Preferences\\ScheduledTasks\\ScheduledTasks.xml",
+          "C:\\Windows\\SYSVOL\\domain\\Policies\\*\\User\\Preferences\\ScheduledTasks\\ScheduledTasks.xml",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\Policies\\*\\Machine\\Preferences\\ScheduledTasks\\ScheduledTasks.xml",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\Policies\\*\\User\\Preferences\\ScheduledTasks\\ScheduledTasks.xml"
+        ],
+        "why": "Ransomware is often started everywhere at once this way, but older files of this kind can hold a password.",
+        "kind": "", "tools": "both", "switch": "-tool-settings", "server": true
+      },
+      {
         "id": "hosts-file",
         "name": "Hosts file",
         "where": ["C:\\Windows\\System32\\drivers\\etc\\hosts"],
@@ -1131,8 +1258,8 @@ $script:CatalogueJson = @'
   },
   {
     "id": "antivirus",
-    "name": "Antivirus",
-    "question": "What did Microsoft Defender see?",
+    "name": "Antivirus and backups",
+    "question": "What did Microsoft Defender see, and were the backups touched?",
     "items": [
       {
         "id": "defender-log",
@@ -1147,6 +1274,16 @@ $script:CatalogueJson = @'
         "where": ["C:\\ProgramData\\Microsoft\\Windows Defender\\Scans\\History\\Service\\DetectionHistory\\**"],
         "why": "One record for each thing Defender caught; the caught files themselves are not taken.",
         "kind": "", "tools": "both", "switch": "", "server": false
+      },
+      {
+        "id": "veeam-logs",
+        "name": "Veeam backup logs",
+        "where": [
+          "C:\\ProgramData\\Veeam\\Backup\\Svc.VeeamBackup*.log",
+          "C:\\ProgramData\\Veeam\\Backup\\Audit\\*"
+        ],
+        "why": "Intruders go for the backups first, and this log can show passwords being read out of the backup server.",
+        "kind": "", "tools": "both", "switch": "", "server": true
       }
     ]
   },
@@ -1228,6 +1365,13 @@ $script:CatalogueJson = @'
         "kind": "weblog", "tools": "both", "switch": "", "server": true
       },
       {
+        "id": "exchange-commands",
+        "name": "Commands run on the mail server",
+        "where": ["C:\\Program Files\\Microsoft\\Exchange Server\\V15\\Logging\\CmdletInfra\\*\\Cmdlet\\*.log"],
+        "why": "Which management commands were run on Exchange, and by which account.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
         "id": "web-pages",
         "name": "A listing of web pages with code in them",
         "where": ["Live\\web_pages.csv"],
@@ -1300,15 +1444,26 @@ $script:PersistJson = @'
 {
  "recentDays": 30,
  "show": 12,
+ "showPlace": 15,
  "words": {
   "title": "Still set to run on this machine",
   "first": "Look at first",
   "look": "Worth a look",
-  "none": "Nothing stood out. That is not proof that nothing is there: it means that none of the places below had a sign this check knows.",
-  "more": "and {n} more, in Live/persistence.csv in the zip",
+  "none": "Nothing stood out. That is not proof that nothing is there: it means that none of the places looked in had a sign this check knows.",
+  "nothing": "Nothing stood out",
+  "more": "and {n} more, in the text file beside the zip and in Live/persistence.csv in it",
+  "totals": "{first} to look at first, {look} worth a look, {ordinary} ordinary",
+  "places": "What is in each place",
+  "key": "!! look at first   ! worth a look   no mark: ordinary",
+  "whole": "Long lists are cut short here. The text file beside the zip has every entry and every place.",
+  "empty": "nothing there",
+  "hidden": "{n} more places were looked in and had nothing there. The text file beside the zip names each one.",
+  "itemsmore": "and {n} more here, {own} of them files of Windows",
+  "noread": "could not be read",
+  "partly": "and some that could not be read",
+  "setin": "set in",
   "advice": "Check with whoever looks after this machine before you turn anything off, and keep the zip first: turning something off changes the evidence. This tool has turned nothing off.",
-  "looked": "Looked at:",
-  "away": "Could not be read:",
+  "away": "Not everything could be read:",
   "part": "Part of {tool}, which is listed as a remote access program.",
   "offline": "It is turned off, so it does not run.",
   "ordinary": "",
@@ -2745,27 +2900,29 @@ function Save-Matching {
 # ---------------------------------------------------------------------------
 
 # The program's switches, and what they are called here.
-$script:SwitchNames = @{ '-secrets' = '-IncludeSecrets'; '-tool-settings' = '-IncludeToolSettings'; '-screens' = '-IncludeScreens' }
+$script:SwitchNames = @{ '-secrets' = '-IncludeSecrets'; '-tool-settings' = '-IncludeToolSettings'; '-screens' = '-IncludeScreens'; '-content' = '-IncludeContent' }
 
 # What the list of paths cannot say, by item. The program has the same rules.
 $script:MustItems = @('prefetch', 'amcache', 'srum', 'event-logs', 'registry-system', 'registry-secrets', 'task-files')    # every Windows has these
 $script:WholeItems = @('amcache', 'srum', 'event-logs', 'registry-system', 'registry-secrets', 'registry-users', 'user-access', 'activities',
-    'chromium-history', 'firefox-history', 'wmi', 'bits')                                                               # taken whatever their size
+    'chromium-history', 'firefox-history', 'wmi', 'bits', 'search-index')                                               # taken whatever their size
 $script:LockedItems = @('srum', 'user-access', 'activities', 'chromium-history', 'firefox-history', 'wmi', 'bits', 'device-log', 'firewall-log',
-    'defender-log', 'anydesk', 'teamviewer', 'screenconnect', 'splashtop', 'rustdesk')                                  # often held open by Windows or the tool
-$script:NoProgramItems = @('startup', 'policy-scripts')                                                                 # programs in there are named, not copied
-$script:WebItems = @('iis-logs', 'http-errors', 'apache-logs', 'nginx-logs', 'tomcat-logs', 'exchange-logs')
+    'defender-log', 'anydesk', 'teamviewer', 'screenconnect', 'splashtop', 'rustdesk', 'dhcp-log', 'dns-log', 'gateway-log', 'sql-log', 'veeam-logs',
+    'search-index', 'small-pictures', 'notepad-tabs')                                                                   # often held open by Windows or the tool
+$script:NoProgramItems = @('startup', 'policy-scripts', 'domain-scripts')                                               # programs in there are named, not copied
+$script:WebItems = @('iis-logs', 'http-errors', 'apache-logs', 'nginx-logs', 'tomcat-logs', 'exchange-logs', 'exchange-commands')
 $script:StrangeItems = @('strange-files', 'strange-scripts')
 
 $script:MaxLogBytes = 256MB       # the largest single tool log, listing or settings file taken
 $script:MaxScriptBytes = 5MB      # the largest file taken from a start-up or policy scripts folder
 $script:MaxStrangeBytes = 1MB     # the largest file taken from a strange place
 $script:MaxStrangeTotal = 50MB    # and all of them together
+$script:MaxNamed = 20             # of the files left out for want of a switch, how many are named on the screen
 
 # Files that hold saved sign-ins, passwords or private keys and nothing else
 # worth having. No pattern names them; this is a second lock.
 $script:NeverTaken = @('login data', 'login data for account', 'cookies', 'web data', 'account web data', 'local state', 'key3.db', 'key4.db', 'logins.json',
-    'logins-backup.json', 'cookies.sqlite', 'signons.sqlite', 'formhistory.sqlite', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'cert.pem')
+    'logins-backup.json', 'cookies.sqlite', 'signons.sqlite', 'formhistory.sqlite', '.credentials.json', 'oauth_creds.json', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'cert.pem')
 $script:ProgramEndings = @('.exe', '.dll', '.scr', '.com', '.pif', '.cpl', '.sys', '.ocx', '.msi', '.msp', '.zip', '.7z', '.rar', '.iso', '.jar')
 $script:ScriptEndings = @('.ps1', '.psm1', '.bat', '.cmd', '.vbs', '.js', '.hta', '.py', '.sh')
 $script:TextEndings = @('.txt', '.log', '.csv', '.json', '.xml', '.ini')
@@ -2794,6 +2951,7 @@ function Test-Asked([string]$Needs) {
         '-secrets' { return [bool]$script:IncludeSecrets }
         '-tool-settings' { return [bool]$script:IncludeToolSettings }
         '-screens' { return [bool]$script:IncludeScreens }
+        '-content' { return [bool]$script:IncludeContent }
     }
     return $false
 }
@@ -3455,7 +3613,8 @@ function Save-Strange($Items) {
 function Write-LeftOut {
     $kinds = @(
         @('-tool-settings', 'Settings', 'tool settings, which can hold saved passwords or tokens'),
-        @('-screens', 'Pieces of screens', 'small pictures of the screens of machines this one connected to')
+        @('-screens', 'Pieces of screens', 'small pictures of the screens of machines this one connected to'),
+        @('-content', 'What people wrote', 'notes, requests to AI assistants, small pictures and the search index, which show what people wrote and looked at')
     )
     foreach ($k in $kinds) {
         if (Test-Asked $k[0]) { continue }
@@ -3478,10 +3637,13 @@ function Write-LeftOut {
         }
         if ($there.Count -eq 0) { continue }
         Write-Host ('    {0}: {1} found and NOT collected: {2}. Use {3} to take them:' -f $k[1], $there.Count, $k[2], $use)
+        $shown = 0
         foreach ($rel in $there) {
-            Write-Host ('    ' + $script:Root + $rel)
+            $shown++
+            if ($shown -le $script:MaxNamed) { Write-Host ('    ' + $script:Root + $rel) }
             Add-NotCollected ($script:Root + $rel) ($k[2] + '; use ' + $use + ' to collect')
         }
+        if ($shown -gt $script:MaxNamed) { Write-Host ('    and {0} more, named in collection.json' -f ($shown - $script:MaxNamed)) }
         [void]$script:Notes.Add(('{0} on this machine and NOT collected: {1}. notCollected lists them. Use {2} to collect them.' -f (Format-Count $there.Count 'file'), $k[2], $use))
     }
 }
@@ -3537,7 +3699,7 @@ $script:KeyServices = 'HKLM\SYSTEM\CurrentControlSet\Services'
 function Get-PersistRules {
     if ($null -ne $script:Rules) { return $script:Rules }
     $j = $script:PersistJson | ConvertFrom-Json
-    $r = @{ RecentDays = [int]$j.recentDays; Show = [int]$j.show; Tools = @($j.tools) }
+    $r = @{ RecentDays = [int]$j.recentDays; Show = [int]$j.show; ShowPlace = [int]$j.showPlace; Tools = @($j.tools) }
     foreach ($part in 'words', 'signs', 'kinds', 'folders', 'patterns', 'known') {
         $h = @{}
         foreach ($p in $j.$part.PSObject.Properties) { $h[$p.Name] = $p.Value }
@@ -3769,45 +3931,238 @@ function Format-Ago([datetime]$When, [datetime]$Now) {
     return (Format-Count ([math]::Floor($days / 365)) 'year') + ' ago'
 }
 
-# The list shown at the end, and written beside the zip.
-function Get-ScreenList($List, $Looked, $Away, [datetime]$Now) {
+# The list has two shapes: for the screen, as wide as the window and with long
+# lists cut short, and for the text file beside the zip, whole (width 0). A line
+# is @{ Text; Tone }: the tone gives it its colour.
+
+function New-Line([string]$Text, [string]$Tone = '') { return @{ Text = $Text; Tone = $Tone } }
+
+# The width to write for in a window with so many columns.
+function Get-Width([int]$Columns) {
+    if ($Columns -le 80) { return 79 }     # cmd.exe on an older Windows has 80 columns
+    if ($Columns -gt 161) { return 160 }
+    return $Columns - 1
+}
+
+function Get-ConsoleWidth {
+    $n = 120
+    try { $w = [int]$Host.UI.RawUI.WindowSize.Width; if ($w -gt 0) { $n = $w } } catch { }
+    return (Get-Width $n)
+}
+
+$script:Colours = @{ head = 'White'; place = 'Cyan'; first = 'Red'; look = 'Yellow'; faint = 'Gray' }
+
+function Show-Lines($Lines) {
+    foreach ($l in $Lines) {
+        if ($l.Tone -and $l.Text -and -not $env:NO_COLOR) { Write-Host $l.Text -ForegroundColor $script:Colours[$l.Tone] } else { Write-Host $l.Text }
+    }
+}
+
+function Get-Heading([string]$Text, [int]$Width) {
+    if ($Width -le 0 -or $Width -gt 100) { $Width = 100 }
+    New-Line ''
+    New-Line $Text.ToUpperInvariant() 'head'
+    New-Line ('-' * $Width) 'head'
+}
+
+# Shortens a name or a path. The end of a path says more than its start.
+function Format-CutPath([string]$Text, [int]$Max) {
+    if ($Text.Length -le $Max) { return $Text }
+    if ($Text.Contains('\')) { return '...' + $Text.Substring($Text.Length - $Max + 3) }
+    return $Text.Substring(0, $Max - 3) + '...'
+}
+
+# What is known about the file of an entry, in two words at most.
+function Get-State($E) {
+    if ($E.Off) { return 'off' }
+    if ($E.Exists -eq 'no') { return 'file gone' }
+    if ($E.Signed -eq 'no') { return 'not signed' }
+    if ($E.Signed -eq 'yes') { return 'signed' }
+    if ($E.Signed -eq 'unknown' -and $E.Exists -eq 'yes') { return 'not checked' }
+    return ''
+}
+
+function Test-OfWindows($E) { return $E.Rank -eq 'ordinary' -and $E.Signed -ne 'no' -and $E.Exists -ne 'no' -and (Get-PlaceOf (Get-Subject $E)) -eq 'windows' }
+
+function Get-Tone($E) {
+    if ($E.Rank -ne 'ordinary') { return $E.Rank }
+    if ($E.Off) { return 'faint' }
+    return ''
+}
+
+$script:Marks = @{ first = '!!'; look = '!'; ordinary = '' }
+
+# Whether an entry is set in this place or below it.
+function Test-Holds($Place, [string]$Where) {
+    $n = $Place.Where.Length
+    if (-not $Where.StartsWith($Place.Where, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    return $Where.Length -eq $n -or $Where[$n] -eq '\' -or $Where[$n] -eq ' '
+}
+
+# Puts each entry under the place it is set in: the closest one, or the first
+# when it is in none of them. The places are of one step.
+function Set-Places($Places, $Entries) {
+    if (@($Places).Count -eq 0) { return }
+    foreach ($e in $Entries) {
+        $best = $null
+        foreach ($p in $Places) { if ((Test-Holds $p $e.Where) -and ($null -eq $best -or $p.Where.Length -gt $best.Where.Length)) { $best = $p } }
+        if ($null -eq $best) { $best = @($Places)[0] }
+        [void]$best.Items.Add($e)
+    }
+}
+
+# The entries of one place. In a long list on the screen, what stands out is
+# always there and Windows' own files are the first to go.
+function Get-ItemLines($Place, [int]$Width) {
     $r = Get-PersistRules
-    $out = New-Object System.Collections.ArrayList
-    [void]$out.Add($r.words.title)
-    [void]$out.Add('-' * $r.words.title.Length)
+    $i = 0
+    $keyed = foreach ($e in $Place.Items) {
+        $i++
+        $class = 2
+        if ($e.Rank -eq 'first') { $class = 0 } elseif ($e.Rank -eq 'look') { $class = 1 } elseif (Test-OfWindows $e) { $class = 4 } elseif ($e.Off) { $class = 3 }
+        [pscustomobject]@{ A = $class; B = $i; E = $e }
+    }
+    $items = @($keyed | Sort-Object A, B)
+    $show = $items.Count
+    if ($Width -gt 0 -and $show -gt $r.ShowPlace) { $show = [math]::Max($r.ShowPlace, @($items | Where-Object { $_.A -lt 2 }).Count) }
+    $wide = 8
+    for ($i = 0; $i -lt $show; $i++) { $wide = [math]::Max($wide, (Format-Plain $items[$i].E.Name).Length) }
+    $longest = 60
+    if ($Width -gt 0) { $longest = [int][math]::Floor($Width / 3) }
+    $wide = [math]::Min($wide, $longest)
+    for ($i = 0; $i -lt $show; $i++) {
+        $e = $items[$i].E
+        $row = Get-EntryRow $e
+        $name = $row.Name
+        $runs = $row.Runs
+        if ($runs -eq '' -and -not (Test-Holds $Place $e.Where)) { $runs = $row.Where }
+        if ($Width -gt 0) { $name = Format-CutPath $name $wide; $runs = Format-Cut $runs ($Width - $wide - 25) }
+        New-Line ('    {0,-2} {1}  {2,-11}  {3}' -f $script:Marks[$e.Rank], $name.PadRight($wide), (Get-State $e), $runs).TrimEnd() (Get-Tone $e)
+        # The exact key or file, where the name does not already say it.
+        if ($Width -eq 0 -and $row.Where -ne $runs -and $row.Where -ne $row.Runs -and @($Place.Where, ($Place.Where + '\' + $e.Name), ($Place.Where + $e.Name)) -notcontains $e.Where) { New-Line ('       ' + $r.words.setin + ' ' + $row.Where) 'faint' }
+    }
+    if ($show -lt $items.Count) {
+        $own = @($items[$show..($items.Count - 1)] | Where-Object { Test-OfWindows $_.E }).Count
+        New-Line ('       ' + $r.words.itemsmore.Replace('{n}', [string]($items.Count - $show)).Replace('{own}', [string]$own)) 'faint'
+    }
+}
+
+# The places that were looked in, and what is there. On the screen the ones with
+# nothing there are only counted.
+function Get-PlaceLines($Places, [int]$Width) {
+    $r = Get-PersistRules
+    $all = @($Places)
+    $at = 0
+    $hidden = 0
+    while ($at -lt $all.Count) {
+        $step = $all[$at].Step
+        $full = @(); $shut = @(); $empty = @(); $n = 0
+        for (; $at -lt $all.Count -and $all[$at].Step -ceq $step; $at++) {
+            $p = $all[$at]
+            $n += $p.Items.Count
+            if ($p.Items.Count -gt 0) { $full += $p } elseif ($p.Away) { $shut += $p } else { $empty += $p }
+        }
+        if ($Width -gt 0) {
+            $hidden += $empty.Count
+            $empty = @()
+            if ($full.Count + $shut.Count -eq 0) { continue }
+        }
+        # An account number is long: on the screen its middle is left out.
+        $title = {
+            param($p)
+            $text = $p.Where
+            if ($Width -gt 0) { $text = $text -replace '(?i)(\\S-1-(?:5-21|12-1)-)[0-9-]+(-[0-9]+)', '$1...$2' }
+            if ($p.Who) { $text += '   (' + $p.Who + ')' }
+            Format-Plain $text
+        }
+        New-Line ''
+        New-Line ('{0}{1} ({2})' -f $step.Substring(0, 1).ToUpperInvariant(), $step.Substring(1), $n) 'head'
+        foreach ($p in $full) {
+            New-Line ('  ' + (& $title $p)) 'place'
+            Get-ItemLines $p $Width
+            if ($p.Away) { New-Line ('       ' + $r.words.partly) 'look' }
+        }
+        foreach ($p in $shut) { New-Line ('  ' + (& $title $p) + ': ' + $r.words.noread) 'look' }
+        foreach ($p in $empty) { New-Line ('  ' + (& $title $p) + ': ' + $(if ($p.Empty) { $p.Empty } else { $r.words.empty })) 'faint' }
+    }
+    if ($hidden -gt 0) {
+        New-Line ''
+        foreach ($line in @(Format-Wrapped $r.words.hidden.Replace('{n}', [string]$hidden) ([math]::Min(90, $Width)))) { New-Line $line 'faint' }
+    }
+}
+
+# Each thing that stands out, in full, with how to turn it off.
+function Get-StandOut($List, [datetime]$Now, [int]$Width) {
+    $r = Get-PersistRules
+    $total = @($List | Where-Object { $_.Rank -ne 'ordinary' }).Count
+    if ($total -eq 0) {
+        Get-Heading $r.words.nothing $Width
+        foreach ($line in @(Format-Wrapped $r.words.none $(if ($Width -gt 0) { [math]::Min(90, $Width) } else { 90 }))) { New-Line $line }
+        return
+    }
     $n = 0
-    $waiting = 0
+    $field = '      {0,-10}{1}'
+    $most = 300
+    if ($Width -eq 0) { $most = 4000 }
     foreach ($rank in 'first', 'look') {
         $shown = $false
         foreach ($e in $List) {
-            if ($e.Rank -ne $rank) { continue }
-            if ($n -ge $r.Show) { $waiting++; continue }
-            if (-not $shown) { $shown = $true; [void]$out.Add(''); [void]$out.Add($r.words[$rank]) }
+            if ($e.Rank -ne $rank -or ($Width -gt 0 -and $n -ge $r.Show)) { continue }
+            if (-not $shown) { $shown = $true; Get-Heading $r.words[$rank] $Width } else { New-Line '' }
             $n++
             $row = Get-EntryRow $e
-            [void]$out.Add('')
-            [void]$out.Add(('{0,2}. {1}: {2}' -f $n, $row.Kind, (Format-Cut $row.Name 120)))
-            $field = '    {0,-10}{1}'
-            if ($row.Runs -ne '') { [void]$out.Add(($field -f 'Runs', (Format-Cut $row.Runs 300))) }
-            if ($row.Where -ne '' -and $row.Where -ne $row.Runs) { [void]$out.Add(($field -f 'Where', (Format-Cut $row.Where 300))) }
+            New-Line ('{0,2}. {1,-2} {2}: {3}' -f $n, $script:Marks[$rank], $row.Kind, (Format-Cut $row.Name 120)) $rank
+            # A command, a key or a path stays on one line, so that it can be copied.
+            if ($row.Runs -ne '') { New-Line ($field -f 'Runs', (Format-Cut $row.Runs $most)) }
+            if ($row.Where -ne '' -and $row.Where -ne $row.Runs) { New-Line ($field -f 'Where', (Format-Cut $row.Where $most)) 'place' }
             $label = 'Why'
-            foreach ($line in @(Format-Wrapped $row.Why 84)) { [void]$out.Add(($field -f $label, $line)); $label = '' }
-            if ($null -ne $e.SetUp) { [void]$out.Add(($field -f 'Set up', ($e.SetUp.ToString('d MMMM yyyy HH:mm', $script:Inv) + ' UTC, ' + (Format-Ago $e.SetUp $Now)))) }
-            [void]$out.Add(($field -f 'Turn off', $row.TurnOff))
+            foreach ($line in @(Format-Wrapped $row.Why ($(if ($Width -gt 0) { $Width } else { 100 }) - 16))) { if ($line -ne '') { New-Line ($field -f $label, $line) }; $label = '' }
+            if ($null -ne $e.SetUp) { New-Line ($field -f 'Set up', ($e.SetUp.ToString('d MMMM yyyy HH:mm', $script:Inv) + ' UTC, ' + (Format-Ago $e.SetUp $Now))) }
+            if ($row.TurnOff -ne '') { New-Line ($field -f 'Turn off', $row.TurnOff) 'faint' }
         }
     }
-    if ($n -eq 0) { [void]$out.Add(''); foreach ($line in @(Format-Wrapped $r.words.none 90)) { [void]$out.Add($line) } }
-    if ($waiting -gt 0) { [void]$out.Add(''); [void]$out.Add($r.words.more.Replace('{n}', [string]$waiting)) }
-    [void]$out.Add('')
-    if (@($Looked).Count -gt 0) { foreach ($line in @(Format-Wrapped ($r.words.looked + ' ' + (@($Looked) -join ', ') + '.') 90)) { [void]$out.Add($line) } }
-    if (@($Away).Count -gt 0) { foreach ($line in @(Format-Wrapped ($r.words.away + ' ' + (@($Away) -join ', ') + '.') 90)) { [void]$out.Add($line) } }
-    if ($n -gt 0) { foreach ($line in @(Format-Wrapped $r.words.advice 90)) { [void]$out.Add($line) } }
+    if ($n -lt $total) { New-Line ''; New-Line $r.words.more.Replace('{n}', [string]($total - $n)) 'look' }
+}
+
+# The whole list. In a window the last lines are the ones that are seen, so what
+# stands out comes after the places there, and before them in the file.
+function Get-Report($List, $Places, $Away, [datetime]$Now, [int]$Width) {
+    $r = Get-PersistRules
+    $n = @{ first = 0; look = 0; ordinary = 0 }
+    foreach ($e in $List) { $n[$e.Rank]++ }
+    $out = New-Object System.Collections.ArrayList
+    $where = @(Get-Heading $r.words.places $Width) + @(New-Line $r.words.key 'faint')
+    $wrap = 90
+    if ($Width -gt 0) {
+        $wrap = [math]::Min(90, $Width)
+        foreach ($line in @(Format-Wrapped $r.words.whole $wrap)) { $where += New-Line $line 'faint' }
+    }
+    $where += @(Get-PlaceLines $Places $Width)
+    $details = @(Get-StandOut $List $Now $Width)
+    $out.AddRange(@(@(Get-Heading $r.words.title $Width)[1..2]))
+    [void]$out.Add((New-Line $r.words.totals.Replace('{first}', [string]$n.first).Replace('{look}', [string]$n.look).Replace('{ordinary}', [string]$n.ordinary)))
+    if ($Width -gt 0) { $out.AddRange($where); $out.AddRange($details) } else { $out.AddRange($details); $out.AddRange($where) }
+    [void]$out.Add((New-Line ''))
+    if (@($Away).Count -gt 0) { foreach ($line in @(Format-Wrapped ($r.words.away + ' ' + (@($Away) -join ', ') + '.') $wrap)) { [void]$out.Add((New-Line $line 'look')) } }
+    if ($n.first + $n.look -gt 0) { foreach ($line in @(Format-Wrapped $r.words.advice $wrap)) { [void]$out.Add((New-Line $line)) } }
     return $out
 }
 
 # --- finding the entries
 
 function Add-Unseen([string]$What) { if (-not $script:Unseen.Contains($What)) { [void]$script:Unseen.Add($What) } }
+
+# Notes a place that is about to be looked in, so that the list can show it with
+# what is there, or say that nothing is.
+function Add-Place([string]$Where, [string]$Who = '', [string]$Empty = '') {
+    [void]$script:Places.Add(@{ Step = $script:StillStep; Where = $Where; Who = $Who; Empty = $Empty; Away = $false; Items = (New-Object System.Collections.ArrayList) })
+}
+
+# Notes that a place could not be read.
+function Add-Shut([string]$Where, [string]$What) {
+    $script:NoRead[$Where] = $true
+    Add-Unseen $What
+}
 
 # A registry key, open for reading, or nothing. Path starts with HKLM\ or HKU\.
 function Open-Key([string]$Path, [switch]$Quietly) {
@@ -3819,7 +4174,7 @@ function Open-Key([string]$Path, [switch]$Quietly) {
     }
     try { return $script:BaseKeys[$hive].OpenSubKey($rest) }
     catch {
-        if (-not $Quietly) { Add-Unseen $script:StillStep }
+        if (-not $Quietly) { Add-Shut $Path $script:StillStep }
         return $null
     }
 }
@@ -3952,6 +4307,7 @@ function Find-StillServices {
         foreach ($s in [System.ServiceProcess.ServiceController]::GetServices()) { $on[$s.ServiceName] = $s.Status -eq 'Running' }
         foreach ($s in [System.ServiceProcess.ServiceController]::GetDevices()) { $on[$s.ServiceName] = $s.Status -eq 'Running' }
     } catch { $known = $false; Add-Unseen 'which services are running' }
+    Add-Place $script:KeyServices
     foreach ($name in (Get-Below (Read-Key $script:KeyServices))) {
         $path = $script:KeyServices + '\' + $name
         $k = Read-Key $path
@@ -3989,9 +4345,9 @@ function Get-TaskTexts {
                 foreach ($d in $dir.GetDirectories()) { $stack.Push($d) }
                 foreach ($f in $dir.GetFiles()) {
                     try { [void]$list.Add(@{ Name = $f.FullName.Substring($top.Length); Text = [System.IO.File]::ReadAllText($f.FullName); When = $f.LastWriteTimeUtc }) }
-                    catch { Add-Unseen 'some scheduled tasks' }
+                    catch { Add-Shut $script:TaskFolder 'some scheduled tasks' }
                 }
-            } catch { Add-Unseen 'some scheduled tasks' }
+            } catch { Add-Shut $script:TaskFolder 'some scheduled tasks' }
         }
         if ($list.Count -gt 0) { return $list }
     }
@@ -4004,12 +4360,17 @@ function Get-TaskTexts {
         $one = $text.Substring($from, $to - $from) -replace '</Tasks>\s*$', ''
         [void]$list.Add(@{ Name = $marks[$i].Groups[1].Value; Text = $one; When = $null })
     }
-    if (-not $script:Elevated) { Add-Unseen 'scheduled tasks of other people and some of Windows'' own' }
+    if (-not $script:Elevated) { Add-Shut $script:TaskFolder 'scheduled tasks of other people and some of Windows'' own' }
     return $list
 }
 
 function Find-StillTasks {
-    Add-Unseen 'tasks hidden from the list'
+    $script:TaskFolder = $script:SysRoot + '\System32\Tasks'
+    Add-Place $script:TaskFolder
+    # Finding a task that was hidden needs values this script cannot see.
+    $tree = 'HKLM\' + $script:KeyNT + '\Schedule\TaskCache\Tree'
+    Add-Place $tree
+    Add-Shut $tree 'tasks hidden from the list'
     foreach ($t in @(Get-TaskTexts)) {
         $x = $null
         try { $x = [xml]($t.Text.TrimStart([char]0xFEFF).Trim() -replace '^<\?xml[^>]*\?>', '') } catch { Add-Unseen 'some scheduled tasks that are not written as they should be'; continue }
@@ -4064,6 +4425,7 @@ function Find-StillRunKeys {
         $offName = $(if ($p[1]) { 'Run32' } else { 'Run' })
         $off = Read-Key ($p[0] + $script:KeyCV + '\Explorer\StartupApproved\' + $offName)
         foreach ($sub in 'Run', 'RunOnce', 'Policies\Explorer\Run') {
+            Add-Place ($base + $sub) $p[2]
             $k = Read-Key ($base + $sub)
             if ($null -eq $k) { continue }
             foreach ($name in $k.names) {
@@ -4086,9 +4448,10 @@ function Find-StillStartupFolders {
     $shell = $null
     try { $shell = New-Object -ComObject WScript.Shell } catch { }
     foreach ($p in $places) {
+        Add-Place $p[0] $p[1]
         $files = $null
         try { $files = (New-Object System.IO.DirectoryInfo($p[0])).GetFiles() }
-        catch { if (-not (Test-NotFound $_)) { Add-Unseen 'startup folders of other people' }; continue }
+        catch { if (-not (Test-NotFound $_)) { Add-Shut $p[0] 'startup folders of other people' }; continue }
         $off = $null
         if ($p[3]) { $off = Read-Key ($p[3] + $script:KeyCV + '\Explorer\StartupApproved\StartupFolder') }
         foreach ($f in $files) {
@@ -4110,6 +4473,7 @@ function Find-StillSignIn {
     [void]$places.Add(@(('HKLM\' + $script:KeyNT + '\Winlogon'), '', '', @('Shell', 'Userinit', 'Taskman', 'AppSetup')))
     foreach ($u in $script:Users) { if ($u.Sid) { [void]$places.Add(@(('HKU\' + $u.Sid + '\' + $script:KeyNT + '\Winlogon'), $u.Name, $u.Folder, @('Shell'))) } }
     foreach ($p in $places) {
+        Add-Place $p[0] $p[1]
         $k = Read-Key $p[0]
         foreach ($name in $p[3]) {
             foreach ($part in (Get-Text $k $name).Split(',')) {
@@ -4126,6 +4490,7 @@ function Find-StillSignIn {
     foreach ($u in $script:Users) {
         if (-not $u.Sid) { continue }
         $path = 'HKU\' + $u.Sid + '\Environment'
+        Add-Place $path $u.Name 'no sign-in script'
         $cmd = Get-Text (Read-Key $path) 'UserInitMprLogonScript'
         if ($cmd -ne '') { Set-Aim (Add-Entry @{ Kind = 'logonscript'; Name = 'UserInitMprLogonScript'; Runs = $cmd; Where = $path; Account = $u.Name; Signs = @('logonscript') }) $u.Folder }
     }
@@ -4135,6 +4500,7 @@ function Find-StillReplaced {
     $r = Get-PersistRules
     foreach ($node in '', 'WOW6432Node\') {
         $base = 'HKLM\SOFTWARE\' + $node + 'Microsoft\Windows NT\CurrentVersion\'
+        Add-Place ($base + 'Image File Execution Options') '' 'no program is replaced'
         foreach ($name in (Get-Below (Read-Key ($base + 'Image File Execution Options')))) {
             $path = $base + 'Image File Execution Options\' + $name
             $k = $null
@@ -4147,6 +4513,7 @@ function Find-StillReplaced {
             if ($r.accessibility -contains $name) { Add-Sign $e 'access' }
             Set-Aim $e ''
         }
+        Add-Place ($base + 'SilentProcessExit')
         foreach ($name in (Get-Below (Read-Key ($base + 'SilentProcessExit')))) {
             $path = $base + 'SilentProcessExit\' + $name
             $cmd = Get-Text (Read-Key $path) 'MonitorProcess'
@@ -4154,6 +4521,7 @@ function Find-StillReplaced {
         }
     }
     # The accessibility programs themselves can be swapped for a command prompt.
+    Add-Place ($script:SysRoot + '\System32') '' 'the accessibility programs are not there'
     $shells = @{}
     foreach ($name in 'cmd.exe', 'WindowsPowerShell\v1.0\powershell.exe') {
         try { $shells[(Get-FileSha256 ([System.IO.Path]::Combine($script:System32, $name)))] = $name.Substring($name.LastIndexOf('\') + 1) } catch { }
@@ -4182,6 +4550,7 @@ function Find-StillAddOns {
     $r = Get-PersistRules
     foreach ($node in '', 'WOW6432Node\') {
         $path = 'HKLM\SOFTWARE\' + $node + 'Microsoft\Windows NT\CurrentVersion\Windows'
+        Add-Place $path '' 'no DLL is loaded into every program'
         $k = Read-Key $path
         foreach ($dll in ((Get-Text $k 'AppInit_DLLs') -split '[, ]+')) {
             if ($dll -eq '') { continue }
@@ -4190,6 +4559,7 @@ function Find-StillAddOns {
             $e.Off = (Get-Number $k 'LoadAppInit_DLLs') -ne 1
         }
         $path = 'HKLM\SOFTWARE\' + $node + 'Microsoft\Active Setup\Installed Components'
+        Add-Place $path
         foreach ($id in (Get-Below (Read-Key $path))) {
             $k = Read-Key ($path + '\' + $id)
             $cmd = Get-Text $k 'StubPath'
@@ -4200,6 +4570,7 @@ function Find-StillAddOns {
         }
     }
     $path = $script:KeyControl + '\Session Manager\AppCertDlls'
+    Add-Place $path
     $k = Read-Key $path
     if ($null -ne $k) {
         foreach ($name in $k.names) {
@@ -4209,6 +4580,7 @@ function Find-StillAddOns {
     }
     foreach ($s in @(@('\Lsa', 'Security Packages'), @('\Lsa\OSConfig', 'Security Packages'), @('\Lsa', 'Authentication Packages'), @('\Lsa', 'Notification Packages'), @('\SecurityProviders', 'SecurityProviders'))) {
         $path = $script:KeyControl + $s[0]
+        if ($s[0] -ne '\Lsa' -or $s[1] -eq 'Security Packages') { Add-Place $path }     # three values of one key
         foreach ($name in ((Get-Text (Read-Key $path) $s[1]) -split '[;,"]')) {
             $name = $name.Trim()
             if ($name -eq '') { continue }
@@ -4218,6 +4590,7 @@ function Find-StillAddOns {
         }
     }
     foreach ($s in @(@('monitor', ($script:KeyControl + '\Print\Monitors'), 'Driver'), @('timeprovider', ($script:KeyServices + '\W32Time\TimeProviders'), 'DllName'))) {
+        Add-Place $s[1]
         foreach ($name in (Get-Below (Read-Key $s[1]))) {
             $k = Read-Key ($s[1] + '\' + $name)
             $e = Add-Loaded $s[0] $name (Get-Text $k $s[2]) ($s[1] + '\' + $name)
@@ -4225,6 +4598,7 @@ function Find-StillAddOns {
         }
     }
     $path = 'HKLM\SOFTWARE\Microsoft\NetSh'
+    Add-Place $path
     $k = Read-Key $path
     if ($null -ne $k) { foreach ($name in $k.names) { [void](Add-Loaded 'helper' $name (Get-Text $k $name) $path) } }
 }
@@ -4235,6 +4609,7 @@ function Find-StillComponents {
         if (-not $u.Sid) { continue }
         foreach ($node in '', 'WOW6432Node\') {
             $base = 'HKU\' + $u.Sid + '_Classes\' + $node + 'CLSID'
+            Add-Place $base $u.Name
             foreach ($id in (Get-Below (Read-Key $base))) {
                 foreach ($server in 'InprocServer32', 'LocalServer32') {
                     $path = $base + '\' + $id + '\' + $server
@@ -4252,7 +4627,11 @@ function Find-StillComponents {
 
 function Find-StillWmi {
     $rows = Read-LiveTable 'wmi_subscriptions.csv'
-    if ($null -eq $rows) { Add-Unseen 'WMI subscriptions'; return }
+    foreach ($space in 'root/subscription', 'root/default') {
+        Add-Place $space
+        if ($null -eq $rows) { Add-Shut $space 'WMI subscriptions' }
+    }
+    if ($null -eq $rows) { return }
     foreach ($r in $rows) {
         $e = Add-Entry @{ Kind = 'wmi'; Name = $r.Consumer; Runs = $r.Runs; Where = ($r.Namespace + ' ' + $r.Class).Trim() }
         if ($e.Runs -eq '') { $e.Runs = $r.Class }
@@ -4266,7 +4645,9 @@ function Find-StillWmi {
 
 function Find-StillDownloads {
     $rows = Read-LiveTable 'bits_jobs.csv'
-    if ($null -eq $rows) { Add-Unseen 'background downloads'; return }
+    $jobs = 'The jobs of the Background Intelligent Transfer Service (bitsadmin.exe /list /allusers)'
+    Add-Place $jobs
+    if ($null -eq $rows) { Add-Shut $jobs 'background downloads'; return }
     foreach ($r in $rows) {
         $e = Add-Entry @{ Kind = 'bits'; Name = $r.DisplayName; Runs = $r.NotifyCommand; Where = 'from ' + ($r.RemoteName -replace '\?[^\s;]*', '?(hidden)') + ' to ' + $r.LocalName; Account = $r.Owner; Value = $r.JobId; SetUp = (ConvertTo-TaskTime $r.Created) }
         if ($e.Runs -ne '') { Add-Sign $e 'bits'; Set-Aim $e '' }
@@ -4280,6 +4661,7 @@ function Find-StillPolicyScripts {
     foreach ($p in $places) {
         foreach ($when in 'Startup', 'Shutdown', 'Logon', 'Logoff') {
             $top = $p[0] + $script:KeyCV + '\Group Policy\Scripts\' + $when
+            Add-Place $top $p[1]
             foreach ($gpo in (Get-Below (Read-Key $top))) {
                 foreach ($n in (Get-Below (Read-Key ($top + '\' + $gpo)))) {
                     $path = $top + '\' + $gpo + '\' + $n
@@ -4303,11 +4685,12 @@ function Find-StillProfiles {
         foreach ($docs in '\Documents', '\OneDrive\Documents') { foreach ($kind in '\WindowsPowerShell', '\PowerShell') { [void]$places.Add(@(($u.Folder + $docs + $kind), $u.Name, $false)) } }
     }
     foreach ($p in $places) {
+        Add-Place $p[0] $p[1] 'no profile'
         foreach ($name in 'profile.ps1', 'Microsoft.PowerShell_profile.ps1') {
             $path = $p[0] + '\' + $name
             $text = ''
             try { $text = [System.IO.File]::ReadAllText((Get-ReadPath $path)) }
-            catch { if (-not (Test-NotFound $_)) { Add-Unseen 'PowerShell profiles of other people' }; continue }
+            catch { if (-not (Test-NotFound $_)) { Add-Shut $p[0] 'PowerShell profiles of other people' }; continue }
             $e = Add-Entry @{ Kind = 'profile'; Name = $name; Runs = $path; Where = $path; Account = $p[1]; Program = $path }
             if ($p[2]) { Add-Sign $e 'profile' }
             if ($text -match $r.patterns.profile) { Add-Sign $e 'fetchesinside' }
@@ -4326,6 +4709,7 @@ function Find-StillExtensions {
     foreach ($p in $places) {
         foreach ($vendor in 'Google\Chrome', 'Microsoft\Edge', 'BraveSoftware\Brave', 'Chromium', 'Vivaldi', 'Opera Software\Opera') {
             $path = $p[0] + 'SOFTWARE\Policies\' + $vendor + '\ExtensionInstallForcelist'
+            Add-Place $path $p[1]
             $k = Read-Key $path
             if ($null -eq $k) { continue }
             foreach ($n in $k.names) {
@@ -4345,38 +4729,42 @@ function Find-StillExtensions {
 
 function Find-StillSettings {
     $r = Get-PersistRules
+    $security = 'Windows Security'
+    Add-Place $security
     $rows = Read-LiveTable 'defender_status.csv'
     if ($null -ne $rows -and $rows.Count -eq 1) {
-        $e = Add-Entry @{ Kind = 'defender'; Name = 'Real-time protection'; Runs = 'on'; Where = 'Windows Security' }
+        $e = Add-Entry @{ Kind = 'defender'; Name = 'Real-time protection'; Runs = 'on'; Where = $security }
         if ($rows[0].RealTimeProtectionEnabled -eq 'False') {
             $e.Runs = 'off'
             $mode = [string]$rows[0].AMRunningMode
             if ($mode -eq '' -or $mode -eq 'Normal') { Add-Sign $e 'defenderoff' }
             else { $e.Extra = 'Defender says it is in this mode: ' + $mode + '. That is normal when another antivirus is installed.' }
         }
-    } else { Add-Unseen 'whether Microsoft Defender is on' }
+    } else { Add-Shut $security 'whether Microsoft Defender is on' }
     $path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender'
+    Add-Place $path '' 'no policy turns it off'
     if ((Get-Number (Read-Key $path) 'DisableAntiSpyware') -eq 1) { [void](Add-Entry @{ Kind = 'defender'; Name = 'Turned off by a policy'; Runs = 'off'; Where = $path; Signs = @('defenderoff') }) }
     $rows = Read-LiveTable 'defender_exclusions.csv'
-    if ($null -eq $rows) { Add-Unseen 'what Defender was told not to look at' }
+    if ($null -eq $rows) { Add-Shut $security 'what Defender was told not to look at' }
     else {
         $list = New-Object System.Collections.ArrayList
         $odd = $false
         foreach ($x in $rows) {
             $v = [string]$x.Value
             if ($x.Type -ne 'Exclusion' -or $v -eq '') { continue }
-            if ($v.StartsWith('N/A')) { Add-Unseen 'what Defender was told not to look at'; continue }
+            if ($v.StartsWith('N/A')) { Add-Shut $security 'what Defender was told not to look at'; continue }
             [void]$list.Add($v)
             $p = (Expand-Names $v '').TrimEnd('\', '*')
             if ($p.Length -le 3 -or (Get-PlaceOf ($p + '\x')) -eq 'odd' -or $r.hosts -contains (Get-BareName $p) -or $p -eq 'exe' -or ((Get-PlaceOf $p) -eq 'odd' -and (Get-Ending $p) -ne '')) { $odd = $true }
         }
         if ($list.Count -gt 0) {
-            $e = Add-Entry @{ Kind = 'defender'; Name = 'Exclusions'; Runs = (@($list | Sort-Object) -join '; '); Where = 'Windows Security'; Signs = @('excluded') }
+            $e = Add-Entry @{ Kind = 'defender'; Name = 'Exclusions'; Runs = (@($list | Sort-Object) -join '; '); Where = $security; Signs = @('excluded') }
             if ($odd) { Add-Sign $e 'excludedodd' }
         }
     }
 
     $ts = $script:KeyControl + '\Terminal Server'
+    Add-Place $ts '' 'Remote Desktop is off'
     $pol = Read-Key 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
     $deny = Get-Number $pol 'fDenyTSConnections'
     if ($deny -lt 0) { $deny = Get-Number (Read-Key $ts) 'fDenyTSConnections' }
@@ -4388,12 +4776,14 @@ function Find-StillSettings {
         if ($nla -eq 0) { $e.Runs = 'on, without Network Level Authentication'; Add-Sign $e 'rdp' }
     }
     $path = $script:KeyControl + '\SecurityProviders\WDigest'
+    Add-Place $path '' 'passwords are not kept in memory by this setting'
     if ((Get-Number (Read-Key $path) 'UseLogonCredential') -eq 1) { [void](Add-Entry @{ Kind = 'wdigest'; Name = 'UseLogonCredential'; Runs = '1'; Where = $path; Signs = @('wdigest') }) }
     if ($null -ne (Read-Key ($script:KeyServices + '\sshd') -Quietly)) {
         $path = [string]$env:ProgramData + '\ssh\administrators_authorized_keys'
+        Add-Place $path '' 'no keys'
         $n = 0
         try { foreach ($line in [System.IO.File]::ReadAllLines($path)) { if ($line.Trim() -ne '' -and -not $line.Trim().StartsWith('#')) { $n++ } } }
-        catch { if (-not (Test-NotFound $_)) { Add-Unseen 'the SSH keys of administrators' } }
+        catch { if (-not (Test-NotFound $_)) { Add-Shut $path 'the SSH keys of administrators' } }
         # How many, never the keys: a key can be used to follow a person.
         if ($n -gt 0) { [void](Add-Entry @{ Kind = 'sshkeys'; Name = 'administrators_authorized_keys'; Runs = (Format-Count $n 'key'); Where = $path; SetUp = [System.IO.File]::GetCreationTimeUtc($path); Signs = @('sshkeys') }) }
     }
@@ -4422,15 +4812,17 @@ function Get-SetUpTime {
 
 function Find-StillAdmins {
     $r = Get-PersistRules
+    $group = 'local group of administrators'
+    Add-Place $group
     $members = Read-LiveTable 'local_group_members.csv'
     $people = Read-LiveTable 'local_users.csv'
-    if ($null -eq $members -or $null -eq $people) { Add-Unseen 'local administrators'; return }
+    if ($null -eq $members -or $null -eq $people) { Add-Shut $group 'local administrators'; return }
     $admin = @{}
     foreach ($m in $members) { if ($m.GroupSID -eq 'S-1-5-32-544') { $admin[[string]$m.MemberSID] = $true } }
     $hidden = Read-Key ('HKLM\' + $script:KeyNT + '\Winlogon\SpecialAccounts\UserList')
     foreach ($u in $people) {
         if (-not $admin.ContainsKey([string]$u.SID)) { continue }
-        $e = Add-Entry @{ Kind = 'account'; Name = $u.Name; Where = 'local group of administrators'; Account = $u.Name; Off = ($u.Disabled -eq 'True') }
+        $e = Add-Entry @{ Kind = 'account'; Name = $u.Name; Where = $group; Account = $u.Name; Off = ($u.Disabled -eq 'True') }
         if ((Get-Number $hidden $u.Name) -eq 0 -or $u.Name.EndsWith('$')) { Add-Sign $e 'hiddenadmin' }
         # Windows does not say when an account was made. Its password is set
         # then, and its folder is made at the first sign-in.
@@ -4445,6 +4837,7 @@ function Find-StillAdmins {
 
 function Find-StillRemote {
     $r = Get-PersistRules
+    Add-Place 'Running programs, installed programs and the entries above' '' 'none of the known ones'
     $apps = New-Object System.Collections.ArrayList
     $bases = @('HKLM\SOFTWARE\', 'HKLM\SOFTWARE\WOW6432Node\')
     foreach ($u in $script:Users) { if ($u.Sid) { $bases += 'HKU\' + $u.Sid + '\SOFTWARE\' } }
@@ -4562,11 +4955,13 @@ function Set-FileFacts {
     if ($watch.Elapsed.TotalSeconds -ge 120) { Add-Unseen 'the signatures of some programs (it took too long)' }
 }
 
-# Runs the whole check. Returns @{ List; Looked; Away; Screen }.
+# Runs the whole check. Returns @{ List; Away; Screen; File }.
 function Get-Still {
     $script:Still = New-Object System.Collections.ArrayList
     $script:Unseen = New-Object System.Collections.ArrayList
     $script:Users = New-Object System.Collections.ArrayList
+    $script:Places = New-Object System.Collections.ArrayList
+    $script:NoRead = @{}
     $script:StillNow = [System.DateTime]::UtcNow
     $loaded = @(Get-LoadedUserSids)
     foreach ($p in @(Get-UserProfiles)) {
@@ -4579,7 +4974,6 @@ function Get-Still {
     catch { Add-Unseen 'which programs are running' }
     $script:StillStep = 'people''s settings'
     $script:StillSince = Get-SetUpTime
-    $looked = New-Object System.Collections.ArrayList
     $steps = @(
         @('services and drivers', 'Find-StillServices'), @('scheduled tasks', 'Find-StillTasks'), @('start-up entries', 'Find-StillRunKeys'),
         @('startup folders', 'Find-StillStartupFolders'), @('sign-in programs', 'Find-StillSignIn'), @('replaced programs', 'Find-StillReplaced'),
@@ -4592,8 +4986,12 @@ function Get-Still {
         foreach ($s in $steps) {
             $script:StillStep = $s[0]
             $had = $script:Still.Count
-            try { [void](& $s[1]) } catch { Add-Unseen $s[0]; Add-CollectionError 'Still set to run' $s[0] (Get-ErrText $_) }
-            [void]$looked.Add(('{0} ({1})' -f $s[0], ($script:Still.Count - $had)))
+            $before = $script:Places.Count
+            $failed = $false
+            try { [void](& $s[1]) } catch { $failed = $true; Add-Unseen $s[0]; Add-CollectionError 'Still set to run' $s[0] (Get-ErrText $_) }
+            $here = $script:Places.GetRange($before, $script:Places.Count - $before)
+            foreach ($p in $here) { $p.Away = $failed -or $script:NoRead.ContainsKey($p.Where) }
+            Set-Places $here $script:Still.GetRange($had, $script:Still.Count - $had)
         }
         Set-FileFacts
     } finally {
@@ -4601,10 +4999,14 @@ function Get-Still {
         $script:BaseKeys = @{}
     }
     $list = @(Get-Ranked $script:Still $script:StillNow $script:StillSince)
-    return @{ List = $list; Looked = $looked; Away = $script:Unseen; Screen = @(Get-ScreenList $list $looked $script:Unseen $script:StillNow) }
+    return @{
+        List = $list; Away = $script:Unseen
+        Screen = @(Get-Report $list $script:Places $script:Unseen $script:StillNow (Get-ConsoleWidth))
+        File = @(Get-Report $list $script:Places $script:Unseen $script:StillNow 0)
+    }
 }
 
-# Runs the check, adds every entry to the collection and returns the list to show.
+# Runs the check, adds every entry to the collection and returns the lists to show and to keep.
 function Save-Still {
     $s = Get-Still
     Save-Table -File 'persistence.csv' -Columns $script:PersistColumns -Rows @(foreach ($e in $s.List) { Get-EntryRow $e }) -Source 'services, tasks, start-up entries and the other places programs start from, as they are on the running machine'
@@ -4614,8 +5016,12 @@ function Save-Still {
     if ($s.Away.Count -gt 0) { $note += ' Could not be read: ' + (@($s.Away) -join ', ') + '.' }
     [void]$script:Notes.Add($note)
     Write-Host ('  {0} entries, {1} that stand out' -f $s.List.Count, ($n.first + $n.look))
-    if (-not $script:SystemRootDrive) { $s.Screen += 'This is about the machine the tool ran on, not about what is on drive ' + $script:DriveLetter + ':.' }
-    return $s.Screen
+    if (-not $script:SystemRootDrive) {
+        $line = New-Line ('This is about the machine the tool ran on, not about what is on drive ' + $script:DriveLetter + ':.') 'look'
+        $s.Screen += $line
+        $s.File += $line
+    }
+    return $s
 }
 
 # Whether this window was opened for this script alone, by a double click or
@@ -4790,6 +5196,7 @@ function Invoke-Main {
     $script:IncludeSecrets = [bool]$IncludeSecrets
     $script:IncludeToolSettings = [bool]$IncludeToolSettings
     $script:IncludeScreens = [bool]$IncludeScreens
+    $script:IncludeContent = [bool]$IncludeContent
     $script:SkipStrange = [bool]$NoStrange
     $script:SkipListing = [bool]$NoListing
     $script:OnlyLive = [bool]$LiveOnly
@@ -4867,10 +5274,10 @@ function Invoke-Main {
     }
 
     # Last, when every record is already on the disk of the output folder.
-    $still = @()
+    $still = $null
     if (-not $NoPersist) {
         Write-Host 'What is still set to run:'
-        try { $still = @(Save-Still) } catch { Add-CollectionError 'Still set to run' '' (Get-ErrText $_); Write-Host '  not checked; see collection.json' }
+        try { $still = Save-Still } catch { Add-CollectionError 'Still set to run' '' (Get-ErrText $_); Write-Host '  not checked; see collection.json' }
     }
 
     $info = @{
@@ -4881,7 +5288,7 @@ function Invoke-Main {
         Parameters = @{
             out = $outDir; drive = $script:DriveLetter; includeSecrets = [bool]$IncludeSecrets; includeToolSettings = [bool]$IncludeToolSettings
             liveOnly = [bool]$LiveOnly; noZip = [bool]$NoZip; noListing = [bool]$NoListing; noCloud = [bool]$NoCloud
-            includeScreens = [bool]$IncludeScreens; strange = -not [bool]$NoStrange; webDays = [int]$WebDays; webMaxMb = [int]$WebMaxMB; persist = -not [bool]$NoPersist
+            includeScreens = [bool]$IncludeScreens; includeContent = [bool]$IncludeContent; strange = -not [bool]$NoStrange; webDays = [int]$WebDays; webMaxMb = [int]$WebMaxMB; persist = -not [bool]$NoPersist
         }
     }
     try { Remove-Unrecorded } catch { }
@@ -4911,26 +5318,34 @@ function Invoke-Main {
         }
     }
 
-    Write-Host ''
-    Write-Host 'What was picked up:'
-    try { foreach ($line in @(Get-Summary $looked)) { Write-Host $line } } catch { }
-    Write-Host ''
+    $width = Get-ConsoleWidth
+    Show-Lines (Get-Heading 'What was picked up' $width)
+    try {
+        foreach ($line in @(Get-Summary $looked)) {
+            $tone = ''
+            if ($line -match ' none found| not looked for \(') { $tone = 'faint' }
+            Show-Lines (New-Line $line $tone)
+        }
+    } catch { }
+    $beside = ''
+    $trouble = ''
+    if ($null -ne $still) {
+        Write-Host ''
+        Show-Lines $still.Screen
+        $beside = [System.IO.Path]::Combine($outDir, $base + '-still-running.txt')
+        try { [System.IO.File]::WriteAllText($beside, ((@($still.File | ForEach-Object { $_.Text }) -join "`r`n") + "`r`n"), $script:Utf8) }
+        catch { $trouble = Get-ErrText $_ }
+    }
+    # Last, so that it is what is still on the screen.
+    Show-Lines (Get-Heading 'Saved' $width)
     $size = [long]0
     foreach ($f in $script:Files) { $size += $f.Size }
     Write-Host ('{0}, {1} of evidence, {2} noted in collection.json' -f (Format-Count $script:Files.Count 'file'), (Format-Size $size), (Format-Count $script:Errors.Count 'problem'))
     if ($script:NotCollected.Count -gt 0) { Write-Host ('{0} left out on purpose: see notCollected in collection.json' -f (Format-Count $script:NotCollected.Count 'thing')) }
     Write-Host $missing
-    Write-Host ('Wrote ' + $result)
-    if ($still.Count -gt 0) {
-        Write-Host ''
-        foreach ($line in $still) { Write-Host $line }
-        $beside = [System.IO.Path]::Combine($outDir, $base + '-still-running.txt')
-        try {
-            [System.IO.File]::WriteAllText($beside, (($still -join "`r`n") + "`r`n"), $script:Utf8)
-            Write-Host ('This list is also in ' + $beside)
-        } catch { Write-Host ('This list could not be written to a file: ' + (Get-ErrText $_)) }
-        Write-Host ''
-    }
+    Show-Lines (New-Line ('Collection       ' + $result) 'place')
+    if ($trouble -ne '') { Write-Host ('The list of what is still set to run could not be written to a file: ' + $trouble) }
+    elseif ($beside -ne '') { Show-Lines (New-Line ('Still set to run ' + $beside) 'place') }
     Write-Host 'The collection holds sensitive data. Handle it as evidence.'
     return $exit
 }

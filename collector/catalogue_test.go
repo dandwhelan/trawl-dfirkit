@@ -49,7 +49,7 @@ func TestCatalogue(t *testing.T) {
 			if it.Tools != "both" && it.Tools != "program" && it.Tools != "script" {
 				t.Errorf("%s: tools %q", it.ID, it.Tools)
 			}
-			if sw := it.Switch; sw != "" && sw != switchSecrets && sw != switchSettings && sw != switchScreens {
+			if sw := it.Switch; sw != "" && sw != switchSecrets && sw != switchSettings && sw != switchScreens && sw != switchContent {
 				t.Errorf("%s: switch %q", it.ID, sw)
 			}
 			if !(len(kinds) == 6 || kinds[it.Kind]) {
@@ -264,7 +264,7 @@ func TestShared(t *testing.T) {
 
 // readmeTable is "What it picks up" in the README.
 func readmeTable() string {
-	scriptSwitch := map[string]string{switchSecrets: "-IncludeSecrets", switchSettings: "-IncludeToolSettings", switchScreens: "-IncludeScreens"}
+	scriptSwitch := map[string]string{switchSecrets: "-IncludeSecrets", switchSettings: "-IncludeToolSettings", switchScreens: "-IncludeScreens", switchContent: "-IncludeContent"}
 	var b strings.Builder
 	for _, g := range catalogue() {
 		fmt.Fprintf(&b, "\n### %s\n\n%s\n\n| What | Where | Why |\n| --- | --- | --- |\n", g.Name, g.Question)

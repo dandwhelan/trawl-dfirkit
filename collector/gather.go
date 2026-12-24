@@ -9,7 +9,6 @@ import (
 	"encoding/csv"
 	"encoding/xml"
 	"errors"
-	"fmt"
 	"io"
 	"regexp"
 	"sort"
@@ -90,7 +89,8 @@ type gatherer struct {
 	users   []userHive
 	appPath map[string]string
 	step    string
-	since   time.Time // when this machine was set up
+	noRead  map[string]bool // places that could not be read, in lower case
+	since   time.Time       // when this machine was set up
 }
 
 // userHive is a person whose registry is loaded.
@@ -115,13 +115,25 @@ func (g *gatherer) unseen(what string) {
 	}
 }
 
+// look notes a place that is about to be looked in, so that the list can show
+// it with what is there, or say that nothing is.
+func (g *gatherer) look(where, who, empty string) {
+	g.checked.Places = append(g.checked.Places, &Place{Step: g.step, Where: where, Who: who, Empty: empty})
+}
+
+// shut notes that a place could not be read.
+func (g *gatherer) shut(where, what string) {
+	g.noRead[strings.ToLower(where)] = true
+	g.unseen(what)
+}
+
 // key reads a registry key. One that is not there is nil; one that may not be
 // read is noted.
 func (g *gatherer) key(path string) *regKey {
 	k, err := g.reg(path)
 	if err != nil {
 		if !notThere(err) {
-			g.unseen(g.step)
+			g.shut(path, g.step)
 		}
 		return nil
 	}
@@ -130,7 +142,7 @@ func (g *gatherer) key(path string) *regKey {
 
 // gatherAll runs every step. A step that goes wrong is noted and the next runs.
 func gatherAll(p *probe, r *persistRules) (list []*Entry, c Checked, since time.Time) {
-	g := &gatherer{probe: p, r: r, away: map[string]bool{}, appPath: map[string]string{}}
+	g := &gatherer{probe: p, r: r, away: map[string]bool{}, noRead: map[string]bool{}, appPath: map[string]string{}}
 	g.step = "people's settings"
 	if k := g.key(`HKLM\` + keyNT + `\ProfileList`); k != nil {
 		for _, sid := range k.Keys {
@@ -169,16 +181,20 @@ func gatherAll(p *probe, r *persistRules) (list []*Entry, c Checked, since time.
 		{"remote access programs", g.remote},
 	} {
 		g.step = s.name
-		before := len(g.list)
+		before, places, failed := len(g.list), len(g.checked.Places), false
 		func() {
 			defer func() {
 				if recover() != nil {
+					failed = true
 					g.unseen(s.name)
 				}
 			}()
 			s.do()
 		}()
-		g.checked.Looked = append(g.checked.Looked, fmt.Sprintf("%s (%d)", s.name, len(g.list)-before))
+		for _, p := range g.checked.Places[places:] {
+			p.Away = failed || g.noRead[strings.ToLower(p.Where)]
+		}
+		settle(g.checked.Places[places:], g.list[before:])
 	}
 	g.fill()
 	return g.list, g.checked, g.since
@@ -365,6 +381,7 @@ func (g *gatherer) services() {
 	if err != nil {
 		g.unseen("which services are running")
 	}
+	g.look(keyServices, "", "")
 	top := g.key(keyServices)
 	if top == nil {
 		return
@@ -502,12 +519,16 @@ func taskDate(s string) time.Time {
 }
 
 func (g *gatherer) scheduled() {
+	const tree = `HKLM\` + keyNT + `\Schedule\TaskCache\Tree`
+	folder := g.getenv("systemroot") + `\System32\Tasks`
+	g.look(folder, "", "")
+	g.look(tree, "", "no task is hidden from the list")
 	tasks, away, err := g.tasks()
 	for _, a := range away {
-		g.unseen(a)
+		g.shut(folder, a)
 	}
 	if err != nil {
-		g.unseen("scheduled tasks (" + shortError(err) + ")")
+		g.shut(folder, "scheduled tasks ("+shortError(err)+")")
 	}
 	for _, t := range tasks {
 		x, err := parseTask(t.XML)
@@ -565,14 +586,13 @@ func (g *gatherer) scheduled() {
 
 	// A task whose permissions were taken out of the registry still runs, but
 	// no tool of Windows lists it.
-	const tree = `HKLM\` + keyNT + `\Schedule\TaskCache\Tree`
 	n := 0
 	var walk func(path, name string)
 	walk = func(path, name string) {
 		k, err := g.reg(path)
 		if err != nil || k == nil || n > 20000 {
 			if err != nil && !notThere(err) {
-				g.unseen("tasks hidden from the list")
+				g.shut(tree, "tasks hidden from the list")
 			}
 			return
 		}
@@ -612,6 +632,7 @@ func (g *gatherer) runKeys() {
 		}
 		off := g.key(p.base + keyCurrentVersion + `\Explorer\StartupApproved\` + approved)
 		for _, sub := range []string{"Run", "RunOnce", `Policies\Explorer\Run`} {
+			g.look(base+sub, p.account, "")
 			k := g.key(base + sub)
 			if k == nil {
 				continue
@@ -642,10 +663,11 @@ func (g *gatherer) startupFolders() {
 		}
 	}
 	for _, p := range places {
+		g.look(p.dir, p.account, "")
 		items, err := g.probe.list(p.dir)
 		if err != nil {
 			if !notThere(err) {
-				g.unseen("startup folders of other people")
+				g.shut(p.dir, "startup folders of other people")
 			}
 			continue
 		}
@@ -676,6 +698,7 @@ func (g *gatherer) startupFolders() {
 
 func (g *gatherer) winlogon() {
 	path := `HKLM\` + keyNT + `\Winlogon`
+	g.look(path, "", "")
 	k := g.key(path)
 	usual := map[string]string{"Shell": "explorer.exe", "Userinit": g.getenv("systemroot") + `\system32\userinit.exe,`}
 	check := func(path string, k *regKey, account, folder string, names ...string) {
@@ -707,8 +730,10 @@ func (g *gatherer) winlogon() {
 			continue
 		}
 		path := `HKU\` + u.sid + `\` + keyNT + `\Winlogon`
+		g.look(path, u.name, "")
 		check(path, g.key(path), u.name, u.folder, "Shell")
 		env := `HKU\` + u.sid + `\Environment`
+		g.look(env, u.name, "no sign-in script")
 		if k := g.key(env); k.text("UserInitMprLogonScript") != "" {
 			e := &Entry{Kind: "logonscript", Name: "UserInitMprLogonScript", Runs: k.text("UserInitMprLogonScript"), Where: env, Account: u.name, SetUp: k.Mod, Signs: []string{"logonscript"}}
 			g.aim(e, u.folder)
@@ -720,6 +745,7 @@ func (g *gatherer) winlogon() {
 func (g *gatherer) debuggers() {
 	for _, node := range []string{"", `WOW6432Node\`} {
 		base := `HKLM\SOFTWARE\` + node + `Microsoft\Windows NT\CurrentVersion\`
+		g.look(base+"Image File Execution Options", "", "no program is replaced")
 		if top := g.key(base + "Image File Execution Options"); top != nil {
 			for _, name := range top.Keys {
 				path := base + `Image File Execution Options\` + name
@@ -738,6 +764,7 @@ func (g *gatherer) debuggers() {
 				g.add(e)
 			}
 		}
+		g.look(base+"SilentProcessExit", "", "")
 		if top := g.key(base + "SilentProcessExit"); top != nil {
 			for _, name := range top.Keys {
 				path := base + `SilentProcessExit\` + name
@@ -753,6 +780,7 @@ func (g *gatherer) debuggers() {
 	}
 	// The accessibility programs themselves can be swapped for a command prompt.
 	dir := g.getenv("systemroot") + `\System32\`
+	g.look(strings.TrimSuffix(dir, `\`), "", "the accessibility programs are not there")
 	shells := map[string][]byte{}
 	for _, name := range []string{"cmd.exe", `WindowsPowerShell\v1.0\powershell.exe`} {
 		if b, err := g.read(dir + name); err == nil {
@@ -795,6 +823,7 @@ func (g *gatherer) addOns() {
 	}
 	for _, node := range []string{"", `WOW6432Node\`} {
 		path := `HKLM\SOFTWARE\` + node + `Microsoft\Windows NT\CurrentVersion\Windows`
+		g.look(path, "", "no DLL is loaded into every program")
 		k := g.key(path)
 		for _, dll := range strings.FieldsFunc(k.text("AppInit_DLLs"), func(c rune) bool { return c == ',' || c == ' ' }) {
 			if e := file("appinit", baseName(dll), dll, path, k, "everyprogram"); e != nil {
@@ -802,6 +831,7 @@ func (g *gatherer) addOns() {
 			}
 		}
 		path = `HKLM\SOFTWARE\` + node + `Microsoft\Active Setup\Installed Components`
+		g.look(path, "", "")
 		if top := g.key(path); top != nil {
 			for _, id := range top.Keys {
 				k := g.key(path + `\` + id)
@@ -819,6 +849,7 @@ func (g *gatherer) addOns() {
 		}
 	}
 	path := keyControl + `\Session Manager\AppCertDlls`
+	g.look(path, "", "")
 	if k := g.key(path); k != nil {
 		for _, name := range k.Names {
 			if e := file("appinit", name, k.text(name), path, k, "everyprogram"); e != nil {
@@ -830,6 +861,9 @@ func (g *gatherer) addOns() {
 		{keyControl + `\Lsa`, "Security Packages"}, {keyControl + `\Lsa\OSConfig`, "Security Packages"}, {keyControl + `\Lsa`, "Authentication Packages"},
 		{keyControl + `\Lsa`, "Notification Packages"}, {keyControl + `\SecurityProviders`, "SecurityProviders"},
 	} {
+		if s.path != keyControl+`\Lsa` || s.value == "Security Packages" { // three values of one key
+			g.look(s.path, "", "")
+		}
 		k := g.key(s.path)
 		for _, name := range strings.FieldsFunc(k.text(s.value), func(c rune) bool { return c == ';' || c == ',' || c == '"' }) {
 			if name = strings.TrimSpace(name); name == "" {
@@ -844,6 +878,7 @@ func (g *gatherer) addOns() {
 		}
 	}
 	for _, s := range []struct{ kind, path, value string }{{"monitor", keyControl + `\Print\Monitors`, "Driver"}, {"timeprovider", keyServices + `\W32Time\TimeProviders`, "DllName"}} {
+		g.look(s.path, "", "")
 		if top := g.key(s.path); top != nil {
 			for _, name := range top.Keys {
 				k := g.key(s.path + `\` + name)
@@ -854,6 +889,7 @@ func (g *gatherer) addOns() {
 		}
 	}
 	path = `HKLM\SOFTWARE\Microsoft\NetSh`
+	g.look(path, "", "")
 	if k := g.key(path); k != nil {
 		for _, name := range k.Names {
 			file("helper", name, k.text(name), path, k)
@@ -870,6 +906,7 @@ func (g *gatherer) components() {
 		}
 		for _, node := range []string{"", `WOW6432Node\`} {
 			base := `HKU\` + u.sid + `_Classes\` + node + `CLSID`
+			g.look(base, u.name, "")
 			top := g.key(base)
 			if top == nil {
 				continue
@@ -927,8 +964,11 @@ func (g *gatherer) table(name string) (rows []map[string]string, ok bool) {
 
 func (g *gatherer) wmi() {
 	rows, ok := g.table("wmi_subscriptions.csv")
-	if !ok {
-		g.unseen("WMI subscriptions")
+	for _, space := range []string{"root/subscription", "root/default"} {
+		g.look(space, "", "")
+		if !ok {
+			g.shut(space, "WMI subscriptions")
+		}
 	}
 	for _, r := range rows {
 		e := &Entry{Kind: "wmi", Name: r["Consumer"], Runs: r["Runs"], Where: strings.TrimSpace(r["Namespace"] + " " + r["Class"])}
@@ -951,9 +991,11 @@ func (g *gatherer) wmi() {
 }
 
 func (g *gatherer) bits() {
+	const jobs = "The jobs of the Background Intelligent Transfer Service (bitsadmin.exe /list /allusers)"
+	g.look(jobs, "", "")
 	rows, ok := g.table("bits_jobs.csv")
 	if !ok {
-		g.unseen("background downloads")
+		g.shut(jobs, "background downloads")
 	}
 	for _, r := range rows {
 		e := &Entry{Kind: "bits", Name: r["DisplayName"], Runs: r["NotifyCommand"], Where: "from " + webQuery.ReplaceAllString(r["RemoteName"], "?(hidden)") + " to " + r["LocalName"], Account: r["Owner"], Value: r["JobId"], SetUp: taskDate(r["Created"])}
@@ -976,6 +1018,7 @@ func (g *gatherer) policyScripts() {
 	for _, p := range places {
 		for _, when := range []string{"Startup", "Shutdown", "Logon", "Logoff"} {
 			top := p.base + keyCurrentVersion + `\Group Policy\Scripts\` + when
+			g.look(top, p.account, "")
 			for _, gpo := range sub(g.key(top)) {
 				for _, n := range sub(g.key(top + `\` + gpo)) {
 					path := top + `\` + gpo + `\` + n
@@ -1007,12 +1050,13 @@ func sub(k *regKey) []string {
 func (g *gatherer) profiles() {
 	root, programs := g.getenv("systemroot"), g.getenv("programfiles")
 	look := func(dir, account string, everybody bool) {
+		g.look(dir, account, "no profile")
 		for _, name := range []string{"profile.ps1", "Microsoft.PowerShell_profile.ps1"} {
 			path := dir + `\` + name
 			b, err := g.read(path)
 			if err != nil {
 				if !notThere(err) {
-					g.unseen("PowerShell profiles of other people")
+					g.shut(dir, "PowerShell profiles of other people")
 				}
 				continue
 			}
@@ -1056,6 +1100,7 @@ func (g *gatherer) extensions() {
 	for _, base := range order {
 		for _, vendor := range []string{`Google\Chrome`, `Microsoft\Edge`, `BraveSoftware\Brave`, `Chromium`, `Vivaldi`, `Opera Software\Opera`} {
 			path := base + `SOFTWARE\Policies\` + vendor + `\ExtensionInstallForcelist`
+			g.look(path, bases[base], "")
 			k := g.key(path)
 			if k == nil {
 				continue
@@ -1083,6 +1128,8 @@ func (g *gatherer) extensions() {
 }
 
 func (g *gatherer) settings() {
+	const security = "Windows Security"
+	g.look(security, "", "")
 	// Defender, from what the script asked it.
 	if rows, ok := g.table("defender_status.csv"); ok && len(rows) == 1 {
 		s := rows[0]
@@ -1098,8 +1145,9 @@ func (g *gatherer) settings() {
 		}
 		g.add(e)
 	} else {
-		g.unseen("whether Microsoft Defender is on")
+		g.shut(security, "whether Microsoft Defender is on")
 	}
+	g.look(`HKLM\SOFTWARE\Policies\Microsoft\Windows Defender`, "", "no policy turns it off")
 	if k := g.key(`HKLM\SOFTWARE\Policies\Microsoft\Windows Defender`); number(k, "DisableAntiSpyware") == 1 {
 		g.add(&Entry{Kind: "defender", Name: "Turned off by a policy", Runs: "off", Where: `HKLM\SOFTWARE\Policies\Microsoft\Windows Defender`, SetUp: k.Mod, Signs: []string{"defenderoff"}})
 	}
@@ -1112,7 +1160,7 @@ func (g *gatherer) settings() {
 				continue
 			}
 			if strings.HasPrefix(v, "N/A") {
-				g.unseen("what Defender was told not to look at")
+				g.shut(security, "what Defender was told not to look at")
 				continue
 			}
 			out = append(out, v)
@@ -1128,11 +1176,12 @@ func (g *gatherer) settings() {
 			g.add(e)
 		}
 	} else {
-		g.unseen("what Defender was told not to look at")
+		g.shut(security, "what Defender was told not to look at")
 	}
 
 	const ts = `HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server`
 	const policy = `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services`
+	g.look(ts, "", "Remote Desktop is off")
 	server, tcp, pol := g.key(ts), g.key(ts+`\WinStations\RDP-Tcp`), g.key(policy)
 	pick := func(name string, from *regKey) int64 {
 		if v := number(pol, name); v >= 0 {
@@ -1152,14 +1201,16 @@ func (g *gatherer) settings() {
 		g.add(e)
 	}
 	const wdigest = keyControl + `\SecurityProviders\WDigest`
+	g.look(wdigest, "", "passwords are not kept in memory by this setting")
 	if k := g.key(wdigest); number(k, "UseLogonCredential") == 1 {
 		g.add(&Entry{Kind: "wdigest", Name: "UseLogonCredential", Runs: "1", Where: wdigest, SetUp: k.Mod, Signs: []string{"wdigest"}})
 	}
 	if k, _ := g.reg(keyServices + `\sshd`); k != nil {
 		path := g.getenv("programdata") + `\ssh\administrators_authorized_keys`
+		g.look(path, "", "no keys")
 		b, err := g.read(path)
 		if err != nil && !notThere(err) {
-			g.unseen("the SSH keys of administrators")
+			g.shut(path, "the SSH keys of administrators")
 		}
 		n := 0
 		for _, line := range strings.Split(decodeText(b), "\n") {
@@ -1183,10 +1234,12 @@ func (g *gatherer) settings() {
 }
 
 func (g *gatherer) admins() {
+	const group = "local group of administrators"
+	g.look(group, "", "")
 	members, ok1 := g.table("local_group_members.csv")
 	users, ok2 := g.table("local_users.csv")
 	if !ok1 || !ok2 {
-		g.unseen("local administrators")
+		g.shut(group, "local administrators")
 		return
 	}
 	admin := map[string]bool{}
@@ -1201,7 +1254,7 @@ func (g *gatherer) admins() {
 		if !admin[u["SID"]] {
 			continue
 		}
-		e := &Entry{Kind: "account", Name: u["Name"], Runs: "", Where: "local group of administrators", Account: u["Name"], Off: u["Disabled"] == "True"}
+		e := &Entry{Kind: "account", Name: u["Name"], Runs: "", Where: group, Account: u["Name"], Off: u["Disabled"] == "True"}
 		if number(hidden, u["Name"]) == 0 || strings.HasSuffix(u["Name"], "$") {
 			e.sign("hiddenadmin")
 		}
@@ -1265,6 +1318,7 @@ func (g *gatherer) remote() {
 		place     string
 		set       time.Time
 	}
+	g.look("Running programs, installed programs and the entries above", "", "none of the known ones")
 	var apps []app
 	bases := []string{`HKLM\SOFTWARE\`, `HKLM\SOFTWARE\WOW6432Node\`}
 	for _, u := range g.users {
