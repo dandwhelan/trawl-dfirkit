@@ -1,6 +1,8 @@
-"""What the website says while it reads: the bar moves, and Home can be found."""
+"""What the website says while it reads: the bar moves."""
 import json
+# [kit
 import re
+# kit]
 import shutil
 import subprocess
 import unittest
@@ -31,11 +33,13 @@ class ProgressTests(unittest.TestCase):
         # Half a gigabyte to work in, and 400 bytes for each of 40,000 files.
         self.assertTrue(all(5.1e8 < p["needs"] < 5.3e8 for p in checking), checking[0]["needs"])
 
+    # [kit
     def test_the_tutorial_points_at_a_button_that_is_there(self):
         page = (ROOT / "docs" / "app.js").read_text(encoding="utf-8")
         tour = (ROOT / "web" / "explorer.js").read_text(encoding="utf-8")
         for label in re.findall(r'\.titlebar > button"\)\]\.find\(\(b\) => b\.textContent\.includes\("([^"]+)"\)', tour):
             self.assertRegex(page, r'icon\("\w+"\), "' + re.escape(label) + '"')
+    # kit]
 
 
 if __name__ == "__main__":

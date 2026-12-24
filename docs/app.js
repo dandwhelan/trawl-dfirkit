@@ -632,15 +632,12 @@
         ["Findings", "CSV", "The checklist: what was found, what it shows, what it cannot show, ticked or not.", () => download("findings")],
         ["Offline copy", "one HTML file", "The file browser with this listing inside, to reopen later or hand to a colleague.", () => offline(name)]] },
       // kit]
-      left: [el("span", { className: "brand" }, Visuals.logo(), "Trawl", el("small", { title: name }, name))],
+      left: [el("span", { className: "brand" }, el("button", { type: "button", className: "to-home", title: "Home", onclick: goHome }, Visuals.logo(), "Trawl"), el("small", { title: name }, name)),
+        el("button", { type: "button", className: "home", title: "Home: the start page, to open something else. What is open now waits for you there.", onclick: goHome }, icon("home"), "Home")],
       right: [
         // [kit
         ...(told ? [el("button", { type: "button", title: "The story: what happened, to check against what was found", onclick: () => tell(told) }, icon("book"), "The story")] : []),
         // kit]
-        // [kit
-        el("button", { type: "button", title: "Open another listing or collection", onclick: openAnother }, icon("add"), "Open another"),
-        // kit]
-        // pii: el("button", { type: "button", title: "Open another listing", onclick: openAnother }, icon("add"), "Open another"),
         Explorer.menu("Download", "download", [
           ["Files here and below", () => download("files"), "CSV of this folder or search, without folders left out"],
           ["Folder summary", () => download("folders"), "CSV of every ticked folder. These hold file names, so store them safely."],
@@ -665,7 +662,7 @@
 
   // The start page, with the listing held until another is opened. A refresh no longer brings it back, but it stays
   // on the list of what was opened before.
-  function openAnother() {
+  function goHome() {
     if (live.explorer?.snapshot && live.place) live.place = live.explorer.snapshot();
     enlist(live);
     held = false;

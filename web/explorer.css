@@ -75,7 +75,7 @@ svg .v3, svg .v2, svg .v1, svg .v0, svg .vx { fill:var(--c); }
 .explorer { height:100vh; height:100dvh; display:grid; grid-template:auto auto auto minmax(0,1fr) auto / minmax(0,1fr); background:var(--chrome); }
 .titlebar { display:flex; align-items:center; gap:14px; padding:10px 16px 6px; min-height:54px; }
 .titlebar .gap { flex:1; } .titlebar label { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--soft); } .titlebar select { color:var(--ink); max-width:300px; padding:5px 8px; }
-.brand { display:flex; align-items:center; gap:10px; font-weight:650; font-size:17px; white-space:nowrap; text-decoration:none; color:inherit; } .brand .logo { display:block; flex:none; width:30px; }
+.brand { display:flex; align-items:center; gap:10px; font-weight:650; font-size:17px; white-space:nowrap; text-decoration:none; color:inherit; } .brand .logo { display:block; flex:none; width:30px; } .to-home { display:flex; align-items:center; gap:10px; font-weight:inherit; font-size:inherit; border-radius:9px; } .to-home:hover { color:var(--accent); }
 .brand small { font-weight:400; overflow:hidden; text-overflow:ellipsis; max-width:34ch; }
 .toolbar { display:flex; align-items:center; gap:6px; padding:4px 16px; }
 .round { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; flex:none; } .round:hover:not(:disabled) { background:var(--pick); }
@@ -417,11 +417,11 @@ dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } 
 @media (max-width:1400px) { .explorer { --side-width:290px; font-size:15px; } .explorer small, .explorer .small { font-size:13px; } table.files { font-size:14.5px; } .files th, .views span:not(.rule) { font-size:13.5px; } .hero b { font-size:36px; } .details h2 { font-size:19px; } .big-art .folder-art { width:84px; } }
 /* [kit */
 /* The five steps need the room, so the buttons beside them keep their icons and give up their words, which stay as their names. */
-@media (max-width:1560px) { .titlebar { gap:6px; } .titlebar .brand small { max-width:clamp(0px, 100vw - 880px, 34ch); } .titlebar > button, .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } }
+@media (max-width:1560px) { .titlebar { gap:6px; } .titlebar .brand small { max-width:clamp(0px, 100vw - 930px, 34ch); } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } }
 @media (min-width:761px) and (max-width:920px) { .titlebar .brand small, .mode.numbered button::before { display:none; } .mode.numbered button { padding:5px 10px; } }
 /* kit] */
 /* pii: @media (max-width:1560px) { .titlebar .brand small { max-width:clamp(0px, 100vw - 760px, 34ch); } } */
-/* pii: @media (max-width:920px) { .titlebar { gap:6px; } .titlebar .brand small { display:none; } .titlebar > button, .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } } */
+/* pii: @media (max-width:920px) { .titlebar { gap:6px; } .titlebar .brand small { display:none; } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } } */
 @media (max-width:1120px) { .explorer { --side-width:260px; } .pane-toggle span { display:none; } }
 @media (max-width:1020px) { .panes { grid-template-columns:var(--side-width) minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; } .details { grid-area:2/1/auto/-1; border-left:0; border-top:1px solid var(--line); max-height:34vh; } .big-art { display:none; } .landing { grid-template-columns:minmax(0,1fr); } .landing > :first-child { padding-top:0; } }
 @media (max-width:760px) {
