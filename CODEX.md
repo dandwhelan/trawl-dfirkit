@@ -4,7 +4,7 @@ Guidance for Codex-style agents working in this repo.
 
 ## Project snapshot
 
-Trawl (formerly "JSON Export Browser") is a local-first app for importing and analyzing JSON
+Trawl DFIR Kit (see CLAUDE.md; split from Trawl PII Check) includes a local-first app for importing and analyzing JSON
 directory exports with PII scoring. Backend is Python stdlib + SQLite; frontend
 is React + Vite + Tailwind.
 

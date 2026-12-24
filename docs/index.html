@@ -6,10 +6,11 @@
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Trawl: personal data triage for file listings</title>
+<title>Trawl DFIR Kit: what happened on this machine</title>
 <link rel="stylesheet" href="explorer.css">
 <link rel="stylesheet" href="toolkit.css">
 <link rel="stylesheet" href="remember.css">
+<link rel="stylesheet" href="preview.css">
 <script src="look.js"></script>
 </head>
 <body>
@@ -27,19 +28,19 @@
 </div>
 <main id="start" class="start">
   <header>
-    <span class="brand" id="brand">Trawl</span>
-    <a href="https://github.com/dandwhelan/trawlpiicheck" target="_blank" rel="noopener noreferrer">Code on GitHub</a>
+    <span class="brand" id="brand">Trawl DFIR Kit</span>
+    <a href="https://github.com/dandwhelan/trawl-dfirkit" target="_blank" rel="noopener noreferrer">Code on GitHub</a>
   </header>
   <section id="carry" class="carry" aria-label="Carry on where you were" hidden></section>
   <section class="landing">
     <div>
-      <h1>Find where the personal data is likely to be</h1>
-      <p class="lead">Drop in a list of files from a server or drive. Browse it like a normal file window, with the sensitive folders marked.</p>
+      <h1>Work out what happened on a machine</h1>
+      <p class="lead">Drop in a collection or a file list. Trawl puts what the machine recorded on one time line, says what each record shows and what it cannot, and writes the report.</p>
       <label class="dropzone" for="file"><span id="drop-art"></span><span><b>Drop a listing or a collection here, or choose files</b><small>A listing is a $MFT, CSV, JSON, <code>dir /s</code> output or a list of paths. A collection is a zip or folder from Trawl's own collector, KAPE, CyLR or Velociraptor, or a <code>.tar.gz</code> from UAC: the registry, event logs, browser history and more are read too.</small><input id="file" type="file" class="sr" multiple><input id="more" type="file" class="sr" multiple tabindex="-1" aria-hidden="true">
 <input id="review" type="file" class="sr" accept=".json,application/json" tabindex="-1" aria-hidden="true"></span></label>
       <div class="under">
-        <button id="demo" type="button" class="second-button">Try it with made-up data</button>
         <button id="demo-investigate" type="button" class="second-button" aria-expanded="false" aria-controls="stories">See a made-up break-in</button>
+        <button id="demo" type="button" class="second-button">Try made-up business files</button>
         <label class="check"><input id="deleted" type="checkbox"> Include deleted records ($MFT only)</label>
       </div>
       <div id="stories" class="stories" hidden></div>
@@ -49,11 +50,13 @@
         <div id="countries"></div>
       </details>
     </div>
-    <div class="show"><div class="show-top"><b>5,000 made-up files, sorted by name</b><span id="show-choice"></span></div><div id="show"></div></div>
+    <div class="show"><div class="show-top"><b>A made-up break-in: what mattered, 3 to 5 March</b></div><div id="show"></div></div>
   </section>
   <section>
-    <h2>How to get a listing</h2>
-    <p>Type your Windows folder, then copy a command. They list names, sizes and dates. They do not open or change any files.</p>
+    <h2>How to collect from a machine</h2>
+    <p><a href="https://github.com/dandwhelan/trawl-dfirkit/tree/main/collector" target="_blank" rel="noopener noreferrer">Trawl's collector</a> gathers the records this page reads into one zip. At the end it lists what is still set to run on the machine, and why each stands out. It only reads. KAPE, CyLR, Velociraptor and UAC collections open here too.</p>
+    <h3 class="sub">Only have a drive or a share?</h3>
+    <p>A file list is enough to start. Type your Windows folder, then copy a command. They list names, sizes and dates. They do not open or change any files.</p>
     <div id="ways"></div>
   </section>
   <section>
@@ -93,6 +96,7 @@
 <script src="evidence/weblog.make.js"></script>
 <script src="sample.js"></script>
 <script src="remember.js"></script>
+<script src="preview.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

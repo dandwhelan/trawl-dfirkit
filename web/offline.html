@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+sL+/HKuFkWoE4S53J8rkp2m37ZsX/cVp6asfI8L3d0=' 'sha256-iKyefLGzbF7YNjL19+2Ud0KvNnoqbzXyWLxyNJPkfJo=' 'sha256-j8WTREjmJqAJUOHmKer2AHvQ0egNHGbJdp/IKp8335I=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-yRWRarNcR7WVL4exJYaPnKzSGXpxMv21GZttgk+1CB4=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-YJDMb7fnvn2izzJmTfFWYyllQ8gUM0Zk3bhuD/Faq6Q='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+sL+/HKuFkWoE4S53J8rkp2m37ZsX/cVp6asfI8L3d0=' 'sha256-lRz/M7s3VTNpihR/jzEuS84WFjARdbvRaw+iAXF3m4U=' 'sha256-lIlwo2W2ksbphW1GTRdOsvXFI8JpMiNg/13l8mY4xeo=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-yRWRarNcR7WVL4exJYaPnKzSGXpxMv21GZttgk+1CB4=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-Iqq6yfYNbV8XJStjoQwTwrWAW6bbWgzLU4t3OEGNl24='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -131,8 +131,8 @@ svg .v3, svg .v2, svg .v1, svg .v0, svg .vx { fill:var(--c); }
 .no-details .panes { --details-width:0px; } .no-details .details { display:none; } @media (min-width:761px) { .no-side .panes { --side-width:0px; } .no-side .side, .no-side .edge { display:none; } }
 
 /* ---- investigate: one colour for each question ---- */
-.explorer { --q0:#b4231f; --q1:#0f6fb8; --q2:#087a5d; --q3:#a35600; --q4:#5b4bc4; --q5:#a8327e; --q6:#3d4a63; }
-:root[data-dark] .explorer { --q0:#ff8a80; --q1:#6cbcfa; --q2:#4fd6ae; --q3:#f2ad55; --q4:#b8aeff; --q5:#f594cf; --q6:#b9c5d9; }
+.lanes, .explorer { --q0:#b4231f; --q1:#0f6fb8; --q2:#087a5d; --q3:#a35600; --q4:#5b4bc4; --q5:#a8327e; --q6:#3d4a63; }
+:root[data-dark] .lanes, :root[data-dark] .explorer { --q0:#ff8a80; --q1:#6cbcfa; --q2:#4fd6ae; --q3:#f2ad55; --q4:#b8aeff; --q5:#f594cf; --q6:#b9c5d9; }
 .q0 { --c:var(--q0); } .q1 { --c:var(--q1); } .q2 { --c:var(--q2); } .q3 { --c:var(--q3); } .q4 { --c:var(--q4); } .q5 { --c:var(--q5); } .q6 { --c:var(--q6); }
 i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .mode { flex:none; } .mode button { display:flex; align-items:center; gap:6px; padding:5px 14px; } .mode .icon { width:17px; height:17px; }
@@ -1576,7 +1576,7 @@ window.Visuals = (() => {
     { look: "ps", title: "Windows PowerShell", name: "Large or busy server", prompt: "PS C:\\> ", shell: "ps",
       code: "Unblock-File .\\Get-FileListing.ps1; .\\Get-FileListing.ps1 -Path '{folder}' -OutFile \"$env:TEMP\\listing.csv\"",
       note: "Runs at low priority and notes any folder it could not read. Get the script first:",
-      link: ["Get-FileListing.ps1", "https://github.com/dandwhelan/trawlpiicheck/blob/main/tools/Get-FileListing.ps1"] },
+      link: ["Get-FileListing.ps1", "https://github.com/dandwhelan/trawl-dfirkit/blob/main/tools/Get-FileListing.ps1"] },
   ];
   // Colour the command for reading. Copying uses the plain text.
   function paintCode(code) {
@@ -1697,7 +1697,7 @@ window.Explorer = (() => {
   // The tour is offered once. The answer is kept in this browser where it can
   // be: a page opened from disk may not be allowed to keep anything, and then
   // the offer comes back the next time the page is opened.
-  const OFFERED = "trawl-tour-offered";
+  const OFFERED = "trawl-dfir-tour-offered";
   let offered = false;
   const wasOffered = () => {
     if (offered) return true;
@@ -3246,7 +3246,7 @@ window.Explorer = (() => {
     // The items of the collector's own list (collector/targets.json) behind each kind.
     const LOOKED = { journal: ["journal"], prefetch: ["prefetch"], bin: ["recycle-bin"], registry: ["registry-system", "registry-users"], srum: ["srum"], ual: ["user-access"], logs: ["event-logs"], links: ["recent", "startup"], tasks: ["task-files"], history: ["powershell-history"], browser: ["chromium-history", "firefox-history"],
       weblog: ["iis-logs", "http-errors", "apache-logs", "nginx-logs", "tomcat-logs", "exchange-logs"] };
-    const COLLECTOR = "https://github.com/dandwhelan/trawlpiicheck/tree/main/collector";
+    const COLLECTOR = "https://github.com/dandwhelan/trawl-dfirkit/tree/main/collector";
     // What the collector found still set to run, for someone to look at before anything else.
     // The collector's words for turning something off are shown only when they are one of its own sentences with a plain
     // name in it. A collection can come from anywhere, and somebody may paste this into a command line.

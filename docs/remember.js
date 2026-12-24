@@ -7,10 +7,12 @@
 //    under this tab's id, for a day at most. Never the files or anything in them.
 //  - IndexedDB: the list of what was opened last, for any tab: the same pointers,
 //    the name and the place, without what was typed into a search. Ten, for a week.
+// Trawl PII Check is served from the same address, so the names here are this kit's own: neither site sees what
+// the other keeps. The colours and countries are shared on purpose.
 // Storage can be off or full. Every call here then answers "nothing" or "no".
 window.Remember = (() => {
-  const TAB = "trawl-tab", PLACE = "trawl-place", DB = "trawl", STORE = "handles", LIST = "recent", DAY = 864e5, WEEK = 7 * DAY, MOST = 10, MOST_FILES = 200000;
-  const SETTINGS = ["jeb-countries", "trawl-tour-offered", "trawl-look", "trawl-shade"];
+  const TAB = "trawl-dfir-tab", PLACE = "trawl-dfir-place", DB = "trawl-dfir", STORE = "handles", LIST = "recent", DAY = 864e5, WEEK = 7 * DAY, MOST = 10, MOST_FILES = 200000;
+  const SETTINGS = ["jeb-countries", "trawl-dfir-tour-offered", "trawl-look", "trawl-shade"];
 
   let id = "";
   function tab() {

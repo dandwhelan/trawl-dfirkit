@@ -47,7 +47,7 @@ window.Explorer = (() => {
   // The tour is offered once. The answer is kept in this browser where it can
   // be: a page opened from disk may not be allowed to keep anything, and then
   // the offer comes back the next time the page is opened.
-  const OFFERED = "trawl-tour-offered";
+  const OFFERED = "trawl-dfir-tour-offered";
   let offered = false;
   const wasOffered = () => {
     if (offered) return true;
@@ -1596,7 +1596,7 @@ window.Explorer = (() => {
     // The items of the collector's own list (collector/targets.json) behind each kind.
     const LOOKED = { journal: ["journal"], prefetch: ["prefetch"], bin: ["recycle-bin"], registry: ["registry-system", "registry-users"], srum: ["srum"], ual: ["user-access"], logs: ["event-logs"], links: ["recent", "startup"], tasks: ["task-files"], history: ["powershell-history"], browser: ["chromium-history", "firefox-history"],
       weblog: ["iis-logs", "http-errors", "apache-logs", "nginx-logs", "tomcat-logs", "exchange-logs"] };
-    const COLLECTOR = "https://github.com/dandwhelan/trawlpiicheck/tree/main/collector";
+    const COLLECTOR = "https://github.com/dandwhelan/trawl-dfirkit/tree/main/collector";
     // What the collector found still set to run, for someone to look at before anything else.
     // The collector's words for turning something off are shown only when they are one of its own sentences with a plain
     // name in it. A collection can come from anywhere, and somebody may paste this into a command line.

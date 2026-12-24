@@ -4,10 +4,13 @@ Guidance for Claude Code (and other AI agents) working in this repo.
 
 ## Project summary
 
-**Trawl** (personal data triage for file listings; formerly "JSON Export
-Browser") — a single-command local web app for importing, browsing,
-and analyzing nested JSON file-directory exports with built-in PII risk
-detection. Backend is Python stdlib + SQLite; frontend is React 19 + Vite +
+**Trawl DFIR Kit** — works out what happened on a Windows machine from a
+collection or a file list. Most of it is the website in `docs/`, which reads
+everything inside the tab. It was split from **Trawl PII Check**
+(`dandwhelan/trawlpiicheck`), which is the file browser and the local web app
+without the forensic parts, and it still holds all of that code too: a
+single-command local web app for importing, browsing, and analyzing file
+listings and JSON directory exports with built-in PII risk detection. Backend is Python stdlib + SQLite; frontend is React 19 + Vite +
 Tailwind v4. Runs entirely on `127.0.0.1` with no external services.
 
 ## Common commands

@@ -774,8 +774,7 @@
   $("drop-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));
   $("working-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));
   Visuals.terminals($("ways"));
-  const show = Visuals.dots($("show"), window.JEB_SAMPLE.cells, null);
-  $("show-choice").append(Visuals.choice("Group the dots by", [["severity", "Sensitivity"], ["rule", "Type"], ["year", "Year"]], "severity", show.group));
+  Preview.draw($("show"), () => load({ made: { story: "paste" } }));
 
   // Carry on from before a refresh.
   if (!depth()) history.replaceState(HOME, "");

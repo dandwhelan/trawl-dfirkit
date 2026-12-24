@@ -29,7 +29,7 @@ const folder = (name, ...inside) => ({ kind: "directory", name, async *entries()
     const { Remember, kept } = open(storage);
     // No indexedDB here at all, which is what storage being off looks like to it.
     out[storage] = { wrote: Remember.write({ v: 1, label: "made" }), read: Remember.read(), put: await Remember.handles.put([1]),
-      get: await Remember.handles.get(), dropped: await Remember.handles.drop(), forgot: await Remember.forget(), left: [...kept.keys()].filter((k) => k !== "trawl-tab") };
+      get: await Remember.handles.get(), dropped: await Remember.handles.drop(), forgot: await Remember.forget(), left: [...kept.keys()].filter((k) => k !== "trawl-dfir-tab") };
   }
   const { Remember } = open("on");
   const a = [{ path: "b/two", file: file(2, 20) }, { path: "a", file: file(1, 10) }];
@@ -62,7 +62,7 @@ const folder = (name, ...inside) => ({ kind: "directory", name, async *entries()
   // Clearing everything: this tab's place, the database, and the settings only when asked.
   out.wiped = {};
   for (const settings of [false, true]) {
-    const session = new Map([["trawl-tab", "t"], ["trawl-place", "{}"], ["other", "1"]]), local = new Map([["jeb-countries", "[]"], ["trawl-look", "plum"], ["trawl-shade", "plum"], ["trawl-tour-offered", "1"], ["other", "1"]]), gone = [];
+    const session = new Map([["trawl-dfir-tab", "t"], ["trawl-dfir-place", "{}"], ["other", "1"]]), local = new Map([["jeb-countries", "[]"], ["trawl-look", "plum"], ["trawl-shade", "plum"], ["trawl-dfir-tour-offered", "1"], ["other", "1"]]), gone = [];
     const box = (kept) => ({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) });
     const context = { window: {}, setTimeout, clearTimeout, sessionStorage: box(session), localStorage: box(local),
       indexedDB: { deleteDatabase: (name) => { gone.push(name); const going = {}; setTimeout(() => going.onsuccess(), 0); return going; } } };

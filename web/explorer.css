@@ -122,8 +122,8 @@ svg .v3, svg .v2, svg .v1, svg .v0, svg .vx { fill:var(--c); }
 .no-details .panes { --details-width:0px; } .no-details .details { display:none; } @media (min-width:761px) { .no-side .panes { --side-width:0px; } .no-side .side, .no-side .edge { display:none; } }
 
 /* ---- investigate: one colour for each question ---- */
-.explorer { --q0:#b4231f; --q1:#0f6fb8; --q2:#087a5d; --q3:#a35600; --q4:#5b4bc4; --q5:#a8327e; --q6:#3d4a63; }
-:root[data-dark] .explorer { --q0:#ff8a80; --q1:#6cbcfa; --q2:#4fd6ae; --q3:#f2ad55; --q4:#b8aeff; --q5:#f594cf; --q6:#b9c5d9; }
+.lanes, .explorer { --q0:#b4231f; --q1:#0f6fb8; --q2:#087a5d; --q3:#a35600; --q4:#5b4bc4; --q5:#a8327e; --q6:#3d4a63; }
+:root[data-dark] .lanes, :root[data-dark] .explorer { --q0:#ff8a80; --q1:#6cbcfa; --q2:#4fd6ae; --q3:#f2ad55; --q4:#b8aeff; --q5:#f594cf; --q6:#b9c5d9; }
 .q0 { --c:var(--q0); } .q1 { --c:var(--q1); } .q2 { --c:var(--q2); } .q3 { --c:var(--q3); } .q4 { --c:var(--q4); } .q5 { --c:var(--q5); } .q6 { --c:var(--q6); }
 i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .mode { flex:none; } .mode button { display:flex; align-items:center; gap:6px; padding:5px 14px; } .mode .icon { width:17px; height:17px; }

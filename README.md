@@ -1,303 +1,26 @@
-# Trawl
+# Trawl DFIR Kit
 
-**Personal data triage for file listings.**
+**Work out what happened on a Windows machine, in a browser tab.**
 
-Trawl takes a list of the files and folders on a drive or share (a JSON export, an `$MFT`, a CSV or `dir` output) and shows where personal data (PII) is likely to be, so you know which folders to check first. It judges by file and folder names alone and never opens a file. It runs as a local web app.
-
-Formerly called JSON Export Browser.
-
-![The file browser showing folders ranked by how many sensitive files they hold](screenshots/file-browser.png)
-
-Every screenshot on this page uses made-up data.
-
-## Features
-
-- **Dashboard** — grid of import cards with PII score badges, file counts, and sizes; searchable and sortable by name, date, PII score, or size; one-click Print (browser save-as-PDF) and Compare
-- **Import** — drag-and-drop or file picker; schema validation rejects non-conforming JSON; overwrite confirmation flow
-- **Export detail view** — interactive file tree, stat cards, and PII findings table with filtering, sorting, and JSON/CSV export
-- **Compare two exports** — side-by-side diff showing added, removed, and resized paths, with a net-size-delta summary
-- **Settings** — edit, disable, or add PII patterns (label, category, severity, weighted score, keyword list) through the UI; "Rescan all" applies new rules to existing imports
-- **Countries** — tick the countries whose records could be in the data. Each adds its own terms and ID numbers (P45, Lohnabrechnung, CPF). Twelve countries are built in; see [Countries](#countries)
-- **Tunable scoring** — change the weights behind the 0–100 score and the Medium and High thresholds in Settings; "Explain score" shows how likely each type of record (HR, payroll, health) is to be present, and the file browser shows the same for each folder
-- **Charts** — donut chart for file type distribution, horizontal bar chart for PII categories by weighted score
-- **Whole-drive listings** — import an `$MFT`, CSV, `dir` output or path list with millions of files at `/review.html`; filter the results by sensitivity, type of data, year and file type
-- **Investigate** — the same listing read for signs of an intrusion: tools that ran, remote access, saved passwords and more, on a time line with a checklist; see [Investigate](#investigate)
-- **Evidence and Report** — the browser-only version also reads a KAPE, CyLR or Velociraptor collection inside the tab (change journal, Prefetch, registry, event logs, SRUM, shortcuts, browser history, remote tool logs and more), joins what every record says about a file into one story, and saves a case report; see [Evidence](#evidence-reading-a-collection)
-- **Collector** — a PowerShell script and a small Go program that gather those records from a Windows machine into one zip; see [`collector/`](collector/README.md)
-- **Expanded PII detection** — keyword-based patterns across 12 categories (legal, government ID, personal identifiers, contact info, tax/payroll, financial, health, employment, education, credentials, IT security) with density-weighted scoring. Patterns live in SQLite and are editable.
-- **Startup skip** — `data/*.json` files are hashed on startup; unchanged files are skipped (no reimport), keeping boot fast even with a large `data/` directory
-- **SQLite database** — all imported exports stored with full tree and PII signals; enables fast listing, searching, and querying across imports
-- **Dark / light mode** — toggle in the top nav; respects system preference on first visit
-- **Keyboard shortcuts** — `?` opens a cheatsheet; `g d / g s / g c` navigate to dashboard / settings / compare; `⌘K` or `/` focuses search
-- **Error boundary + toasts** — graceful error UI and non-blocking notifications
-- **Single-command startup** — `python3 app.py` serves the pre-built React frontend and API
-
-## Whole-drive listings
-
-Open <http://127.0.0.1:8000/review.html> to work with a full file server listing.
-It is built for millions of files and shows, by folder, what kind of data the
-file and folder names point to.
-
-It works like the file browser on your computer: folders on the left, what is
-inside in the middle, details on the right. The Folders and Details buttons
-close and open the side panels, and Details starts closed on a small screen. The
-same folder can be shown as a list, tiles, or one of these:
-
-| View | Shows |
-| ---- | ----- |
-| Bubbles | Folders inside folders, coloured by sensitivity |
-| Blocks | Folders left to right; a taller block holds more |
-| Dots | Every dot is a group of files; regroup by sensitivity, type or year |
-| Years | When each type of data was last changed |
-| Types | Each likely type of data, with counts and sizes |
-
-It reads any of these, zipped or not, and works out which one it has been given:
-
-| Source | How to make it |
-| ------ | -------------- |
-| `$MFT` parsed by MFTECmd | `MFTECmd.exe -f "C:\evidence\$MFT" --csv "C:\evidence" --csvf mft.csv` |
-| `$MFT` records flagged by Chainsaw | the `mft.csv` from a Chainsaw hunt. It lists only the records Chainsaw flagged, not every file, and Trawl says so when it reads one |
-| CSV with a path column | `tools/Get-FileListing.ps1 -Path D:\Share -OutFile C:\Temp\listing.csv` |
-| `dir /s` output | `dir "D:\Share" /s /a-d /-c > listing.txt` |
-| Bodyfile | `bodyfile/bodyfile.txt` in a UAC collection of a Linux machine, or `fls -m` from The Sleuth Kit |
-| Text list of paths | `dir "D:\Share" /s /b /a-d > listing.txt` or `find /srv/share -type f` |
-| JSON | the export format below, or PowerShell `ConvertTo-Json` |
-
-The import page has these commands with copy buttons. Large
-files import faster from the command line:
-
-```bash
-python3 import_listing.py mft.csv --name "File server D"
-```
-
-To mark files that other evidence shows were copied, add `--status-csv` (a CSV
-with `Path` and `Status` columns) or `--status-folder "Share\Finance=Copied"`.
-Statuses are `Copied`, `Probably copied` and `Not reached`.
-
-### Choosing folders
-
-Each folder in the tree has a tick box. Untick a folder to
-leave it, and everything below it, out of every total, list and download. You
-can tick any subfolder back on. The choice is saved with the listing. If some
-files are marked as copied, **Only folders with copied files** ticks those for
-you.
-
-Uploads through the page are limited to 4 GB (`JEB_MAX_LISTING_MB`, default
-4096). There is no set limit on the number of files, and
-`import_listing.py` has no size limit.
-
-### Help and the tour
-
-The **Help** menu at the top of the file browser has two things. **Take the
-tour** is a click-through: it rings each part of the page in turn and says what
-it is for, and the page stays usable underneath so each part can be tried on
-the spot. **How it works** is the same in writing: what the five labels mean,
-how to use the page, and how a file gets its label. Both are in the server
-version, the browser-only version and every offline copy.
-
-The first time someone opens the file browser, a small card in the corner
-offers the tour. The answer is remembered in that browser, so it is asked once.
-
-![The tour pointing at the details pane](screenshots/tour.png)
-
-### Light and dark
-
-The sun or moon button at the top goes between light and dark. The arrow beside
-it has four dark shades, none of them black: Slate, Graphite, Pine and Plum. It
-follows the device until one is picked, and the choice is remembered in that
-browser.
-
-![The Toolkit in Slate, with the list of shades open](screenshots/shades.jpg)
-
-### Reading the results
-
-Each match says whether it came from the file's own name or only from a folder
-above it. Reviewers can record a decision per folder. Decisions are never
-overwritten, so the log is an audit trail. Folder, file and review lists
-download as CSV.
-
-Search results have one row of filters: sensitivity, group, type of data, last
-changed, file type and where the match was found. **Group** takes every rule
-of one kind together, so "Government ID" lists passports, driving licences and
-national ID numbers in one view. **File type** groups the
-extensions (documents, spreadsheets, email, pictures, archives, databases, audio
-and video, everything else), so "high sensitivity spreadsheets in HR" is two
-choices. The filters combine, and the CSV download follows them.
-
-![Search results filtered to spreadsheets](screenshots/file-type-filter.png)
-
-Every file gets one of five labels. **High**, **Medium** and **Low** mean a
-rule matched. **No match** means the file is a kind that can hold personal
-records, such as a document or a spreadsheet, but nothing in its name or its
-folders points to any. It could still hold some. **System or program** covers
-file types that do not hold personal records.
-
-A picked file also gets a **Likely contents** line: a guess at the form of
-what is inside, from the file's type, its size and the group its name matched.
-A 3 MB Word file that matched a driving licence rule reads "A document with
-pictures or scans pasted in. Possibly showing ID documents", while a 40 KB one
-reads as text with no pictures. A 30 MB spreadsheet reads as hundreds of
-thousands of rows, a 15 KB one as a small sheet or a template. The size bands
-are rough working figures, the line never changes a file's label, and it is
-left out when the listing has no sizes or the type says nothing.
-
-![A file's details with a Likely contents line](screenshots/likely-contents.png)
-
-A folder's details add the same guess up under **What is likely inside**: one
-row for each pairing, such as "Photos and scans showing ID documents" or "Large
-sheets about pay or tax details", with the number of files, most sensitive
-first. Each sensitivity level has its own row, so ordinary invoices are listed
-as Low "Text documents about invoices", apart from the bank and card details in
-the same group. The first six rows are shown, with a link to show the rest.
-Only files whose name matched a rule are counted, and each counts once.
-Click a row to list exactly those files. The **Likely contents** filter above
-the results does the same for one kind, such as every mailbox or every zip
-bundle in the folder, matched or not.
-
-![A folder's details with What is likely inside](screenshots/likely-contents-folder.png)
-
-Results are based on names, types and sizes only. No file is opened. They are a
-guide to what to check and do not prove what a file contains.
-
-### Confidence bar
-
-A match says a word points to a kind of record. Its **confidence** says how good
-that evidence is, from 0 to 6 points:
-
-| | Points |
-| --- | --- |
-| Where the word is | 2 in the file's own name, 1 in the folder the file is in, 0 in a folder further up |
-| What the word is | 3 an ID number or email address, 2 a phrase, a code such as P45 or a number plate, 1 one longer word or a person's name, 0 one short word such as "bank" |
-| The type of file | 1 for a document, spreadsheet, email or picture |
-| Agreement | 1 when a second rule matched too, or the name and a folder say the same |
-| Nothing else in the name | 1 when the name is nothing but the word: a folder called HR, not "HR lunch menu" |
-
-5 and 6 are **Strong**, 3 and 4 **Fair**, less than that **Weak**. Three small
-bars beside a file's type show which, and the Details panel lists where the
-points came from.
-
-The **Confidence** slider above the list sets the fewest points a match needs.
-The columns over it show how many matches have each number of points. Matches
-below the bar count as no match everywhere: totals, folder badges, charts,
-likelihood, filters, CSV downloads and offline copies. Nothing is thrown away.
-**left out** beside the slider lists them, each still saying what it matched,
-and moving the bar back counts them again. Sensitivity and confidence are
-separate: "bank" in a folder five levels up is still a Medium match, but a weak
-one. Investigate does not follow the bar.
-
-![The confidence bar at 3 points, with the matches it leaves out](screenshots/confidence-bar.jpg)
-
-A listing imported before this needs **More → Re-apply search terms** once, to
-work the points out.
-
-### Offline copy
-
-**Download → Offline copy** saves one HTML file with the file browser and the
-results inside it. Whoever receives it double-clicks it. It needs no server, no
-install and no internet, and the page is not allowed to make any network
-request. It holds the ticked folders only, with every file's label, matching
-rule, matched word and confidence, the folder decisions, and the confidence bar
-where it stood. The viewer is about 190 KB, and
-the made-up 5,000-file example adds about 100 KB.
-
-![An offline copy opened straight from disk](screenshots/offline-copy.png)
-
-An offline copy holds every file name, so treat it like the listing itself. It
-is a snapshot: the labels in it do not change when the rules do, and decisions
-cannot be added to it.
-
-### Investigate
-
-The **Triage | Investigate** switch at the top reads the same listing for signs
-of an intrusion. It looks for about 95 kinds of file that an investigator asks
-about, grouped by the question each one helps to answer:
-
-| Question | Examples |
-| -------- | -------- |
-| Tools that ran | Prefetch files for known attack tools, PowerShell history, programs and scripts in temporary folders, a renamed copy of `finger.exe` |
-| Left the network | rclone and its settings, MEGA, WinSCP, large archives in staging folders, SRUM, browser history |
-| Remote access | AnyDesk, TeamViewer, ScreenConnect, the RDP picture cache, OpenSSH |
-| Persistence | Scheduled tasks, Startup folders, the WMI repository, browser extensions |
-| Devices and drives | The USB set-up log, recent shortcuts, jump lists |
-| Passwords and keys | Chrome and Edge `Login Data`, `Cookies` and `Local State`, Firefox `logins.json`, Windows Credential Manager, cloud and SSH keys, password vaults |
-| Logs and traces | Event logs, Recycle Bin records, Defender detections, programs whose created time may have been set back |
-
-There are rules for Linux and NAS listings too: shell history, cron, systemd
-units, SSH keys and programs in `/dev/shm`.
+Open <https://dandwhelan.github.io/trawl-dfirkit/> and drop in a collection (a zip or folder from Trawl's own collector, KAPE, CyLR or Velociraptor, or a `.tar.gz` from UAC) or a file list such as an `$MFT`. Trawl reads what the machine recorded, puts it on one time line, says what each record shows and what it cannot, and writes the report. Everything is read inside the tab and nothing is uploaded.
 
 ![Findings on a time line, one row for each question, with a checklist](screenshots/investigate.jpg)
 
-Findings are drawn on a time line with one row for each question, or as one
-cluster for each question. The time line zooms from years down to a single
-minute: scroll over it, double-click, or use **+** and **−**, and drag to move
-along it. Dragging along the days underneath picks a stretch too. **Month**,
-**Day**, **Hour** and **Minute** jump straight to that much time around the
-middle of the view, and the trail above the lanes (All dates, March 2026,
-Sat 14 Mar, 01:35 to 02:35) says where you are: click a step to go back out to
-it. Up close, the findings in view are also listed in the order they happened.
-Each finding gives its times, what it shows, what it cannot show and what to do
-next. The checklist has one line for each kind of file found: tick it
-once it has been looked at. The server keeps the ticks with the listing's name.
+Every screenshot on this page uses made-up data. To try it without any of your own, press **See a made-up break-in** on the start page.
 
-**Dates.** A machine's findings go back to the day it was installed. **Last 7,
-30 or 90 days**, or a first and a last date of your own, keep the time line, the
-list and **Next** to the days that matter. A finding stays when any record of it
-is in those dates, so a tool copied on years ago and run last week is still
-there, placed at the time it ran. One with no date at all is kept and counted.
-The browser-only version's report covers the same dates and says how many
-findings it leaves out.
+Only looking for personal data on a drive or share? [Trawl PII Check](https://github.com/dandwhelan/trawlpiicheck) is the same file browser without the forensic parts.
 
-**Relevant and Not relevant.** Press **Relevant** on a finding that is part of
-what happened, with a note if you like. Press **Not relevant** on one you can
-explain. It moves to a list of its own, from which it can be put back. The
-browser-only version's report lists the relevant ones first, whatever dates are
-chosen, and those set aside apart with your reason, so nothing disappears
-without a trace. The server keeps the marks with the listing's name, as it does
-the ticks. The browser-only version keeps them until the tab is closed, or in a
-file:
+## What it does
 
-**Save review.** In the browser-only version this saves what you did by hand as
-one small file: folders ticked, kinds checked, findings marked, notes and the
-chosen dates. **Load review** puts it all back when the same listing or
-collection is open, on this computer or a colleague's. If something else is
-open, it says so and asks first. Nothing already marked is lost: where both have
-a mark on the same finding, the later one stays, so two people can each take a
-part and put them together. The file holds the listing's name and your notes,
-and no file names, so keep it with the case.
+- **Evidence**: reads the change journal, Prefetch, registry, event logs, SRUM, shortcuts, browser history, web server logs, remote tool logs and more; see [Evidence](#evidence-reading-a-collection)
+- **Triage**: a file browser that marks where personal data is likely to be, for when you need to know what somebody could have taken; see [Whole-drive listings](#whole-drive-listings)
+- **Investigate**: signs of an intrusion on one time line, with a checklist, dates, and marks for what is relevant and what is not; see [Investigate](#investigate)
+- **Toolkit**: each kind of record as a tool of its own, on a shared line of days
+- **Report**: a case report, a time line and the findings, to save from the browser
+- **Collector**: a PowerShell script and a small Go program that gather those records from a Windows machine into one zip, and list what is still set to run on it; see [`collector/`](collector/README.md)
+- **Local version**: a Python server with a database, for listings of millions of files. It has Triage and Investigate, and does not read evidence yet; see [Quick start](#quick-start)
 
-A `$MFT`, raw or as an MFTECmd CSV, gives the most: created, last changed,
-record changed and last opened times, the time the name was written, and
-deleted records. Other formats give the times they have. A Chainsaw CSV holds
-only the records Chainsaw flagged.
-
-**Last opened.** A file's details show when it was last opened. Under the time
-line, **Sensitive files opened** counts the High and Medium files by the day
-they were last opened, and **List the files last opened in this period** opens
-them in Triage. Windows keeps only the latest time and does not always keep it
-up to date, and virus scans and backups move it.
-
-In Triage, a file behind one of the stronger findings carries a badge, and
-**Signs to investigate** in the side list counts them.
-
-To see it without a listing of your own, open the browser-only version and
-click **See a made-up break-in**. It offers seven: a pasted command (ClickFix),
-an ASPX web shell on an IIS web site, Remote Desktop open to the internet, a
-stolen VPN password, TeamViewer with a weak password, a fake invoice that
-installs ScreenConnect, and a two-week one with everything in it. Each loads
-5,000 made-up business files and the files that break-in left, with made-up
-evidence of every kind Trawl reads beside them (a change journal, Prefetch,
-Recycle Bin records, registry hives, event logs, SRUM, server access logs,
-shortcuts, tasks, PowerShell and browser history, remote tool logs, and web
-server logs for the web shell one), all telling the same story, and opens on the
-time line. **The story** at the top says what happened, to check against
-what was found.
-
-Investigate reads names, sizes and times only. A name is not proof, because
-tools are renamed, and a missing name does not prove a tool was never there. A
-listing imported before this version has to be imported again. An offline copy
-holds the triage results only.
-
-### Evidence: reading a collection
+## Evidence: reading a collection
 
 The browser-only version also takes a collection: a zip, or a dropped folder,
 from KAPE, CyLR or Velociraptor, or a `.tar.gz` from UAC. It finds these by their names and reads them
@@ -472,11 +195,100 @@ library behind it. How far each has been checked:
 A reader that cannot make sense of a file says so on the Evidence page and
 reads the rest. Check anything that matters with the tool the **?** card names.
 
-### Browser-only version
+## Investigate
 
-`docs/` holds a version with no server at all, suitable for GitHub Pages. The
-file is read inside the browser tab and is not uploaded. It also reads a raw
-`$MFT` directly. It does not save anything, so it has no copied-file status and
+The **Triage | Investigate** switch at the top reads the same listing for signs
+of an intrusion. It looks for about 95 kinds of file that an investigator asks
+about, grouped by the question each one helps to answer:
+
+| Question | Examples |
+| -------- | -------- |
+| Tools that ran | Prefetch files for known attack tools, PowerShell history, programs and scripts in temporary folders, a renamed copy of `finger.exe` |
+| Left the network | rclone and its settings, MEGA, WinSCP, large archives in staging folders, SRUM, browser history |
+| Remote access | AnyDesk, TeamViewer, ScreenConnect, the RDP picture cache, OpenSSH |
+| Persistence | Scheduled tasks, Startup folders, the WMI repository, browser extensions |
+| Devices and drives | The USB set-up log, recent shortcuts, jump lists |
+| Passwords and keys | Chrome and Edge `Login Data`, `Cookies` and `Local State`, Firefox `logins.json`, Windows Credential Manager, cloud and SSH keys, password vaults |
+| Logs and traces | Event logs, Recycle Bin records, Defender detections, programs whose created time may have been set back |
+
+There are rules for Linux and NAS listings too: shell history, cron, systemd
+units, SSH keys and programs in `/dev/shm`.
+
+Findings are drawn on a time line with one row for each question, or as one
+cluster for each question. The time line zooms from years down to a single
+minute: scroll over it, double-click, or use **+** and **−**, and drag to move
+along it. Dragging along the days underneath picks a stretch too. **Month**,
+**Day**, **Hour** and **Minute** jump straight to that much time around the
+middle of the view, and the trail above the lanes (All dates, March 2026,
+Sat 14 Mar, 01:35 to 02:35) says where you are: click a step to go back out to
+it. Up close, the findings in view are also listed in the order they happened.
+Each finding gives its times, what it shows, what it cannot show and what to do
+next. The checklist has one line for each kind of file found: tick it
+once it has been looked at. The server keeps the ticks with the listing's name.
+
+**Dates.** A machine's findings go back to the day it was installed. **Last 7,
+30 or 90 days**, or a first and a last date of your own, keep the time line, the
+list and **Next** to the days that matter. A finding stays when any record of it
+is in those dates, so a tool copied on years ago and run last week is still
+there, placed at the time it ran. One with no date at all is kept and counted.
+The browser-only version's report covers the same dates and says how many
+findings it leaves out.
+
+**Relevant and Not relevant.** Press **Relevant** on a finding that is part of
+what happened, with a note if you like. Press **Not relevant** on one you can
+explain. It moves to a list of its own, from which it can be put back. The
+browser-only version's report lists the relevant ones first, whatever dates are
+chosen, and those set aside apart with your reason, so nothing disappears
+without a trace. The server keeps the marks with the listing's name, as it does
+the ticks. The browser-only version keeps them until the tab is closed, or in a
+file:
+
+**Save review.** In the browser-only version this saves what you did by hand as
+one small file: folders ticked, kinds checked, findings marked, notes and the
+chosen dates. **Load review** puts it all back when the same listing or
+collection is open, on this computer or a colleague's. If something else is
+open, it says so and asks first. Nothing already marked is lost: where both have
+a mark on the same finding, the later one stays, so two people can each take a
+part and put them together. The file holds the listing's name and your notes,
+and no file names, so keep it with the case.
+
+A `$MFT`, raw or as an MFTECmd CSV, gives the most: created, last changed,
+record changed and last opened times, the time the name was written, and
+deleted records. Other formats give the times they have. A Chainsaw CSV holds
+only the records Chainsaw flagged.
+
+**Last opened.** A file's details show when it was last opened. Under the time
+line, **Sensitive files opened** counts the High and Medium files by the day
+they were last opened, and **List the files last opened in this period** opens
+them in Triage. Windows keeps only the latest time and does not always keep it
+up to date, and virus scans and backups move it.
+
+In Triage, a file behind one of the stronger findings carries a badge, and
+**Signs to investigate** in the side list counts them.
+
+To see it without a listing of your own, open the browser-only version and
+click **See a made-up break-in**. It offers seven: a pasted command (ClickFix),
+an ASPX web shell on an IIS web site, Remote Desktop open to the internet, a
+stolen VPN password, TeamViewer with a weak password, a fake invoice that
+installs ScreenConnect, and a two-week one with everything in it. Each loads
+5,000 made-up business files and the files that break-in left, with made-up
+evidence of every kind Trawl reads beside them (a change journal, Prefetch,
+Recycle Bin records, registry hives, event logs, SRUM, server access logs,
+shortcuts, tasks, PowerShell and browser history, remote tool logs, and web
+server logs for the web shell one), all telling the same story, and opens on the
+time line. **The story** at the top says what happened, to check against
+what was found.
+
+Investigate reads names, sizes and times only. A name is not proof, because
+tools are renamed, and a missing name does not prove a tool was never there. A
+listing imported before this version has to be imported again. An offline copy
+holds the triage results only.
+
+## Browser-only version
+
+`docs/` holds a version with no server at all, which is what
+<https://dandwhelan.github.io/trawl-dfirkit/> serves. The file is read inside the browser tab and is not uploaded. It also reads a raw
+`$MFT` directly. It keeps nothing on a server, so it has no copied-file status and
 no review log. It can save an offline copy, which is the way to keep its
 results. Its rules are generated from the Python ones:
 
@@ -487,7 +299,181 @@ python3 tools/build_static.py
 It has no Settings page. The countries are chosen on the start page, under
 "Countries to look for", and remembered in that browser.
 
-![The start page of the browser-only version with the country list open](screenshots/browser-countries.png)
+![The start page, with a made-up break-in to try](screenshots/start.jpg)
+
+## Help and the tour
+
+The **Help** menu at the top of the file browser has two things. **Take the
+tour** is a click-through: it rings each part of the page in turn and says what
+it is for, and the page stays usable underneath so each part can be tried on
+the spot. **How it works** is the same in writing: what the five labels mean,
+how to use the page, and how a file gets its label. Both are in the server
+version, the browser-only version and every offline copy.
+
+The first time someone opens the file browser, a small card in the corner
+offers the tour. The answer is remembered in that browser, so it is asked once.
+
+![The tour pointing at the details pane](screenshots/tour.png)
+
+## Light and dark
+
+The sun or moon button at the top goes between light and dark. The arrow beside
+it has four dark shades, none of them black: Slate, Graphite, Pine and Plum. It
+follows the device until one is picked, and the choice is remembered in that
+browser.
+
+![The Toolkit in Slate, with the list of shades open](screenshots/shades.jpg)
+
+## Whole-drive listings
+
+Open <http://127.0.0.1:8000/review.html> to work with a full file server listing.
+It is built for millions of files and shows, by folder, what kind of data the
+file and folder names point to.
+
+It works like the file browser on your computer: folders on the left, what is
+inside in the middle, details on the right. The Folders and Details buttons
+close and open the side panels, and Details starts closed on a small screen. The
+same folder can be shown as a list, tiles, or one of these:
+
+| View | Shows |
+| ---- | ----- |
+| Bubbles | Folders inside folders, coloured by sensitivity |
+| Blocks | Folders left to right; a taller block holds more |
+| Dots | Every dot is a group of files; regroup by sensitivity, type or year |
+| Years | When each type of data was last changed |
+| Types | Each likely type of data, with counts and sizes |
+
+It reads any of these, zipped or not, and works out which one it has been given:
+
+| Source | How to make it |
+| ------ | -------------- |
+| `$MFT` parsed by MFTECmd | `MFTECmd.exe -f "C:\evidence\$MFT" --csv "C:\evidence" --csvf mft.csv` |
+| `$MFT` records flagged by Chainsaw | the `mft.csv` from a Chainsaw hunt. It lists only the records Chainsaw flagged, not every file, and Trawl says so when it reads one |
+| CSV with a path column | `tools/Get-FileListing.ps1 -Path D:\Share -OutFile C:\Temp\listing.csv` |
+| `dir /s` output | `dir "D:\Share" /s /a-d /-c > listing.txt` |
+| Bodyfile | `bodyfile/bodyfile.txt` in a UAC collection of a Linux machine, or `fls -m` from The Sleuth Kit |
+| Text list of paths | `dir "D:\Share" /s /b /a-d > listing.txt` or `find /srv/share -type f` |
+| JSON | the export format below, or PowerShell `ConvertTo-Json` |
+
+The import page has these commands with copy buttons. Large
+files import faster from the command line:
+
+```bash
+python3 import_listing.py mft.csv --name "File server D"
+```
+
+To mark files that other evidence shows were copied, add `--status-csv` (a CSV
+with `Path` and `Status` columns) or `--status-folder "Share\Finance=Copied"`.
+Statuses are `Copied`, `Probably copied` and `Not reached`.
+
+### Choosing folders
+
+Each folder in the tree has a tick box. Untick a folder to
+leave it, and everything below it, out of every total, list and download. You
+can tick any subfolder back on. The choice is saved with the listing. If some
+files are marked as copied, **Only folders with copied files** ticks those for
+you.
+
+Uploads through the page are limited to 4 GB (`JEB_MAX_LISTING_MB`, default
+4096). There is no set limit on the number of files, and
+`import_listing.py` has no size limit.
+
+### Reading the results
+
+Each match says whether it came from the file's own name or only from a folder
+above it. Reviewers can record a decision per folder. Decisions are never
+overwritten, so the log is an audit trail. Folder, file and review lists
+download as CSV.
+
+Search results have one row of filters: sensitivity, group, type of data, last
+changed, file type and where the match was found. **Group** takes every rule
+of one kind together, so "Government ID" lists passports, driving licences and
+national ID numbers in one view. **File type** groups the
+extensions (documents, spreadsheets, email, pictures, archives, databases, audio
+and video, everything else), so "high sensitivity spreadsheets in HR" is two
+choices. The filters combine, and the CSV download follows them.
+
+![Search results filtered to spreadsheets](screenshots/file-type-filter.png)
+
+Every file gets one of five labels. **High**, **Medium** and **Low** mean a
+rule matched. **No match** means the file is a kind that can hold personal
+records, such as a document or a spreadsheet, but nothing in its name or its
+folders points to any. It could still hold some. **System or program** covers
+file types that do not hold personal records.
+
+A picked file also gets a **Likely contents** line: a guess at the form of
+what is inside, from the file's type, its size and the group its name matched.
+A 3 MB Word file that matched a driving licence rule reads "A document with
+pictures or scans pasted in. Possibly showing ID documents", while a 40 KB one
+reads as text with no pictures. A 30 MB spreadsheet reads as hundreds of
+thousands of rows, a 15 KB one as a small sheet or a template. The size bands
+are rough working figures, the line never changes a file's label, and it is
+left out when the listing has no sizes or the type says nothing.
+
+![A file's details with a Likely contents line](screenshots/likely-contents.png)
+
+A folder's details add the same guess up under **What is likely inside**: one
+row for each pairing, such as "Photos and scans showing ID documents" or "Large
+sheets about pay or tax details", with the number of files, most sensitive
+first. Each sensitivity level has its own row, so ordinary invoices are listed
+as Low "Text documents about invoices", apart from the bank and card details in
+the same group. The first six rows are shown, with a link to show the rest.
+Only files whose name matched a rule are counted, and each counts once.
+Click a row to list exactly those files. The **Likely contents** filter above
+the results does the same for one kind, such as every mailbox or every zip
+bundle in the folder, matched or not.
+
+![A folder's details with What is likely inside](screenshots/likely-contents-folder.png)
+
+Results are based on names, types and sizes only. No file is opened. They are a
+guide to what to check and do not prove what a file contains.
+
+### Confidence bar
+
+A match says a word points to a kind of record. Its **confidence** says how good
+that evidence is, from 0 to 6 points:
+
+| | Points |
+| --- | --- |
+| Where the word is | 2 in the file's own name, 1 in the folder the file is in, 0 in a folder further up |
+| What the word is | 3 an ID number or email address, 2 a phrase, a code such as P45 or a number plate, 1 one longer word or a person's name, 0 one short word such as "bank" |
+| The type of file | 1 for a document, spreadsheet, email or picture |
+| Agreement | 1 when a second rule matched too, or the name and a folder say the same |
+| Nothing else in the name | 1 when the name is nothing but the word: a folder called HR, not "HR lunch menu" |
+
+5 and 6 are **Strong**, 3 and 4 **Fair**, less than that **Weak**. Three small
+bars beside a file's type show which, and the Details panel lists where the
+points came from.
+
+The **Confidence** slider above the list sets the fewest points a match needs.
+The columns over it show how many matches have each number of points. Matches
+below the bar count as no match everywhere: totals, folder badges, charts,
+likelihood, filters, CSV downloads and offline copies. Nothing is thrown away.
+**left out** beside the slider lists them, each still saying what it matched,
+and moving the bar back counts them again. Sensitivity and confidence are
+separate: "bank" in a folder five levels up is still a Medium match, but a weak
+one. Investigate does not follow the bar.
+
+![The confidence bar at 3 points, with the matches it leaves out](screenshots/confidence-bar.jpg)
+
+A listing imported before this needs **More → Re-apply search terms** once, to
+work the points out.
+
+### Offline copy
+
+**Download → Offline copy** saves one HTML file with the file browser and the
+results inside it. Whoever receives it double-clicks it. It needs no server, no
+install and no internet, and the page is not allowed to make any network
+request. It holds the ticked folders only, with every file's label, matching
+rule, matched word and confidence, the folder decisions, and the confidence bar
+where it stood. The viewer is about 190 KB, and
+the made-up 5,000-file example adds about 100 KB.
+
+![An offline copy opened straight from disk](screenshots/offline-copy.png)
+
+An offline copy holds every file name, so treat it like the listing itself. It
+is a snapshot: the labels in it do not change when the rules do, and decisions
+cannot be added to it.
 
 ### Working with confidential data
 
@@ -538,6 +524,25 @@ website open in the same browser may be able to send changes to the app.
 an IP allowlist and a TLS-terminating proxy (Azure App Gateway, Front Door,
 nginx, Caddy, …) and keep `JEB_HOST=127.0.0.1` so the proxy is the only path
 in.
+
+### Features of the local version
+
+- **Dashboard** — grid of import cards with PII score badges, file counts, and sizes; searchable and sortable by name, date, PII score, or size; one-click Print (browser save-as-PDF) and Compare
+- **Import** — drag-and-drop or file picker; schema validation rejects non-conforming JSON; overwrite confirmation flow
+- **Export detail view** — interactive file tree, stat cards, and PII findings table with filtering, sorting, and JSON/CSV export
+- **Compare two exports** — side-by-side diff showing added, removed, and resized paths, with a net-size-delta summary
+- **Settings** — edit, disable, or add PII patterns (label, category, severity, weighted score, keyword list) through the UI; "Rescan all" applies new rules to existing imports
+- **Countries** — tick the countries whose records could be in the data. Each adds its own terms and ID numbers (P45, Lohnabrechnung, CPF). Twelve countries are built in; see [Countries](#countries)
+- **Tunable scoring** — change the weights behind the 0–100 score and the Medium and High thresholds in Settings; "Explain score" shows how likely each type of record (HR, payroll, health) is to be present, and the file browser shows the same for each folder
+- **Charts** — donut chart for file type distribution, horizontal bar chart for PII categories by weighted score
+- **Whole-drive listings** — import an `$MFT`, CSV, `dir` output or path list with millions of files at `/review.html`; filter the results by sensitivity, type of data, year and file type
+- **Expanded PII detection** — keyword-based patterns across 12 categories (legal, government ID, personal identifiers, contact info, tax/payroll, financial, health, employment, education, credentials, IT security) with density-weighted scoring. Patterns live in SQLite and are editable.
+- **Startup skip** — `data/*.json` files are hashed on startup; unchanged files are skipped (no reimport), keeping boot fast even with a large `data/` directory
+- **SQLite database** — all imported exports stored with full tree and PII signals; enables fast listing, searching, and querying across imports
+- **Dark / light mode** — toggle in the top nav; respects system preference on first visit
+- **Keyboard shortcuts** — `?` opens a cheatsheet; `g d / g s / g c` navigate to dashboard / settings / compare; `⌘K` or `/` focuses search
+- **Error boundary + toasts** — graceful error UI and non-blocking notifications
+- **Single-command startup** — `python3 app.py` serves the pre-built React frontend and API
 
 ## Development setup
 
