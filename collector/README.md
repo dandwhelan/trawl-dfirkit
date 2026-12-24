@@ -591,6 +591,12 @@ Run for real:
   took 3 minutes for 2 million files on the drive, about 17 seconds of it for the
   check. Both listed the same 1,062 entries with the same ranks: 2 to look at
   first, 6 worth a look.
+- **The program, version 0.3.0, as an administrator on Windows Server 2025**
+  (24 December 2026), on a new machine of GitHub's: 562 files, 2 GB, in a minute
+  and a half with no problems noted, 40 seconds of it for the check. It read a real
+  1.3 GB `$MFT`, `$J` and User Access Logging files, and listed 964 entries: 2 to
+  look at first (Defender really was off) and 4 worth a look. `release.yml` does
+  this again for every pull request, with the tests of both tools.
 
 Tested with made-up files:
 
@@ -615,10 +621,8 @@ Tested with made-up files:
   servers' settings, limits by age and size, unusual folders, that secrets beside
   them are left alone, and each switch that takes more.
 - The places added in 0.3.0 (servers' own logs, Group Policy on a domain
-  controller, AI assistants, Notepad, the search index): in the program's tests,
-  and through the script's own collection code in PowerShell 7 **on Linux**, with
-  the path separators translated. `tests\Test-Collect.ps1` has them too, but has
-  not been run on Windows since they were added.
+  controller, AI assistants, Notepad, the search index): in the program's tests and
+  in `tests\Test-Collect.ps1`.
 - That the script's copy of `targets.json`, `persist.json` and the picture, and
   the table above, are the same as their sources, and that the website knows the
   files it is said to read. After a change, `go test -run TestShared -update`
@@ -633,25 +637,22 @@ Tested with made-up files:
 
 Not tested:
 
-- How the list looks in `cmd.exe` and Windows PowerShell on a real Windows, and how
-  long it gets on a machine that has been used for years.
-- **Version 0.3.0 has not been run on a real Windows machine at all**, nor on a real
-  domain controller or a DHCP, DNS, SQL, Veeam or Exchange server. The places come
-  from public documentation and the [JWDFIR field notes](https://jwdfir.com/field-notes/).
-- **Nothing added in 0.2.0 has been run as an administrator.** With those rights
-  the check sees more (every task, everyone who is signed in, what Defender
-  ignores), so its list can be longer than it was here.
-- The script as an administrator: `esentutl /vss`, `reg save`, and the SAM and
-  SECURITY hives in either tool.
+- How the 0.3.0 list looks in a real `cmd.exe` or Windows PowerShell window (the run
+  above had no window), and how long it gets on a machine that has been used for years.
+- Version 0.3.0 on Windows 11, on a real domain controller, or on a DHCP, DNS, SQL,
+  Veeam or Exchange server. The places come from public documentation and the
+  [JWDFIR field notes](https://jwdfir.com/field-notes/).
+- The script from start to end in version 0.3.0, and as an administrator:
+  `esentutl /vss`, `reg save`, and the SAM and SECURITY hives in either tool.
 - Whether a security product objects to either tool. The script holds a list of
   words that bad commands use, and one may react to that.
 - A real double click on either tool. The picture was seen in a console window in
   both, and the wait for Enter in the program only.
-- Real web servers, a real Windows Server and its User Access Logging files, and
-  the files of nearly all the remote access tools. Their places come from public
-  write-ups.
+- Web servers and Windows Servers that have been in use, and the files of nearly all
+  the remote access tools. Their places come from public write-ups.
 - The listing of a real cloud folder, and an output folder on a network share.
-- Any Windows other than Windows 11: no Windows 10, no Server, no other language.
+- Any Windows other than Windows 11 and Server 2025: no Windows 10, no older Server,
+  no other language.
   The arm64 and 386 builds are only built, not run.
 - Drives with 4K sectors, BitLocker, very large `$MFT`s, zips over 4 GB.
 
