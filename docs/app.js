@@ -469,6 +469,7 @@
     $("announce").textContent = "";
     $("progress").value = 0;
     $("progress-text").textContent = "Opening";
+    $("progress-needs").textContent = "";
     $("working-name").textContent = name;
     // Rules and detectors that belong to a country only run when it is ticked.
     const on = new Set(countries), use = (x) => !x.region || on.has(x.region);
@@ -524,12 +525,19 @@
   }
   showCountries();
 
+  // What reading takes, when it is a lot. No browser says how much memory is free, and only some say about how much there is.
+  function roomFor(bytes) {
+    const gb = bytes / 1e9, has = navigator.deviceMemory || 0;
+    return gb < 1 ? "" : `This needs about ${gb.toFixed(gb < 10 ? 1 : 0)} GB of memory.`
+      + (has && gb > has / 3 ? " That may be a lot for this computer. If it slows down or stops, close other programs and try again." : "");
+  }
   function receive(job, data) {
     if (data.type === "progress") {
       if (job !== next) return;
       $("progress").value = data.fraction;
+      if (data.needs) $("progress-needs").textContent = roomFor(data.needs);
       $("progress-text").textContent = data.sorting ? "Sorting " + num(data.files) + " files into folders"
-        : (data.what ? data.what + ". " : "") + Math.floor(data.fraction * 100) + "% read, " + num(data.files) + " files";
+        : (data.what ? data.what + ". " : "") + Math.floor(data.fraction * 100) + "% done" + (data.files ? ", " + num(data.files) + " files" : "");
     } else if (data.type === "error") {
       failed(job, data.message);
     } else if (data.type === "done") {
