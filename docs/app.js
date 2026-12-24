@@ -288,6 +288,25 @@
     box.showModal();
   }
 
+  // How it works, in three steps: shown the first time somebody comes here, and from the link at the top after that.
+  // It says where to go, and can start the tutorial on made-up data. Closing it in any way counts as an answer.
+  const STEPS = [
+    ["Collect from the machine", "Run Trawl\u2019s collector on it. It only reads, and gives you one zip. A collection from KAPE, CyLR, Velociraptor or UAC works too, and so does a plain list of files. The start page has each one, under How to collect."],
+    ["Drop it on this page", "It is read inside this tab. Nothing is uploaded."],
+    ["Work through five steps", "Evidence, Triage, Investigate, Toolkit and Report run left to right along the top. In a hurry, go straight to Investigate and its checklist."]];
+  function welcome() {
+    const box = el("dialog", { className: "story welcome" });
+    box.append(el("h2", {}, "How Trawl works"), el("p", {}, "It works out what happened on a Windows machine from the records the machine kept."),
+      el("ol", {}, ...STEPS.map(([title, words], i) => el("li", {}, el("b", { ariaHidden: "true" }, String(i + 1)), el("strong", {}, title), el("span", {}, words)))),
+      el("div", { className: "review-buttons" },
+        el("button", { type: "button", className: "main-button", onclick: () => { box.close(); load({ made: { story: "paste" }, tour: true }); } }, "Show me on a made-up break-in"),
+        el("button", { type: "button", onclick: () => box.close() }, "Skip")),
+      el("p", { className: "small" }, "How it works, at the top of the start page, brings this back."));
+    box.addEventListener("close", () => { Explorer.toured.mark(); box.remove(); });
+    document.body.append(box);
+    box.showModal();
+  }
+
   const DENIED = "The browser did not allow it. Press Carry on to try again.";
   // The card for a listing from before a refresh, in whichever state it is.
   function offer(words) {
@@ -367,10 +386,11 @@
 
   // ``real`` is the files that were chosen, as { file, path }, and ``handles`` points to all of them or is null.
   // ``made`` is the made-up listing they are on top of, if any. ``was`` is what to carry on from.
-  function load({ real = [], handles = null, made = null, was = null, note = "", more = false }) {
+  function load({ real = [], handles = null, made = null, was = null, note = "", more = false, tour = false }) {
     const files = [...madeFiles(made), ...real];
     if (!files.length) return;
     say("");
+    document.querySelector("dialog.welcome")?.close();
     const fromListing = !!(live && !$("browser").hidden) || !!next?.fromListing;
     if (live && !$("browser").hidden) live.resumeAt = position();
     dropNext();
@@ -387,8 +407,8 @@
       files, made, told, name, handles, note, fromListing,
       label: told ? told.title : made ? "the made-up data" : folder ? top : name,
       real: real.length ? { count: real.length, print: Remember.print(real) } : null,
-      // A made-up break-in opens on Investigate.
-      start: told && !was && !more ? "investigate" : "",
+      // A made-up break-in opens on Investigate, or on the tutorial.
+      start: tour ? "tour" : told && !was && !more ? "investigate" : "",
       used: { countries: [...countries], deleted: $("deleted").checked },
       // Pointers that have just been read back are already kept. One from the list has an ``id``: it is new to this tab.
       stored: !!(was && handles && !was.id), touched: Date.now(),
@@ -690,6 +710,7 @@
   }
   $("file").onchange = () => { const files = chosen($("file")); $("file").value = ""; chosenFiles(files, null); };
   $("clear").onclick = askToClear;
+  $("how").onclick = welcome;
   $("review").onchange = () => { const file = $("review").files[0]; $("review").value = ""; putReview(file); };
   $("more").onchange = () => { const files = chosen($("more")); $("more").value = ""; addFiles(files, null); };
 
@@ -785,7 +806,10 @@
     offer();
     // Read it straight away, unless they were on the start page or the browser has to ask first.
     if (!pending.aside && (!pending.real || pending.handles)) resume(false);
-  } else toHome();
+  } else {
+    toHome();
+    if (!Explorer.toured.was()) welcome();
+  }
   readList();
 
   if (!window.DecompressionStream) say("This browser is old. Zip and gzip files will not open. Use a current Chrome, Edge or Firefox.");

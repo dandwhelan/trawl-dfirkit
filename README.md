@@ -301,26 +301,33 @@ It has no Settings page. The countries are chosen on the start page, under
 
 ![The start page, with a made-up break-in to try](screenshots/start.jpg)
 
-## Help and the tour
+## The tutorial and Help
 
-The **Help** menu at the top of the file browser has two things. **Take the
-tour** is a click-through: it rings each part of the page in turn and says what
-it is for, and the page stays usable underneath so each part can be tried on
-the spot. **How it works** is the same in writing: what the five labels mean,
-how to use the page, and how a file gets its label. Both are in the server
-version, the browser-only version and every offline copy.
+The first time someone opens the website, **How Trawl works** says it in three
+steps: collect from the machine, drop it on the page, work through the five
+steps. **Show me on a made-up break-in** then goes through Evidence, Triage,
+Investigate, Toolkit and Report, ringing the part to look at and saying what it
+is for. **Skip** ends it at any point. The answer is remembered in that browser,
+so it is asked once, and **How it works** at the top of the start page brings it
+back.
 
-The first time someone opens the file browser, a small card in the corner
-offers the tour. The answer is remembered in that browser, so it is asked once.
+![The tutorial, at the step about reading one finding](screenshots/tutorial.jpg)
+
+The **Help** menu has the same **Tutorial** for whatever is open. **Take the
+tour** goes through each part of the file browser, and the page stays usable
+underneath so each part can be tried on the spot. **How it works** is in writing: what the five labels mean,
+how to use the page, and how a file gets its label. The tour and How it works
+are in the server version and every offline copy too, where a small card offers
+the tour the first time.
 
 ![The tour pointing at the details pane](screenshots/tour.png)
 
 ## Light and dark
 
-The sun or moon button at the top goes between light and dark. The arrow beside
-it has four dark shades, none of them black: Slate, Graphite, Pine and Plum. It
-follows the device until one is picked, and the choice is remembered in that
-browser.
+Trawl opens in Pine, a dark green. The sun or moon button at the top goes between
+light and dark. The arrow beside it has four dark shades, none of them black:
+Pine, Slate, Graphite and Plum. It can also follow the device. The choice is
+remembered in that browser.
 
 ![The Toolkit in Slate, with the list of shades open](screenshots/shades.jpg)
 

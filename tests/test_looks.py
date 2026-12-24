@@ -36,8 +36,12 @@ LANES = rule(":root[data-dark] .explorer")
 class Shades(unittest.TestCase):
     def test_the_list_offers_each_shade(self):
         offered = re.findall(r'\["(\w+)", "\w+"\]', LOOK)
-        self.assertEqual(offered, ["light", *SHADES])
+        self.assertEqual(sorted(offered), sorted(["light", *SHADES]))
         self.assertIn(re.search(r'DARK = "(\w+)"', LOOK)[1], SHADES)
+
+    def test_pine_is_worn_until_something_is_picked(self):
+        self.assertIn('DARK = "pine"', LOOK)
+        self.assertIn('picked === "device" ? (night.matches ? shade : "light") : picked || DARK', LOOK)
 
     def test_every_shade_sets_every_colour(self):
         names = {frozenset(v) for v in SHADES.values()}

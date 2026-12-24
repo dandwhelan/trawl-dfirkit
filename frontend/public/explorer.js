@@ -224,7 +224,8 @@ window.Explorer = (() => {
     const modes = source.findings ? el("div", { className: "choice mode" + (source.evidence ? " numbered" : ""), role: "group", ariaLabel: "What to do with this listing" },
       ...(source.evidence ? [mode("evidence", "Evidence")] : []), mode("triage", "Triage"), mode("investigate", icon("pulse"), "Investigate"), ...(hasKit ? [mode("toolkit", "Toolkit")] : []), ...(report ? [mode("report", "Report")] : [])) : "";
     const help = menu("Help", "help", [
-      ["Take the tour", () => startTour(), "A click-through of each part of this page"],
+      source.evidence ? ["Tutorial", () => startTour("steps"), "The five steps, from what was collected to the report"] : null,
+      ["Take the tour", () => startTour("page"), source.evidence ? "A click-through of each part of Triage" : "A click-through of each part of this page"],
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
       source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null,
       clear ? ["Clear what Trawl keeps", clear, "See what is kept on this computer, and delete it"] : null]);
@@ -780,7 +781,7 @@ window.Explorer = (() => {
       main.replaceChildren(el("div", { className: "guide" },
         el("div", { className: "results-top" }, el("h2", {}, "How it works"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Close")),
         el("p", {}, "This page reads a list of file and folder names and marks the files whose names suggest personal data. No file is opened, so the results are a guide to what to check. They do not prove what a file holds."),
-        el("p", {}, el("button", { type: "button", className: "main-button", onclick: () => startTour() }, "Take the tour")),
+        el("p", {}, el("button", { type: "button", className: "main-button", onclick: () => startTour() }, source.evidence ? "Start the tutorial" : "Take the tour")),
         el("h3", {}, "What the labels mean"),
         el("dl", {}, ...LABELS.flatMap(([s, about]) => [el("dt", {}, pill(s)), el("dd", {}, about)])),
         source.index ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => openIndex() }, "See what counts as High, Medium and Low")) : "",
@@ -1806,31 +1807,50 @@ window.Explorer = (() => {
 
     // ------------------------------------------------------------- the tour
 
-    // A click-through of the page. Each step rings one part and says what it is
-    // for. The page stays live underneath, so the part can be tried on the spot.
+    // A click-through. Each step rings one part of the page and says what it is for. The page
+    // stays live underneath, so the part can be tried on the spot. "page" is the file browser,
+    // and "steps", where there is evidence, goes through the five steps, opening each one.
     let endTour = null, offer = null;
     // A small card in the corner, the first time. It does not get in the way.
     function offerTour() {
       if (wasOffered() || endTour || offer) return;
       const answer = (start) => { markOffered(); offer.remove(); offer = null; if (start) startTour(); };
       offer = el("div", { className: "tour-offer", role: "region", ariaLabel: "Tour of this page" },
-        el("b", {}, "New here?"), el("p", {}, "A short tour shows what each part of this page is for. You can also start it from Help."),
-        el("div", { className: "tour-buttons" }, el("button", { type: "button", onclick: () => answer(false) }, "No thanks"),
-          el("button", { type: "button", className: "main-button", onclick: () => answer(true) }, "Take the tour")));
+        el("b", {}, "New here?"), el("p", {}, source.evidence ? "A short tutorial goes through the five steps, from what was collected to the report. You can also start it from Help."
+          : "A short tour shows what each part of this page is for. You can also start it from Help."),
+        el("div", { className: "tour-buttons" }, el("button", { type: "button", onclick: () => answer(false) }, "Skip"),
+          el("button", { type: "button", className: "main-button", onclick: () => answer(true) }, source.evidence ? "Start the tutorial" : "Take the tour")));
       app.append(offer);
     }
-    function startTour() {
+    async function startTour(which = source.evidence ? "steps" : "page", after = null) {
       if (endTour) endTour();
       markOffered();
       if (offer) { offer.remove(); offer = null; }
+      // The tour of the page is about the file browser, so it starts there.
+      if (which === "page" && APART.has(at().place)) await go({ place: "folder", folder: at().folder });
       // Both side panels are shown for the tour, then put back. On a phone the
       // folders cover the list, so they are only open for the steps about them.
       const before = { ...panes }, wasOpen = app.classList.contains("side-open");
       const showSide = (open) => { app.classList.toggle("side-open", open); paintPanes(); };
-      panes.side = panes.details = true;
-      showSide(true);
+      // The five steps move about, so where someone was, or ``after``, is opened at the end.
+      const five = which === "steps", home = five ? after || at() : null;
+      if (!five) {
+        panes.side = panes.details = true;
+        showSide(true);
+      }
       const seen = (node) => node && node.getClientRects().length > 0;
-      const steps = [
+      const inside = (name) => () => main.querySelector(name);
+      const steps = five ? [
+        { place: "evidence", part: () => modes, title: "Five steps, left to right", text: "They go from what was collected to a finished report. Work through them in order, or jump to the one you need. Nothing here changes the files you opened." },
+        { place: "evidence", part: inside(".ev.kinds"), title: "1. Evidence: what you have", text: "Each record the machine kept, the question it answers, and whether it was read. Press ? beside one for what it is and how to look at it yourself. Anything missing says where to find it." },
+        { place: "folder", part: () => main, title: "2. Triage: what was on the machine", text: "The files, laid out like a normal file window, with the folders likely to hold personal data marked. Use it to see what somebody could have taken. For a closer look at this page, choose Take the tour in Help." },
+        { place: "investigate", part: inside(".inv-stage"), title: "3. Investigate: what happened, in order", text: "Each mark is something that was found, on a row for the question it answers. Scroll to zoom in, drag to move along, and click a mark to open it." },
+        { place: "investigate", part: inside(".finding"), title: "Read one finding", text: "What every record says about it, what that shows and what it cannot. It is a lead, not proof, so it also says how to check it by hand. Then press Relevant or Not relevant." },
+        { place: "investigate", part: inside(".inv-list"), title: "Work down the checklist", text: "Start with Look at first, and tick each kind as you finish it. Save review keeps your ticks, marks and notes in one small file." },
+        { place: "toolkit", off: !hasKit, part: () => main, title: "4. Toolkit: look at the records yourself", text: "Every record that was read, as a table to search, sort and filter. Use it to see what else happened around the same time." },
+        { place: "report", off: !report, part: inside(".report-sheet"), title: "5. Report: take it away", text: "The case report, with what you marked relevant first. Download it here with the time line and the findings. It holds names from the machine, so check it before you send it." },
+        { place: report ? "report" : "investigate", part: () => [...app.querySelectorAll(".titlebar > button")].find((b) => b.textContent.includes("Open another")) || help, title: "Now your own", text: "Open another goes to the start page. The collector there puts a machine\u2019s records into one zip: drop that zip on the page. This tutorial stays in Help." },
+      ].filter((s) => !s.off) : [
         { part: () => quick, side: true, title: "Start here", text: "Click High sensitivity files to see every one in a single list. Folders to check first ranks the folders that hold the most." },
         { part: () => tree, side: true, title: "Folders", text: "Click a folder\u2019s name to open it. The red number is how many highly sensitive files are inside. Untick a folder to leave it out of the totals, charts and downloads." },
         { part: () => main, list: true, title: "What is in this folder", text: "Folders and files, most sensitive first. Click a row to see it in the Details panel. Click Open to go inside." },
@@ -1843,6 +1863,7 @@ window.Explorer = (() => {
         { part: () => modes, title: "Investigate", text: "Switch here to read the same listing for signs of an intrusion: tools that ran, remote access, saved passwords and more, on a time line with a checklist." + (source.evidence ? " Evidence lists what else was read with it, such as the change journal and Prefetch, and what would add more." : "") },
         { part: () => help, title: "That is the tour", text: "Run it again from Help at any time. \u201CHow it works\u201D there has the same in writing." },
       ].filter((s) => seen(s.part()));
+      const called = five ? "Tutorial" : "Tour of this page";
       if (!steps.length) return;
       // The part of a node that can be seen: a long folder tree is cut off by its pane.
       const onShow = (node) => {
@@ -1857,9 +1878,8 @@ window.Explorer = (() => {
       const count = el("small"), title = el("h3"), text = el("p");
       const backButton = el("button", { type: "button", onclick: () => move(-1) }, "Back");
       const nextButton = el("button", { type: "button", className: "main-button", onclick: () => move(1) });
-      const card = el("div", { className: "tour-card", role: "dialog", ariaLabel: "Tour of this page" },
-        el("button", { type: "button", className: "round", ariaLabel: "Close the tour", title: "Close the tour", onclick: () => end() }, icon("close")),
-        count, title, text, el("div", { className: "tour-buttons" }, backButton, nextButton));
+      const skip = el("button", { type: "button", className: "link tour-skip", onclick: () => end() }, "Skip");
+      const card = el("div", { className: "tour-card", role: "dialog", ariaLabel: called }, skip, count, title, text, el("div", { className: "tour-buttons" }, backButton, nextButton));
       // Parts of the page are redrawn as it is used, so the ring is placed again and again.
       function place() {
         if (!app.isConnected) return end();
@@ -1890,10 +1910,14 @@ window.Explorer = (() => {
         n += by;
         const step = steps[n];
         // Some steps talk about the plain list of a folder: go back to it.
+        if (step.place && at().place !== step.place) await go({ place: step.place, folder: at().folder }, true);
+        // One this listing has nothing for, such as a finding when there are none.
+        if (step.place && endTour && !seen(step.part())) return move(by);
         if (step.list && at().place !== "folder") { view = "list"; await go({ place: "folder", folder: at().folder }); }
         else if (step.list && view !== "list") { view = "list"; paintViews(); await guard(paintMain)(); }
         if (!endTour) return;
-        showSide(!!step.side);
+        if (!five) showSide(!!step.side);
+        skip.hidden = n === steps.length - 1;
         count.textContent = `${n + 1} of ${steps.length}`;
         title.textContent = step.title;
         text.textContent = step.text;
@@ -1909,9 +1933,10 @@ window.Explorer = (() => {
         else if (card.contains(e.target) && e.key === "ArrowLeft") move(-1);
       };
       const timer = setInterval(place, 250);
-      function end() {
+      function end(closing) {
         if (!endTour) return;
         endTour = null;
+        const stayed = steps[n] && at().place === steps[n].place;
         clearInterval(timer);
         removeEventListener("resize", place);
         document.removeEventListener("keydown", onKey);
@@ -1919,7 +1944,9 @@ window.Explorer = (() => {
         card.remove();
         Object.assign(panes, before);
         showSide(wasOpen);
-        if (app.isConnected) help.querySelector("summary").focus({ preventScroll: true });
+        if (closing || !app.isConnected) return;
+        if (home && stayed) go(home, true);
+        help.querySelector("summary").focus({ preventScroll: true });
       }
       endTour = end;
       addEventListener("resize", place);
@@ -2049,6 +2076,7 @@ window.Explorer = (() => {
       await openFolder(n.f.seq);
       // The demo of a break-in opens on Investigate.
       if (start === "investigate" && modes) go({ place: "investigate", folder: at().folder });
+      else if (start === "tour") startTour(undefined, modes ? { place: "investigate", folder: at().folder } : null);
       else offerTour();
       noteSigns();
     })();
@@ -2067,7 +2095,7 @@ window.Explorer = (() => {
         return data.ready ? { ...inv.dates, at: Object.fromEntries(data.items.filter((it) => !it.run).map((it) => [it.f.id, it.t === null ? "" : new Date(it.t).toISOString().slice(0, 19).replace("T", " ")])) } : null;
       },
       filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
-      close: () => { if (endTour) endTour(); closeAbout(); removeEventListener("click", closeAbout); removeEventListener("popstate", onPop); root.replaceChildren(); },
+      close: () => { if (endTour) endTour(true); closeAbout(); removeEventListener("click", closeAbout); removeEventListener("popstate", onPop); root.replaceChildren(); },
       tour: () => startTour(),
       snapshot,
     };
@@ -2084,6 +2112,6 @@ window.Explorer = (() => {
     box.addEventListener("keydown", (e) => { if (e.key === "Escape") { box.open = false; box.querySelector("summary").focus(); } });
     return box;
   }
-  // The last is for the tests: how a finding's records are read.
-  return { open, menu, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName } };
+  // ``toured`` is for the start page, which offers the tutorial too. The last is for the tests: how a finding's records are read.
+  return { open, menu, toured: { was: wasOffered, mark: markOffered }, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName } };
 })();

@@ -76,7 +76,8 @@ Backend (split from the old `app.py` monolith):
 - `web/look.js` — light, dark and the dark shades, and the button for them on
   every page. It is loaded in each page's head and puts `data-look` (the shade)
   and `data-dark` on `<html>`; the style sheets never ask the device themselves.
-  The shades are variables at the top of `web/explorer.css`, and the local app's
+  A page wears Pine (`DARK`) until somebody picks something; `device` follows the
+  device. The shades are variables at the top of `web/explorer.css`, and the local app's
   own page gets a copy (`frontend/src/shades.css`, generated). Use the variables,
   not fixed colours. A new shade needs its block there and a row in `LOOKS`;
   `tests/test_looks.py` checks its contrast.
@@ -202,8 +203,12 @@ Frontend (`frontend/src/`):
   (`guide`, `startTour`), so every version and every offline copy gets them. A
   tour step names the part of the page it rings; a step whose part is not on
   screen is left out. The tour opens both side panels and puts them back after;
-  on a phone the folders only stay open for steps marked `side`. The tour is offered once per browser, remembered under the
-  `trawl-tour-offered` localStorage key.
+  on a phone the folders only stay open for steps marked `side`. With evidence there
+  is also the tutorial, `startTour("steps")`: each of its steps has a `place` it
+  opens, one with nothing to ring is passed over, and the page goes back to where
+  it was at the end. `welcome` in `docs/app.js` is shown on the first visit and
+  starts it on a made-up break-in (`start: "tour"`). Both are offered once per
+  browser, remembered under the `trawl-dfir-tour-offered` localStorage key.
 - "What counts as High, Medium and Low" in the Help menu is `labelIndex` in
   `web/explorer.js`. Each version gives it `source.index()`: the website from
   `docs/patterns.js`, the server from `/api/label-index`, and an offline copy

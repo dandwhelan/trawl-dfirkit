@@ -353,6 +353,7 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 .tour-ring { position:fixed; z-index:70; pointer-events:none; border-radius:14px; box-shadow:0 0 0 3px var(--accent), 0 0 0 200vmax rgb(10 16 26 / .5); transition:left .2s, top .2s, width .2s, height .2s; }
 .tour-card { position:fixed; z-index:71; width:min(350px, calc(100vw - 16px)); background:var(--raise); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); padding:16px 18px 14px; } .tour-card small { color:var(--soft); } .tour-card h3 { font-size:18px; margin:2px 40px 6px 0; } .tour-card p { margin:0 0 14px; line-height:1.45; } .tour-card .round { position:absolute; top:6px; right:6px; }
 .tour-buttons { display:flex; justify-content:space-between; gap:10px; } .tour-buttons button { padding:8px 18px; border-radius:9px; } .tour-buttons button:not(.main-button):hover { background:var(--hover); } .tour-buttons button:disabled { visibility:hidden; }
+.tour-skip { float:right; font-size:15px; }
 @media (prefers-reduced-motion: reduce) { .tour-ring { transition:none; } }
 .tour-offer { position:fixed; z-index:40; right:18px; bottom:52px; width:min(340px, calc(100vw - 36px)); background:var(--raise); border:1px solid var(--line); border-left:6px solid var(--accent); border-radius:12px; box-shadow:var(--shadow); padding:14px 16px 12px; } .tour-offer p { margin:4px 0 12px; line-height:1.4; color:var(--soft); }
 .menu { position:relative; } .menu summary { list-style:none; display:flex; align-items:center; gap:8px; padding:7px 13px; border-radius:9px; cursor:pointer; white-space:nowrap; } .menu summary::-webkit-details-marker { display:none; } .menu summary:hover, .menu[open] summary, .titlebar > button:hover { background:var(--pick); }
@@ -363,7 +364,7 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 .start > header > .look { margin-left:auto; }
 
 /* ---- the start page ---- */
-.start { max-width:1240px; margin:0 auto; padding:18px 28px 70px; } .start > header { display:flex; align-items:center; gap:18px; padding:6px 0; } .start > header a:not(.brand) { font-size:15px; }
+.start { max-width:1240px; margin:0 auto; padding:18px 28px 70px; } .start > header { display:flex; align-items:center; gap:18px; padding:6px 0; } .start > header a:not(.brand), .start > header > .link { font-size:15px; white-space:nowrap; } @media (max-width:560px) { .start > header { flex-wrap:wrap; gap:8px 18px; } }
 .start section { margin-top:64px; } .start h2 { font-size:32px; margin-bottom:8px; } .start h2 + p { font-size:18px; max-width:68ch; }
 /* The dots change height with the grouping, so the words beside them start at the top and stay put. */
 .landing { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.02fr); gap:28px 56px; align-items:start; margin-top:34px !important; } .landing > :first-child { padding-top:60px; } .landing h1 { font-size:clamp(34px,4.3vw,56px); line-height:1.06; letter-spacing:-.03em; } .landing .lead { font-size:20px; margin:18px 0 26px; max-width:46ch; }
@@ -378,7 +379,8 @@ dialog.story h2 { margin:0 0 6px; font-size:24px; } dialog.story p { margin:0; c
 dialog.story li { display:grid; grid-template-columns:150px minmax(0,1fr); gap:2px 16px; padding:9px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; } dialog.story li b { font-variant-numeric:tabular-nums; }
 dialog.space p + p { margin-top:10px; } dialog.space li { grid-template-columns:minmax(0,1fr) auto; align-items:center; } dialog.space li small { display:block; color:var(--soft); font-size:14px; } dialog.space li .review-buttons { margin:0; } dialog.space .review-buttons button:disabled { opacity:.5; }
 dialog.space .path { white-space:normal; overflow-wrap:anywhere; } dialog.space li::before { display:none; } dialog.space .danger { color:var(--high); } dialog.space .check { display:flex; gap:8px; align-items:center; }
-@media (max-width:560px) { dialog.story li { grid-template-columns:minmax(0,1fr); } }
+dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } dialog.welcome li::before { display:none; } dialog.welcome li > b { grid-row:span 2; width:28px; height:28px; line-height:28px; text-align:center; border-radius:50%; background:var(--accent); color:var(--on-accent); font-size:15px; } dialog.welcome li strong { font-size:17px; line-height:28px; } dialog.welcome li span { grid-column:2; } dialog.welcome p.small { margin-top:14px; }
+@media (max-width:560px) { dialog.story:not(.welcome) li { grid-template-columns:minmax(0,1fr); } }
 .under { display:flex; flex-wrap:wrap; align-items:center; gap:12px 22px; margin-top:18px; } .check { display:flex; gap:9px; align-items:center; font-size:15px; } .check input { width:18px; height:18px; accent-color:var(--accent); }
 .second-button { border:1.5px solid var(--accent); color:var(--accent); font-weight:650; border-radius:10px; padding:9px 17px; } .second-button:hover { background:var(--pick); }
 .show { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); padding:20px 22px 14px; } .show-top { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; align-items:center; margin-bottom:10px; }

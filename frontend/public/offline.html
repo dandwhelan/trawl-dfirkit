@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+sL+/HKuFkWoE4S53J8rkp2m37ZsX/cVp6asfI8L3d0=' 'sha256-lRz/M7s3VTNpihR/jzEuS84WFjARdbvRaw+iAXF3m4U=' 'sha256-lIlwo2W2ksbphW1GTRdOsvXFI8JpMiNg/13l8mY4xeo=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-yRWRarNcR7WVL4exJYaPnKzSGXpxMv21GZttgk+1CB4=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-Iqq6yfYNbV8XJStjoQwTwrWAW6bbWgzLU4t3OEGNl24='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-lRz/M7s3VTNpihR/jzEuS84WFjARdbvRaw+iAXF3m4U=' 'sha256-XiTM4G0gH+CRUixw65o3HMfHbtHYulUGWqyX8/b6eeo=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-yRWRarNcR7WVL4exJYaPnKzSGXpxMv21GZttgk+1CB4=' 'sha256-/QhB9oSrs6AAShj6ilR7FlhJqSRLXiv9SVLdA2FM3pg='; style-src 'sha256-5WyYNLqZTR98/lbQ5VTqR4TjD+NIvai5mnl0EjD1BZs='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -362,6 +362,7 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 .tour-ring { position:fixed; z-index:70; pointer-events:none; border-radius:14px; box-shadow:0 0 0 3px var(--accent), 0 0 0 200vmax rgb(10 16 26 / .5); transition:left .2s, top .2s, width .2s, height .2s; }
 .tour-card { position:fixed; z-index:71; width:min(350px, calc(100vw - 16px)); background:var(--raise); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); padding:16px 18px 14px; } .tour-card small { color:var(--soft); } .tour-card h3 { font-size:18px; margin:2px 40px 6px 0; } .tour-card p { margin:0 0 14px; line-height:1.45; } .tour-card .round { position:absolute; top:6px; right:6px; }
 .tour-buttons { display:flex; justify-content:space-between; gap:10px; } .tour-buttons button { padding:8px 18px; border-radius:9px; } .tour-buttons button:not(.main-button):hover { background:var(--hover); } .tour-buttons button:disabled { visibility:hidden; }
+.tour-skip { float:right; font-size:15px; }
 @media (prefers-reduced-motion: reduce) { .tour-ring { transition:none; } }
 .tour-offer { position:fixed; z-index:40; right:18px; bottom:52px; width:min(340px, calc(100vw - 36px)); background:var(--raise); border:1px solid var(--line); border-left:6px solid var(--accent); border-radius:12px; box-shadow:var(--shadow); padding:14px 16px 12px; } .tour-offer p { margin:4px 0 12px; line-height:1.4; color:var(--soft); }
 .menu { position:relative; } .menu summary { list-style:none; display:flex; align-items:center; gap:8px; padding:7px 13px; border-radius:9px; cursor:pointer; white-space:nowrap; } .menu summary::-webkit-details-marker { display:none; } .menu summary:hover, .menu[open] summary, .titlebar > button:hover { background:var(--pick); }
@@ -372,7 +373,7 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 .start > header > .look { margin-left:auto; }
 
 /* ---- the start page ---- */
-.start { max-width:1240px; margin:0 auto; padding:18px 28px 70px; } .start > header { display:flex; align-items:center; gap:18px; padding:6px 0; } .start > header a:not(.brand) { font-size:15px; }
+.start { max-width:1240px; margin:0 auto; padding:18px 28px 70px; } .start > header { display:flex; align-items:center; gap:18px; padding:6px 0; } .start > header a:not(.brand), .start > header > .link { font-size:15px; white-space:nowrap; } @media (max-width:560px) { .start > header { flex-wrap:wrap; gap:8px 18px; } }
 .start section { margin-top:64px; } .start h2 { font-size:32px; margin-bottom:8px; } .start h2 + p { font-size:18px; max-width:68ch; }
 /* The dots change height with the grouping, so the words beside them start at the top and stay put. */
 .landing { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.02fr); gap:28px 56px; align-items:start; margin-top:34px !important; } .landing > :first-child { padding-top:60px; } .landing h1 { font-size:clamp(34px,4.3vw,56px); line-height:1.06; letter-spacing:-.03em; } .landing .lead { font-size:20px; margin:18px 0 26px; max-width:46ch; }
@@ -387,7 +388,8 @@ dialog.story h2 { margin:0 0 6px; font-size:24px; } dialog.story p { margin:0; c
 dialog.story li { display:grid; grid-template-columns:150px minmax(0,1fr); gap:2px 16px; padding:9px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; } dialog.story li b { font-variant-numeric:tabular-nums; }
 dialog.space p + p { margin-top:10px; } dialog.space li { grid-template-columns:minmax(0,1fr) auto; align-items:center; } dialog.space li small { display:block; color:var(--soft); font-size:14px; } dialog.space li .review-buttons { margin:0; } dialog.space .review-buttons button:disabled { opacity:.5; }
 dialog.space .path { white-space:normal; overflow-wrap:anywhere; } dialog.space li::before { display:none; } dialog.space .danger { color:var(--high); } dialog.space .check { display:flex; gap:8px; align-items:center; }
-@media (max-width:560px) { dialog.story li { grid-template-columns:minmax(0,1fr); } }
+dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } dialog.welcome li::before { display:none; } dialog.welcome li > b { grid-row:span 2; width:28px; height:28px; line-height:28px; text-align:center; border-radius:50%; background:var(--accent); color:var(--on-accent); font-size:15px; } dialog.welcome li strong { font-size:17px; line-height:28px; } dialog.welcome li span { grid-column:2; } dialog.welcome p.small { margin-top:14px; }
+@media (max-width:560px) { dialog.story:not(.welcome) li { grid-template-columns:minmax(0,1fr); } }
 .under { display:flex; flex-wrap:wrap; align-items:center; gap:12px 22px; margin-top:18px; } .check { display:flex; gap:9px; align-items:center; font-size:15px; } .check input { width:18px; height:18px; accent-color:var(--accent); }
 .second-button { border:1.5px solid var(--accent); color:var(--accent); font-weight:650; border-radius:10px; padding:9px 17px; } .second-button:hover { background:var(--pick); }
 .show { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); padding:20px 22px 14px; } .show-top { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; align-items:center; margin-bottom:10px; }
@@ -430,19 +432,19 @@ dialog.space .path { white-space:normal; overflow-wrap:anywhere; } dialog.space 
 .finding-names { margin:0 0 10px; font-size:13px; } .finding-names ul { margin:6px 0 0; padding:0; list-style:none; max-height:220px; overflow:auto; } .finding-names li { padding:2px 0; font-family:var(--mono, ui-monospace, Consolas, monospace); font-size:12px; overflow-wrap:anywhere; }
 </style>
 <script>"use strict";
-// The colours of the page: light, or one of a few dark shades. Loaded in the head,
-// before anything is drawn, so a dark page never flashes white. The shades are at
+// The colours of the page: Pine to begin with, or another dark shade, or light. Loaded in
+// the head, before anything is drawn, so a dark page never flashes white. The shades are at
 // the top of explorer.css; this file only names one on the page and keeps the choice.
 window.Look = (() => {
-  const KEY = "trawl-look", SHADE = "trawl-shade", DARK = "slate", root = document.documentElement;
-  const LOOKS = [["", "Same as this device"], ["light", "Light"], ["slate", "Slate"], ["graphite", "Graphite"], ["pine", "Pine"], ["plum", "Plum"]];
+  const KEY = "trawl-look", SHADE = "trawl-shade", DARK = "pine", root = document.documentElement;
+  const LOOKS = [["pine", "Pine"], ["slate", "Slate"], ["graphite", "Graphite"], ["plum", "Plum"], ["light", "Light"], ["device", "Same as this device"]];
   const night = matchMedia("(prefers-color-scheme: dark)");
   const read = (key) => { try { const kept = localStorage.getItem(key); return LOOKS.some(([id]) => id === kept) ? kept : ""; } catch { return ""; } };
   const keep = (key, id) => { try { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } catch { /* kept for this visit only */ } };
-  // What was picked, and the dark shade last worn: the one to go back to.
+  // What was picked, or nothing yet, and the dark shade last worn: the one to go back to.
   let picked = read(KEY), shade = read(SHADE) || DARK;
 
-  const now = () => picked || (night.matches ? shade : "light");
+  const now = () => picked === "device" ? (night.matches ? shade : "light") : picked || DARK;
   function wear() {
     const look = now(), dark = look !== "light";
     root.dataset.look = look;
@@ -453,7 +455,7 @@ window.Look = (() => {
   function pick(id) {
     picked = id;
     keep(KEY, id);
-    if (id && id !== "light") keep(SHADE, shade = id);
+    if (id && id !== "light" && id !== "device") keep(SHADE, shade = id);
     wear();
   }
   const flip = () => pick(now() === "light" ? shade : "light");
@@ -462,7 +464,7 @@ window.Look = (() => {
   function swatch(id) {
     const box = document.createElement("span");
     box.className = "look-swatch";
-    for (const look of id ? [id] : ["light", DARK]) {
+    for (const look of id === "device" ? ["light", DARK] : [id]) {
       const part = document.createElement("i");
       part.dataset.look = look;
       part.append(document.createElement("b"));
@@ -504,7 +506,7 @@ window.Look = (() => {
       turn.innerHTML = (light ? MOON : SUN) + "<span>" + (light ? "Dark" : "Light") + "</span>";
       turn.title = light ? "Switch to dark" : "Switch to light";
       turn.setAttribute("aria-label", turn.title);
-      rows.forEach((row, i) => row.setAttribute("aria-pressed", String(LOOKS[i][0] === picked)));
+      rows.forEach((row, i) => row.setAttribute("aria-pressed", String(LOOKS[i][0] === (picked || DARK))));
     };
     mark();
     addEventListener("trawl-look", mark);
@@ -1874,7 +1876,8 @@ window.Explorer = (() => {
     const modes = source.findings ? el("div", { className: "choice mode" + (source.evidence ? " numbered" : ""), role: "group", ariaLabel: "What to do with this listing" },
       ...(source.evidence ? [mode("evidence", "Evidence")] : []), mode("triage", "Triage"), mode("investigate", icon("pulse"), "Investigate"), ...(hasKit ? [mode("toolkit", "Toolkit")] : []), ...(report ? [mode("report", "Report")] : [])) : "";
     const help = menu("Help", "help", [
-      ["Take the tour", () => startTour(), "A click-through of each part of this page"],
+      source.evidence ? ["Tutorial", () => startTour("steps"), "The five steps, from what was collected to the report"] : null,
+      ["Take the tour", () => startTour("page"), source.evidence ? "A click-through of each part of Triage" : "A click-through of each part of this page"],
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
       source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null,
       clear ? ["Clear what Trawl keeps", clear, "See what is kept on this computer, and delete it"] : null]);
@@ -2430,7 +2433,7 @@ window.Explorer = (() => {
       main.replaceChildren(el("div", { className: "guide" },
         el("div", { className: "results-top" }, el("h2", {}, "How it works"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Close")),
         el("p", {}, "This page reads a list of file and folder names and marks the files whose names suggest personal data. No file is opened, so the results are a guide to what to check. They do not prove what a file holds."),
-        el("p", {}, el("button", { type: "button", className: "main-button", onclick: () => startTour() }, "Take the tour")),
+        el("p", {}, el("button", { type: "button", className: "main-button", onclick: () => startTour() }, source.evidence ? "Start the tutorial" : "Take the tour")),
         el("h3", {}, "What the labels mean"),
         el("dl", {}, ...LABELS.flatMap(([s, about]) => [el("dt", {}, pill(s)), el("dd", {}, about)])),
         source.index ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => openIndex() }, "See what counts as High, Medium and Low")) : "",
@@ -3456,31 +3459,50 @@ window.Explorer = (() => {
 
     // ------------------------------------------------------------- the tour
 
-    // A click-through of the page. Each step rings one part and says what it is
-    // for. The page stays live underneath, so the part can be tried on the spot.
+    // A click-through. Each step rings one part of the page and says what it is for. The page
+    // stays live underneath, so the part can be tried on the spot. "page" is the file browser,
+    // and "steps", where there is evidence, goes through the five steps, opening each one.
     let endTour = null, offer = null;
     // A small card in the corner, the first time. It does not get in the way.
     function offerTour() {
       if (wasOffered() || endTour || offer) return;
       const answer = (start) => { markOffered(); offer.remove(); offer = null; if (start) startTour(); };
       offer = el("div", { className: "tour-offer", role: "region", ariaLabel: "Tour of this page" },
-        el("b", {}, "New here?"), el("p", {}, "A short tour shows what each part of this page is for. You can also start it from Help."),
-        el("div", { className: "tour-buttons" }, el("button", { type: "button", onclick: () => answer(false) }, "No thanks"),
-          el("button", { type: "button", className: "main-button", onclick: () => answer(true) }, "Take the tour")));
+        el("b", {}, "New here?"), el("p", {}, source.evidence ? "A short tutorial goes through the five steps, from what was collected to the report. You can also start it from Help."
+          : "A short tour shows what each part of this page is for. You can also start it from Help."),
+        el("div", { className: "tour-buttons" }, el("button", { type: "button", onclick: () => answer(false) }, "Skip"),
+          el("button", { type: "button", className: "main-button", onclick: () => answer(true) }, source.evidence ? "Start the tutorial" : "Take the tour")));
       app.append(offer);
     }
-    function startTour() {
+    async function startTour(which = source.evidence ? "steps" : "page", after = null) {
       if (endTour) endTour();
       markOffered();
       if (offer) { offer.remove(); offer = null; }
+      // The tour of the page is about the file browser, so it starts there.
+      if (which === "page" && APART.has(at().place)) await go({ place: "folder", folder: at().folder });
       // Both side panels are shown for the tour, then put back. On a phone the
       // folders cover the list, so they are only open for the steps about them.
       const before = { ...panes }, wasOpen = app.classList.contains("side-open");
       const showSide = (open) => { app.classList.toggle("side-open", open); paintPanes(); };
-      panes.side = panes.details = true;
-      showSide(true);
+      // The five steps move about, so where someone was, or ``after``, is opened at the end.
+      const five = which === "steps", home = five ? after || at() : null;
+      if (!five) {
+        panes.side = panes.details = true;
+        showSide(true);
+      }
       const seen = (node) => node && node.getClientRects().length > 0;
-      const steps = [
+      const inside = (name) => () => main.querySelector(name);
+      const steps = five ? [
+        { place: "evidence", part: () => modes, title: "Five steps, left to right", text: "They go from what was collected to a finished report. Work through them in order, or jump to the one you need. Nothing here changes the files you opened." },
+        { place: "evidence", part: inside(".ev.kinds"), title: "1. Evidence: what you have", text: "Each record the machine kept, the question it answers, and whether it was read. Press ? beside one for what it is and how to look at it yourself. Anything missing says where to find it." },
+        { place: "folder", part: () => main, title: "2. Triage: what was on the machine", text: "The files, laid out like a normal file window, with the folders likely to hold personal data marked. Use it to see what somebody could have taken. For a closer look at this page, choose Take the tour in Help." },
+        { place: "investigate", part: inside(".inv-stage"), title: "3. Investigate: what happened, in order", text: "Each mark is something that was found, on a row for the question it answers. Scroll to zoom in, drag to move along, and click a mark to open it." },
+        { place: "investigate", part: inside(".finding"), title: "Read one finding", text: "What every record says about it, what that shows and what it cannot. It is a lead, not proof, so it also says how to check it by hand. Then press Relevant or Not relevant." },
+        { place: "investigate", part: inside(".inv-list"), title: "Work down the checklist", text: "Start with Look at first, and tick each kind as you finish it. Save review keeps your ticks, marks and notes in one small file." },
+        { place: "toolkit", off: !hasKit, part: () => main, title: "4. Toolkit: look at the records yourself", text: "Every record that was read, as a table to search, sort and filter. Use it to see what else happened around the same time." },
+        { place: "report", off: !report, part: inside(".report-sheet"), title: "5. Report: take it away", text: "The case report, with what you marked relevant first. Download it here with the time line and the findings. It holds names from the machine, so check it before you send it." },
+        { place: report ? "report" : "investigate", part: () => [...app.querySelectorAll(".titlebar > button")].find((b) => b.textContent.includes("Open another")) || help, title: "Now your own", text: "Open another goes to the start page. The collector there puts a machine\u2019s records into one zip: drop that zip on the page. This tutorial stays in Help." },
+      ].filter((s) => !s.off) : [
         { part: () => quick, side: true, title: "Start here", text: "Click High sensitivity files to see every one in a single list. Folders to check first ranks the folders that hold the most." },
         { part: () => tree, side: true, title: "Folders", text: "Click a folder\u2019s name to open it. The red number is how many highly sensitive files are inside. Untick a folder to leave it out of the totals, charts and downloads." },
         { part: () => main, list: true, title: "What is in this folder", text: "Folders and files, most sensitive first. Click a row to see it in the Details panel. Click Open to go inside." },
@@ -3493,6 +3515,7 @@ window.Explorer = (() => {
         { part: () => modes, title: "Investigate", text: "Switch here to read the same listing for signs of an intrusion: tools that ran, remote access, saved passwords and more, on a time line with a checklist." + (source.evidence ? " Evidence lists what else was read with it, such as the change journal and Prefetch, and what would add more." : "") },
         { part: () => help, title: "That is the tour", text: "Run it again from Help at any time. \u201CHow it works\u201D there has the same in writing." },
       ].filter((s) => seen(s.part()));
+      const called = five ? "Tutorial" : "Tour of this page";
       if (!steps.length) return;
       // The part of a node that can be seen: a long folder tree is cut off by its pane.
       const onShow = (node) => {
@@ -3507,9 +3530,8 @@ window.Explorer = (() => {
       const count = el("small"), title = el("h3"), text = el("p");
       const backButton = el("button", { type: "button", onclick: () => move(-1) }, "Back");
       const nextButton = el("button", { type: "button", className: "main-button", onclick: () => move(1) });
-      const card = el("div", { className: "tour-card", role: "dialog", ariaLabel: "Tour of this page" },
-        el("button", { type: "button", className: "round", ariaLabel: "Close the tour", title: "Close the tour", onclick: () => end() }, icon("close")),
-        count, title, text, el("div", { className: "tour-buttons" }, backButton, nextButton));
+      const skip = el("button", { type: "button", className: "link tour-skip", onclick: () => end() }, "Skip");
+      const card = el("div", { className: "tour-card", role: "dialog", ariaLabel: called }, skip, count, title, text, el("div", { className: "tour-buttons" }, backButton, nextButton));
       // Parts of the page are redrawn as it is used, so the ring is placed again and again.
       function place() {
         if (!app.isConnected) return end();
@@ -3540,10 +3562,14 @@ window.Explorer = (() => {
         n += by;
         const step = steps[n];
         // Some steps talk about the plain list of a folder: go back to it.
+        if (step.place && at().place !== step.place) await go({ place: step.place, folder: at().folder }, true);
+        // One this listing has nothing for, such as a finding when there are none.
+        if (step.place && endTour && !seen(step.part())) return move(by);
         if (step.list && at().place !== "folder") { view = "list"; await go({ place: "folder", folder: at().folder }); }
         else if (step.list && view !== "list") { view = "list"; paintViews(); await guard(paintMain)(); }
         if (!endTour) return;
-        showSide(!!step.side);
+        if (!five) showSide(!!step.side);
+        skip.hidden = n === steps.length - 1;
         count.textContent = `${n + 1} of ${steps.length}`;
         title.textContent = step.title;
         text.textContent = step.text;
@@ -3559,9 +3585,10 @@ window.Explorer = (() => {
         else if (card.contains(e.target) && e.key === "ArrowLeft") move(-1);
       };
       const timer = setInterval(place, 250);
-      function end() {
+      function end(closing) {
         if (!endTour) return;
         endTour = null;
+        const stayed = steps[n] && at().place === steps[n].place;
         clearInterval(timer);
         removeEventListener("resize", place);
         document.removeEventListener("keydown", onKey);
@@ -3569,7 +3596,9 @@ window.Explorer = (() => {
         card.remove();
         Object.assign(panes, before);
         showSide(wasOpen);
-        if (app.isConnected) help.querySelector("summary").focus({ preventScroll: true });
+        if (closing || !app.isConnected) return;
+        if (home && stayed) go(home, true);
+        help.querySelector("summary").focus({ preventScroll: true });
       }
       endTour = end;
       addEventListener("resize", place);
@@ -3699,6 +3728,7 @@ window.Explorer = (() => {
       await openFolder(n.f.seq);
       // The demo of a break-in opens on Investigate.
       if (start === "investigate" && modes) go({ place: "investigate", folder: at().folder });
+      else if (start === "tour") startTour(undefined, modes ? { place: "investigate", folder: at().folder } : null);
       else offerTour();
       noteSigns();
     })();
@@ -3717,7 +3747,7 @@ window.Explorer = (() => {
         return data.ready ? { ...inv.dates, at: Object.fromEntries(data.items.filter((it) => !it.run).map((it) => [it.f.id, it.t === null ? "" : new Date(it.t).toISOString().slice(0, 19).replace("T", " ")])) } : null;
       },
       filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
-      close: () => { if (endTour) endTour(); closeAbout(); removeEventListener("click", closeAbout); removeEventListener("popstate", onPop); root.replaceChildren(); },
+      close: () => { if (endTour) endTour(true); closeAbout(); removeEventListener("click", closeAbout); removeEventListener("popstate", onPop); root.replaceChildren(); },
       tour: () => startTour(),
       snapshot,
     };
@@ -3734,8 +3764,8 @@ window.Explorer = (() => {
     box.addEventListener("keydown", (e) => { if (e.key === "Escape") { box.open = false; box.querySelector("summary").focus(); } });
     return box;
   }
-  // The last is for the tests: how a finding's records are read.
-  return { open, menu, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName } };
+  // ``toured`` is for the start page, which offers the tutorial too. The last is for the tests: how a finding's records are read.
+  return { open, menu, toured: { was: wasOffered, mark: markOffered }, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName } };
 })();
 </script>
 <script>// Generated by tools/build_static.py from the Python source. Do not edit.
