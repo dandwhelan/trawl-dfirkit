@@ -261,7 +261,7 @@ type Target struct {
 var neverTaken = map[string]bool{
 	"login data": true, "login data for account": true, "cookies": true, "web data": true, "account web data": true,
 	"local state": true, "key3.db": true, "key4.db": true, "logins.json": true, "logins-backup.json": true,
-	"cookies.sqlite": true, "signons.sqlite": true, "formhistory.sqlite": true,
+	"cookies.sqlite": true, "signons.sqlite": true, "formhistory.sqlite": true, ".credentials.json": true, "oauth_creds.json": true,
 	"id_rsa": true, "id_dsa": true, "id_ecdsa": true, "id_ed25519": true, "cert.pem": true,
 }
 
@@ -551,6 +551,7 @@ func (c *Collector) NoteLeftOut(items []CatalogueItem) {
 	kinds := []struct{ sw, label, what string }{
 		{switchSettings, "Settings", "tool settings, which can hold saved passwords or tokens"},
 		{switchScreens, "Pieces of screens", "small pictures of the screens of machines this one connected to"},
+		{switchContent, "What people wrote", "notes, requests to AI assistants, small pictures and the search index, which show what people wrote and looked at"},
 	}
 	for _, k := range kinds {
 		var found []string
@@ -573,9 +574,14 @@ func (c *Collector) NoteLeftOut(items []CatalogueItem) {
 			continue
 		}
 		c.logf("%-44s %d found and NOT collected: %s. Use %s to take them:", k.label+":", len(found), k.what, k.sw)
-		for _, rel := range found {
+		for i, rel := range found {
 			c.leave(rel, k.what+"; use "+k.sw+" to collect")
-			c.logf("  %s", c.Drive+`:\`+rel)
+			if i < maxNamed {
+				c.logf("  %s", c.Drive+`:\`+rel)
+			}
+		}
+		if more := len(found) - maxNamed; more > 0 {
+			c.logf("  and %d more, named in collection.json", more)
 		}
 		c.Arch.Man.Notes = append(c.Arch.Man.Notes, fmt.Sprintf("%s on this machine and NOT collected: %s. notCollected lists them. Use %s to collect them.", plural(len(found), "file"), k.what, k.sw))
 	}

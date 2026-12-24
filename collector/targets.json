@@ -261,6 +261,13 @@
         ],
         "why": "When a program crashes Windows notes its path and time, and attack tools crash often.",
         "kind": "", "tools": "both", "switch": "", "server": false
+      },
+      {
+        "id": "ollama",
+        "name": "AI models run on this machine",
+        "where": ["C:\\Users\\*\\AppData\\Local\\Ollama\\server*.log"],
+        "why": "Ollama runs AI models without the internet, and its log has each start and the addresses it listened on.",
+        "kind": "", "tools": "both", "switch": "", "server": false
       }
     ]
   },
@@ -289,6 +296,40 @@
         "where": ["C:\\Windows\\System32\\LogFiles\\Firewall\\pfirewall*"],
         "why": "Lists connections that were allowed or refused, if somebody had turned this on.",
         "kind": "", "tools": "both", "switch": "", "server": false
+      },
+      {
+        "id": "dhcp-log",
+        "name": "DHCP server log",
+        "where": [
+          "C:\\Windows\\System32\\dhcp\\DhcpSrvLog-*.log",
+          "C:\\Windows\\System32\\dhcp\\DhcpV6SrvLog-*.log"
+        ],
+        "why": "Says which computer had which address, and each file is written over after a week.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "dns-log",
+        "name": "DNS server log",
+        "where": [
+          "C:\\Windows\\System32\\dns\\dns.log",
+          "C:\\Windows\\System32\\winevt\\Logs\\Microsoft-Windows-DNSServer%4Analytical.etl"
+        ],
+        "why": "Every name each computer asked for, if somebody had turned this on.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "gateway-log",
+        "name": "Network policy and VPN sign-ins",
+        "where": ["C:\\Windows\\System32\\LogFiles\\IN*.log"],
+        "why": "Who was let in through a VPN, Wi-Fi or Remote Desktop gateway that asks this server, and who was refused.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "sql-log",
+        "name": "SQL Server log",
+        "where": ["C:\\Program Files*\\Microsoft SQL Server\\*\\MSSQL\\Log\\ERRORLOG*"],
+        "why": "Failed sign-ins to the database with their address, and settings that were changed, such as one that lets it run commands.",
+        "kind": "", "tools": "both", "switch": "", "server": true
       }
     ]
   },
@@ -394,6 +435,60 @@
         "where": ["C:\\Users\\*\\AppData\\Local\\Microsoft\\Terminal Server Client\\Cache\\*"],
         "why": "Small pictures of the screens of machines this one connected to, so they are only taken when asked for.",
         "kind": "", "tools": "both", "switch": "-screens", "server": false
+      },
+      {
+        "id": "notepad-tabs",
+        "name": "Notepad tabs",
+        "where": ["C:\\Users\\*\\AppData\\Local\\Packages\\Microsoft.WindowsNotepad_8wekyb3d8bbwe\\LocalState\\TabState\\*.bin"],
+        "why": "Windows 11 keeps what is typed in each open Notepad tab, saved or not, so it can hold anything, passwords included.",
+        "kind": "", "tools": "both", "switch": "-content", "server": false
+      },
+      {
+        "id": "ai-sessions",
+        "name": "What was asked of AI assistants",
+        "where": [
+          "C:\\Users\\*\\.claude\\projects\\**",
+          "C:\\Users\\*\\.claude\\history.jsonl",
+          "C:\\Users\\*\\.gemini\\tmp\\**",
+          "C:\\Users\\*\\.copilot\\session-state\\**",
+          "C:\\Users\\*\\.copilot\\logs\\*.log",
+          "C:\\Users\\*\\AppData\\Roaming\\Claude\\logs\\mcp*.log"
+        ],
+        "why": "Every request and every command an AI coding assistant ran, often with source code and sometimes with passwords.",
+        "kind": "", "tools": "both", "switch": "-content", "server": false
+      },
+      {
+        "id": "small-pictures",
+        "name": "Small pictures of files",
+        "where": ["C:\\Users\\*\\AppData\\Local\\Microsoft\\Windows\\Explorer\\thumbcache_*.db"],
+        "why": "Small copies of pictures, videos and documents that were shown in a folder, even of files that are gone.",
+        "kind": "", "tools": "both", "switch": "-content", "server": false
+      },
+      {
+        "id": "search-index",
+        "name": "Windows Search index",
+        "where": [
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.edb",
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.db",
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.db-wal",
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows-gather.db",
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows-gather.db-wal"
+        ],
+        "why": "Names and some of the text of files and mail, deleted ones included, in a file that can be several GB.",
+        "kind": "", "tools": "both", "switch": "-content", "server": false
+      },
+      {
+        "id": "ai-settings",
+        "name": "What AI assistants may start",
+        "where": [
+          "C:\\Users\\*\\AppData\\Roaming\\Claude\\claude_desktop_config.json",
+          "C:\\Users\\*\\.claude.json",
+          "C:\\Users\\*\\.claude\\settings*.json",
+          "C:\\Users\\*\\.gemini\\settings.json",
+          "C:\\Users\\*\\.copilot\\mcp-config.json"
+        ],
+        "why": "Names the helper programs an AI assistant starts by itself, but can hold keys that still work.",
+        "kind": "", "tools": "both", "switch": "-tool-settings", "server": false
       }
     ]
   },
@@ -957,6 +1052,32 @@
         "kind": "", "tools": "both", "switch": "", "server": false
       },
       {
+        "id": "domain-scripts",
+        "name": "Scripts sent to every computer",
+        "where": [
+          "C:\\Windows\\SYSVOL\\domain\\Policies\\*\\Machine\\Scripts\\**",
+          "C:\\Windows\\SYSVOL\\domain\\Policies\\*\\User\\Scripts\\**",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\Policies\\*\\Machine\\Scripts\\**",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\Policies\\*\\User\\Scripts\\**",
+          "C:\\Windows\\SYSVOL\\domain\\scripts\\**",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\scripts\\**"
+        ],
+        "why": "On a domain controller, the start-up and sign-in scripts of the whole domain; programs are named, not copied.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "domain-tasks",
+        "name": "Tasks sent to every computer",
+        "where": [
+          "C:\\Windows\\SYSVOL\\domain\\Policies\\*\\Machine\\Preferences\\ScheduledTasks\\ScheduledTasks.xml",
+          "C:\\Windows\\SYSVOL\\domain\\Policies\\*\\User\\Preferences\\ScheduledTasks\\ScheduledTasks.xml",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\Policies\\*\\Machine\\Preferences\\ScheduledTasks\\ScheduledTasks.xml",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\Policies\\*\\User\\Preferences\\ScheduledTasks\\ScheduledTasks.xml"
+        ],
+        "why": "Ransomware is often started everywhere at once this way, but older files of this kind can hold a password.",
+        "kind": "", "tools": "both", "switch": "-tool-settings", "server": true
+      },
+      {
         "id": "hosts-file",
         "name": "Hosts file",
         "where": ["C:\\Windows\\System32\\drivers\\etc\\hosts"],
@@ -967,8 +1088,8 @@
   },
   {
     "id": "antivirus",
-    "name": "Antivirus",
-    "question": "What did Microsoft Defender see?",
+    "name": "Antivirus and backups",
+    "question": "What did Microsoft Defender see, and were the backups touched?",
     "items": [
       {
         "id": "defender-log",
@@ -983,6 +1104,16 @@
         "where": ["C:\\ProgramData\\Microsoft\\Windows Defender\\Scans\\History\\Service\\DetectionHistory\\**"],
         "why": "One record for each thing Defender caught; the caught files themselves are not taken.",
         "kind": "", "tools": "both", "switch": "", "server": false
+      },
+      {
+        "id": "veeam-logs",
+        "name": "Veeam backup logs",
+        "where": [
+          "C:\\ProgramData\\Veeam\\Backup\\Svc.VeeamBackup*.log",
+          "C:\\ProgramData\\Veeam\\Backup\\Audit\\*"
+        ],
+        "why": "Intruders go for the backups first, and this log can show passwords being read out of the backup server.",
+        "kind": "", "tools": "both", "switch": "", "server": true
       }
     ]
   },
@@ -1062,6 +1193,13 @@
         ],
         "why": "Requests to a mail server, where several well-known break-ins started.",
         "kind": "weblog", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "exchange-commands",
+        "name": "Commands run on the mail server",
+        "where": ["C:\\Program Files\\Microsoft\\Exchange Server\\V15\\Logging\\CmdletInfra\\*\\Cmdlet\\*.log"],
+        "why": "Which management commands were run on Exchange, and by which account.",
+        "kind": "", "tools": "both", "switch": "", "server": true
       },
       {
         "id": "web-pages",

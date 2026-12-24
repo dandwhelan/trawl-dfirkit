@@ -694,7 +694,7 @@ RULES = [
           "That it is harmful: administrators do this too.",
           "Read the file. Security event 5136 says who changed the policy, and when.", weight=2,
           names=("scheduledtasks.xml", "scripts.ini", "psscripts.ini"),
-          where=("under/sysvol/*/policies", "under/sysvol/*/*/policies")),
+          where=("under/sysvol/*/policies", "under/sysvol/*/*/policies", "under/sysvol_dfsr/*/policies")),
     _rule("wer", "ran", "Reports of programs that crashed",
           "Windows writes a report when a program crashes or hangs, with its path and often its hash. It is proof that "
           "the program ran.",

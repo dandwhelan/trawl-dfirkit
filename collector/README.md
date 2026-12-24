@@ -46,6 +46,7 @@ click, the window waits for Enter at the end so that the list can be read.
 | `-secrets` | `-IncludeSecrets` | also the SAM and SECURITY hives |
 | `-tool-settings` | `-IncludeToolSettings` | also settings that can hold saved passwords; see "Left out unless you ask" |
 | `-screens` | `-IncludeScreens` | also the Remote Desktop picture cache |
+| `-content` | `-IncludeContent` | also what people wrote and looked at; see "Left out unless you ask". Can be several GB |
 | `-strange=false` | `-NoStrange` | no small files from unusual folders |
 | `-web-days 60` | `-WebDays 60` | web server logs written in the last 60 days; 0 for all |
 | `-web-max-mb 2048` | `-WebMaxMB 2048` | at most this much of them, the newest first; 0 for no limit |
@@ -184,6 +185,7 @@ Which programs were run, when, and by whom?
 | Program launch lists | `C:\Windows\appcompat\pca\*.txt` | Windows 11 writes down programs that were started by hand, with the time. |
 | .NET program names | `C:\Users\*\AppData\Local\Microsoft\CLR_*\*.log`<br>`C:\Users\*\AppData\Local\Microsoft\CLR_*\UsageLogs\*.log`<br>`C:\Windows\System32\config\systemprofile\AppData\Local\Microsoft\CLR_*\*.log`<br>and 3 more | Each file is named after a .NET program that ran, and many attack tools are .NET programs. |
 | Crash reports | `C:\ProgramData\Microsoft\Windows\WER\ReportArchive\*\Report.wer`<br>`C:\ProgramData\Microsoft\Windows\WER\ReportQueue\*\Report.wer`<br>`C:\Users\*\AppData\Local\Microsoft\Windows\WER\ReportArchive\*\Report.wer`<br>`C:\Users\*\AppData\Local\Microsoft\Windows\WER\ReportQueue\*\Report.wer` | When a program crashes Windows notes its path and time, and attack tools crash often. |
+| AI models run on this machine | `C:\Users\*\AppData\Local\Ollama\server*.log` | Ollama runs AI models without the internet, and its log has each start and the addresses it listened on. |
 
 ### Sign-ins and events
 
@@ -194,6 +196,10 @@ Who signed in, from where, and what did Windows record?
 | Event logs | `C:\Windows\System32\winevt\Logs\*.evtx` | The diary Windows keeps: sign-ins, new services, antivirus warnings and much more. |
 | User Access Logging (servers) | `C:\Windows\System32\LogFiles\Sum\*.mdb` | A server notes which account used it from which address, for up to three years. |
 | Firewall log | `C:\Windows\System32\LogFiles\Firewall\pfirewall*` | Lists connections that were allowed or refused, if somebody had turned this on. |
+| DHCP server log (servers) | `C:\Windows\System32\dhcp\DhcpSrvLog-*.log`<br>`C:\Windows\System32\dhcp\DhcpV6SrvLog-*.log` | Says which computer had which address, and each file is written over after a week. |
+| DNS server log (servers) | `C:\Windows\System32\dns\dns.log`<br>`C:\Windows\System32\winevt\Logs\Microsoft-Windows-DNSServer%4Analytical.etl` | Every name each computer asked for, if somebody had turned this on. |
+| Network policy and VPN sign-ins (servers) | `C:\Windows\System32\LogFiles\IN*.log` | Who was let in through a VPN, Wi-Fi or Remote Desktop gateway that asks this server, and who was refused. |
+| SQL Server log (servers) | `C:\Program Files*\Microsoft SQL Server\*\MSSQL\Log\ERRORLOG*` | Failed sign-ins to the database with their address, and settings that were changed, such as one that lets it run commands. |
 
 ### The registry
 
@@ -216,6 +222,11 @@ Which files were opened, and which commands were typed?
 | PowerShell transcripts | `C:\Users\*\Documents\PowerShell_transcript*.txt`<br>`C:\Users\*\Documents\20*\PowerShell_transcript*.txt`<br>`C:\Users\*\OneDrive*\Documents\PowerShell_transcript*.txt`<br>and 7 more | Commands together with what they answered, if somebody had turned this on; the folder set by policy is looked in too. |
 | Windows Timeline | `C:\Users\*\AppData\Local\ConnectedDevicesPlatform\*\ActivitiesCache.db`<br>`C:\Users\*\AppData\Local\ConnectedDevicesPlatform\*\ActivitiesCache.db-wal` | Lists programs and files each person used, and for how long. |
 | Pieces of Remote Desktop screens **only with `-screens` or `-IncludeScreens`** | `C:\Users\*\AppData\Local\Microsoft\Terminal Server Client\Cache\*` | Small pictures of the screens of machines this one connected to, so they are only taken when asked for. |
+| Notepad tabs **only with `-content` or `-IncludeContent`** | `C:\Users\*\AppData\Local\Packages\Microsoft.WindowsNotepad_8wekyb3d8bbwe\LocalState\TabState\*.bin` | Windows 11 keeps what is typed in each open Notepad tab, saved or not, so it can hold anything, passwords included. |
+| What was asked of AI assistants **only with `-content` or `-IncludeContent`** | `C:\Users\*\.claude\projects\**`<br>`C:\Users\*\.claude\history.jsonl`<br>`C:\Users\*\.gemini\tmp\**`<br>and 3 more | Every request and every command an AI coding assistant ran, often with source code and sometimes with passwords. |
+| Small pictures of files **only with `-content` or `-IncludeContent`** | `C:\Users\*\AppData\Local\Microsoft\Windows\Explorer\thumbcache_*.db` | Small copies of pictures, videos and documents that were shown in a folder, even of files that are gone. |
+| Windows Search index **only with `-content` or `-IncludeContent`** | `C:\ProgramData\Microsoft\Search\Data\Applications\Windows\Windows.edb`<br>`C:\ProgramData\Microsoft\Search\Data\Applications\Windows\Windows.db`<br>`C:\ProgramData\Microsoft\Search\Data\Applications\Windows\Windows.db-wal`<br>and 2 more | Names and some of the text of files and mail, deleted ones included, in a file that can be several GB. |
+| What AI assistants may start **only with `-tool-settings` or `-IncludeToolSettings`** | `C:\Users\*\AppData\Roaming\Claude\claude_desktop_config.json`<br>`C:\Users\*\.claude.json`<br>`C:\Users\*\.claude\settings*.json`<br>and 2 more | Names the helper programs an AI assistant starts by itself, but can hold keys that still work. |
 
 ### Web browsers
 
@@ -285,16 +296,19 @@ What was set up to run again, or changed to stay hidden?
 | Startup folders | `C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\*`<br>`C:\Users\*\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\*` | Anything here runs when somebody signs in; programs are named, not copied. |
 | WMI repository | `C:\Windows\System32\wbem\Repository\OBJECTS.DATA`<br>`C:\Windows\System32\wbem\Repository\INDEX.BTR`<br>`C:\Windows\System32\wbem\Repository\MAPPING*.MAP` | Windows can be told to run something whenever an event happens, and that is written only here. |
 | Group Policy scripts | `C:\Windows\System32\GroupPolicy\Machine\Scripts\**`<br>`C:\Windows\System32\GroupPolicy\User\Scripts\**`<br>`C:\Windows\System32\GroupPolicyUsers\*\User\Scripts\**` | Scripts set to run at start-up or sign-in; programs are named, not copied. |
+| Scripts sent to every computer (servers) | `C:\Windows\SYSVOL\domain\Policies\*\Machine\Scripts\**`<br>`C:\Windows\SYSVOL\domain\Policies\*\User\Scripts\**`<br>`C:\Windows\SYSVOL_DFSR\domain\Policies\*\Machine\Scripts\**`<br>and 3 more | On a domain controller, the start-up and sign-in scripts of the whole domain; programs are named, not copied. |
+| Tasks sent to every computer (servers) **only with `-tool-settings` or `-IncludeToolSettings`** | `C:\Windows\SYSVOL\domain\Policies\*\Machine\Preferences\ScheduledTasks\ScheduledTasks.xml`<br>`C:\Windows\SYSVOL\domain\Policies\*\User\Preferences\ScheduledTasks\ScheduledTasks.xml`<br>`C:\Windows\SYSVOL_DFSR\domain\Policies\*\Machine\Preferences\ScheduledTasks\ScheduledTasks.xml`<br>`C:\Windows\SYSVOL_DFSR\domain\Policies\*\User\Preferences\ScheduledTasks\ScheduledTasks.xml` | Ransomware is often started everywhere at once this way, but older files of this kind can hold a password. |
 | Hosts file | `C:\Windows\System32\drivers\etc\hosts` | Can send a well-known internet name to the wrong place, or block antivirus updates. |
 
-### Antivirus
+### Antivirus and backups
 
-What did Microsoft Defender see?
+What did Microsoft Defender see, and were the backups touched?
 
 | What | Where | Why |
 | --- | --- | --- |
 | Microsoft Defender log | `C:\ProgramData\Microsoft\Windows Defender\Support\MPLog-*.log` | A long record of programs Defender looked at, with their paths, kept for months. |
 | Microsoft Defender detections | `C:\ProgramData\Microsoft\Windows Defender\Scans\History\Service\DetectionHistory\**` | One record for each thing Defender caught; the caught files themselves are not taken. |
+| Veeam backup logs (servers) | `C:\ProgramData\Veeam\Backup\Svc.VeeamBackup*.log`<br>`C:\ProgramData\Veeam\Backup\Audit\*` | Intruders go for the backups first, and this log can show passwords being read out of the backup server. |
 
 ### Web servers
 
@@ -308,6 +322,7 @@ Did somebody break in through a website on this machine?
 | nginx logs (servers) | `C:\nginx*\logs\*log*`<br>`C:\Program Files*\nginx*\logs\*log*`<br>`C:\tools\nginx*\logs\*log*` | Every request to an nginx website; logs named in nginx.conf are looked for too. |
 | Tomcat logs (servers) | `C:\Tomcat*\logs\*log*`<br>`C:\apache-tomcat*\logs\*log*`<br>`C:\xampp\tomcat\logs\*log*`<br>and 2 more | Requests to and errors from Java websites. |
 | Exchange web logs (servers) | `C:\Program Files\Microsoft\Exchange Server\V15\Logging\HttpProxy\*\*.log`<br>`C:\Program Files\Microsoft\Exchange Server\V15\Logging\ECP\Server\*.log`<br>`C:\Program Files\Microsoft\Exchange Server\V15\Logging\ECP\Activity\*.log`<br>and 3 more | Requests to a mail server, where several well-known break-ins started. |
+| Commands run on the mail server (servers) | `C:\Program Files\Microsoft\Exchange Server\V15\Logging\CmdletInfra\*\Cmdlet\*.log` | Which management commands were run on Exchange, and by which account. |
 | A listing of web pages with code in them (script only) (servers) | `Live\web_pages.csv` | Names, sizes and times of the script pages of each website, because an added one can be a back door. |
 | Settings of web servers (servers) **only with `-tool-settings` or `-IncludeToolSettings`** | `C:\Windows\System32\inetsrv\config\applicationHost.config`<br>`C:\xampp\apache\conf\httpd.conf`<br>`C:\wamp*\bin\apache\*\conf\httpd.conf`<br>and 8 more | Says which websites there are and where their logs go, but can hold passwords. |
 
@@ -380,8 +395,9 @@ it holds a password or a key is named under `notCollected` and not opened.
 ### Left out unless you ask
 
 With `-IncludeToolSettings` or `-tool-settings`: the settings of remote access
-programs, of copying tools (`rclone.conf`, `WinSCP.ini`, FileZilla) and of web
-servers, and `*.rdp` files directly in each person's Documents and Desktop. They
+programs, of copying tools (`rclone.conf`, `WinSCP.ini`, FileZilla), of web
+servers and of AI assistants, the tasks a domain controller sends to every
+computer (`ScheduledTasks.xml`, which in older domains can hold a password), and `*.rdp` files directly in each person's Documents and Desktop. They
 show where files could have been sent and which machines were reached. They are
 off by default because they can hold saved passwords or tokens that still work,
 for systems you may have no authority over. Take them when you need them and are
@@ -390,9 +406,16 @@ allowed to have them.
 With `-IncludeScreens` or `-screens`: the Remote Desktop picture cache, small
 pieces of the screens of machines this one connected to.
 
-When you do not ask, the tools still look. Each one that is there is named on the
-screen and under `notCollected` in `collection.json`: its path only, and it is
-not opened. Without administrator rights other users' folders cannot be looked
+With `-IncludeContent` or `-content`: what people wrote and looked at. That is the
+open tabs of Notepad, saved or not; what was asked of Claude Code, Gemini CLI and
+Copilot CLI, and the commands they ran; the small pictures File Explorer keeps of
+files; and the Windows Search index, which holds text from documents and mail and
+can be several GB. All of it can be private, and people paste passwords into
+Notepad and AI assistants.
+
+When you do not ask, the tools still look. Each one that is there is named under
+`notCollected` in `collection.json`, and the first 20 of each kind on the screen:
+the path only, and it is not opened. Without administrator rights other users' folders cannot be looked
 in; those are listed under `errors`. Documents and Desktop folders that were
 moved, to OneDrive for example, are not looked in for `*.rdp` files.
 
@@ -434,7 +457,21 @@ File times inside the zip are UTC. The zip format cannot hold a date before
 ## What is not collected
 
 - No documents as files: nothing from Documents, Desktop or Downloads (except
-  `*.rdp` files when you ask for tool settings) and no mail.
+  `*.rdp` files when you ask for tool settings) and no mailboxes. With `-content`,
+  the search index can hold text from both.
+- **Left for you to fetch**, because the file is private, harmful or very large. The
+  file listing names each one, and Investigate says what it means:
+  - attachments opened from Outlook (`Content.Outlook`): they are documents, or
+    the bad attachment itself;
+  - web shells in Exchange's sign-in folders and `.aspx.req` files: antivirus
+    would remove the copy, or the whole zip. The script lists pages with code in
+    them (`Live\web_pages.csv`);
+  - the disk of a Linux system inside Windows (`ext4.vhdx`);
+  - `PSEXEC-*.key`: the name is the evidence, and it is in the listing.
+- Group Policy files other than scripts and `ScheduledTasks.xml`.
+- Veeam's logs of single jobs: only the service's own log and the audit folder.
+- No saved sign-ins of AI assistants (`.credentials.json`, `oauth_creds.json`),
+  whatever switches you use.
 - From browsers, only the history, the bookmarks and what each add-on says about
   itself. Never `Cookies`, `Login Data`, `Web Data`, `Local State`, `key4.db`,
   `logins.json` or the cache, whatever switches you use.
@@ -552,6 +589,11 @@ Tested with made-up files:
 - In both tools: browsers, remote access tools, web server logs found through the
   servers' settings, limits by age and size, unusual folders, that secrets beside
   them are left alone, and each switch that takes more.
+- The places added in 0.3.0 (servers' own logs, Group Policy on a domain
+  controller, AI assistants, Notepad, the search index): in the program's tests,
+  and through the script's own collection code in PowerShell 7 **on Linux**, with
+  the path separators translated. `tests\Test-Collect.ps1` has them too, but has
+  not been run on Windows since they were added.
 - That the script's copy of `targets.json`, `persist.json` and the picture, and
   the table above, are the same as their sources, and that the website knows the
   files it is said to read. After a change, `go test -run TestShared -update`
@@ -563,6 +605,9 @@ Tested with made-up files:
 
 Not tested:
 
+- **Version 0.3.0 has not been run on a real Windows machine at all**, nor on a real
+  domain controller or a DHCP, DNS, SQL, Veeam or Exchange server. The places come
+  from public documentation and the [JWDFIR field notes](https://jwdfir.com/field-notes/).
 - **Nothing added in 0.2.0 has been run as an administrator.** With those rights
   the check sees more (every task, everyone who is signed in, what Defender
   ignores), so its list can be longer than it was here.

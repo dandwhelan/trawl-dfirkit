@@ -101,6 +101,7 @@ func TestTargets(t *testing.T) {
 		{switchSecrets, with(func(o *Options) { o.Secrets = true })},
 		{switchSettings, with(func(o *Options) { o.Settings = true })},
 		{switchScreens, with(func(o *Options) { o.Screens = true })},
+		{switchContent, with(func(o *Options) { o.Content = true })},
 	}
 	for _, g := range gated {
 		n := 0
@@ -221,6 +222,124 @@ func TestToolSettings(t *testing.T) {
 	c.NoteLeftOut([]CatalogueItem{it})
 	if len(man.Errors) != 1 || len(man.NotCollected) != 0 || c.Seen["copy-settings"].Unreadable == 0 {
 		t.Errorf("unreadable: %+v %+v %+v", man.Errors, man.NotCollected, c.Seen["copy-settings"])
+	}
+}
+
+// TestFieldNotePlaces: servers' own logs, what AI assistants leave and what people wrote. Each is
+// taken, or only named, as its switch says, and what lies beside it is left alone.
+func TestFieldNotePlaces(t *testing.T) {
+	always := []string{
+		`Windows/System32/dhcp/DhcpSrvLog-Mon.log`,
+		`Windows/System32/dhcp/DhcpV6SrvLog-Mon.log`,
+		`Windows/System32/dns/dns.log`,
+		`Windows/System32/winevt/Logs/Microsoft-Windows-DNSServer%4Analytical.etl`,
+		`Windows/System32/LogFiles/IN2401.log`,
+		`Program Files/Microsoft SQL Server/MSSQL16.MSSQLSERVER/MSSQL/Log/ERRORLOG`,
+		`Program Files/Microsoft SQL Server/MSSQL16.MSSQLSERVER/MSSQL/Log/ERRORLOG.1`,
+		`Windows/SYSVOL/domain/Policies/{31B2F340-016D-11D2-945F-00C04FB984F9}/Machine/Scripts/scripts.ini`,
+		`Windows/SYSVOL/domain/Policies/{31B2F340-016D-11D2-945F-00C04FB984F9}/User/Scripts/Logon/map.cmd`,
+		`Windows/SYSVOL_DFSR/domain/scripts/logon.bat`,
+		`ProgramData/Veeam/Backup/Svc.VeeamBackup.log`,
+		`ProgramData/Veeam/Backup/Audit/audit.csv`,
+		`Program Files/Microsoft/Exchange Server/V15/Logging/CmdletInfra/LocalPowerShell/Cmdlet/cmdlet_1.log`,
+		`Users/alice/AppData/Local/Ollama/server.log`,
+		`Users/alice/AppData/Local/Ollama/server-1.log`,
+	}
+	settings := []string{
+		`Windows/SYSVOL/domain/Policies/{31B2F340-016D-11D2-945F-00C04FB984F9}/Machine/Preferences/ScheduledTasks/ScheduledTasks.xml`,
+		`Users/alice/AppData/Roaming/Claude/claude_desktop_config.json`,
+		`Users/alice/.claude.json`,
+		`Users/alice/.claude/settings.json`,
+		`Users/alice/.gemini/settings.json`,
+		`Users/alice/.copilot/mcp-config.json`,
+	}
+	content := []string{
+		`Users/alice/AppData/Local/Packages/Microsoft.WindowsNotepad_8wekyb3d8bbwe/LocalState/TabState/1a2b.bin`,
+		`Users/alice/.claude/projects/C--work/session.jsonl`,
+		`Users/alice/.claude/history.jsonl`,
+		`Users/alice/.gemini/tmp/ab12/chats/one.json`,
+		`Users/alice/.copilot/session-state/s1/events.jsonl`,
+		`Users/alice/.copilot/logs/process-1.log`,
+		`Users/alice/AppData/Roaming/Claude/logs/mcp-server-files.log`,
+		`Users/alice/AppData/Local/Microsoft/Windows/Explorer/thumbcache_256.db`,
+		`ProgramData/Microsoft/Search/Data/Applications/Windows/Windows.edb`,
+	}
+	never := []string{
+		`Users/alice/.claude/.credentials.json`,
+		`Users/alice/.claude/projects/C--work/.credentials.json`,
+		`Users/alice/.gemini/oauth_creds.json`,
+		`Users/alice/AppData/Roaming/Claude/config.json`,
+		`Users/alice/AppData/Local/Microsoft/Windows/INetCache/Content.Outlook/AB12CD34/invoice.docx`,
+		`Users/alice/AppData/Local/Packages/Distro_x/LocalState/ext4.vhdx`,
+		`Users/alice/AppData/Local/Ollama/db.sqlite`,
+		`ProgramData/Veeam/Backup/Job One/Job.One.log`,
+		`Program Files/Microsoft SQL Server/MSSQL16.MSSQLSERVER/MSSQL/DATA/master.mdf`,
+		`Windows/SYSVOL/domain/Policies/{31B2F340-016D-11D2-945F-00C04FB984F9}/Machine/Preferences/Groups/Groups.xml`,
+	}
+	program := "Windows/SYSVOL/domain/scripts/helper.exe"
+	root := t.TempDir()
+	tree := map[string]string{program: "MZ"}
+	for _, list := range [][]string{always, settings, content, never} {
+		for _, rel := range list {
+			tree[rel] = "MADE-UP " + rel
+		}
+	}
+	many := 0
+	for ; many < 30; many++ {
+		tree[fmt.Sprintf("Users/bob/.claude/projects/p/%02d.jsonl", many)] = "MADE-UP"
+	}
+	makeTree(t, root, tree)
+	ids := map[string]bool{"ollama": true, "dhcp-log": true, "dns-log": true, "gateway-log": true, "sql-log": true, "notepad-tabs": true, "ai-sessions": true, "small-pictures": true,
+		"search-index": true, "ai-settings": true, "domain-scripts": true, "domain-tasks": true, "veeam-logs": true, "exchange-commands": true}
+	for _, on := range []bool{false, true} {
+		o := defaultOptions()
+		o.Settings, o.Content = on, on
+		man := NewManifest("H", time.Now(), false)
+		var out bytes.Buffer
+		var screen strings.Builder
+		c := &Collector{Src: &osSource{root: root}, Arch: NewArchive(&out, man, time.Now()), Drive: "C", Options: o,
+			Logf: func(format string, args ...interface{}) { fmt.Fprintf(&screen, format+"\n", args...) }}
+		var asked []Target
+		for _, tg := range Targets(o) {
+			if ids[tg.ID] {
+				asked = append(asked, tg)
+			}
+		}
+		if err := c.Run(asked); err != nil {
+			t.Fatal(err)
+		}
+		c.NoteLeftOut(notAskedFor(o))
+		if err := c.Arch.Close(time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := readZip(t, out.Bytes())
+		left := map[string]bool{}
+		for _, l := range man.NotCollected {
+			left[strings.ReplaceAll(strings.TrimPrefix(l.Source, `C:\`), `\`, "/")] = true
+		}
+		check := func(list []string, taken, named bool) {
+			for _, rel := range list {
+				if _, ok := got["C/"+rel]; ok != taken || left[rel] != named {
+					t.Errorf("asked=%v %s: taken %v, named %v", on, rel, ok, left[rel])
+				}
+			}
+		}
+		check(always, true, false)
+		check(settings, on, !on)
+		check(content, on, !on)
+		check([]string{program}, false, true)
+		for _, rel := range never {
+			if _, ok := got["C/"+rel]; ok {
+				t.Errorf("%s must never be taken", rel)
+			}
+		}
+		// A long list is cut short on the screen, and whole in the manifest.
+		if n := strings.Count(screen.String(), `C:\Users\`); !on && (n > 2*maxNamed || !strings.Contains(screen.String(), "more, named in collection.json")) {
+			t.Errorf("%d files named on the screen:\n%s", n, screen.String())
+		}
+		if !on && len(left) != len(settings)+len(content)+many+2 { // and the program, and the saved sign-in among the transcripts
+			t.Errorf("%d files named in the manifest", len(left))
+		}
 	}
 }
 
@@ -526,7 +645,7 @@ func TestRequiredFilesAreReportedMissing(t *testing.T) {
 	man := NewManifest("H", time.Now(), false)
 	c := &Collector{Src: &osSource{root: root}, Arch: NewArchive(io.Discard, man, time.Now()), Drive: "D"}
 	o := defaultOptions()
-	o.Secrets, o.Settings, o.Screens = true, true, true
+	o.Secrets, o.Settings, o.Screens, o.Content = true, true, true, true
 	c.Options = o
 	if err := c.Run(Targets(o)); err != nil {
 		t.Fatal(err)

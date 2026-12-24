@@ -485,6 +485,9 @@ Frontend (`frontend/src/`):
   check of what is still set to run only ever reads, and its tests use made-up
   cases (`testdata/`): never make a real service, task or Run key to test it.
   Its README says what was and was not tested as an administrator.
+  A new Windows file rule needs a place in `targets.json` too, or a line in `LEFT` in
+  `tests/test_collector_places.py` and the reason in the collector's README. What can
+  hold a password goes behind `-tool-settings`, what people wrote behind `-content`.
 - The case report is `report` in `docs/worker.js`: one HTML page, every name
   escaped, with a policy that lets nothing run. The worker goes into the
   offline page, so it must not hold `</style` as text.

@@ -54,6 +54,7 @@ func run() int {
 	secrets := flag.Bool("secrets", false, "also collect the SAM and SECURITY hives (they hold password hashes)")
 	settings := flag.Bool("tool-settings", false, "also collect the settings of remote access and copying tools and of web servers, and saved Remote Desktop files (they can hold saved passwords or tokens)")
 	screens := flag.Bool("screens", false, "also collect the Remote Desktop picture cache: pieces of the screens of machines this one connected to")
+	content := flag.Bool("content", false, "also collect what people wrote and looked at: open Notepad tabs, requests to AI assistants, small pictures of files and the search index, which can be several GB")
 	strange := flag.Bool("strange", true, "collect small text and script files from folders where they are unusual; -strange=false leaves them out")
 	webDays := flag.Int("web-days", defaultWebDays, "take web server logs written in this many days before now (0 = no limit)")
 	webMaxMB := flag.Int64("web-max-mb", defaultWebMaxMB, "take at most this many MB of web server logs, the newest first (0 = no limit)")
@@ -98,7 +99,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "-web-days: not a sensible number of days")
 		return 2
 	}
-	opt := Options{Secrets: *secrets, Settings: *settings, Screens: *screens, Strange: *strange, Live: *live, Persist: *persist,
+	opt := Options{Secrets: *secrets, Settings: *settings, Screens: *screens, Content: *content, Strange: *strange, Live: *live, Persist: *persist,
 		MaxEvtx: *maxEvtxMB << 20, WebAge: time.Duration(*webDays) * 24 * time.Hour, WebMax: *webMaxMB << 20}
 
 	if !*quiet && isConsole(os.Stdout) {
@@ -142,7 +143,7 @@ func run() int {
 	man := NewManifest(host, start, elevated)
 	man.Parameters = map[string]interface{}{
 		"out": absOut, "drive": drive, "secrets": *secrets, "toolSettings": *settings, "live": *live, "maxEvtxMb": *maxEvtxMB,
-		"screens": *screens, "strange": *strange, "webDays": *webDays, "webMaxMb": *webMaxMB, "persist": *persist,
+		"screens": *screens, "content": *content, "strange": *strange, "webDays": *webDays, "webMaxMb": *webMaxMB, "persist": *persist,
 	}
 	man.Notes = append(man.Notes,
 		"Not collected as files: documents, Recycle Bin $R contents, memory.",

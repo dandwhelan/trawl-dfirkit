@@ -33,7 +33,7 @@ function Get-Sha256Text([byte[]]$Bytes) {
     try { return ([System.BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
 }
 # Runs the file collection on the made-up tree into a new staging folder.
-function Start-TestCollection([string]$Name, [bool]$Secrets, [bool]$ToolSettings = $false) {
+function Start-TestCollection([string]$Name, [bool]$Secrets, [bool]$ToolSettings = $false, [bool]$Content = $false) {
     Reset-Collection
     $script:Stage = [System.IO.Path]::Combine($script:Base, $Name)
     $script:LiveDir = [System.IO.Path]::Combine($script:Stage, 'Live')
@@ -45,6 +45,7 @@ function Start-TestCollection([string]$Name, [bool]$Secrets, [bool]$ToolSettings
     $script:IncludeSecrets = $Secrets
     $script:IncludeToolSettings = $ToolSettings
     $script:IncludeScreens = $false
+    $script:IncludeContent = $Content
     $script:SkipListing = $false
     $script:OnlyLive = $false
     $script:WebLogDays = 60
@@ -107,7 +108,22 @@ $wanted = @(
     'Windows\System32\drivers\etc\hosts',
     'Users\alice\.ssh\known_hosts',
     'Users\alice\.ssh\authorized_keys',
-    'ProgramData\ssh\administrators_authorized_keys'
+    'ProgramData\ssh\administrators_authorized_keys',
+    'Windows\System32\dhcp\DhcpSrvLog-Mon.log',
+    'Windows\System32\dhcp\DhcpV6SrvLog-Mon.log',
+    'Windows\System32\dns\dns.log',
+    'Windows\System32\winevt\Logs\Microsoft-Windows-DNSServer%4Analytical.etl',
+    'Windows\System32\LogFiles\IN2401.log',
+    'Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\Log\ERRORLOG',
+    'Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\Log\ERRORLOG.1',
+    'Windows\SYSVOL\domain\Policies\{31B2F340-016D-11D2-945F-00C04FB984F9}\Machine\Scripts\scripts.ini',
+    'Windows\SYSVOL\domain\Policies\{31B2F340-016D-11D2-945F-00C04FB984F9}\User\Scripts\Logon\map.cmd',
+    'Windows\SYSVOL_DFSR\domain\scripts\logon.bat',
+    'ProgramData\Veeam\Backup\Svc.VeeamBackup.log',
+    'ProgramData\Veeam\Backup\Audit\audit.csv',
+    'Program Files\Microsoft\Exchange Server\V15\Logging\CmdletInfra\LocalPowerShell\Cmdlet\cmdlet_1.log',
+    'Users\alice\AppData\Local\Ollama\server.log',
+    'Users\alice\AppData\Local\Ollama\server-1.log'
 )
 # Only with -IncludeToolSettings: these can hold saved passwords.
 $settings = @(
@@ -117,7 +133,25 @@ $settings = @(
     'Users\alice\AppData\Roaming\FileZilla\sitemanager.xml',
     'Users\alice\AppData\Roaming\FileZilla\recentservers.xml',
     'Users\alice\Documents\Default.rdp',
-    'Users\alice\Desktop\server one.rdp'
+    'Users\alice\Desktop\server one.rdp',
+    'Windows\SYSVOL\domain\Policies\{31B2F340-016D-11D2-945F-00C04FB984F9}\Machine\Preferences\ScheduledTasks\ScheduledTasks.xml',
+    'Users\alice\AppData\Roaming\Claude\claude_desktop_config.json',
+    'Users\alice\.claude.json',
+    'Users\alice\.claude\settings.json',
+    'Users\alice\.gemini\settings.json',
+    'Users\alice\.copilot\mcp-config.json'
+)
+# Only with -IncludeContent: what people wrote and looked at.
+$content = @(
+    'Users\alice\AppData\Local\Packages\Microsoft.WindowsNotepad_8wekyb3d8bbwe\LocalState\TabState\1a2b.bin',
+    'Users\alice\.claude\projects\C--work\session.jsonl',
+    'Users\alice\.claude\history.jsonl',
+    'Users\alice\.gemini\tmp\ab12\chats\one.json',
+    'Users\alice\.copilot\session-state\s1\events.jsonl',
+    'Users\alice\.copilot\logs\process-1.log',
+    'Users\alice\AppData\Roaming\Claude\logs\mcp-server-files.log',
+    'Users\alice\AppData\Local\Microsoft\Windows\Explorer\thumbcache_256.db',
+    'ProgramData\Microsoft\Search\Data\Applications\Windows\Windows.edb'
 )
 $secret = @('Windows\System32\config\SAM', 'Windows\System32\config\SECURITY')
 $never = @(
@@ -139,10 +173,19 @@ $never = @(
     'Users\alice\.ssh\config',
     'ProgramData\ssh\ssh_host_ed25519_key',
     'Windows\INF\setupapi.setup.log',
-    'Users\alice\Documents\folder\deeper.rdp'
+    'Users\alice\Documents\folder\deeper.rdp',
+    'Users\alice\.claude\.credentials.json',
+    'Users\alice\.gemini\oauth_creds.json',
+    'Users\alice\AppData\Roaming\Claude\config.json',
+    'Users\alice\AppData\Local\Microsoft\Windows\INetCache\Content.Outlook\AB12CD34\invoice.docx',
+    'Users\alice\AppData\Local\Packages\Distro_x\LocalState\ext4.vhdx',
+    'Users\alice\AppData\Local\Ollama\db.sqlite',
+    'ProgramData\Veeam\Backup\Job One\Job.One.log',
+    'Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\DATA\master.mdf',
+    'Windows\SYSVOL\domain\Policies\{31B2F340-016D-11D2-945F-00C04FB984F9}\Machine\Preferences\Groups\Groups.xml'
 )
 $n = 0
-foreach ($rel in ($wanted + $secret + $settings + $never)) { $n++; New-TestFile $rel ('made-up file {0}: {1}' -f $n, $rel) }
+foreach ($rel in ($wanted + $secret + $settings + $content + $never)) { $n++; New-TestFile $rel ('made-up file {0}: {1}' -f $n, $rel) }
 [void][System.IO.Directory]::CreateDirectory($script:Tree + 'Users\bob')    # a profile with no hive: not an error
 [void][System.IO.Directory]::CreateDirectory($script:Tree + 'Empty')
 # A junction, as "C:\Users\All Users" is on a real system. Nothing may be listed or copied through it.
@@ -153,7 +196,7 @@ catch { Write-Host ('note: no junction could be made here, so that check is skip
 $stamp = New-Object System.DateTime(2021, 3, 4, 5, 6, 7, [System.DateTimeKind]::Utc)
 $stamp = $stamp.AddTicks(1234567)
 [System.IO.File]::SetLastWriteTimeUtc($script:Tree + 'Windows\Prefetch\CMD.EXE-0BD30981.pf', $stamp)
-$all = $wanted + $secret + $settings + $never
+$all = $wanted + $secret + $settings + $content + $never
 [System.IO.File]::SetAttributes($script:Tree + 'Users\alice\Documents\Default.rdp', [System.IO.FileAttributes]::Hidden)    # as Windows makes it
 
 # --- small helpers ------------------------------------------------------------
@@ -247,7 +290,7 @@ Check 'copy: SAM and SECURITY are left out by default' (-not $got.ContainsKey('C
 Check 'copy: $R contents are never collected' (@($got.Keys | Where-Object { ($_ -split '/')[-1] -like '$R*' }).Count -eq 0)
 Check ('copy: no errors ({0})' -f $script:Errors.Count) ($script:Errors.Count -eq 0)
 $named = @($script:NotCollected | ForEach-Object { $_.Source } | Sort-Object)
-$expectNamed = @($settings | ForEach-Object { $script:Tree + $_ } | Sort-Object)
+$expectNamed = @($settings + $content | ForEach-Object { $script:Tree + $_ } | Sort-Object)
 Check ('settings: left out, and each one is named ({0})' -f $named.Count) (($named -join '|') -ceq ($expectNamed -join '|'))
 Check 'settings: a note says how to get them' (@($script:Notes | Where-Object { $_ -like '*-IncludeToolSettings*' }).Count -eq 1)
 $bad = 0
@@ -288,7 +331,7 @@ if ($null -ne $m) {
     Check 'manifest: elevated is a boolean' ($m.elevated -is [bool] -and $m.elevated -eq $false)
     Check 'manifest: parameters' ($m.parameters.out -ceq 'C:\out "x"' -and $m.parameters.noListing -eq $true -and $m.parameters.includeSecrets -eq $false)
     Check 'manifest: notes' (@($m.notes).Count -eq 2 -and @($m.notes)[1] -ceq 'a note')
-    Check 'manifest: what was left out on purpose' (@($m.notCollected).Count -eq $settings.Count -and @($m.notCollected | Where-Object { $_.source -cnotlike ($script:Tree + '*') -or $_.reason -notlike '*-IncludeToolSettings*' }).Count -eq 0)
+    Check 'manifest: what was left out on purpose' (@($m.notCollected).Count -eq $settings.Count + $content.Count -and @($m.notCollected | Where-Object { $_.source -cnotlike ($script:Tree + '*') -or ($_.reason -notlike '*-IncludeToolSettings*' -and $_.reason -notlike '*-IncludeContent*') }).Count -eq 0)
     Check 'manifest: no contents of what was left out' (-not $text.Contains('made-up file'))
     Check 'manifest: what the listing left out' ($m.listing.files -eq $all.Count -and $m.listing.foldersSkipped -eq [int]$haveJunction -and $m.listing.foldersSkippedBy.link -eq [int]$haveJunction -and $m.listing.filesFailed -eq 0 -and @($m.listing.filesFailedFirst).Count -eq 0)
     if ($haveJunction) { Check 'manifest: the skipped folder is named' (@($m.listing.foldersSkippedFirst)[0].path -ceq $junction) }
@@ -374,7 +417,14 @@ Start-TestCollection 'stage2b' $false $true
 $got = @{}
 foreach ($f in $script:Files) { $got[$f.Path] = $f }
 Check 'settings: every one is collected when asked for, the hidden one too' (@($settings | Where-Object { -not $got.ContainsKey('C/' + $_.Replace('\', '/')) }).Count -eq 0)
-Check 'settings: nothing else changes' ($script:Files.Count -eq $wanted.Count + $settings.Count -and $script:Errors.Count -eq 0 -and $script:NotCollected.Count -eq 0)
+Check 'settings: nothing else changes' ($script:Files.Count -eq $wanted.Count + $settings.Count -and $script:Errors.Count -eq 0 -and $script:NotCollected.Count -eq $content.Count)
+
+# --- copying, with what people wrote ----------------------------------------------
+Start-TestCollection 'stage2c' $false $false $true
+$got = @{}
+foreach ($f in $script:Files) { $got[$f.Path] = $f }
+Check 'content: every one is collected when asked for' (@($content | Where-Object { -not $got.ContainsKey('C/' + $_.Replace('\', '/')) }).Count -eq 0)
+Check 'content: nothing else changes' ($script:Files.Count -eq $wanted.Count + $content.Count -and $script:Errors.Count -eq 0 -and $script:NotCollected.Count -eq $settings.Count)
 
 # --- a file that cannot be opened, and one that is in use ---------------------
 $lockA = New-Object System.IO.FileStream(($script:Tree + 'Windows\System32\sru\SRUDB.dat'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)

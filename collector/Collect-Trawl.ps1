@@ -47,6 +47,11 @@
     Also copy the Remote Desktop picture cache: small pieces of the screens of
     machines this one connected to. Without it, the files are only named.
 
+.PARAMETER IncludeContent
+    Also copy what people wrote and looked at: open Notepad tabs, what was
+    asked of AI assistants, small pictures of files, and the Windows Search
+    index, which can be several GB. Without it, the files are only named.
+
 .PARAMETER NoStrange
     Do not collect small text and script files from folders where they are
     unusual, such as C:\Users\Public and C:\Windows\Temp.
@@ -94,6 +99,7 @@ param(
     [switch]$NoListing,
     [switch]$NoCloud,
     [switch]$IncludeScreens,
+    [switch]$IncludeContent,
     [switch]$NoStrange,
     [ValidateRange(0, 36500)][int]$WebDays = 60,
     [ValidateRange(0, 1000000)][int]$WebMaxMB = 2048,
@@ -105,7 +111,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $script:ToolName = 'Collect-Trawl.ps1'
-$script:ToolVersion = '0.2.0'
+$script:ToolVersion = '0.3.0'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:Utf8 = New-Object System.Text.UTF8Encoding($false)      # UTF-8 without a byte order mark
 $script:TimeFormat = 'yyyy-MM-ddTHH:mm:ss.fffffffZ'
@@ -425,6 +431,13 @@ $script:CatalogueJson = @'
         ],
         "why": "When a program crashes Windows notes its path and time, and attack tools crash often.",
         "kind": "", "tools": "both", "switch": "", "server": false
+      },
+      {
+        "id": "ollama",
+        "name": "AI models run on this machine",
+        "where": ["C:\\Users\\*\\AppData\\Local\\Ollama\\server*.log"],
+        "why": "Ollama runs AI models without the internet, and its log has each start and the addresses it listened on.",
+        "kind": "", "tools": "both", "switch": "", "server": false
       }
     ]
   },
@@ -453,6 +466,40 @@ $script:CatalogueJson = @'
         "where": ["C:\\Windows\\System32\\LogFiles\\Firewall\\pfirewall*"],
         "why": "Lists connections that were allowed or refused, if somebody had turned this on.",
         "kind": "", "tools": "both", "switch": "", "server": false
+      },
+      {
+        "id": "dhcp-log",
+        "name": "DHCP server log",
+        "where": [
+          "C:\\Windows\\System32\\dhcp\\DhcpSrvLog-*.log",
+          "C:\\Windows\\System32\\dhcp\\DhcpV6SrvLog-*.log"
+        ],
+        "why": "Says which computer had which address, and each file is written over after a week.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "dns-log",
+        "name": "DNS server log",
+        "where": [
+          "C:\\Windows\\System32\\dns\\dns.log",
+          "C:\\Windows\\System32\\winevt\\Logs\\Microsoft-Windows-DNSServer%4Analytical.etl"
+        ],
+        "why": "Every name each computer asked for, if somebody had turned this on.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "gateway-log",
+        "name": "Network policy and VPN sign-ins",
+        "where": ["C:\\Windows\\System32\\LogFiles\\IN*.log"],
+        "why": "Who was let in through a VPN, Wi-Fi or Remote Desktop gateway that asks this server, and who was refused.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "sql-log",
+        "name": "SQL Server log",
+        "where": ["C:\\Program Files*\\Microsoft SQL Server\\*\\MSSQL\\Log\\ERRORLOG*"],
+        "why": "Failed sign-ins to the database with their address, and settings that were changed, such as one that lets it run commands.",
+        "kind": "", "tools": "both", "switch": "", "server": true
       }
     ]
   },
@@ -558,6 +605,60 @@ $script:CatalogueJson = @'
         "where": ["C:\\Users\\*\\AppData\\Local\\Microsoft\\Terminal Server Client\\Cache\\*"],
         "why": "Small pictures of the screens of machines this one connected to, so they are only taken when asked for.",
         "kind": "", "tools": "both", "switch": "-screens", "server": false
+      },
+      {
+        "id": "notepad-tabs",
+        "name": "Notepad tabs",
+        "where": ["C:\\Users\\*\\AppData\\Local\\Packages\\Microsoft.WindowsNotepad_8wekyb3d8bbwe\\LocalState\\TabState\\*.bin"],
+        "why": "Windows 11 keeps what is typed in each open Notepad tab, saved or not, so it can hold anything, passwords included.",
+        "kind": "", "tools": "both", "switch": "-content", "server": false
+      },
+      {
+        "id": "ai-sessions",
+        "name": "What was asked of AI assistants",
+        "where": [
+          "C:\\Users\\*\\.claude\\projects\\**",
+          "C:\\Users\\*\\.claude\\history.jsonl",
+          "C:\\Users\\*\\.gemini\\tmp\\**",
+          "C:\\Users\\*\\.copilot\\session-state\\**",
+          "C:\\Users\\*\\.copilot\\logs\\*.log",
+          "C:\\Users\\*\\AppData\\Roaming\\Claude\\logs\\mcp*.log"
+        ],
+        "why": "Every request and every command an AI coding assistant ran, often with source code and sometimes with passwords.",
+        "kind": "", "tools": "both", "switch": "-content", "server": false
+      },
+      {
+        "id": "small-pictures",
+        "name": "Small pictures of files",
+        "where": ["C:\\Users\\*\\AppData\\Local\\Microsoft\\Windows\\Explorer\\thumbcache_*.db"],
+        "why": "Small copies of pictures, videos and documents that were shown in a folder, even of files that are gone.",
+        "kind": "", "tools": "both", "switch": "-content", "server": false
+      },
+      {
+        "id": "search-index",
+        "name": "Windows Search index",
+        "where": [
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.edb",
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.db",
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows.db-wal",
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows-gather.db",
+          "C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\Windows-gather.db-wal"
+        ],
+        "why": "Names and some of the text of files and mail, deleted ones included, in a file that can be several GB.",
+        "kind": "", "tools": "both", "switch": "-content", "server": false
+      },
+      {
+        "id": "ai-settings",
+        "name": "What AI assistants may start",
+        "where": [
+          "C:\\Users\\*\\AppData\\Roaming\\Claude\\claude_desktop_config.json",
+          "C:\\Users\\*\\.claude.json",
+          "C:\\Users\\*\\.claude\\settings*.json",
+          "C:\\Users\\*\\.gemini\\settings.json",
+          "C:\\Users\\*\\.copilot\\mcp-config.json"
+        ],
+        "why": "Names the helper programs an AI assistant starts by itself, but can hold keys that still work.",
+        "kind": "", "tools": "both", "switch": "-tool-settings", "server": false
       }
     ]
   },
@@ -1121,6 +1222,32 @@ $script:CatalogueJson = @'
         "kind": "", "tools": "both", "switch": "", "server": false
       },
       {
+        "id": "domain-scripts",
+        "name": "Scripts sent to every computer",
+        "where": [
+          "C:\\Windows\\SYSVOL\\domain\\Policies\\*\\Machine\\Scripts\\**",
+          "C:\\Windows\\SYSVOL\\domain\\Policies\\*\\User\\Scripts\\**",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\Policies\\*\\Machine\\Scripts\\**",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\Policies\\*\\User\\Scripts\\**",
+          "C:\\Windows\\SYSVOL\\domain\\scripts\\**",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\scripts\\**"
+        ],
+        "why": "On a domain controller, the start-up and sign-in scripts of the whole domain; programs are named, not copied.",
+        "kind": "", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "domain-tasks",
+        "name": "Tasks sent to every computer",
+        "where": [
+          "C:\\Windows\\SYSVOL\\domain\\Policies\\*\\Machine\\Preferences\\ScheduledTasks\\ScheduledTasks.xml",
+          "C:\\Windows\\SYSVOL\\domain\\Policies\\*\\User\\Preferences\\ScheduledTasks\\ScheduledTasks.xml",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\Policies\\*\\Machine\\Preferences\\ScheduledTasks\\ScheduledTasks.xml",
+          "C:\\Windows\\SYSVOL_DFSR\\domain\\Policies\\*\\User\\Preferences\\ScheduledTasks\\ScheduledTasks.xml"
+        ],
+        "why": "Ransomware is often started everywhere at once this way, but older files of this kind can hold a password.",
+        "kind": "", "tools": "both", "switch": "-tool-settings", "server": true
+      },
+      {
         "id": "hosts-file",
         "name": "Hosts file",
         "where": ["C:\\Windows\\System32\\drivers\\etc\\hosts"],
@@ -1131,8 +1258,8 @@ $script:CatalogueJson = @'
   },
   {
     "id": "antivirus",
-    "name": "Antivirus",
-    "question": "What did Microsoft Defender see?",
+    "name": "Antivirus and backups",
+    "question": "What did Microsoft Defender see, and were the backups touched?",
     "items": [
       {
         "id": "defender-log",
@@ -1147,6 +1274,16 @@ $script:CatalogueJson = @'
         "where": ["C:\\ProgramData\\Microsoft\\Windows Defender\\Scans\\History\\Service\\DetectionHistory\\**"],
         "why": "One record for each thing Defender caught; the caught files themselves are not taken.",
         "kind": "", "tools": "both", "switch": "", "server": false
+      },
+      {
+        "id": "veeam-logs",
+        "name": "Veeam backup logs",
+        "where": [
+          "C:\\ProgramData\\Veeam\\Backup\\Svc.VeeamBackup*.log",
+          "C:\\ProgramData\\Veeam\\Backup\\Audit\\*"
+        ],
+        "why": "Intruders go for the backups first, and this log can show passwords being read out of the backup server.",
+        "kind": "", "tools": "both", "switch": "", "server": true
       }
     ]
   },
@@ -1226,6 +1363,13 @@ $script:CatalogueJson = @'
         ],
         "why": "Requests to a mail server, where several well-known break-ins started.",
         "kind": "weblog", "tools": "both", "switch": "", "server": true
+      },
+      {
+        "id": "exchange-commands",
+        "name": "Commands run on the mail server",
+        "where": ["C:\\Program Files\\Microsoft\\Exchange Server\\V15\\Logging\\CmdletInfra\\*\\Cmdlet\\*.log"],
+        "why": "Which management commands were run on Exchange, and by which account.",
+        "kind": "", "tools": "both", "switch": "", "server": true
       },
       {
         "id": "web-pages",
@@ -2745,27 +2889,29 @@ function Save-Matching {
 # ---------------------------------------------------------------------------
 
 # The program's switches, and what they are called here.
-$script:SwitchNames = @{ '-secrets' = '-IncludeSecrets'; '-tool-settings' = '-IncludeToolSettings'; '-screens' = '-IncludeScreens' }
+$script:SwitchNames = @{ '-secrets' = '-IncludeSecrets'; '-tool-settings' = '-IncludeToolSettings'; '-screens' = '-IncludeScreens'; '-content' = '-IncludeContent' }
 
 # What the list of paths cannot say, by item. The program has the same rules.
 $script:MustItems = @('prefetch', 'amcache', 'srum', 'event-logs', 'registry-system', 'registry-secrets', 'task-files')    # every Windows has these
 $script:WholeItems = @('amcache', 'srum', 'event-logs', 'registry-system', 'registry-secrets', 'registry-users', 'user-access', 'activities',
-    'chromium-history', 'firefox-history', 'wmi', 'bits')                                                               # taken whatever their size
+    'chromium-history', 'firefox-history', 'wmi', 'bits', 'search-index')                                               # taken whatever their size
 $script:LockedItems = @('srum', 'user-access', 'activities', 'chromium-history', 'firefox-history', 'wmi', 'bits', 'device-log', 'firewall-log',
-    'defender-log', 'anydesk', 'teamviewer', 'screenconnect', 'splashtop', 'rustdesk')                                  # often held open by Windows or the tool
-$script:NoProgramItems = @('startup', 'policy-scripts')                                                                 # programs in there are named, not copied
-$script:WebItems = @('iis-logs', 'http-errors', 'apache-logs', 'nginx-logs', 'tomcat-logs', 'exchange-logs')
+    'defender-log', 'anydesk', 'teamviewer', 'screenconnect', 'splashtop', 'rustdesk', 'dhcp-log', 'dns-log', 'gateway-log', 'sql-log', 'veeam-logs',
+    'search-index', 'small-pictures', 'notepad-tabs')                                                                   # often held open by Windows or the tool
+$script:NoProgramItems = @('startup', 'policy-scripts', 'domain-scripts')                                               # programs in there are named, not copied
+$script:WebItems = @('iis-logs', 'http-errors', 'apache-logs', 'nginx-logs', 'tomcat-logs', 'exchange-logs', 'exchange-commands')
 $script:StrangeItems = @('strange-files', 'strange-scripts')
 
 $script:MaxLogBytes = 256MB       # the largest single tool log, listing or settings file taken
 $script:MaxScriptBytes = 5MB      # the largest file taken from a start-up or policy scripts folder
 $script:MaxStrangeBytes = 1MB     # the largest file taken from a strange place
 $script:MaxStrangeTotal = 50MB    # and all of them together
+$script:MaxNamed = 20             # of the files left out for want of a switch, how many are named on the screen
 
 # Files that hold saved sign-ins, passwords or private keys and nothing else
 # worth having. No pattern names them; this is a second lock.
 $script:NeverTaken = @('login data', 'login data for account', 'cookies', 'web data', 'account web data', 'local state', 'key3.db', 'key4.db', 'logins.json',
-    'logins-backup.json', 'cookies.sqlite', 'signons.sqlite', 'formhistory.sqlite', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'cert.pem')
+    'logins-backup.json', 'cookies.sqlite', 'signons.sqlite', 'formhistory.sqlite', '.credentials.json', 'oauth_creds.json', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'cert.pem')
 $script:ProgramEndings = @('.exe', '.dll', '.scr', '.com', '.pif', '.cpl', '.sys', '.ocx', '.msi', '.msp', '.zip', '.7z', '.rar', '.iso', '.jar')
 $script:ScriptEndings = @('.ps1', '.psm1', '.bat', '.cmd', '.vbs', '.js', '.hta', '.py', '.sh')
 $script:TextEndings = @('.txt', '.log', '.csv', '.json', '.xml', '.ini')
@@ -2794,6 +2940,7 @@ function Test-Asked([string]$Needs) {
         '-secrets' { return [bool]$script:IncludeSecrets }
         '-tool-settings' { return [bool]$script:IncludeToolSettings }
         '-screens' { return [bool]$script:IncludeScreens }
+        '-content' { return [bool]$script:IncludeContent }
     }
     return $false
 }
@@ -3455,7 +3602,8 @@ function Save-Strange($Items) {
 function Write-LeftOut {
     $kinds = @(
         @('-tool-settings', 'Settings', 'tool settings, which can hold saved passwords or tokens'),
-        @('-screens', 'Pieces of screens', 'small pictures of the screens of machines this one connected to')
+        @('-screens', 'Pieces of screens', 'small pictures of the screens of machines this one connected to'),
+        @('-content', 'What people wrote', 'notes, requests to AI assistants, small pictures and the search index, which show what people wrote and looked at')
     )
     foreach ($k in $kinds) {
         if (Test-Asked $k[0]) { continue }
@@ -3478,10 +3626,13 @@ function Write-LeftOut {
         }
         if ($there.Count -eq 0) { continue }
         Write-Host ('    {0}: {1} found and NOT collected: {2}. Use {3} to take them:' -f $k[1], $there.Count, $k[2], $use)
+        $shown = 0
         foreach ($rel in $there) {
-            Write-Host ('    ' + $script:Root + $rel)
+            $shown++
+            if ($shown -le $script:MaxNamed) { Write-Host ('    ' + $script:Root + $rel) }
             Add-NotCollected ($script:Root + $rel) ($k[2] + '; use ' + $use + ' to collect')
         }
+        if ($shown -gt $script:MaxNamed) { Write-Host ('    and {0} more, named in collection.json' -f ($shown - $script:MaxNamed)) }
         [void]$script:Notes.Add(('{0} on this machine and NOT collected: {1}. notCollected lists them. Use {2} to collect them.' -f (Format-Count $there.Count 'file'), $k[2], $use))
     }
 }
@@ -4790,6 +4941,7 @@ function Invoke-Main {
     $script:IncludeSecrets = [bool]$IncludeSecrets
     $script:IncludeToolSettings = [bool]$IncludeToolSettings
     $script:IncludeScreens = [bool]$IncludeScreens
+    $script:IncludeContent = [bool]$IncludeContent
     $script:SkipStrange = [bool]$NoStrange
     $script:SkipListing = [bool]$NoListing
     $script:OnlyLive = [bool]$LiveOnly
@@ -4881,7 +5033,7 @@ function Invoke-Main {
         Parameters = @{
             out = $outDir; drive = $script:DriveLetter; includeSecrets = [bool]$IncludeSecrets; includeToolSettings = [bool]$IncludeToolSettings
             liveOnly = [bool]$LiveOnly; noZip = [bool]$NoZip; noListing = [bool]$NoListing; noCloud = [bool]$NoCloud
-            includeScreens = [bool]$IncludeScreens; strange = -not [bool]$NoStrange; webDays = [int]$WebDays; webMaxMb = [int]$WebMaxMB; persist = -not [bool]$NoPersist
+            includeScreens = [bool]$IncludeScreens; includeContent = [bool]$IncludeContent; strange = -not [bool]$NoStrange; webDays = [int]$WebDays; webMaxMb = [int]$WebMaxMB; persist = -not [bool]$NoPersist
         }
     }
     try { Remove-Unrecorded } catch { }
