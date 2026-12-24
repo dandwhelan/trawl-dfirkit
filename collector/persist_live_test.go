@@ -26,12 +26,12 @@ func TestThisMachine(t *testing.T) {
 		}
 	}
 	start := time.Now()
-	a := checkMachine(live, start)
+	a := checkMachine(question{Live: live, Width: 119}, start)
 	if a.Err != "" {
 		t.Fatal(a.Err)
 	}
 	t.Logf("%s: %d first, %d look, %d entries", time.Since(start), a.First, a.Look, a.Entries)
-	t.Log("\n" + strings.Join(a.Screen, "\n"))
+	t.Log("\n" + strings.Join(plain(a.Screen), "\n") + "\n\n" + strings.Join(a.File, "\n"))
 	if out := os.Getenv("TRAWL_THIS_MACHINE_CSV"); out != "" {
 		if err := os.WriteFile(out, a.Table, 0o600); err != nil {
 			t.Fatal(err)
@@ -42,7 +42,7 @@ func TestThisMachine(t *testing.T) {
 // TestCheckInACopy: a copy that fails is an error for the caller, not its end.
 // Here the copy is the test program, which does not know the flag.
 func TestCheckInACopy(t *testing.T) {
-	if a, err := askCheck(map[string][]byte{}, time.Minute); err == nil {
+	if a, err := askCheck(question{}, time.Minute); err == nil {
 		t.Errorf("no error from a copy that could not do it: %+v", a)
 	}
 }

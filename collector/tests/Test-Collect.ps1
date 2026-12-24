@@ -587,12 +587,38 @@ $ranked = @(Get-Ranked $some $madeUpNow $madeUpNow.AddYears(-3))
 Check 'persist: a part of a remote access program is said once, under the program' ($app.Rank -ceq 'ordinary' -and $app.Why -like '*AnyDesk*')
 $ranks = @($ranked | ForEach-Object { $_.Rank })
 Check 'persist: what to look at first comes first' (($ranks -join ' ') -match '^(first ?)+(look ?)+(ordinary ?)+$')
-$screen = @(Get-ScreenList $ranked @('services (3)') @('tasks') $madeUpNow)
+$madeUpPlace = @{ Step = 'services'; Where = 'HKLM\Made\Up'; Who = ''; Empty = ''; Away = $false; Items = (New-Object System.Collections.ArrayList) }
+Set-Places @($madeUpPlace) $ranked
+$screen = @(Get-Report $ranked @($madeUpPlace) @('tasks') $madeUpNow 119 | ForEach-Object { $_.Text })
 $joined = (($screen -join ' ') -replace '\s+', ' ')
-Check ('persist: at most {0} items on the screen' -f $r.Show) (@($screen | Where-Object { $_ -match '^[ \d]\d\. ' }).Count -eq $r.Show -and $joined.Contains('more, in Live/persistence.csv'))
-Check 'persist: the advice, what was looked at and what could not be read are there' ($joined.Contains('keep the zip first') -and $joined.Contains('Looked at: services (3).') -and $joined.Contains('Could not be read: tasks.'))
-$none = ((Get-ScreenList @() @('services (3)') @() $madeUpNow) -join ' ') -replace '\s+', ' '
+Check ('persist: at most {0} items on the screen in full' -f $r.Show) (@($screen | Where-Object { $_ -match '^[ \d]\d\. ' }).Count -eq $r.Show -and $joined.Contains('more, in the text file beside the zip'))
+Check 'persist: the advice, the places and what could not be read are there' ($joined.Contains('keep the zip first') -and $joined.Contains('HKLM\Made\Up') -and $joined.Contains('Not everything could be read: tasks.'))
+$whole = @(Get-Report $ranked @($madeUpPlace) @() $madeUpNow 0 | ForEach-Object { $_.Text })
+Check 'persist: the file has everything that stands out' (@($whole | Where-Object { $_ -match '^[ \d]\d\. |^\d{3}\. ' }).Count -eq @($ranked | Where-Object { $_.Rank -ne 'ordinary' }).Count)
+$none = ((Get-Report @() @() @() $madeUpNow 119 | ForEach-Object { $_.Text }) -join ' ') -replace '\s+', ' '
 Check 'persist: when nothing stands out it says so, and not that the machine is clean' ($none.Contains($r.words.none) -and $none -notmatch '\bclean\b')
+
+# The program writes this made-up machine the same, line for line.
+$made = [System.IO.File]::ReadAllText([System.IO.Path]::Combine((Split-Path -Parent $here), 'testdata\report.json')) | ConvertFrom-Json
+function ConvertTo-MadeTime($When) {
+    if ($When -is [datetime]) { return $When.ToUniversalTime() }     # PowerShell 7 has already read it
+    return [datetime]::Parse([string]$When, $script:Inv, [System.Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal')
+}
+$madePlaces = @(foreach ($p in $made.places) { @{ Step = [string]$p.step; Where = [string]$p.where; Who = [string]$p.who; Empty = [string]$p.empty; Away = [bool]$p.away; Items = (New-Object System.Collections.ArrayList) } })
+$madeList = @(foreach ($x in $made.entries) {
+        $e = New-Entry @{}
+        foreach ($k in 'Kind', 'Name', 'Runs', 'Where', 'Program', 'Target', 'Exists', 'Signed', 'Signer', 'Why') { $e[$k] = [string]$x.$k }
+        if ($x.rank) { $e.Rank = [string]$x.rank }
+        if ($x.setUp) { $e.SetUp = ConvertTo-MadeTime $x.setUp }
+        $e.Off = [bool]$x.off
+        Set-Places @($madePlaces | Where-Object { $_.Step -ceq $x.step }) @(, $e)
+        $e
+    })
+$got = @(foreach ($width in 0, 79, 119) { foreach ($l in (Get-Report $madeList $madePlaces @($made.away) (ConvertTo-MadeTime $made.now) $width)) { '{0}|{1}|{2}' -f $width, $l.Tone, $l.Text } })
+$want = @([System.IO.File]::ReadAllLines([System.IO.Path]::Combine((Split-Path -Parent $here), 'testdata\report.txt')))
+$off = ''
+for ($i = 0; $i -lt [math]::Max($got.Count, $want.Count); $i++) { if ([string]$got[$i] -cne [string]$want[$i]) { $off = 'line {0} is "{1}", not "{2}"' -f ($i + 1), $got[$i], $want[$i]; break } }
+Check ('persist: the list is the one the program writes: ' + $off) ($off -eq '' -and $want.Count -gt 100)
 $columns = ($script:PersistColumns -join ',')
 Check 'persist: the columns are the ones the website reads' ($columns -ceq 'Rank,Kind,Name,Runs,Where,Account,SetUpUtc,Signed,Running,Why,TurnOff')
 # Nothing in the check may change the machine.
@@ -607,13 +633,13 @@ $realZip = ${function:Write-Zip}
 function Invoke-LiveCollection { Save-Text 'made-up.txt' 'made up' 'made up' }
 $script:LiveOnly = $true
 $script:Quiet = $true
-function Get-Still { return @{ List = $ranked; Looked = @('services (3)'); Away = @(); Screen = @(Get-ScreenList $ranked @('services (3)') @() $madeUpNow) } }     # not this machine
+function Get-Still { return @{ List = $ranked; Away = @(); Screen = @(Get-Report $ranked @($madeUpPlace) @() $madeUpNow 119); File = @(Get-Report $ranked @($madeUpPlace) @() $madeUpNow 0) } }     # not this machine
 $script:Out = $script:Base + '\run1'
 $code = @(Invoke-Main)
 Check 'run: a good run returns 0 and leaves only the zip' ($code[$code.Count - 1] -eq 0 -and [System.IO.Directory]::GetFiles($script:Out, '*.zip').Count -eq 1 -and [System.IO.Directory]::GetDirectories($script:Out).Count -eq 0)
 $beside = @([System.IO.Directory]::GetFiles($script:Out, '*-still-running.txt'))
 $zipName = [System.IO.Path]::GetFileNameWithoutExtension([System.IO.Directory]::GetFiles($script:Out, '*.zip')[0])
-Check 'run: the list of what is still set to run is beside the zip, named like it' ($beside.Count -eq 1 -and [System.IO.Path]::GetFileName($beside[0]) -ceq ($zipName + '-still-running.txt') -and [System.IO.File]::ReadAllText($beside[0]).Contains('Look at first'))
+Check 'run: the list of what is still set to run is beside the zip, named like it' ($beside.Count -eq 1 -and [System.IO.Path]::GetFileName($beside[0]) -ceq ($zipName + '-still-running.txt') -and [System.IO.File]::ReadAllText($beside[0]).Contains('LOOK AT FIRST'))
 $zip = [System.IO.Compression.ZipFile]::OpenRead([System.IO.Directory]::GetFiles($script:Out, '*.zip')[0])
 try {
     $reader = New-Object System.IO.StreamReader($zip.GetEntry('Live/persistence.csv').Open())

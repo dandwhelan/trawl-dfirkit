@@ -550,21 +550,28 @@ const checkFlag = "-check-still-running"
 
 // answer is what the copy sends back.
 type answer struct {
-	Screen               []string
+	Screen               []Line   // as wide as the window
+	File                 []string // the same with nothing cut short
 	Table                []byte
 	First, Look, Entries int
 	Away                 []string
 	Err                  string
 }
 
-// checkMachine runs the check on this machine. live has the files the script wrote.
-func checkMachine(live map[string][]byte, now time.Time) (a answer) {
+// question is what the copy is asked.
+type question struct {
+	Live  map[string][]byte // the files the script wrote
+	Width int               // of the window
+}
+
+// checkMachine runs the check on this machine.
+func checkMachine(q question, now time.Time) (a answer) {
 	defer func() {
 		if e := recover(); e != nil {
 			a = answer{Err: fmt.Sprint("the check stopped because of a mistake in this program: ", e)}
 		}
 	}()
-	r, list, c, err := check(realMachine(live, now))
+	r, list, c, err := check(realMachine(q.Live, now))
 	if err != nil {
 		return answer{Err: err.Error()}
 	}
@@ -573,28 +580,28 @@ func checkMachine(live map[string][]byte, now time.Time) (a answer) {
 		return answer{Err: err.Error()}
 	}
 	first, look, _ := counts(list)
-	return answer{Screen: r.screenList(list, c, now), Table: b.Bytes(), First: first, Look: look, Entries: len(list), Away: c.Away}
+	return answer{Screen: r.report(list, c, now, q.Width), File: plain(r.report(list, c, now, 0)), Table: b.Bytes(), First: first, Look: look, Entries: len(list), Away: c.Away}
 }
 
 // answerCheck is the copy's side: the live files come in, the answer goes out.
 func answerCheck(in io.Reader, out io.Writer) int {
-	var live map[string][]byte
-	if err := json.NewDecoder(in).Decode(&live); err != nil {
+	var q question
+	if err := json.NewDecoder(in).Decode(&q); err != nil {
 		return 1
 	}
-	if json.NewEncoder(out).Encode(checkMachine(live, time.Now().UTC())) != nil {
+	if json.NewEncoder(out).Encode(checkMachine(q, time.Now().UTC())) != nil {
 		return 1
 	}
 	return 0
 }
 
 // askCheck runs the check in a copy of this program.
-func askCheck(live map[string][]byte, limit time.Duration) (answer, error) {
+func askCheck(q question, limit time.Duration) (answer, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return answer{}, err
 	}
-	in, err := json.Marshal(live)
+	in, err := json.Marshal(q)
 	if err != nil {
 		return answer{}, err
 	}

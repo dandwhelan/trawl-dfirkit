@@ -19,7 +19,6 @@ import (
 	"io"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -50,7 +49,9 @@ type tool struct {
 
 type persistRules struct {
 	RecentDays    int                  `json:"recentDays"`
-	Show          int                  `json:"show"`
+	Show          int                  `json:"show"`      // how many that stand out are on the screen in full
+	ShowPlace     int                  `json:"showPlace"` // how many entries of one place are on the screen
+	ShowEmpty     int                  `json:"showEmpty"` // how many places with nothing there are on the screen
 	Words         map[string]string    `json:"words"`
 	Signs         map[string]sign      `json:"signs"`
 	Kinds         map[string][3]string `json:"kinds"` // the name shown, how to turn it off, and where to do that by hand
@@ -439,7 +440,7 @@ func (r *persistRules) writePersistCSV(w io.Writer, list []*Entry) error {
 
 // Checked is what the check looked at and what it could not see.
 type Checked struct {
-	Looked []string // "services (312)"
+	Places []*Place // in the order they were looked in
 	Away   []string // "scheduled tasks of other people (needs administrator rights)"
 }
 
@@ -474,73 +475,6 @@ func daysAgo(t, now time.Time) string {
 		return plural(days/30, "month") + " ago"
 	}
 	return plural(days/365, "year") + " ago"
-}
-
-// screenList is the list shown at the end, and written beside the zip.
-func (r *persistRules) screenList(list []*Entry, c Checked, now time.Time) []string {
-	out := []string{r.Words["title"], strings.Repeat("-", len(r.Words["title"]))}
-	n, waiting := 0, 0
-	// A command, a key or a path stays on one line, so that it can be copied.
-	field := func(label, text string) {
-		if text != "" {
-			out = append(out, fmt.Sprintf("    %-10s%s", label, text))
-		}
-	}
-	reason := func(label, text string) {
-		for i, line := range wrap(text, 84) {
-			if i > 0 {
-				label = ""
-			}
-			out = append(out, fmt.Sprintf("    %-10s%s", label, line))
-		}
-	}
-	for _, rank := range []string{rankFirst, rankLook} {
-		shown := false
-		for _, e := range list {
-			if e.Rank != rank {
-				continue
-			}
-			if n >= r.Show {
-				waiting++
-				continue
-			}
-			if !shown {
-				shown = true
-				out = append(out, "", r.Words[rank])
-			}
-			n++
-			row := r.row(e)
-			out = append(out, "", fmt.Sprintf("%2d. %s: %s", n, row[1], cutText(row[2], 120)))
-			field("Runs", cutText(row[3], 300))
-			if row[4] != row[3] {
-				field("Where", cutText(row[4], 300))
-			}
-			reason("Why", row[9])
-			if !e.SetUp.IsZero() {
-				field("Set up", e.SetUp.UTC().Format("2 January 2006 15:04")+" UTC, "+daysAgo(e.SetUp, now))
-			}
-			field("Turn off", row[10])
-		}
-	}
-	if n == 0 {
-		out = append(out, "")
-		out = append(out, wrap(r.Words["none"], 90)...)
-	}
-	if waiting > 0 {
-		out = append(out, "", strings.ReplaceAll(r.Words["more"], "{n}", strconv.Itoa(waiting)))
-	}
-	out = append(out, "")
-	section := func(label string, items []string) {
-		if len(items) > 0 {
-			out = append(out, wrap(label+" "+strings.Join(items, ", ")+".", 90)...)
-		}
-	}
-	section(r.Words["looked"], c.Looked)
-	section(r.Words["away"], c.Away)
-	if n > 0 {
-		out = append(out, wrap(r.Words["advice"], 90)...)
-	}
-	return out
 }
 
 // counts is how many entries have each rank.

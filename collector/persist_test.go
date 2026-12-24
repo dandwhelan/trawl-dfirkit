@@ -349,8 +349,8 @@ func TestQuietMachine(t *testing.T) {
 	if e := find(list, "driver", "tcpip"); e == nil || e.Program != `C:\Windows\System32\drivers\tcpip.sys` {
 		t.Errorf("the driver's file: %+v", e)
 	}
-	screen := strings.Join(r.screenList(list, c, now), "\n")
-	if !strings.Contains(screen, r.Words["none"][:20]) || !strings.Contains(screen, "Looked at:") {
+	screen := strings.Join(plain(r.report(list, c, now, 119)), "\n")
+	if !strings.Contains(screen, r.Words["none"][:20]) || !strings.Contains(screen, keyServices) {
 		t.Errorf("a quiet machine must say what was looked at:\n%s", screen)
 	}
 	if strings.Contains(strings.ToLower(screen), "clean") {
@@ -448,9 +448,10 @@ func TestBadMachine(t *testing.T) {
 	if err := r.writePersistCSV(&b, list); err != nil {
 		t.Fatal(err)
 	}
-	screen := strings.Join(r.screenList(list, c, now), "\n")
+	screen := strings.Join(plain(r.report(list, c, now, 119)), "\n")
+	file := strings.Join(plain(r.report(list, c, now, 0)), "\n")
 	for _, bad := range []string{"AAAAsecretkey", "SQBFAFgASQBFAFgA"} {
-		if strings.Contains(b.String(), bad) || strings.Contains(screen, bad) {
+		if strings.Contains(b.String(), bad) || strings.Contains(screen+file, bad) {
 			t.Errorf("%s was written down", bad)
 		}
 	}
@@ -463,14 +464,14 @@ func TestBadMachine(t *testing.T) {
 	}
 	n := 0
 	for _, line := range strings.Split(screen, "\n") {
-		if len(line) > 3 && line[2] == '.' {
+		if len(line) > 3 && line[2] == '.' && line[1] != '.' {
 			n++
 		}
 	}
 	if n != r.Show {
 		t.Errorf("%d items on the screen, want %d", n, r.Show)
 	}
-	if first := strings.Index(screen, r.Words["first"]); first < 0 || strings.Index(screen, r.Words["look"]) >= 0 && strings.Index(screen, r.Words["look"]) < first {
+	if first, look := strings.Index(screen, "\n"+strings.ToUpper(r.Words["first"])), strings.Index(screen, "\n"+strings.ToUpper(r.Words["look"])); first < 0 || look >= 0 && look < first {
 		t.Error("what to look at first is not first")
 	}
 	if !strings.Contains(strings.Join(strings.Fields(screen), " "), "keep the zip first") {
@@ -542,7 +543,7 @@ func TestScreenIsPlain(t *testing.T) {
 	r, now := testRules(t), time.Now()
 	e := &Entry{Kind: "wdigest", Name: "a\x1b[2Jb\u202e", Where: "k", Signs: []string{"wdigest"}}
 	r.judgeAll([]*Entry{e}, now, time.Time{})
-	if s := strings.Join(r.screenList([]*Entry{e}, Checked{}, now), ""); strings.ContainsAny(s, "\x1b\u202e") {
+	if s := strings.Join(plain(r.report([]*Entry{e}, Checked{}, now, 119)), ""); strings.ContainsAny(s, "\x1b\u202e") {
 		t.Errorf("%q", s)
 	}
 }

@@ -80,9 +80,31 @@ go build -trimpath -o trawl-collect.exe .
 ## What is still set to run
 
 At the end both tools look at everything that starts by itself on the running
-machine and list what stands out, at most 12 items: "Look at first", then "Worth
-a look". Each says what it is, where it is set, why it stands out, when it was
-set up and how to turn it off by hand.
+machine. The window shows two things:
+
+- **What is in each place**: every registry key, folder and list that was looked
+  in, by its real path, with what is there: the name, whether its file is signed,
+  gone or turned off, and the command. A place with nothing in it says so, and so
+  does one that could not be read. `!!` marks what to look at first, `!` what is
+  worth a look.
+- **Look at first** and **Worth a look**, at most 12 items: what each is, where it
+  is set, why it stands out, when it was set up and how to turn it off by hand.
+  They come last, so they are what is on the screen when the tool is done.
+
+```
+Start-up entries (3)
+  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run
+    !! Updater         not signed   C:\Users\Public\updater.exe
+       SecurityHealth  signed       %windir%\system32\SecurityHealthSystray.exe
+  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Run   (PC\pat)
+       OneDrive        off          "C:\Program Files\Microsoft OneDrive\OneDrive.exe" /background
+  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce: nothing there
+```
+
+Long lists are cut short in the window: a place shows 15 entries, or more if more
+stand out, and Windows' own files are the first to be left out. The lines are as
+wide as the window. They have colours on Windows 10 and later, unless `NO_COLOR`
+is set. Nothing is cut short in the text file beside the zip.
 
 **It only reads.** Nothing is disabled, stopped or removed, and the tools never
 offer to. The command to turn something off is text for you to decide about.
@@ -110,15 +132,15 @@ their points and the words are in `persist.json`.
 - All of it, the ordinary entries too, is in `Live\persistence.csv`: `Rank`
   (`first`, `look`, `ordinary`), `Kind`, `Name`, `Runs`, `Where`, `Account`,
   `SetUpUtc`, `Signed`, `Running`, `Why`, `TurnOff`. The website reads these names.
-- The list on the screen is also written beside the zip, as
-  `<zip name>-still-running.txt`.
+- `<zip name>-still-running.txt`, beside the zip, is the same list with every
+  entry, every place and whole account numbers. What stands out comes first there.
 - Passwords, keys and tokens in a command are replaced with `(hidden)`. That is
   done by pattern, so read the list before you pass it on.
 - `SetUpUtc` is when the registry key or task file was last written, or when the
   file was made. A machine that was set up in the last days has only new things on
   it, so what came within two days of that does not count as new.
-- **An empty list does not mean the machine is clean.** The list ends with what
-  was looked at and what could not be read. Without administrator rights that is
+- **An empty list does not mean the machine is clean.** The list says
+  what was looked in and what could not be read. Without administrator rights that is
   the tasks and registry of other people and what Defender was told to ignore.
 - The script cannot see when a registry key was written, or tasks that were hidden
   from Windows' own list. The program sees both, the second only as an administrator.
@@ -600,11 +622,16 @@ Tested with made-up files:
   writes the copies again.
 - The check of what is still set to run: the same made-up entries through both
   tools (`testdata\persist-cases.json`), and a made-up quiet machine and a made-up
-  bad one through the program. No real service, task, Run key or shortcut was made
+  bad one through the program. The list itself, whole and in two widths of window,
+  is written by both tools from one made-up machine (`testdata\report.json`) and has
+  to be the same line for line. The program was also run from start to end under
+  Wine on Linux, as wide as the window and in colour. No real service, task, Run key or shortcut was made
   to test it.
 
 Not tested:
 
+- How the list looks in `cmd.exe` and Windows PowerShell on a real Windows, and how
+  long it gets on a machine that has been used for years.
 - **Version 0.3.0 has not been run on a real Windows machine at all**, nor on a real
   domain controller or a DHCP, DNS, SQL, Veeam or Exchange server. The places come
   from public documentation and the [JWDFIR field notes](https://jwdfir.com/field-notes/).

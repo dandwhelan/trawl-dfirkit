@@ -1,0 +1,256 @@
+0|head|STILL SET TO RUN ON THIS MACHINE
+0|head|----------------------------------------------------------------------------------------------------
+0||1 to look at first, 1 worth a look, 27 ordinary
+0||
+0|head|LOOK AT FIRST
+0|head|----------------------------------------------------------------------------------------------------
+0|first| 1. !! Scheduled task: \Sync
+0||      Runs      powershell.exe -w hidden -f C:\Users\Public\s.ps1
+0|place|      Where     C:\Windows\System32\Tasks\Sync
+0||      Why       It runs from a folder where programs do not belong. It is new: it was set up in the
+0||                last days.
+0||      Set up    30 April 2026 09:30 UTC, in the last day
+0|faint|      Turn off  schtasks.exe /change /tn "\Sync" /disable
+0||
+0|head|WORTH A LOOK
+0|head|----------------------------------------------------------------------------------------------------
+0|look| 2. !  Service: WinHelpSvc
+0||      Runs      C:\ProgramData\wh.exe --key=(hidden)
+0|place|      Where     HKLM\SYSTEM\CurrentControlSet\Services\WinHelpSvc
+0||      Why       It runs from a folder where programs do not belong.
+0||      Set up    28 April 2026 10:00 UTC, 2 days ago
+0|faint|      Turn off  1) sc.exe config "WinHelpSvc" start= disabled   2) sc.exe stop "WinHelpSvc"
+0||
+0|head|WHAT IS IN EACH PLACE
+0|head|----------------------------------------------------------------------------------------------------
+0|faint|!! look at first   ! worth a look   no mark: ordinary
+0||
+0|head|Services and drivers (22)
+0|place|  HKLM\SYSTEM\CurrentControlSet\Services
+0|look|    !  WinHelpSvc  not signed   C:\ProgramData\wh.exe --key=(hidden)
+0||       ZebraPrint  signed       "C:\Program Files\Zebra\zebra.exe" --service
+0||       Own00       signed       C:\Windows\System32\own00.exe -k netsvcs
+0||       Own01       signed       C:\Windows\System32\own01.exe -k netsvcs
+0||       Own02       signed       C:\Windows\System32\own02.exe -k netsvcs
+0|faint|       Own03       off          C:\Windows\System32\own03.exe -k netsvcs
+0||       Own04       signed       C:\Windows\System32\own04.exe -k netsvcs
+0||       Own05       signed       C:\Windows\System32\own05.exe -k netsvcs
+0||       Own06       signed       C:\Windows\System32\own06.exe -k netsvcs
+0||       Own07       signed       C:\Windows\System32\own07.exe -k netsvcs
+0||       Own08       signed       C:\Windows\System32\own08.exe -k netsvcs
+0||       Own09       signed       C:\Windows\System32\own09.exe -k netsvcs
+0||       Own10       signed       C:\Windows\System32\own10.exe -k netsvcs
+0||       Own11       signed       C:\Windows\System32\own11.exe -k netsvcs
+0||       Own12       signed       C:\Windows\System32\own12.exe -k netsvcs
+0||       Own13       signed       C:\Windows\System32\own13.exe -k netsvcs
+0||       Own14       signed       C:\Windows\System32\own14.exe -k netsvcs
+0||       Own15       signed       C:\Windows\System32\own15.exe -k netsvcs
+0||       Own16       signed       C:\Windows\System32\own16.exe -k netsvcs
+0||       Own17       signed       C:\Windows\System32\own17.exe -k netsvcs
+0||       Own18       signed       C:\Windows\System32\own18.exe -k netsvcs
+0||       Own19       signed       C:\Windows\System32\own19.exe -k netsvcs
+0||
+0|head|Scheduled tasks (2)
+0|place|  C:\Windows\System32\Tasks
+0|first|    !! \Sync                                                         not signed   powershell.exe -w hidden -f C:\Users\Public\s.ps1
+0||       \Microsoft\Windows\Defrag\ScheduledDefragWithAVeryLongNameThatGoesOnAndOn  signed       C:\Windows\System32\defrag.exe -c -h -o -$
+0|faint|  HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree: no task is hidden from the list
+0||
+0|head|Start-up entries (2)
+0|place|  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run
+0||       OneDrive  signed       "C:\Program Files\Microsoft OneDrive\OneDrive.exe" /background
+0||       Gone      file gone    C:\Program Files\Old\old.exe
+0|look|       and some that could not be read
+0|faint|  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce: nothing there
+0|faint|  HKU\S-1-5-21-1-2-3-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Run   (PC\pat): nothing there
+0|faint|  HKU\S-1-5-21-1-2-3-1001\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run   (PC\pat): nothing there
+0|faint|  HKU\S-1-5-21-1-2-3-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce   (PC\pat): nothing there
+0|faint|  HKU\S-1-5-21-1-2-3-1001\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce   (PC\pat): nothing there
+0|faint|  HKU\S-1-5-21-1-2-3-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run   (PC\pat): nothing there
+0|faint|  HKU\S-1-5-21-1-2-3-1001\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run   (PC\pat): nothing there
+0|faint|  HKU\S-1-5-21-1-2-3-1002\SOFTWARE\Microsoft\Windows\CurrentVersion\Run   (PC\sam): nothing there
+0||
+0|head|People's own components (1)
+0|place|  HKU\S-1-5-21-1-2-3-1001_Classes\CLSID   (PC\pat)
+0||       {11111111-2222-3333-4444-555555555555}  not checked  C:\Users\pat\AppData\Local\App\a.dll
+0|faint|       set in HKU\S-1-5-21-1-2-3-1001_Classes\CLSID\{11111111-2222-3333-4444-555555555555}\InprocServer32
+0||
+0|head|WMI subscriptions (1)
+0|place|  root/subscription
+0||       SCM Event Log Consumer               NTEventLogEventConsumer
+0|faint|       set in root/subscription NTEventLogEventConsumer, set off by SCM Event Log Filter: select * from MSFT_SCMEventLogEvent
+0|look|  root/default: could not be read
+0||
+0|head|Administrators (1)
+0|place|  local group of administrators
+0||       pat
+0||
+0|look|Not everything could be read: start-up entries, WMI subscriptions.
+0||Check with whoever looks after this machine before you turn anything off, and keep the zip
+0||first: turning something off changes the evidence. This tool has turned nothing off.
+79|head|STILL SET TO RUN ON THIS MACHINE
+79|head|-------------------------------------------------------------------------------
+79||1 to look at first, 1 worth a look, 27 ordinary
+79||
+79|head|WHAT IS IN EACH PLACE
+79|head|-------------------------------------------------------------------------------
+79|faint|!! look at first   ! worth a look   no mark: ordinary
+79|faint|Long lists are cut short here. The text file beside the zip has every entry and
+79|faint|every place.
+79||
+79|head|Services and drivers (22)
+79|place|  HKLM\SYSTEM\CurrentControlSet\Services
+79|look|    !  WinHelpSvc  not signed   C:\ProgramData\wh.exe --key=(hidden)
+79||       ZebraPrint  signed       "C:\Program Files\Zebra\zebra.exe" --service
+79||       Own00       signed       C:\Windows\System32\own00.exe -k netsvcs
+79||       Own01       signed       C:\Windows\System32\own01.exe -k netsvcs
+79||       Own02       signed       C:\Windows\System32\own02.exe -k netsvcs
+79|faint|       Own03       off          C:\Windows\System32\own03.exe -k netsvcs
+79||       Own04       signed       C:\Windows\System32\own04.exe -k netsvcs
+79||       Own05       signed       C:\Windows\System32\own05.exe -k netsvcs
+79||       Own06       signed       C:\Windows\System32\own06.exe -k netsvcs
+79||       Own07       signed       C:\Windows\System32\own07.exe -k netsvcs
+79||       Own08       signed       C:\Windows\System32\own08.exe -k netsvcs
+79||       Own09       signed       C:\Windows\System32\own09.exe -k netsvcs
+79||       Own10       signed       C:\Windows\System32\own10.exe -k netsvcs
+79||       Own11       signed       C:\Windows\System32\own11.exe -k netsvcs
+79||       Own12       signed       C:\Windows\System32\own12.exe -k netsvcs
+79|faint|       and 7 more here, 7 of them files of Windows
+79||
+79|head|Scheduled tasks (2)
+79|place|  C:\Windows\System32\Tasks
+79|first|    !! \Sync                       not signed   powershell.exe -w hidden -f ...
+79||       ...LongNameThatGoesOnAndOn  signed       C:\Windows\System32\defrag.e...
+79|faint|  HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree: no task is hidden from the list
+79||
+79|head|Start-up entries (2)
+79|place|  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run
+79||       OneDrive  signed       "C:\Program Files\Microsoft OneDrive\OneDrive....
+79||       Gone      file gone    C:\Program Files\Old\old.exe
+79|look|       and some that could not be read
+79|faint|  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce: nothing there
+79|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Run   (PC\pat): nothing there
+79|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run   (PC\pat): nothing there
+79|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce   (PC\pat): nothing there
+79|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce   (PC\pat): nothing there
+79|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run   (PC\pat): nothing there
+79|faint|  and 2 more places with nothing there
+79||
+79|head|People's own components (1)
+79|place|  HKU\S-1-5-21-...-1001_Classes\CLSID   (PC\pat)
+79||       {11111111-2222-3333-444...  not checked  C:\Users\pat\AppData\Local\A...
+79||
+79|head|WMI subscriptions (1)
+79|place|  root/subscription
+79||       SCM Event Log Consumer               NTEventLogEventConsumer
+79|look|  root/default: could not be read
+79||
+79|head|Administrators (1)
+79|place|  local group of administrators
+79||       pat
+79||
+79|head|LOOK AT FIRST
+79|head|-------------------------------------------------------------------------------
+79|first| 1. !! Scheduled task: \Sync
+79||      Runs      powershell.exe -w hidden -f C:\Users\Public\s.ps1
+79|place|      Where     C:\Windows\System32\Tasks\Sync
+79||      Why       It runs from a folder where programs do not belong. It is new:
+79||                it was set up in the last days.
+79||      Set up    30 April 2026 09:30 UTC, in the last day
+79|faint|      Turn off  schtasks.exe /change /tn "\Sync" /disable
+79||
+79|head|WORTH A LOOK
+79|head|-------------------------------------------------------------------------------
+79|look| 2. !  Service: WinHelpSvc
+79||      Runs      C:\ProgramData\wh.exe --key=(hidden)
+79|place|      Where     HKLM\SYSTEM\CurrentControlSet\Services\WinHelpSvc
+79||      Why       It runs from a folder where programs do not belong.
+79||      Set up    28 April 2026 10:00 UTC, 2 days ago
+79|faint|      Turn off  1) sc.exe config "WinHelpSvc" start= disabled   2) sc.exe stop "WinHelpSvc"
+79||
+79|look|Not everything could be read: start-up entries, WMI subscriptions.
+79||Check with whoever looks after this machine before you turn anything off, and
+79||keep the zip first: turning something off changes the evidence. This tool has
+79||turned nothing off.
+119|head|STILL SET TO RUN ON THIS MACHINE
+119|head|----------------------------------------------------------------------------------------------------
+119||1 to look at first, 1 worth a look, 27 ordinary
+119||
+119|head|WHAT IS IN EACH PLACE
+119|head|----------------------------------------------------------------------------------------------------
+119|faint|!! look at first   ! worth a look   no mark: ordinary
+119|faint|Long lists are cut short here. The text file beside the zip has every entry and every
+119|faint|place.
+119||
+119|head|Services and drivers (22)
+119|place|  HKLM\SYSTEM\CurrentControlSet\Services
+119|look|    !  WinHelpSvc  not signed   C:\ProgramData\wh.exe --key=(hidden)
+119||       ZebraPrint  signed       "C:\Program Files\Zebra\zebra.exe" --service
+119||       Own00       signed       C:\Windows\System32\own00.exe -k netsvcs
+119||       Own01       signed       C:\Windows\System32\own01.exe -k netsvcs
+119||       Own02       signed       C:\Windows\System32\own02.exe -k netsvcs
+119|faint|       Own03       off          C:\Windows\System32\own03.exe -k netsvcs
+119||       Own04       signed       C:\Windows\System32\own04.exe -k netsvcs
+119||       Own05       signed       C:\Windows\System32\own05.exe -k netsvcs
+119||       Own06       signed       C:\Windows\System32\own06.exe -k netsvcs
+119||       Own07       signed       C:\Windows\System32\own07.exe -k netsvcs
+119||       Own08       signed       C:\Windows\System32\own08.exe -k netsvcs
+119||       Own09       signed       C:\Windows\System32\own09.exe -k netsvcs
+119||       Own10       signed       C:\Windows\System32\own10.exe -k netsvcs
+119||       Own11       signed       C:\Windows\System32\own11.exe -k netsvcs
+119||       Own12       signed       C:\Windows\System32\own12.exe -k netsvcs
+119|faint|       and 7 more here, 7 of them files of Windows
+119||
+119|head|Scheduled tasks (2)
+119|place|  C:\Windows\System32\Tasks
+119|first|    !! \Sync                                    not signed   powershell.exe -w hidden -f C:\Users\Public\s.ps1
+119||       ...fragWithAVeryLongNameThatGoesOnAndOn  signed       C:\Windows\System32\defrag.exe -c -h -o -$
+119|faint|  HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree: no task is hidden from the list
+119||
+119|head|Start-up entries (2)
+119|place|  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run
+119||       OneDrive  signed       "C:\Program Files\Microsoft OneDrive\OneDrive.exe" /background
+119||       Gone      file gone    C:\Program Files\Old\old.exe
+119|look|       and some that could not be read
+119|faint|  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce: nothing there
+119|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Run   (PC\pat): nothing there
+119|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run   (PC\pat): nothing there
+119|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce   (PC\pat): nothing there
+119|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce   (PC\pat): nothing there
+119|faint|  HKU\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run   (PC\pat): nothing there
+119|faint|  and 2 more places with nothing there
+119||
+119|head|People's own components (1)
+119|place|  HKU\S-1-5-21-...-1001_Classes\CLSID   (PC\pat)
+119||       {11111111-2222-3333-4444-555555555555}  not checked  C:\Users\pat\AppData\Local\App\a.dll
+119||
+119|head|WMI subscriptions (1)
+119|place|  root/subscription
+119||       SCM Event Log Consumer               NTEventLogEventConsumer
+119|look|  root/default: could not be read
+119||
+119|head|Administrators (1)
+119|place|  local group of administrators
+119||       pat
+119||
+119|head|LOOK AT FIRST
+119|head|----------------------------------------------------------------------------------------------------
+119|first| 1. !! Scheduled task: \Sync
+119||      Runs      powershell.exe -w hidden -f C:\Users\Public\s.ps1
+119|place|      Where     C:\Windows\System32\Tasks\Sync
+119||      Why       It runs from a folder where programs do not belong. It is new: it was set up in the last days.
+119||      Set up    30 April 2026 09:30 UTC, in the last day
+119|faint|      Turn off  schtasks.exe /change /tn "\Sync" /disable
+119||
+119|head|WORTH A LOOK
+119|head|----------------------------------------------------------------------------------------------------
+119|look| 2. !  Service: WinHelpSvc
+119||      Runs      C:\ProgramData\wh.exe --key=(hidden)
+119|place|      Where     HKLM\SYSTEM\CurrentControlSet\Services\WinHelpSvc
+119||      Why       It runs from a folder where programs do not belong.
+119||      Set up    28 April 2026 10:00 UTC, 2 days ago
+119|faint|      Turn off  1) sc.exe config "WinHelpSvc" start= disabled   2) sc.exe stop "WinHelpSvc"
+119||
+119|look|Not everything could be read: start-up entries, WMI subscriptions.
+119||Check with whoever looks after this machine before you turn anything off, and keep the zip
+119||first: turning something off changes the evidence. This tool has turned nothing off.

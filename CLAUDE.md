@@ -484,6 +484,10 @@ Frontend (`frontend/src/`):
   `collector/persist.json`; both tools and the website work from them. The
   check of what is still set to run only ever reads, and its tests use made-up
   cases (`testdata/`): never make a real service, task or Run key to test it.
+  The list it prints is `report.go` and `Get-Report`: every place looked in with what
+  is there (`look` / `Add-Place`, called before a key or folder is read), and what
+  stands out in full. A new place needs that call in both. `testdata/report.json` is
+  written by both and must come out as `testdata/report.txt`, line for line.
   Its README says what was and was not tested as an administrator.
   A new Windows file rule needs a place in `targets.json` too, or a line in `LEFT` in
   `tests/test_collector_places.py` and the reason in the collector's README. What can
