@@ -469,6 +469,7 @@
     $("announce").textContent = "";
     $("progress").value = 0;
     $("progress-text").textContent = "Opening";
+    $("progress-needs").textContent = "";
     $("working-name").textContent = name;
     // Rules and detectors that belong to a country only run when it is ticked.
     const on = new Set(countries), use = (x) => !x.region || on.has(x.region);
@@ -524,12 +525,19 @@
   }
   showCountries();
 
+  // What reading takes, when it is a lot. No browser says how much memory is free, and only some say about how much there is.
+  function roomFor(bytes) {
+    const gb = bytes / 1e9, has = navigator.deviceMemory || 0;
+    return gb < 1 ? "" : `This needs about ${gb.toFixed(gb < 10 ? 1 : 0)} GB of memory.`
+      + (has && gb > has / 3 ? " That may be a lot for this computer. If it slows down or stops, close other programs and try again." : "");
+  }
   function receive(job, data) {
     if (data.type === "progress") {
       if (job !== next) return;
       $("progress").value = data.fraction;
+      if (data.needs) $("progress-needs").textContent = roomFor(data.needs);
       $("progress-text").textContent = data.sorting ? "Sorting " + num(data.files) + " files into folders"
-        : (data.what ? data.what + ". " : "") + Math.floor(data.fraction * 100) + "% read, " + num(data.files) + " files";
+        : (data.what ? data.what + ". " : "") + Math.floor(data.fraction * 100) + "% done" + (data.files ? ", " + num(data.files) + " files" : "");
     } else if (data.type === "error") {
       failed(job, data.message);
     } else if (data.type === "done") {
@@ -624,15 +632,12 @@
         ["Findings", "CSV", "The checklist: what was found, what it shows, what it cannot show, ticked or not.", () => download("findings")],
         ["Offline copy", "one HTML file", "The file browser with this listing inside, to reopen later or hand to a colleague.", () => offline(name)]] },
       // kit]
-      left: [el("span", { className: "brand" }, Visuals.folderArt([1, 1, 1, 0, 0]), "Trawl", el("small", { title: name }, name))],
+      left: [el("span", { className: "brand" }, el("button", { type: "button", className: "to-home", title: "Home", onclick: goHome }, Visuals.logo(), "Trawl"), el("small", { title: name }, name)),
+        el("button", { type: "button", className: "home", title: "Home: the start page, to open something else. What is open now waits for you there.", onclick: goHome }, icon("home"), "Home")],
       right: [
         // [kit
         ...(told ? [el("button", { type: "button", title: "The story: what happened, to check against what was found", onclick: () => tell(told) }, icon("book"), "The story")] : []),
         // kit]
-        // [kit
-        el("button", { type: "button", title: "Open another listing or collection", onclick: openAnother }, icon("add"), "Open another"),
-        // kit]
-        // pii: el("button", { type: "button", title: "Open another listing", onclick: openAnother }, icon("add"), "Open another"),
         Explorer.menu("Download", "download", [
           ["Files here and below", () => download("files"), "CSV of this folder or search, without folders left out"],
           ["Folder summary", () => download("folders"), "CSV of every ticked folder. These hold file names, so store them safely."],
@@ -657,7 +662,7 @@
 
   // The start page, with the listing held until another is opened. A refresh no longer brings it back, but it stays
   // on the list of what was opened before.
-  function openAnother() {
+  function goHome() {
     if (live.explorer?.snapshot && live.place) live.place = live.explorer.snapshot();
     enlist(live);
     held = false;
@@ -897,7 +902,7 @@
   };
   // kit]
 
-  $("brand").prepend(Visuals.folderArt([1, 1, 1, 0, 0]));
+  $("brand").prepend(Visuals.logo());
   $("drop-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));
   $("working-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));
   Visuals.terminals($("ways"));
