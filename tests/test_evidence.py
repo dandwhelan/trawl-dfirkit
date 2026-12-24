@@ -158,6 +158,19 @@ class EvidenceTests(unittest.TestCase):
         self.assertGreater(len(stamps), evidence["journal"]["kept"])
         self.assertEqual(len(got["list"]), len(got["findings"]) + 1)
 
+    def test_nothing_is_used_after_it_was_deleted(self):
+        # The change journal, the logs, SRUM, Prefetch and the web log of a made-up break-in tell one story.
+        for story, gone in (("webshell", {"portal_db.7z", "site-backup.zip"}), ("vpn", {"fin.7z", "hr.7z"}), ("teamviewer", {"lazagne.exe"}),
+                            ("screenconnect", {"clean.bat"}), ("full", {"lazagne.exe", "payroll.zip", "rclone.exe", "sdelete64.exe", "clean.bat"})):
+            rows = self.run_worker("story:" + story)["events"]["rows"]
+            deleted = {r["name"]: r["t"] for r in rows if r["source"] == "journal" and r["what"] == "Deleted" and not r["name"].startswith("TMP")}
+            self.assertEqual(set(deleted), gone, story)
+            for name, when in deleted.items():
+                later = [(r["t"], r["source"], r["what"]) for r in rows if r["t"] > when and name in json.dumps(r).lower()]
+                self.assertEqual(later, [], f"{story}: {name} was deleted at {when}")
+            if story == "vpn":  # what was packed was sent first, and that went on until 03:12
+                self.assertGreater(min(deleted.values()), "2026-03-12 03:12:00")
+
     def test_a_zip_reads_the_same_as_loose_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "files"

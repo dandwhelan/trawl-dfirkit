@@ -51,7 +51,8 @@ window.JEB_SAMPLE = (() => {
   // ------------------------------------------------------------ made-up break-ins
   // The same drive after a break-in, so Investigate has something to show. Nothing here is real.
   // A row is: folder, name, bytes, created, last changed, last opened, "gone" for a deleted record or "back" for a
-  // program whose created time was set back, and for that one the time its name was written.
+  // program whose created time was set back, and a time: when it was deleted (a few minutes after it last changed if
+  // that is left out, so say it for a file used after that), or when the name of the one set back was written.
   let story = [];
   const two = (n) => String(n).padStart(2, "0");
   const add = (folder, name, bytes, created, changed = created, opened = "", flag = "", born = "") => story.push([folder, name, bytes, created, changed, opened, flag, born]);
@@ -274,8 +275,8 @@ window.JEB_SAMPLE = (() => {
         add(PD, "chisel.exe", 87e5, d(8, "01:05:10")); ran("chisel.exe", d(8, "01:06:00"), d(9, "02:05:00"));
         add(TASKS, "IIS Log Rotate", 3400, d(8, "01:20:19"));
         ran("7z.exe", d(9, "00:40:01"), d(9, "00:58:30"));
-        add(WTEMP, "portal_db.7z", 14e8, d(9, "00:41:10"), d(9, "00:58:00"), "", "gone");
-        add(PORTAL + "\\Uploads", "site-backup.zip", 14e8, d(9, "01:02:00"), d(9, "01:02:00"), "", "gone");
+        add(WTEMP, "portal_db.7z", 14e8, d(9, "00:41:10"), d(9, "00:58:00"), "", "gone", d(9, "02:10:05"));
+        add(PORTAL + "\\Uploads", "site-backup.zip", 14e8, d(9, "01:02:00"), d(9, "01:02:00"), "", "gone", d(9, "02:10:20"));
       },
       left(x) {
         // Nobody signs in here: the commands belong to the web site's own account and to SYSTEM.
@@ -384,8 +385,8 @@ window.JEB_SAMPLE = (() => {
         add(PUB, "PsExec64.exe", 8e5, d(11, "00:50:00")); add(W, "PSEXESVC.exe", 38e4, d(11, "00:50:43")); ran("psexesvc.exe", d(11, "00:50:53"));
         add(PD + "\\ssh", "sshd_config", 2300, d(11, "01:10:00")); add(PD + "\\ssh", "administrators_authorized_keys", 600, d(11, "01:11:00"));
         ran("7z.exe", d(11, "23:10:01"), d(11, "23:36:30"));
-        add("PerfLogs", "fin.7z", 19e8, d(11, "23:11:40"), d(11, "23:24:00"), "", "gone");
-        add("PerfLogs", "hr.7z", 22e8, d(11, "23:25:00"), d(11, "23:36:00"), "", "gone");
+        add("PerfLogs", "fin.7z", 19e8, d(11, "23:11:40"), d(11, "23:24:00"), "", "gone", d(12, "03:21:10"));
+        add("PerfLogs", "hr.7z", 22e8, d(11, "23:25:00"), d(11, "23:36:00"), "", "gone", d(12, "03:21:10"));
         add(PUB, "svchost.exe", 58e6, d(11, "23:40:10"));
         add(home(M) + "\\.config\\rclone", "rclone.conf", 620, d(11, "23:41:02"), d(11, "23:41:50"));
         recent(M, 11, 22, ["Finance", "Bank", "HR", "Payroll", "Legal"]); papers(M, this, 4);
@@ -494,7 +495,7 @@ window.JEB_SAMPLE = (() => {
         add("Program Files\\ATERA Networks\\AteraAgent", "AteraAgent.exe", 2e5, d(17, "20:40:00")); ran("ateraagent.exe", d(17, "20:40:30"), d(19, "01:00:00"));
         add(PUB, "WinSCP.exe", 26e6, d(18, "22:05:00")); add(roam(S), "WinSCP.ini", 8e3, d(18, "22:06:00"), d(18, "23:31:00")); ran("winscp.exe", d(18, "22:06:30"), d(18, "23:30:00"));
         recent(S, 18, 22, ["Customers", "Accounts", "Finance", "Bank"]); papers(S, this, 5);
-        add(PUB, "clean.bat", 300, d(18, "23:49:30"), d(18, "23:49:30"), "", "gone");
+        add(PUB, "clean.bat", 300, d(18, "23:49:30"), d(18, "23:49:30"), "", "gone", d(18, "23:49:52"));
       },
       left(x) {
         const SC = "C:\\Program Files (x86)\\ScreenConnect Client (a1b2c3d4e5f6a7b8)\\", files = `C:\\${home(S)}\\Documents\\ConnectWiseControl\\Files\\`, invoice = `C:\\${home(S)}\\Downloads\\Invoice INV-20418.exe`;
@@ -619,11 +620,11 @@ window.JEB_SAMPLE = (() => {
       add("PerfLogs", "hr_staff_files.7z", 24e8, d(12, "22:52:40"), d(12, "23:20:00"));
       add(PD, "customers.rar", 88e7, d(12, "23:12:00"), d(12, "23:30:00"));
       add(PUB, "finance_2026.7z", 11e8, d(12, "23:22:00"), d(12, "23:40:00"));
-      add(W + "\\Temp", "payroll.zip", 61e7, d(12, "23:41:00"), d(12, "23:55:00"), "", "gone");
+      add(W + "\\Temp", "payroll.zip", 61e7, d(12, "23:41:00"), d(12, "23:55:00"), "", "gone", d(14, "02:04:50"));
       // Friday 13 March: sending it out.
       add(home(J) + "\\Downloads", "MEGAsyncSetup64.exe", 87e6, d(13, "22:18:46"));
       add(local(J) + "\\MEGAsync", "MEGAsync.exe", 5e7, d(13, "22:20:00")); add(local(J) + "\\Mega Limited\\MEGAsync", "MEGAsync.cfg", 4e3, d(13, "22:21:00"), d(13, "23:59:00")); ran("megasync.exe", d(13, "22:21:10"), d(13, "23:58:00"));
-      add(PUB, "rclone.exe", 58e6, d(13, "22:38:10"), d(13, "22:38:10"), "", "gone");
+      add(PUB, "rclone.exe", 58e6, d(13, "22:38:10"), d(13, "22:38:10"), "", "gone", d(14, "02:05:13"));
       add(home(J) + "\\.config\\rclone", "rclone.conf", 620, d(13, "22:39:02"), d(13, "22:39:50"));
       ran("rclone.exe", d(13, "22:41:07"), d(14, "01:58:22"));
       add(PUB, "WinSCP.exe", 26e6, d(13, "23:03:00")); add(roam(A), "WinSCP.ini", 8e3, d(13, "23:05:00"), d(13, "23:31:00")); ran("winscp.exe", d(13, "23:04:00"));
@@ -752,7 +753,7 @@ window.JEB_SAMPLE = (() => {
       const lost = kept && flag === "gone" && !/\.(7z|rar|zip)$/.test(name) && kept.lost++ % 2 === 0;
       if (kept) kept.rows.push({ entry, up, folder, name, bytes, created, changed, flag, born, lost });
       const text = [entry++, 1, flag === "gone" ? "False" : "True", up, up === 5 ? 5 : 1, quote(folder ? ".\\" + folder : "."), quote(name), dot > 0 ? name.slice(dot) : "", Math.round(bytes), "False", "False",
-        stamp(created, flag === "back"), stamp(born), stamp(changed), stamp(changed), stamp(opened)].join(",");
+        stamp(created, flag === "back"), stamp(flag === "back" ? born : ""), stamp(changed), stamp(changed), stamp(opened)].join(",");
       return lost ? null : text;
     };
     // Most of the files in those folders were opened in the two hours they were taken.
@@ -1168,7 +1169,10 @@ window.JEB_SAMPLE = (() => {
         if (r.flag === "back") change(later(from, 2), r.up, r.entry, r.name, TIMES | CLOSE);
       }
       if (r.changed > from && r.changed >= "2026-03-01" && r.changed <= ends) change(r.changed, r.up, r.entry, r.name, WROTE | CLOSE);
-      if (r.flag === "gone" && r.changed >= "2026-03-01" && r.changed <= ends) change(later(r.changed, 60 * between(8, 30)), r.up, r.entry, r.name, GONE | CLOSE);
+      if (r.flag === "gone" && r.changed >= "2026-03-01" && r.changed <= ends) {
+        const soon = later(r.changed, 60 * between(8, 30));
+        change(r.born || soon, r.up, r.entry, r.name, GONE | CLOSE);
+      }
     }
     // What a machine does by itself all day.
     const temp = dir("Windows\\Temp"), fetch = dir("Windows\\Prefetch"), logs = dir("Windows\\System32\\winevt\\Logs");
