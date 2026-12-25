@@ -558,7 +558,7 @@ func TestBanner(t *testing.T) {
 		t.Errorf("%d lines", len(lines))
 	}
 	for _, l := range lines {
-		if len(l) > 78 || strings.ContainsFunc(l, func(c rune) bool { return c < ' ' || c > '~' }) {
+		if len(l) > 78 || strings.IndexFunc(l, func(c rune) bool { return c < ' ' || c > '~' }) >= 0 {
 			t.Errorf("not plain, or too wide: %q", l)
 		}
 	}

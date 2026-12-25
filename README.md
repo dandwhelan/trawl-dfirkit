@@ -71,8 +71,10 @@ connections.
 No collection yet? [`collector/`](collector/README.md) has a PowerShell script
 and a small Go program that copy these records from a Windows machine into one
 zip: 95 kinds of record, listed in full on that page and under **Everything the
-collector picks up** in Trawl. Both need to run as an administrator. Read that
-page first: it says what they leave behind and what has not been tested.
+collector picks up** in Trawl. Start either one and it asks what to collect, from
+which drives and where to save it; each drive gets a zip of its own. Both need to
+run as an administrator. Read that page first: it says what they leave behind and
+what has not been tested.
 Settings files that can hold a saved password or token
 (`rclone.conf`, WinSCP and FileZilla settings, saved `.rdp` files) are left
 behind unless asked for, and listed by path so you know to go back for them.

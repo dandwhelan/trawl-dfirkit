@@ -1,3 +1,3 @@
 module trawl-collect
 
-go 1.21
+go 1.20

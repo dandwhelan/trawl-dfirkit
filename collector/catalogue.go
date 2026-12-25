@@ -74,7 +74,9 @@ type Options struct {
 	Content  bool // what people wrote and looked at
 	Strange  bool // small files from places they do not belong
 	Live     bool
-	Persist  bool // the check of what is still set to run
+	Persist  bool   // the check of what is still set to run
+	LiveOnly bool   // nothing from a drive
+	With     string // for a further drive: the letter of the one whose zip has the live data
 
 	MaxEvtx int64         // bytes; 0 means no limit
 	WebAge  time.Duration // 0 means no limit
@@ -283,7 +285,12 @@ func fillLooked(man *Manifest, o Options, seen map[string]*Looked) {
 				l = *s
 				l.ID = it.ID
 			}
+			onDrive := !strings.HasPrefix(it.Where[0], livePrefix)
 			switch {
+			case o.LiveOnly && onDrive:
+				l = Looked{ID: it.ID, Skipped: "-live-only"}
+			case o.With != "" && !onDrive && it.Tools != "script":
+				l.Skipped = "it is in the zip of drive " + o.With + ":"
 			case it.Tools == "script":
 				l.Skipped = "only Collect-Trawl.ps1 collects this"
 			case !o.given(it.Switch):
@@ -311,6 +318,20 @@ func fillLooked(man *Manifest, o Options, seen map[string]*Looked) {
 			man.Looked = append(man.Looked, l)
 		}
 	}
+}
+
+// foundOnly is the lines of a summary with something in them.
+func foundOnly(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		if !strings.HasSuffix(l, " none found") && !strings.Contains(l, " not looked for (") {
+			out = append(out, l)
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, "  nothing that Trawl reads")
+	}
+	return out
 }
 
 // summary is what was picked up, one line for each group.

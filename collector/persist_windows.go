@@ -42,6 +42,8 @@ var (
 	procWinVerifyTrust   = wintrust.NewProc("WinVerifyTrust")
 	procCatAcquire       = wintrust.NewProc("CryptCATAdminAcquireContext2")
 	procCatHash          = wintrust.NewProc("CryptCATAdminCalcHashFromFileHandle2")
+	procCatAcquireOld    = wintrust.NewProc("CryptCATAdminAcquireContext")
+	procCatHashOld       = wintrust.NewProc("CryptCATAdminCalcHashFromFileHandle")
 	procCatFind          = wintrust.NewProc("CryptCATAdminEnumCatalogFromHash")
 	procCatInfo          = wintrust.NewProc("CryptCATCatalogInfoFromContext")
 	procCatRelease       = wintrust.NewProc("CryptCATAdminReleaseCatalogContext")
@@ -221,7 +223,7 @@ type trustCatalog struct {
 	hash     *byte
 	hashSize uint32
 	context  uintptr
-	admin    uintptr
+	admin    uintptr // from Windows 8
 }
 
 type trustData struct {
@@ -236,7 +238,7 @@ type trustData struct {
 	url         *uint16
 	flags       uint32
 	uiContext   uint32
-	settings    uintptr
+	settings    uintptr // from Windows 8
 }
 
 type catalogInfo struct {
@@ -263,6 +265,9 @@ const (
 func verify(choice uint32, what unsafe.Pointer) (status uint32, signer string) {
 	d := trustData{ui: trustNoUI, choice: choice, what: what, action: trustVerify, flags: trustSafer | trustCacheOnly}
 	d.size = uint32(unsafe.Sizeof(d))
+	if oldCatalogues() {
+		d.size = uint32(unsafe.Offsetof(d.settings))
+	}
 	r, _, _ := procWinVerifyTrust.Call(invalidHandle, uintptr(unsafe.Pointer(&verifyV2)), uintptr(unsafe.Pointer(&d)))
 	if uint32(r) == 0 {
 		signer = signerOf(d.state)
@@ -322,39 +327,63 @@ func signatureOf(path string) (signed, signer string) {
 	if status == 0 {
 		return "yes", signer
 	}
-	if ok, who := inCatalogue(path, h); ok {
+	ok, looked, who := inCatalogue(path, h, oldCatalogues())
+	if ok {
 		return "yes", who
 	}
 	switch status {
 	case trustNoSignature, trustUnknownForm, trustNoProvider:
-		return "no", ""
+		if !looked {
+			return "unknown", "" // most of Windows' own files are only signed in a catalogue
+		}
 	}
-	return "no", "" // there is a signature, and it is not good
+	return "no", "" // there is no signature, or there is one and it is not good
 }
 
-func inCatalogue(path string, h syscall.Handle) (bool, string) {
-	if procCatAcquire.Find() != nil || procCatHash.Find() != nil {
-		return false, ""
+// oldCatalogues reports whether only the calls from before Windows 8 are here,
+// as on Server 2008 and 2008 R2. Those know SHA-1 only.
+func oldCatalogues() bool { return procCatAcquire.Find() != nil || procCatHash.Find() != nil }
+
+// inCatalogue looks for a file in the catalogues. looked is false when they
+// could not be asked, which says nothing about the file.
+func inCatalogue(path string, h syscall.Handle, old bool) (ok, looked bool, who string) {
+	if old {
+		if procCatAcquireOld.Find() != nil || procCatHashOld.Find() != nil {
+			return false, false, ""
+		}
+		var admin uintptr
+		if r, _, _ := procCatAcquireOld.Call(uintptr(unsafe.Pointer(&admin)), 0, 0); r == 0 {
+			return false, false, ""
+		}
+		defer procCatDone.Call(admin, 0)
+		return searchCatalogues(admin, path, h, true)
 	}
 	for _, algorithm := range []string{"SHA256", "SHA1"} {
 		var admin uintptr
 		if r, _, _ := procCatAcquire.Call(uintptr(unsafe.Pointer(&admin)), 0, uintptr(unsafe.Pointer(wide(algorithm))), 0, 0); r == 0 {
 			continue
 		}
-		ok, who := searchCatalogues(admin, path, h)
+		found, asked, name := searchCatalogues(admin, path, h, false)
 		procCatDone.Call(admin, 0)
-		if ok {
-			return true, who
+		looked = looked || asked
+		if found {
+			return true, true, name
 		}
 	}
-	return false, ""
+	return false, looked, ""
 }
 
-func searchCatalogues(admin uintptr, path string, h syscall.Handle) (bool, string) {
+func searchCatalogues(admin uintptr, path string, h syscall.Handle, old bool) (ok, looked bool, who string) {
 	hash := make([]byte, 64)
 	size := uint32(len(hash))
-	if r, _, _ := procCatHash.Call(admin, uintptr(h), uintptr(unsafe.Pointer(&size)), uintptr(unsafe.Pointer(&hash[0])), 0); r == 0 || size == 0 {
-		return false, ""
+	var r uintptr
+	if old {
+		r, _, _ = procCatHashOld.Call(uintptr(h), uintptr(unsafe.Pointer(&size)), uintptr(unsafe.Pointer(&hash[0])), 0)
+	} else {
+		r, _, _ = procCatHash.Call(admin, uintptr(h), uintptr(unsafe.Pointer(&size)), uintptr(unsafe.Pointer(&hash[0])), 0)
+	}
+	if r == 0 || size == 0 {
+		return false, false, ""
 	}
 	hash = hash[:size]
 	var tag strings.Builder
@@ -363,18 +392,21 @@ func searchCatalogues(admin uintptr, path string, h syscall.Handle) (bool, strin
 	}
 	context, _, _ := procCatFind.Call(admin, uintptr(unsafe.Pointer(&hash[0])), uintptr(size), 0, 0)
 	if context == 0 {
-		return false, ""
+		return false, true, ""
 	}
 	defer procCatRelease.Call(admin, context, 0)
 	var info catalogInfo
 	info.size = uint32(unsafe.Sizeof(info))
 	if r, _, _ := procCatInfo.Call(context, uintptr(unsafe.Pointer(&info)), 0); r == 0 {
-		return false, ""
+		return false, false, ""
 	}
 	c := trustCatalog{catalog: &info.path[0], tag: wide(tag.String()), path: wide(path), file: h, hash: &hash[0], hashSize: size, admin: admin}
 	c.size = uint32(unsafe.Sizeof(c))
+	if old {
+		c.size = uint32(unsafe.Offsetof(c.admin))
+	}
 	status, who := verify(trustChoiceCat, unsafe.Pointer(&c))
-	return status == 0, who
+	return status == 0, true, who
 }
 
 // ---------------------------------------------------------------------------
@@ -427,7 +459,7 @@ func runningPrograms() []runningProc {
 	var e syscall.ProcessEntry32
 	e.Size = uint32(unsafe.Sizeof(e))
 	for err = syscall.Process32First(snap, &e); err == nil; err = syscall.Process32Next(snap, &e) {
-		p := runningProc{PID: strconv.FormatUint(uint64(e.ProcessID), 10), Name: syscall.UTF16ToString(e.ExeFile[:])}
+		p := runningProc{PID: strconv.FormatUint(uint64(e.ProcessID), 10), Parent: strconv.FormatUint(uint64(e.ParentProcessID), 10), Name: syscall.UTF16ToString(e.ExeFile[:])}
 		const limitedInformation = 0x1000
 		if h, err := syscall.OpenProcess(limitedInformation, false, e.ProcessID); err == nil {
 			var name [2048]uint16
@@ -509,7 +541,7 @@ func realMachine(live map[string][]byte, now time.Time) *probe {
 	names := map[string]string{}
 	var procs []runningProc
 	return &probe{
-		reg: readRegKey, list: listFolder, read: readSmall, facts: factsOf, running: runningServices, now: now, admin: admin, joined: inDomain(),
+		reg: readRegKey, list: listFolder, read: readSmall, facts: factsOf, running: runningServices, now: now, admin: admin, joined: inDomain(), safe: safeMode(),
 		exists: func(path string) bool {
 			if !onFixedDisk(path) {
 				return false
