@@ -1,0 +1,42 @@
+{
+  "drives": [
+    { "letter": "C", "kind": "fixed", "name": "Windows", "fileSystem": "NTFS", "size": 511101108224, "free": 128849018880 },
+    { "letter": "D", "kind": "fixed", "name": "Data of the whole company, second disk", "fileSystem": "NTFS", "size": 1999307276288, "free": 1099511627776 },
+    { "letter": "E", "kind": "fixed", "name": "Backup", "fileSystem": "ReFS", "size": 3998614552576, "free": 2199023255552 },
+    { "letter": "F", "kind": "usb", "name": "CASES", "fileSystem": "NTFS", "size": 1000202043392, "free": 879609302220 },
+    { "letter": "G", "kind": "cd" },
+    { "letter": "H", "kind": "network" },
+    { "letter": "I", "kind": "alias", "at": "D:\\Shared" },
+    { "letter": "J", "kind": "fixed" },
+    { "kind": "folder", "name": "Mail", "fileSystem": "NTFS", "size": 536870912000, "free": 1073741824, "at": "C:\\Mounts\\Mail" },
+    { "kind": "hidden", "fileSystem": "NTFS", "size": 734003200, "free": 104857600 }
+  ],
+  "folders": [
+    { "typed": "C:\\Users\\pat\\Downloads", "drive": "C", "free": 128849018880 },
+    { "typed": "F:\\case 1\\host1\\", "path": "F:\\case 1\\host1", "drive": "F", "free": 879609302220 },
+    { "typed": "D:\\out", "drive": "D", "free": 1099511627776 },
+    { "typed": "\\\\nas\\cases$", "free": 5497558138880 },
+    { "typed": "X:\\", "free": -1, "problem": "X: cannot be reached." }
+  ],
+  "cases": [
+    { "name": "Enter all the way, an administrator, one disk", "admin": true, "only": "C", "answers": ["", "", ""],
+      "do": "collect", "program": "-out C:\\Users\\pat\\Downloads", "script": "-Out C:\\Users\\pat\\Downloads" },
+    { "name": "not an administrator, in Safe Mode, everything, all drives, to a USB disk", "admin": false, "safe": "This machine is in Safe Mode. Few services and drivers run there, so what is running, connected or signed in is not what it is in normal use.",
+      "answers": ["2", "y", "2", "\"F:\\case 1\\host1\\\"", "Y"],
+      "do": "collect", "program": "-drive all -secrets -tool-settings -screens -content -out \"F:\\case 1\\host1\"", "script": "-Drive All -IncludeSecrets -IncludeToolSettings -IncludeScreens -IncludeContent -Out \"F:\\case 1\\host1\"" },
+    { "name": "everything is taken back, then a quick look", "admin": true, "answers": ["2", "", "3", "\\\\nas\\cases$", "y"],
+      "do": "collect", "program": "-live-only -out \"\\\\nas\\cases$\"", "script": "-LiveOnly -Out \"\\\\nas\\cases$\"" },
+    { "name": "own choice, some drives, back once, and wrong answers everywhere", "admin": true,
+      "answers": ["9", "four", "4", "maybe", "n", "YES", "no", "", "-1", "0", "x", "1000001", "500", "4", "3", "K", "C,G", "I", "J D", "f, d, C, c", "X:\\", "D:\\out", "what", "b",
+                  "4", "", "", "y", "", "", "", "3", "D", "", "yes"],
+      "do": "collect", "program": "-drive D -screens -out C:\\Users\\pat\\Downloads", "script": "-Drive D -IncludeScreens -Out C:\\Users\\pat\\Downloads" },
+    { "name": "own choice with other limits for web logs", "admin": true, "answers": ["4", "", "", "", "y", "0", "0", "1", "D:\\out", ""],
+      "do": "collect", "program": "-content -web-days 0 -web-max-mb 0 -out D:\\out", "script": "-IncludeContent -WebDays 0 -WebMaxMB 0 -Out D:\\out" },
+    { "name": "one disk, and one by USB", "admin": true, "only": "CF", "answers": ["1", "2", "C,F", "", "1", "N"], "do": "stop" },
+    { "name": "Windows is not on C:", "admin": true, "system": "D", "answers": ["", "", "", ""],
+      "do": "collect", "program": "-drive D -out C:\\Users\\pat\\Downloads", "script": "-Drive D -Out C:\\Users\\pat\\Downloads" },
+    { "name": "only the list", "admin": true, "answers": ["5"], "do": "list" },
+    { "name": "Q at a yes or no", "admin": true, "answers": ["2", "Q"], "do": "stop" },
+    { "name": "the answers end", "admin": true, "answers": ["1"], "do": "stop" }
+  ]
+}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -98,9 +99,22 @@ func TestHeldScriptRuns(t *testing.T) {
 	}
 	defer f.Close()
 	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path)
-	cmd.Dir = filepath.Dir(ps)
+	cmd.Dir = startFolder()
 	out, err := cmd.CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "made-up" {
+		t.Errorf("got %q, %v", out, err)
+	}
+}
+
+// TestStartFolder: a program that a program of Windows starts has to run too, as
+// quser.exe does from the script. In the 32-bit build it did not (GOARCH=386 go test).
+func TestStartFolder(t *testing.T) {
+	if powershellPath() == "" {
+		t.Skip("no Windows PowerShell here")
+	}
+	out, err := runSystem(`WindowsPowerShell\v1.0\powershell.exe`, "-NoProfile", "-NonInteractive", "-Command",
+		"$p = New-Object System.Diagnostics.ProcessStartInfo 'cmd.exe', '/c cd'; $p.UseShellExecute = $false; [System.Diagnostics.Process]::Start($p).WaitForExit()")
+	if err != nil || !strings.EqualFold(strings.TrimSpace(out), os.Getenv("SystemRoot")) {
 		t.Errorf("got %q, %v", out, err)
 	}
 }
@@ -121,5 +135,119 @@ func TestJournalWording(t *testing.T) {
 	}
 	if man := run(&Index{Incomplete: true}); len(man.Errors) != 1 || !strings.Contains(man.Errors[0].Message, "not found in the index") {
 		t.Errorf("incomplete index: %+v", man.Errors)
+	}
+}
+
+// TestOldCatalogueCalls: Server 2008 and 2008 R2 only have the calls from
+// before Windows 8. They are still in every Windows, so they can be tried here
+// on files that Windows signs in a catalogue and on one that nobody signed.
+func TestOldCatalogueCalls(t *testing.T) {
+	if procCatAcquireOld.Find() != nil || procCatHashOld.Find() != nil {
+		t.Fatal("the old calls are not in this Windows")
+	}
+	ask := func(path string, old bool) (ok, looked bool, who string) {
+		f, err := openForRead(path)
+		if err != nil {
+			t.Skipf("%s: %v", path, err)
+		}
+		defer f.Close()
+		return inCatalogue(path, syscall.Handle(f.Fd()), old)
+	}
+	sys := filepath.Join(os.Getenv("SystemRoot"), "System32")
+	inNew, inOld := 0, 0
+	for _, name := range []string{"find.exe", "whoami.exe", "ipconfig.exe", "netstat.exe", "tasklist.exe", "quser.exe", "xcopy.exe", "at.exe"} {
+		path := filepath.Join(sys, name)
+		if _, err := os.Stat(path); err != nil {
+			continue
+		}
+		ok, looked, who := ask(path, false)
+		wasOK, wasLooked, wasWho := ask(path, true)
+		t.Logf("%s: new %v %v %q, old %v %v %q", name, ok, looked, who, wasOK, wasLooked, wasWho)
+		if !looked || !wasLooked {
+			t.Errorf("%s: a catalogue could not be asked", name)
+		}
+		if ok {
+			inNew++
+		}
+		if wasOK {
+			inOld++
+			if wasWho == "" {
+				t.Errorf("%s: no signer from the old calls", name)
+			}
+		}
+	}
+	if inNew > 0 && inOld == 0 {
+		t.Error("the old calls found none of Windows' own files in a catalogue")
+	}
+	mine := filepath.Join(t.TempDir(), "made-up.txt")
+	if err := os.WriteFile(mine, []byte("made up, and signed by nobody"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range []bool{false, true} {
+		if ok, looked, _ := ask(mine, old); ok || !looked {
+			t.Errorf("old=%v: an unsigned file: found %v, looked %v", old, ok, looked)
+		}
+	}
+	if signed, _ := signatureOf(mine); signed != "no" {
+		t.Errorf("an unsigned file is %q", signed)
+	}
+}
+
+// TestPlainLiveData: what this program collects by itself where the script
+// cannot run, from this machine. Nothing of it is printed.
+func TestPlainLiveData(t *testing.T) {
+	man := NewManifest("H", time.Now(), false)
+	procs := runningPrograms()
+	n, err := collectPlain(NewArchive(io.Discard, man, time.Now()), procs, runSystem)
+	if err != nil || n < 2 {
+		t.Fatalf("%d files, %v, errors %v", n, err, len(man.Errors))
+	}
+	me, parent := strconv.Itoa(os.Getpid()), strconv.Itoa(os.Getppid())
+	found := false
+	for _, p := range procs {
+		found = found || p.PID == me && p.Parent == parent
+	}
+	if !found {
+		t.Error("this program and its parent are not in the list")
+	}
+	text, err := runSystem("netstat.exe", "-ano")
+	if err != nil || !strings.Contains(text, "TCP") {
+		t.Errorf("netstat: %v", err)
+	}
+	if _, err := runSystem("no-such-program.exe"); err == nil {
+		t.Error("a program that is not there did not give an error")
+	}
+	if got := oemText([]byte("plain text")); got != "plain text" {
+		t.Errorf("text: %q", got)
+	}
+	if v := powershellVersion("3"); tooOld(powershellVersion("1"), v) {
+		t.Errorf("the PowerShell here (%s) is not too old", v)
+	}
+}
+
+// TestSafeModeHere: the tests do not run in Safe Mode, and Windows says so.
+func TestSafeModeHere(t *testing.T) {
+	if os.Getenv("SAFEBOOT_OPTION") == "" && safeMode() != "" {
+		t.Errorf("not in Safe Mode, but got %q", safeMode())
+	}
+}
+
+// TestLiveWithoutPowerShell: on a machine without it the program gets what it
+// can by itself, and says what is missing.
+func TestLiveWithoutPowerShell(t *testing.T) {
+	t.Setenv("SystemRoot", t.TempDir())
+	man := NewManifest("H", time.Now(), false)
+	if err := collectLive(NewArchive(io.Discard, man, time.Now()), t.TempDir(), "C", map[string][]byte{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(man.Files) != 1 || man.Files[0].Path != "Live/processes.csv" {
+		t.Errorf("files: %d", len(man.Files))
+	}
+	said := false
+	for _, e := range man.Errors {
+		said = said || strings.Contains(e.Message, "PowerShell was not found") && strings.Contains(e.Message, "The rest of the live data is missing")
+	}
+	if !said || len(man.Errors) != 4 { // that, and the three programs that are not in that folder
+		t.Errorf("errors: %+v", man.Errors)
 	}
 }

@@ -619,6 +619,10 @@ Frontend (`frontend/src/`):
   stands out in full. A new place needs that call in both. `testdata/report.json` is
   written by both and must come out as `testdata/report.txt`, line for line.
   Its README says what was and was not tested as an administrator.
+  The script has to run in PowerShell 2.0 on .NET 2.0 (Server 2008 R2) and the program has to build with Go 1.20:
+  "Older Windows" in the script has the rules and asks what a machine has (`$script:Has`, `Test-Command`), and
+  `tests\Test-Collect.ps1 -Old` runs its tests without the newer ways. In Safe Mode nothing may read as "off" or
+  "empty" when the service that knows was only not started.
   A new Windows file rule needs a place in `targets.json` too, or a line in `LEFT` in
   `tests/test_collector_places.py` and the reason in the collector's README. What can
   hold a password goes behind `-tool-settings`, what people wrote behind `-content`.

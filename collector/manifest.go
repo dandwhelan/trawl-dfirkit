@@ -35,6 +35,7 @@ type Manifest struct {
 	EndedUTC   string                 `json:"endedUtc"`
 	Elevated   bool                   `json:"elevated"`
 	Parameters map[string]interface{} `json:"parameters"`
+	Drives     []Drive                `json:"drives"` // every drive of the computer, and which zip has it
 	Notes      []string               `json:"notes"`
 	Files      []FileEntry            `json:"files"`
 	Errors     []ErrorEntry           `json:"errors"`
@@ -82,6 +83,7 @@ func NewManifest(host string, start time.Time, elevated bool) *Manifest {
 		StartedUTC: start.UTC().Format(time.RFC3339),
 		Elevated:   elevated,
 		Parameters: map[string]interface{}{},
+		Drives:     []Drive{},
 		Notes:      []string{},
 		Files:      []FileEntry{},
 		Errors:     []ErrorEntry{},

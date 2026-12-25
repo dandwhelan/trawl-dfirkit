@@ -14,8 +14,12 @@
 
     It only reads, and writes only to the output folder. Nothing is installed,
     nothing is uploaded and no security product is touched. README.md lists the
-    side effects of running it, and what can cause network traffic. It works in Windows PowerShell 5.1 and in
-    PowerShell 7 with no modules to install.
+    side effects of running it, and what can cause network traffic.
+
+    It works in Windows PowerShell 2.0 to 5.1 and in PowerShell 7, with no
+    modules to install, so from Server 2008 R2 on, and on Server 2008 where
+    PowerShell 2.0 was added. It works in Safe Mode too. README.md says what is
+    missing on an older Windows and in Safe Mode.
 
     Run it from an administrator prompt. Without administrator rights it warns
     and collects what it can.
@@ -27,7 +31,13 @@
     Folder to write the collection into. Default: the current folder.
 
 .PARAMETER Drive
-    Drive letter to list and copy artefact files from. Default: C.
+    Drive letter to list and copy artefact files from. Default: C. Several, such
+    as C,D, or All for every disk in this computer: each has a zip of its own.
+    All leaves out USB disks, network drives and CDs, and collection.json says so.
+
+.PARAMETER Menu
+    Ask what to collect, from which drives and where to save it. Without any
+    switches it does this by itself when somebody can answer.
 
 .PARAMETER NoZip
     Leave the collection as a folder instead of zipping it.
@@ -86,12 +96,15 @@
     It does not fetch the contents of the files.
 
 .EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Collect-Trawl.ps1
+
+.EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Collect-Trawl.ps1 -Out E:\cases\host1
 #>
 [CmdletBinding()]
 param(
     [string]$Out = '',
-    [string]$Drive = 'C',
+    [string[]]$Drive = @('C'),
     [switch]$NoZip,
     [switch]$IncludeSecrets,
     [switch]$IncludeToolSettings,
@@ -105,8 +118,13 @@ param(
     [ValidateRange(0, 1000000)][int]$WebMaxMB = 2048,
     [switch]$List,
     [switch]$NoPersist,
+    [switch]$Menu,
     [switch]$Quiet
 )
+
+$script:Given = $PSBoundParameters.Count      # with no switches at all it asks what to do
+$script:Self = $MyInvocation.MyCommand.Path
+$script:Stopped = $false
 
 $ErrorActionPreference = 'Stop'
 
@@ -132,6 +150,8 @@ $script:Root = ''           # root the artefact files are read from, e.g. C:\
 $script:DriveLetter = 'C'
 $script:IsLiveRoot = $true  # $true when Root is the drive Windows is running from
 $script:Elevated = $false
+$script:With = ''           # for a further drive: the one whose zip has the live data
+$script:NoWindows = $false  # that drive has no Windows, so what every Windows has is not missing
 $script:ProcNames = @{}
 $script:SidNames = @{}
 $script:Unread = 0          # per-file problems are counted, not printed one by one
@@ -145,6 +165,7 @@ $script:WebConf = $null
 $script:SiteCount = 0
 $script:Started = [System.DateTime]::UtcNow
 $script:TranscriptFolder = ''
+$script:SafeMode = ''       # which kind of Safe Mode this is, or '' for none
 $script:SystemRootDrive = $true   # $true when the drive examined is the one Windows runs from
 $script:WebLogDays = 60
 $script:WebLogMaxMB = 2048
@@ -1656,12 +1677,423 @@ $script:Banner = @'
 '@
 #<<< banner.txt
 
+# ---------------------------------------------------------------------------
+# Older Windows
+# ---------------------------------------------------------------------------
+
+# Server 2008 R2 comes with PowerShell 2.0, 2012 with 3.0, 2012 R2 with 4.0 and
+# 2008 with none or an older one. What a machine has is found out by asking for
+# it, never from a version number, because newer ones can be added. The tests
+# switch these off, to run the older ways on a newer Windows.
+#
+# PowerShell 2.0 also reads some things in its own way. So in this file:
+#   - foreach goes over @(...) where there may be nothing: it would run once;
+#   - .Count is asked of an array or a list, never of what may be one thing;
+#   - a property is asked of one thing, never of a list of them;
+#   - rows are hashtables, and New-Object PSObject where they are sorted.
+# tests\Test-Collect.ps1 looks for the commands and words 2.0 does not have.
+
 # A 32-bit PowerShell on 64-bit Windows is shown SysWOW64 in place of
 # System32. "Sysnative" is the way round that.
-$script:Wow64 = [System.Environment]::Is64BitOperatingSystem -and -not [System.Environment]::Is64BitProcess
+$script:Is64 = [System.IntPtr]::Size -eq 8 -or [string]$env:PROCESSOR_ARCHITEW6432 -ne ''
+$script:Wow64 = $script:Is64 -and [System.IntPtr]::Size -eq 4
 $script:SysRoot = [string]$env:SystemRoot
 $script:System32 = [System.IO.Path]::Combine($script:SysRoot, 'System32')
 if ($script:Wow64) { $script:System32 = [System.IO.Path]::Combine($script:SysRoot, 'Sysnative') }
+$script:MainView = 'Default'
+if ($script:Is64) { $script:MainView = 'Registry64' }
+
+function Test-Command([string]$Name) { return $null -ne (Get-Command $Name -ErrorAction SilentlyContinue) }
+
+$script:Has = @{
+    Cim = Test-Command 'Get-CimInstance'
+    Views = $null -ne ('Microsoft.Win32.RegistryView' -as [type])                                                               # .NET 4
+    Enumerate = $null -ne [System.IO.DirectoryInfo].GetMethod('EnumerateFileSystemInfos', [System.Type]::EmptyTypes)            # .NET 4
+    LongPaths = $true                                                                                                           # .NET 4.6.2
+    Zip = $false                                                                                                                # .NET 4.5
+    Signature = $false                                                                                                          # PowerShell 3.0
+}
+try { [void](New-Object System.IO.DirectoryInfo('\\?\' + [string]$env:SystemDrive + '\')).Exists } catch { $script:Has.LongPaths = $false }
+try { $script:Has.Signature = (Get-Command Get-AuthenticodeSignature).Parameters.ContainsKey('LiteralPath') } catch { }
+try { Add-Type -AssemblyName System.IO.Compression; $script:Has.Zip = $null -ne ('System.IO.Compression.ZipArchive' -as [type]) } catch { }
+
+# 'Safe Mode' and the like, or '' when Windows started as usual. Metric is what
+# Windows says of itself (SM_CLEANBOOT). Option is what it notes in the registry,
+# which also knows the mode for repairing a domain controller.
+function Get-SafeModeName([int]$Metric, [int]$Option) {
+    if ($Option -eq 3) { return 'Directory Services Restore Mode' }
+    if ($Option -eq 2 -or $Metric -eq 2) { return 'Safe Mode with Networking' }
+    if ($Option -ne 0 -or $Metric -ne 0) { return 'Safe Mode' }
+    return ''
+}
+
+function Get-SafeMode {
+    $option = 0
+    $metric = 0
+    try {
+        $k = Open-SubKey (Open-BaseKey 'LocalMachine' $script:MainView) 'SYSTEM\CurrentControlSet\Control\SafeBoot\Option'
+        if ($null -ne $k) { try { $option = [int]$k.GetValue('OptionValue', 0) } finally { $k.Close() } }
+    } catch { }
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $metric = [int][System.Windows.Forms.SystemInformation]::BootMode
+    } catch { }
+    return Get-SafeModeName $metric $option
+}
+
+# What to say about it, in collection.json and under the list. The program says the same.
+function Get-SafeModeNote([string]$Mode) {
+    return ('This machine is in {0}. Most services and drivers do not start then, so what was running, connected or signed in here is not what it is in normal use, and what those services would have answered is missing.' -f $Mode)
+}
+
+# --- WMI. Get-CimInstance came with PowerShell 3.0, and Get-WmiObject is gone
+# --- from PowerShell 7. The older one gives times and references as text.
+
+function Get-Wmi([string]$Class, [string]$Filter = '', [string]$Namespace = 'root/cimv2') {
+    $with = @{ Namespace = $Namespace; ErrorAction = 'Stop' }
+    if ($Filter -ne '') { $with.Filter = $Filter }
+    if ($script:Has.Cim) { Get-CimInstance -ClassName $Class @with } else { Get-WmiObject -Class $Class @with }
+}
+
+function Get-WmiTime($Value) {
+    if ($Value -is [datetime]) { return $Value }
+    if ([string]$Value -eq '') { return $null }
+    try { return [System.Management.ManagementDateTimeConverter]::ToDateTime([string]$Value) } catch { return $null }
+}
+
+function Get-WmiClass($Object) {
+    if ($script:Has.Cim) { return [string]$Object.CimClass.CimClassName }
+    return [string]$Object.__CLASS
+}
+
+# What a reference to another object says: @{ Class; Domain; Name }. As text it is
+# \\HOST\root\cimv2:Win32_UserAccount.Domain="HOST",Name="alice".
+function Get-WmiReference($Value) {
+    if ($Value -isnot [string]) { return @{ Class = [string]$Value.CimSystemProperties.ClassName; Domain = [string]$Value.Domain; Name = [string]$Value.Name } }
+    $r = @{ Class = ''; Domain = ''; Name = '' }
+    if ($Value -match '^(?:[^"]*:)?(\w+)\.') { $r.Class = $Matches[1] }
+    foreach ($m in [regex]::Matches($Value, '\b(Domain|Name)="((?:[^"\\]|\\.)*)"')) { $r[$m.Groups[1].Value] = $m.Groups[2].Value -replace '\\(.)', '$1' }
+    return $r
+}
+
+function Get-ProcessOwner($Process) {
+    try {
+        if ($script:Has.Cim) { $o = Invoke-CimMethod -InputObject $Process -MethodName GetOwner -ErrorAction Stop } else { $o = $Process.GetOwner() }
+        if ($null -ne $o -and $o.ReturnValue -eq 0) { return ('{0}\{1}' -f $o.Domain, $o.User) }
+    } catch { }
+    return ''
+}
+
+# The running programs as .NET sees them, for when WMI does not answer: no
+# parents, command lines or owners.
+function Get-PlainProcesses {
+    foreach ($p in @([System.Diagnostics.Process]::GetProcesses())) {
+        $row = @{ ProcessId = $p.Id; Name = $p.ProcessName; SessionId = $p.SessionId; ExecutablePath = ''; StartTime = $null }
+        try { $row.ExecutablePath = [string]$p.MainModule.FileName } catch { }
+        try { $row.StartTime = $p.StartTime } catch { }
+        if ($row.ExecutablePath -ne '') { $row.Name = [System.IO.Path]::GetFileName($row.ExecutablePath) } elseif ($p.Id -gt 4) { $row.Name += '.exe' }
+        $row
+    }
+}
+
+# Services and the system itself in the same case, from the registry and .NET.
+function Get-PlainServices {
+    $modes = @{ '0' = 'Boot'; '1' = 'System'; '2' = 'Auto'; '3' = 'Manual'; '4' = 'Disabled' }
+    $top = Open-SubKey (Open-BaseKey 'LocalMachine' $script:MainView) 'SYSTEM\CurrentControlSet\Services'
+    try {
+        foreach ($s in @(Get-Service)) {
+            $row = @{ Name = $s.Name; DisplayName = $s.DisplayName; State = [string]$s.Status; StartMode = ''; PathName = ''; StartName = '' }
+            $k = Open-SubKey $top $s.Name
+            if ($null -ne $k) {
+                try { $row.PathName = Get-RegText $k 'ImagePath'; $row.StartName = Get-RegText $k 'ObjectName'; $row.StartMode = [string]$modes[(Get-RegText $k 'Start')] } finally { $k.Close() }
+            }
+            $row
+        }
+    } finally { $top.Close() }
+}
+
+function Get-PlainSystem {
+    $row = @{ OSArchitecture = '32-bit'; WindowsDirectory = $script:SysRoot }
+    if ($script:Is64) { $row.OSArchitecture = '64-bit' }
+    $k = Open-SubKey (Open-BaseKey 'LocalMachine' $script:MainView) 'SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    try {
+        $row.Caption = Get-RegText $k 'ProductName'
+        $row.BuildNumber = Get-RegText $k 'CurrentBuildNumber'
+        $row.Version = [string][System.Environment]::OSVersion.Version
+        $made = $k.GetValue('InstallDate', $null)
+        if ($null -ne $made) { $row.InstallDate = (New-Object System.DateTime(1970, 1, 1, 0, 0, 0, [System.DateTimeKind]::Utc)).AddSeconds([double]$made) }
+    } finally { $k.Close() }
+    return $row
+}
+
+# The members of a local group as WMI knows them, as rows of local_group_members.csv.
+function Get-WmiMembers([string]$Group, [string]$GroupSid) {
+    $filter = 'GroupComponent="Win32_Group.Domain=''{0}'',Name=''{1}''"' -f $env:COMPUTERNAME, ($Group -replace "(['\\])", '\$1')
+    foreach ($link in @(Get-Wmi 'Win32_GroupUser' $filter)) {
+        if ($null -eq $link) { continue }
+        $who = Get-WmiReference $link.PartComponent
+        $sid = ''
+        try { $sid = (New-Object System.Security.Principal.NTAccount($who.Domain, $who.Name)).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }
+        $class = 'User'
+        if ($who.Class -eq 'Win32_Group') { $class = 'Group' }
+        @{ Group = $Group; GroupSID = $GroupSid; Member = ($who.Domain + '\' + $who.Name); Class = $class; MemberSID = $sid }
+    }
+}
+
+# The time zone. System.TimeZoneInfo came with .NET 3.5, in a part that PowerShell 2.0 does not load by itself.
+function Get-Zone([datetime]$Now) {
+    try { Add-Type -AssemblyName System.Core } catch { }
+    $type = 'System.TimeZoneInfo' -as [type]
+    if ($null -ne $type) {
+        $tz = $type::Local
+        return @{ Id = $tz.Id; Name = $tz.DisplayName; Offset = [int]$tz.GetUtcOffset($Now).TotalMinutes; Daylight = $tz.IsDaylightSavingTime($Now) }
+    }
+    $tz = [System.TimeZone]::CurrentTimeZone
+    $id = $tz.StandardName
+    $k = Open-SubKey (Open-BaseKey 'LocalMachine' $script:MainView) 'SYSTEM\CurrentControlSet\Control\TimeZoneInformation'
+    if ($null -ne $k) {
+        try { $key = ([string]$k.GetValue('TimeZoneKeyName', '')).Split([char]0)[0]; if ($key -ne '') { $id = $key } } finally { $k.Close() }
+    }
+    return @{ Id = $id; Name = $tz.StandardName; Offset = [int]$tz.GetUtcOffset($Now).TotalMinutes; Daylight = $tz.IsDaylightSavingTime($Now) }
+}
+
+# A property of an object that only a script engine can ask, as ADSI gives them.
+function Get-ComValue($Object, [string]$Name) { return $Object.GetType().InvokeMember($Name, 'GetProperty', $null, $Object, $null) }
+
+# --- network connections, from netstat.exe
+
+$script:TcpStates = @{
+    LISTENING = 'Listen'; ESTABLISHED = 'Established'; TIME_WAIT = 'TimeWait'; CLOSE_WAIT = 'CloseWait'; SYN_SENT = 'SynSent'; SYN_RECEIVED = 'SynReceived'
+    FIN_WAIT_1 = 'FinWait1'; FIN_WAIT_2 = 'FinWait2'; LAST_ACK = 'LastAck'; CLOSING = 'Closing'; CLOSED = 'Closed'; BOUND = 'Bound'; DELETE_TCB = 'DeleteTCB'
+}
+
+# What "netstat -ano" printed, as @{ Tcp; Udp } with the columns and the words
+# Get-NetTCPConnection has. netstat translates the states, so on a Windows in
+# another language they are looked up in States, by "local|remote".
+function Read-Netstat([string]$Text, [hashtable]$States) {
+    $tcp = New-Object System.Collections.ArrayList
+    $udp = New-Object System.Collections.ArrayList
+    foreach ($line in @($Text -split "`r?`n")) {
+        if ($line -notmatch '^\s*(TCP|UDP)\s+(\S+):(\d+)\s+(\S+):(\d+|\*)\s+(.*?)\s*(\d+)\s*$') { continue }
+        $m = $Matches
+        $row = @{ LocalAddress = $m[2].Trim('[', ']'); LocalPort = [int]$m[3]; OwningProcess = $m[7]; ProcessName = $script:ProcNames[$m[7]] }
+        if ($m[1] -eq 'UDP') { [void]$udp.Add($row); continue }
+        $row.RemoteAddress = $m[4].Trim('[', ']')
+        $row.RemotePort = $m[5]
+        $row.State = $m[6]
+        $known = $States[$m[2] + ':' + $m[3] + '|' + $m[4] + ':' + $m[5]]
+        if ($script:TcpStates.ContainsKey($m[6])) { $row.State = $script:TcpStates[$m[6]] }
+        elseif ($known) { $row.State = $known }
+        elseif ($m[5] -eq '0') { $row.State = 'Listen' }
+        [void]$tcp.Add($row)
+    }
+    return @{ Tcp = $tcp; Udp = $udp }
+}
+
+function Get-TcpStates {
+    $h = @{}
+    try {
+        foreach ($c in @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpConnections())) {
+            $h[$c.LocalEndPoint.ToString() + '|' + $c.RemoteEndPoint.ToString()] = [string]$c.State
+        }
+    } catch { }
+    return $h
+}
+
+# --- scheduled tasks, from what each one is written in
+
+# The task element of a task's XML.
+function Read-TaskXml([string]$Text) {
+    return ([xml]($Text.TrimStart([char]0xFEFF).Trim() -replace '^<\?xml[^>]*\?>', '')).DocumentElement
+}
+
+# The text of an element by its path from Node, such as 'RegistrationInfo/Author', or ''.
+function Get-NodeText($Node, [string]$Path) {
+    foreach ($name in $Path.Split('/')) {
+        $next = $null
+        if ($null -ne $Node) { foreach ($n in $Node.ChildNodes) { if ($n.LocalName -eq $name) { $next = $n; break } } }
+        if ($null -eq $next) { return '' }
+        $Node = $next
+    }
+    return ([string]$Node.InnerText).Trim()
+}
+
+# One line of scheduled_tasks.csv, with the words Get-ScheduledTask has. State
+# and what the task did last are only known to the Task Scheduler.
+function Get-TaskRow([string]$Path, [string]$Text, [string]$State, $Info) {
+    $x = Read-TaskXml $Text
+    $actions = New-Object System.Collections.ArrayList
+    foreach ($part in $x.ChildNodes) {
+        if ($part.LocalName -ne 'Actions') { continue }
+        foreach ($a in $part.ChildNodes) {
+            if ($a.NodeType -ne [System.Xml.XmlNodeType]::Element) { continue }
+            if ($a.LocalName -eq 'Exec') { [void]$actions.Add(((Get-NodeText $a 'Command') + ' ' + (Get-NodeText $a 'Arguments')).Trim()) }
+            elseif ($a.LocalName -eq 'ComHandler') { [void]$actions.Add(('COM handler {0} {1}' -f (Get-NodeText $a 'ClassId'), (Get-NodeText $a 'Data')).Trim()) }
+            else { [void]$actions.Add($a.LocalName) }
+        }
+    }
+    $who = Get-NodeText $x 'Principals/Principal/UserId'
+    if ($who -eq '') { $who = Get-NodeText $x 'Principals/Principal/GroupId' }
+    if ($who.StartsWith('S-1-')) {
+        $name = Resolve-Sid $who
+        if ($name -ne '') {
+            # The names every Windows has go without the part before them: SYSTEM, Users.
+            if ($who -notlike 'S-1-5-21-*') { $name = $name.Substring($name.LastIndexOf('\') + 1) }
+            $who = $name
+        }
+    }
+    $level = 'Limited'
+    if ((Get-NodeText $x 'Principals/Principal/RunLevel') -eq 'HighestAvailable') { $level = 'Highest' }
+    if ($State -eq '' -and (Get-NodeText $x 'Settings/Enabled') -eq 'false') { $State = 'Disabled' }
+    $cut = $Path.LastIndexOf('\')
+    $row = @{
+        TaskName = $Path.Substring($cut + 1); TaskPath = $Path.Substring(0, $cut + 1); State = $State; Actions = ($actions.ToArray() -join ' | '); RunAs = $who; RunLevel = $level
+        Author = (Get-NodeText $x 'RegistrationInfo/Author'); Registered = (Format-TaskDate (Get-NodeText $x 'RegistrationInfo/Date')); Description = (Get-NodeText $x 'RegistrationInfo/Description')
+    }
+    if ($null -ne $Info) {
+        $row.LastRunTime = Format-TaskRun $Info.LastRunTime
+        $row.LastTaskResult = $Info.LastTaskResult
+        if ($row.LastTaskResult -lt 0) { $row.LastTaskResult += 4294967296 }
+        $row.NextRunTime = Format-TaskRun $Info.NextRunTime
+        # Windows' own tasks name a text in one of its files, as $(@%SystemRoot%\...,-100). This looks it up.
+        if ($row.Author.StartsWith('$(@') -or $row.Description.StartsWith('$(@')) {
+            try { $about = $Info.Definition.RegistrationInfo; $row.Author = [string]$about.Author; $row.Description = [string]$about.Description } catch { }
+        }
+    }
+    return $row
+}
+
+# Every task as the Task Scheduler tells it to a script. Server 2008 and later have this.
+function Get-SchedulerRows {
+    $words = 'Unknown', 'Disabled', 'Queued', 'Ready', 'Running'
+    $service = New-Object -ComObject Schedule.Service
+    $service.Connect()
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($service.GetFolder('\'))
+    while ($stack.Count -gt 0) {
+        $folder = $stack.Pop()
+        foreach ($f in @($folder.GetFolders(0))) { if ($null -ne $f) { $stack.Push($f) } }
+        foreach ($t in @($folder.GetTasks(1))) {                    # 1: hidden ones too
+            if ($null -eq $t) { continue }
+            try { Get-TaskRow $t.Path $t.Xml $words[[int]$t.State] $t } catch { Add-CollectionError 'Scheduled tasks' ([string]$t.Path) (Get-ErrText $_) }
+        }
+    }
+}
+
+# Every file of a task as @{ Name; Text; When }, or @{ Name; Error } for one, or
+# a folder, that could not be read. Only an administrator may read them.
+function Get-TaskFiles {
+    $top = [System.IO.Path]::Combine($script:System32, 'Tasks')
+    $stack = New-Object System.Collections.Stack
+    $stack.Push((New-Object System.IO.DirectoryInfo($top)))
+    while ($stack.Count -gt 0) {
+        $dir = $stack.Pop()
+        $name = $dir.FullName
+        try {
+            foreach ($d in $dir.GetDirectories()) { $stack.Push($d) }
+            foreach ($f in $dir.GetFiles()) {
+                $name = $f.FullName
+                try { @{ Name = $name.Substring($top.Length); Text = [System.IO.File]::ReadAllText($name); When = $f.LastWriteTimeUtc } } catch { @{ Name = $name; Error = (Get-ErrText $_) } }
+            }
+        } catch { @{ Name = $name; Error = (Get-ErrText $_) } }
+    }
+}
+
+# --- background downloads, from bitsadmin.exe
+
+# What "bitsadmin /list /verbose" printed, as rows of bits_jobs.csv. It says NULL
+# or none for what a job does not have.
+function Read-Bitsadmin([string]$Text) {
+    foreach ($job in @($Text -split '(?m)^(?=GUID: \{)')) {
+        if ($job -notmatch '^GUID: (\{[0-9A-Fa-f-]+\}) DISPLAY: ''(.*)''') { continue }
+        $row = @{ JobId = $Matches[1].ToLowerInvariant(); DisplayName = $Matches[2]; State = ''; Owner = ''; Created = $null; RemoteName = @(); LocalName = @(); NotifyCommand = '' }
+        if ($job -match '(?m)^TYPE: \S+ STATE: (\S+) OWNER: (.*?)\s*$') {
+            $row.Owner = $Matches[2]
+            $row.State = @(foreach ($w in $Matches[1].Split('_')) { $w.Substring(0, 1).ToUpperInvariant() + $w.Substring(1).ToLowerInvariant() }) -join ''
+        }
+        $made = [datetime]::MinValue
+        if ($job -match '(?m)^CREATION TIME: (.*?) MODIFICATION TIME:' -and [datetime]::TryParse($Matches[1], [ref]$made)) { $row.Created = $made }
+        foreach ($m in [regex]::Matches($job, '(?m)^\s+\d+ / \S+ \S+ (.*?) -> (.*?)\s*$')) { $row.RemoteName += $m.Groups[1].Value; $row.LocalName += $m.Groups[2].Value }
+        if ($job -match '(?m)^NOTIFICATION COMMAND LINE: (.*?)\s*$' -and $Matches[1] -ne 'none' -and $Matches[1] -ne 'NULL') { $row.NotifyCommand = $Matches[1] }
+        $row
+    }
+}
+
+# --- text that newer versions have a command for
+
+# A new SHA-256. The usual one refuses to work where Windows only allows FIPS cryptography.
+function New-Sha256 {
+    try { return [System.Security.Cryptography.SHA256]::Create() }
+    catch { Add-Type -AssemblyName System.Core; return New-Object System.Security.Cryptography.SHA256CryptoServiceProvider }
+}
+
+# Reads the two lists in this file, as ConvertFrom-Json (PowerShell 3.0) would.
+function Read-Json([string]$Text) {
+    $script:JsonParts = [regex]::Matches($Text, '"(?:[^"\\]|\\.)*"|[-+.\w]+|[{}\[\],:]')
+    $script:JsonAt = 0
+    return Read-JsonPart
+}
+
+function Read-JsonPart {
+    $word = $script:JsonParts[$script:JsonAt++].Value
+    switch ($word) {
+        '{' {
+            $h = @{}
+            while ($script:JsonParts[$script:JsonAt].Value -ne '}') {
+                if ($script:JsonParts[$script:JsonAt].Value -eq ',') { $script:JsonAt++ }
+                $name = Read-JsonPart
+                $script:JsonAt++                                    # the colon
+                $h[$name] = Read-JsonPart
+            }
+            $script:JsonAt++
+            return New-Object PSObject -Property $h
+        }
+        '[' {
+            $list = New-Object System.Collections.ArrayList
+            while ($script:JsonParts[$script:JsonAt].Value -ne ']') {
+                if ($script:JsonParts[$script:JsonAt].Value -eq ',') { $script:JsonAt++ } else { [void]$list.Add((Read-JsonPart)) }
+            }
+            $script:JsonAt++
+            return , $list.ToArray()
+        }
+        'true' { return $true }
+        'false' { return $false }
+        'null' { return $null }
+    }
+    if ($word[0] -eq '"') { return [regex]::Unescape($word.Substring(1, $word.Length - 2)) }
+    if ($word.Contains('.')) { return [double]::Parse($word, $script:Inv) }
+    $n = [long]::Parse($word, $script:Inv)
+    if ($n -gt [int]::MaxValue -or $n -lt [int]::MinValue) { return $n }
+    return [int]$n
+}
+
+# The rows of a CSV file, each a hashtable by column. Import-Csv takes neither
+# an encoding nor a plain path before PowerShell 3.0.
+function Read-Csv([string]$Path) {
+    $rows = New-Object System.Collections.ArrayList
+    $names = $null
+    $row = New-Object System.Collections.ArrayList
+    $text = [System.IO.File]::ReadAllText($Path, $script:Utf8)
+    foreach ($m in [regex]::Matches($text, '\G(?:"((?:[^"]|"")*)"|([^,\r\n]*))(,|\r?\n|$)')) {
+        if ($m.Length -eq 0 -and $row.Count -eq 0) { break }        # the end, after the last line
+        if ($m.Groups[1].Success) { [void]$row.Add($m.Groups[1].Value.Replace('""', '"')) } else { [void]$row.Add($m.Groups[2].Value) }
+        if ($m.Groups[3].Value -eq ',') { continue }
+        if ($null -eq $names) { $names = $row.ToArray() }
+        elseif ($row.Count -gt 1 -or $row[0] -ne '') {
+            $h = @{}
+            for ($i = 0; $i -lt $names.Length; $i++) { if ($i -lt $row.Count) { $h[$names[$i]] = $row[$i] } else { $h[$names[$i]] = '' } }
+            [void]$rows.Add($h)
+        }
+        $row.Clear()
+    }
+    return , $rows.ToArray()
+}
+
+# Who signed a file. The command takes a plain path since PowerShell 3.0; before that, [ and ] mean something in it.
+function Get-Signature([string]$Path) {
+    if ($script:Has.Signature) { return Get-AuthenticodeSignature -LiteralPath $Path }
+    return Get-AuthenticodeSignature -FilePath ([System.Management.Automation.WildcardPattern]::Escape($Path))
+}
 
 # ---------------------------------------------------------------------------
 # Small helpers
@@ -1715,7 +2147,7 @@ function Test-NotFound($Err) {
 function Test-Malware($Err) {
     $ex = Get-InnerError $Err
     if ($null -eq $ex) { return $false }
-    $code = $ex.HResult
+    $code = [System.Runtime.InteropServices.Marshal]::GetHRForException($ex)
     if ($ex -is [System.ComponentModel.Win32Exception]) { $code = $ex.NativeErrorCode }
     return (@(225, 226, -2147024671, -2147024670) -contains $code)
 }
@@ -1809,9 +2241,10 @@ function Add-CollectionFile([string]$Path, [string]$Source, [long]$Size, [string
         })
 }
 
-# Paths over 260 characters need the \\?\ prefix in Windows PowerShell 5.1.
+# Paths over 260 characters need the \\?\ prefix in Windows PowerShell. An older
+# .NET refuses it: there such a path cannot be read, and is reported.
 function Get-LongPath([string]$Path) {
-    if ($Path.Length -ge 240 -and $Path -match '^[A-Za-z]:\\') { return '\\?\' + $Path }
+    if ($script:Has.LongPaths -and $Path.Length -ge 240 -and $Path -match '^[A-Za-z]:\\') { return '\\?\' + $Path }
     return $Path
 }
 
@@ -1827,9 +2260,9 @@ function Get-ReadPath([string]$Path) {
 }
 
 function Get-FileSha256([string]$Path) {
-    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $sha = New-Sha256
     $fs = New-Object System.IO.FileStream((Get-LongPath $Path), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
-    try { $hash = $sha.ComputeHash($fs) } finally { $fs.Dispose(); $sha.Dispose() }
+    try { $hash = $sha.ComputeHash($fs) } finally { $fs.Dispose(); $sha.Clear() }
     return ([System.BitConverter]::ToString($hash)).Replace('-', '').ToLowerInvariant()
 }
 
@@ -1848,15 +2281,34 @@ function Invoke-Native([string]$Exe, [string]$Arguments, [int]$TimeoutSec = 600)
     $p.StartInfo = $psi
     [void]$p.Start()
     try {
-        # Both streams are read in the background so a full pipe cannot stall the program.
-        $outTask = $p.StandardOutput.ReadToEndAsync()
-        $errTask = $p.StandardError.ReadToEndAsync()
-        if (-not $p.WaitForExit($TimeoutSec * 1000)) {
-            try { $p.Kill() } catch { }
-            throw ('{0} did not finish within {1} seconds' -f [System.IO.Path]::GetFileName($Exe), $TimeoutSec)
+        # Both streams are read as they fill, so a full pipe cannot stall the program.
+        $pipes = @(foreach ($r in $p.StandardOutput, $p.StandardError) {
+                $one = @{ From = $r.BaseStream; Buffer = (New-Object byte[] 65536); Kept = (New-Object System.IO.MemoryStream); Wait = $null; Open = $true }
+                $one.Wait = $one.From.BeginRead($one.Buffer, 0, $one.Buffer.Length, $null, $null)
+                $one
+            })
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($pipes[0].Open -or $pipes[1].Open -or -not $p.HasExited) {
+            $idle = $true
+            foreach ($one in $pipes) {
+                if (-not $one.Open -or -not $one.Wait.IsCompleted) { continue }
+                $idle = $false
+                $n = $one.From.EndRead($one.Wait)
+                if ($n -le 0) { $one.Open = $false; continue }
+                $one.Kept.Write($one.Buffer, 0, $n)
+                $one.Wait = $one.From.BeginRead($one.Buffer, 0, $one.Buffer.Length, $null, $null)
+            }
+            if ($watch.Elapsed.TotalSeconds -gt $TimeoutSec) {
+                try { $p.Kill() } catch { }
+                throw ('{0} did not finish within {1} seconds' -f [System.IO.Path]::GetFileName($Exe), $TimeoutSec)
+            }
+            if ($idle) { [System.Threading.Thread]::Sleep(10) }
         }
-        $p.WaitForExit()
-        return @{ ExitCode = $p.ExitCode; StdOut = [string]$outTask.Result; StdErr = [string]$errTask.Result }
+        $texts = @(foreach ($one in $pipes) {
+                $one.Kept.Position = 0
+                (New-Object System.IO.StreamReader($one.Kept, $p.StandardOutput.CurrentEncoding, $true)).ReadToEnd()
+            })
+        return @{ ExitCode = $p.ExitCode; StdOut = [string]$texts[0]; StdErr = [string]$texts[1] }
     } finally { $p.Dispose() }
 }
 
@@ -1906,8 +2358,10 @@ function Save-Table {
     $w = New-Object System.IO.StreamWriter($path, $false, $script:Utf8)
     try {
         $w.WriteLine($Columns -join ',')
+        $n = 0
         foreach ($r in @($Rows)) {
             if ($null -eq $r) { continue }
+            $n++
             $vals = foreach ($c in $Columns) { ConvertTo-CsvField $r.$c }
             $w.WriteLine(@($vals) -join ',')
         }
@@ -1918,6 +2372,7 @@ function Save-Table {
         if (-not $done) { Remove-PartialFile $path }
     }
     Register-LiveFile $File $Source
+    if ($n -eq 0 -and $script:SafeMode -ne '') { Add-CollectionError $File '' ('nothing was listed, and that may be because the service that knows does not run in ' + $script:SafeMode) }
 }
 
 # The table for the file beside the zip, which people open in a spreadsheet:
@@ -1950,7 +2405,7 @@ function Remove-Unrecorded {
     $known = @{}
     foreach ($f in $script:Files) { $known[$f.Path] = $true }
     $base = $script:Stage.TrimEnd('\')
-    $stack = New-Object 'System.Collections.Generic.Stack[string]'
+    $stack = New-Object System.Collections.Stack
     $stack.Push($base)
     while ($stack.Count -gt 0) {
         $dir = $stack.Pop()
@@ -1972,7 +2427,13 @@ function Remove-Unrecorded {
 # --- registry, read through .NET so both the 64-bit and 32-bit views can be
 # --- read whatever kind of PowerShell this is
 
+# An older .NET has no views: a 64-bit PowerShell is shown the 64-bit half, and
+# the 32-bit half is under WOW6432Node (Get-SoftwarePath).
 function Open-BaseKey([string]$Hive, [string]$View) {
+    if (-not $script:Has.Views) {
+        if ($Hive -eq 'Users') { return [Microsoft.Win32.Registry]::Users }
+        return [Microsoft.Win32.Registry]::LocalMachine
+    }
     return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]$Hive, [Microsoft.Win32.RegistryView]$View)
 }
 
@@ -1991,8 +2452,13 @@ function Get-RegText($Key, [string]$Name) {
 }
 
 function Get-RegistryViews {
-    if ([System.Environment]::Is64BitOperatingSystem) { return @('Registry64', 'Registry32') }
+    if ($script:Is64) { return @('Registry64', 'Registry32') }
     return @('Default')
+}
+
+function Get-SoftwarePath([string]$View) {
+    if ($View -eq 'Registry32' -and -not $script:Has.Views) { return 'SOFTWARE\WOW6432Node' }
+    return 'SOFTWARE'
 }
 
 function Resolve-Sid([string]$Sid) {
@@ -2007,13 +2473,13 @@ function Resolve-Sid([string]$Sid) {
 function Get-LoadedUserSids {
     $hku = Open-BaseKey 'Users' 'Default'
     try { return @($hku.GetSubKeyNames() | Where-Object { $_ -match '^S-1-' -and $_ -notmatch '_Classes$' }) }
-    finally { $hku.Dispose() }
+    finally { $hku.Close() }
 }
 
 # User profiles known to Windows: SID and folder.
 function Get-UserProfiles {
     $list = New-Object System.Collections.ArrayList
-    $lm = Open-BaseKey 'LocalMachine' $(if ([System.Environment]::Is64BitOperatingSystem) { 'Registry64' } else { 'Default' })
+    $lm = Open-BaseKey 'LocalMachine' $script:MainView
     try {
         $pl = Open-SubKey $lm 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
         if ($null -eq $pl) { return $list }
@@ -2024,10 +2490,10 @@ function Get-UserProfiles {
                 try {
                     $path = [string]$k.GetValue('ProfileImagePath', '')
                     if ($path -ne '') { [void]$list.Add(@{ Sid = $sid; Path = $path.TrimEnd('\') }) }
-                } finally { $k.Dispose() }
+                } finally { $k.Close() }
             }
-        } finally { $pl.Dispose() }
-    } finally { $lm.Dispose() }
+        } finally { $pl.Close() }
+    } finally { $lm.Close() }
     return $list
 }
 
@@ -2040,9 +2506,9 @@ function Add-RunValues($Rows, $BaseKey, [string]$SubKey, [string]$Label, [string
     if ($null -eq $k) { return }
     try {
         foreach ($n in $k.GetValueNames()) {
-            [void]$Rows.Add([pscustomobject]@{ Type = 'Registry'; Location = $Label; User = $User; Name = $n; Command = (Get-RegText $k $n); Modified = '' })
+            [void]$Rows.Add(@{ Type = 'Registry'; Location = $Label; User = $User; Name = $n; Command = (Get-RegText $k $n); Modified = '' })
         }
-    } finally { $k.Dispose() }
+    } finally { $k.Close() }
 }
 
 function Add-StartupFolder($Rows, [string]$Folder, [string]$User, $Shell) {
@@ -2055,7 +2521,7 @@ function Add-StartupFolder($Rows, [string]$Folder, [string]$User, $Shell) {
             # Reading a shortcut through the shell does not change it.
             try { $lnk = $Shell.CreateShortcut($f.FullName); $cmd = ('{0} {1}' -f $lnk.TargetPath, $lnk.Arguments).Trim() } catch { }
         }
-        [void]$Rows.Add([pscustomobject]@{ Type = 'StartupFolder'; Location = $Folder; User = $User; Name = $f.Name; Command = $cmd; Modified = $f.LastWriteTimeUtc })
+        [void]$Rows.Add(@{ Type = 'StartupFolder'; Location = $Folder; User = $User; Name = $f.Name; Command = $cmd; Modified = $f.LastWriteTimeUtc })
     }
 }
 
@@ -2063,19 +2529,29 @@ function Invoke-LiveCollection {
     Write-Host 'Live data:'
 
     Invoke-Step 'System information and time zone' {
-        $os = Get-CimInstance -ClassName Win32_OperatingSystem
-        $cs = Get-CimInstance -ClassName Win32_ComputerSystem
-        $serial = ''
-        try { $serial = [string](Get-CimInstance -ClassName Win32_BIOS).SerialNumber } catch { }
-        $tz = [System.TimeZoneInfo]::Local
+        $os = $null
         $now = Get-Date
-        $row = [pscustomobject]@{
+        $cs = $null
+        $serial = ''
+        $source = 'Win32_OperatingSystem, Win32_ComputerSystem, Win32_BIOS, time zone'
+        try {
+            $os = Get-Wmi 'Win32_OperatingSystem'
+            $cs = Get-Wmi 'Win32_ComputerSystem'
+            $serial = [string](Get-Wmi 'Win32_BIOS').SerialNumber
+        } catch {
+            if ($null -eq $os) {
+                Add-CollectionError 'System information' '' ('WMI did not answer (' + (Get-ErrText $_) + '), so this is from the registry, and the domain, the model and the last start are missing')
+                $os = Get-PlainSystem
+                $source = 'the registry, time zone'
+            }
+        }
+        $tz = Get-Zone $now
+        $row = @{
             HostName = $env:COMPUTERNAME; Domain = $cs.Domain; PartOfDomain = $cs.PartOfDomain
             Manufacturer = $cs.Manufacturer; Model = $cs.Model; SerialNumber = $serial
             OSName = $os.Caption; OSVersion = $os.Version; OSBuild = $os.BuildNumber; OSArchitecture = $os.OSArchitecture
-            InstallDate = $os.InstallDate; LastBootUpTime = $os.LastBootUpTime; WindowsDirectory = $os.WindowsDirectory
-            TimeZoneId = $tz.Id; TimeZoneName = $tz.DisplayName
-            UtcOffsetMinutes = [int]$tz.GetUtcOffset($now).TotalMinutes; DaylightSavingNow = $tz.IsDaylightSavingTime($now)
+            InstallDate = (Get-WmiTime $os.InstallDate); LastBootUpTime = (Get-WmiTime $os.LastBootUpTime); WindowsDirectory = $os.WindowsDirectory
+            TimeZoneId = $tz.Id; TimeZoneName = $tz.Name; UtcOffsetMinutes = $tz.Offset; DaylightSavingNow = $tz.Daylight
             CollectedUtc = $now; CollectedLocal = $now.ToString('yyyy-MM-ddTHH:mm:ss', $script:Inv)
             CurrentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
             Elevated = $script:Elevated; PowerShellVersion = $PSVersionTable.PSVersion.ToString()
@@ -2083,55 +2559,66 @@ function Invoke-LiveCollection {
         $cols = 'HostName', 'Domain', 'PartOfDomain', 'Manufacturer', 'Model', 'SerialNumber', 'OSName', 'OSVersion', 'OSBuild',
         'OSArchitecture', 'InstallDate', 'LastBootUpTime', 'WindowsDirectory', 'TimeZoneId', 'TimeZoneName', 'UtcOffsetMinutes',
         'DaylightSavingNow', 'CollectedUtc', 'CollectedLocal', 'CurrentUser', 'Elevated', 'PowerShellVersion'
-        Save-Table -File 'system.csv' -Columns $cols -Rows @($row) -Source 'Win32_OperatingSystem, Win32_ComputerSystem, Win32_BIOS, time zone'
+        Save-Table -File 'system.csv' -Columns $cols -Rows @($row) -Source $source
     }
 
     Invoke-Step 'Processes' {
         $rows = New-Object System.Collections.ArrayList
-        foreach ($p in @(Get-CimInstance -ClassName Win32_Process)) {
-            $owner = ''
-            try {
-                $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction Stop
-                if ($null -ne $o -and $o.ReturnValue -eq 0) { $owner = ('{0}\{1}' -f $o.Domain, $o.User) }
-            } catch { }
-            $script:ProcNames[[string]$p.ProcessId] = [string]$p.Name
-            [void]$rows.Add([pscustomobject]@{
-                    ProcessId = $p.ProcessId; ParentProcessId = $p.ParentProcessId; Name = $p.Name
-                    ExecutablePath = $p.ExecutablePath; CommandLine = $p.CommandLine; StartTime = $p.CreationDate
-                    Owner = $owner; SessionId = $p.SessionId
-                })
+        $source = 'Win32_Process'
+        try {
+            foreach ($p in @(Get-Wmi 'Win32_Process')) {
+                [void]$rows.Add(@{
+                        ProcessId = $p.ProcessId; ParentProcessId = $p.ParentProcessId; Name = $p.Name
+                        ExecutablePath = $p.ExecutablePath; CommandLine = $p.CommandLine; StartTime = (Get-WmiTime $p.CreationDate)
+                        Owner = (Get-ProcessOwner $p); SessionId = $p.SessionId
+                    })
+            }
+        } catch {
+            Add-CollectionError 'Processes' '' ('WMI did not answer (' + (Get-ErrText $_) + '), so the parents, command lines and owners are missing')
+            $rows = @(Get-PlainProcesses)
+            $source = 'System.Diagnostics.Process'
         }
+        foreach ($p in $rows) { $script:ProcNames[[string]$p.ProcessId] = [string]$p.Name }
         $cols = 'ProcessId', 'ParentProcessId', 'Name', 'ExecutablePath', 'CommandLine', 'StartTime', 'Owner', 'SessionId'
-        Save-Table -File 'processes.csv' -Columns $cols -Rows $rows -Source 'Win32_Process'
+        Save-Table -File 'processes.csv' -Columns $cols -Rows $rows -Source $source
     }
 
     Invoke-Step 'TCP connections and UDP listeners' {
-        if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {
-            $e1 = $null; $e2 = $null
-            $tcp = foreach ($c in @(Get-NetTCPConnection -ErrorAction SilentlyContinue -ErrorVariable e1)) {
-                [pscustomobject]@{
-                    LocalAddress = $c.LocalAddress; LocalPort = $c.LocalPort; RemoteAddress = $c.RemoteAddress; RemotePort = $c.RemotePort
-                    State = [string]$c.State; OwningProcess = $c.OwningProcess; ProcessName = $script:ProcNames[[string]$c.OwningProcess]
-                    CreationTime = $c.CreationTime
-                }
-            }
-            $cols = 'LocalAddress', 'LocalPort', 'RemoteAddress', 'RemotePort', 'State', 'OwningProcess', 'ProcessName', 'CreationTime'
-            Save-Table -File 'tcp_connections.csv' -Columns $cols -Rows $tcp -Source 'Get-NetTCPConnection'
+        $e1 = $null; $e2 = $null
+        $tcp = @(); $udp = @()
+        if (Test-Command 'Get-NetTCPConnection') {
+            $tcp = @(foreach ($c in @(Get-NetTCPConnection -ErrorAction SilentlyContinue -ErrorVariable e1)) {
+                    @{
+                        LocalAddress = $c.LocalAddress; LocalPort = $c.LocalPort; RemoteAddress = $c.RemoteAddress; RemotePort = $c.RemotePort
+                        State = [string]$c.State; OwningProcess = $c.OwningProcess; ProcessName = $script:ProcNames[[string]$c.OwningProcess]
+                        CreationTime = $c.CreationTime
+                    }
+                })
+            $udp = @(foreach ($c in @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue -ErrorVariable e2)) {
+                    @{
+                        LocalAddress = $c.LocalAddress; LocalPort = $c.LocalPort; OwningProcess = $c.OwningProcess
+                        ProcessName = $script:ProcNames[[string]$c.OwningProcess]; CreationTime = $c.CreationTime
+                    }
+                })
             Add-PartialErrors 'TCP connections' $e1
-            $udp = foreach ($c in @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue -ErrorVariable e2)) {
-                [pscustomobject]@{
-                    LocalAddress = $c.LocalAddress; LocalPort = $c.LocalPort; OwningProcess = $c.OwningProcess
-                    ProcessName = $script:ProcNames[[string]$c.OwningProcess]; CreationTime = $c.CreationTime
-                }
-            }
-            $cols = 'LocalAddress', 'LocalPort', 'OwningProcess', 'ProcessName', 'CreationTime'
-            Save-Table -File 'udp_listeners.csv' -Columns $cols -Rows $udp -Source 'Get-NetUDPEndpoint'
             Add-PartialErrors 'UDP listeners' $e2
-        } else {
-            # Older systems without the NetTCPIP commands.
+        }
+        $from = 'Get-NetTCPConnection', 'Get-NetUDPEndpoint'
+        # Every Windows has something listening, so none at all means that nobody answered. Those
+        # commands came with Server 2012. netstat.exe is everywhere, and does not know the times.
+        if ($tcp.Length -eq 0) {
             $r = Invoke-Native ([System.IO.Path]::Combine($script:System32, 'netstat.exe')) '-ano' 120
             Save-Text 'netstat.txt' $r.StdOut 'netstat.exe -ano'
+            $seen = Read-Netstat $r.StdOut (Get-TcpStates)
+            $tcp = $seen.Tcp.ToArray()
+            $udp = $seen.Udp.ToArray()
+            if ($tcp.Length -eq 0) { throw ('netstat.exe listed nothing: ' + (Get-LastLine ($r.StdErr + "`n" + $r.StdOut))) }
+            $from = 'netstat.exe -ano', 'netstat.exe -ano'
         }
+        $cols = 'LocalAddress', 'LocalPort', 'RemoteAddress', 'RemotePort', 'State', 'OwningProcess', 'ProcessName', 'CreationTime'
+        Save-Table -File 'tcp_connections.csv' -Columns $cols -Rows $tcp -Source $from[0]
+        $cols = 'LocalAddress', 'LocalPort', 'OwningProcess', 'ProcessName', 'CreationTime'
+        Save-Table -File 'udp_listeners.csv' -Columns $cols -Rows $udp -Source $from[1]
     }
 
     Invoke-Step 'Signed-in sessions' {
@@ -2144,53 +2631,77 @@ function Invoke-LiveCollection {
     }
 
     Invoke-Step 'Services' {
-        $rows = foreach ($s in @(Get-CimInstance -ClassName Win32_Service)) {
-            [pscustomobject]@{
-                Name = $s.Name; DisplayName = $s.DisplayName; State = $s.State; StartMode = $s.StartMode
-                PathName = $s.PathName; StartName = $s.StartName; ProcessId = $s.ProcessId; Description = $s.Description
-            }
+        $source = 'Win32_Service'
+        try {
+            $rows = @(foreach ($s in @(Get-Wmi 'Win32_Service')) {
+                    @{
+                        Name = $s.Name; DisplayName = $s.DisplayName; State = $s.State; StartMode = $s.StartMode
+                        PathName = $s.PathName; StartName = $s.StartName; ProcessId = $s.ProcessId; Description = $s.Description
+                    }
+                })
+        } catch {
+            Add-CollectionError 'Services' '' ('WMI did not answer (' + (Get-ErrText $_) + '), so the process numbers and descriptions are missing')
+            $rows = @(Get-PlainServices)
+            $source = 'Get-Service, HKLM\SYSTEM\CurrentControlSet\Services'
         }
         $cols = 'Name', 'DisplayName', 'State', 'StartMode', 'PathName', 'StartName', 'ProcessId', 'Description'
-        Save-Table -File 'services.csv' -Columns $cols -Rows $rows -Source 'Win32_Service'
+        Save-Table -File 'services.csv' -Columns $cols -Rows $rows -Source $source
     }
 
     Invoke-Step 'Scheduled tasks' {
-        if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
+        $rows = @()
+        $why = ''
+        $from = ''
+        if (Test-Command 'Get-ScheduledTask') {
             $e1 = $null
-            $rows = foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue -ErrorVariable e1)) {
-                $info = $null
-                try { $info = $t | Get-ScheduledTaskInfo -ErrorAction Stop } catch { }
-                $actions = foreach ($a in @($t.Actions)) {
-                    if ($null -eq $a) { continue }
-                    if ($a.Execute) { ('{0} {1}' -f $a.Execute, $a.Arguments).Trim() }
-                    elseif ($a.ClassId) { ('COM handler {0} {1}' -f $a.ClassId, $a.Data).Trim() }
-                    else { [string]$a.CimClass.CimClassName }
-                }
-                $runAs = [string]$t.Principal.UserId
-                if ($runAs -eq '') { $runAs = [string]$t.Principal.GroupId }
-                [pscustomobject]@{
-                    TaskName = $t.TaskName; TaskPath = $t.TaskPath; State = [string]$t.State; Actions = (@($actions) -join ' | ')
-                    RunAs = $runAs; RunLevel = [string]$t.Principal.RunLevel; Author = $t.Author; Registered = (Format-TaskDate ([string]$t.Date))
-                    LastRunTime = $(if ($info) { Format-TaskRun $info.LastRunTime }); LastTaskResult = $(if ($info) { $info.LastTaskResult })
-                    NextRunTime = $(if ($info) { $info.NextRunTime }); Description = $t.Description
-                }
-            }
-            $cols = 'TaskName', 'TaskPath', 'State', 'Actions', 'RunAs', 'RunLevel', 'Author', 'Registered', 'LastRunTime', 'LastTaskResult', 'NextRunTime', 'Description'
-            Save-Table -File 'scheduled_tasks.csv' -Columns $cols -Rows $rows -Source 'Get-ScheduledTask, Get-ScheduledTaskInfo'
+            $rows = @(foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue -ErrorVariable e1)) {
+                    $info = $null
+                    try { $info = $t | Get-ScheduledTaskInfo -ErrorAction Stop } catch { }
+                    $actions = foreach ($a in @($t.Actions)) {
+                        if ($null -eq $a) { continue }
+                        if ($a.Execute) { ('{0} {1}' -f $a.Execute, $a.Arguments).Trim() }
+                        elseif ($a.ClassId) { ('COM handler {0} {1}' -f $a.ClassId, $a.Data).Trim() }
+                        else { [string]$a.CimClass.CimClassName }
+                    }
+                    $runAs = [string]$t.Principal.UserId
+                    if ($runAs -eq '') { $runAs = [string]$t.Principal.GroupId }
+                    @{
+                        TaskName = $t.TaskName; TaskPath = $t.TaskPath; State = [string]$t.State; Actions = (@($actions) -join ' | ')
+                        RunAs = $runAs; RunLevel = [string]$t.Principal.RunLevel; Author = $t.Author; Registered = (Format-TaskDate ([string]$t.Date))
+                        LastRunTime = $(if ($info) { Format-TaskRun $info.LastRunTime }); LastTaskResult = $(if ($info) { $info.LastTaskResult })
+                        NextRunTime = $(if ($info) { $info.NextRunTime }); Description = $t.Description
+                    }
+                })
             Add-PartialErrors 'Scheduled tasks' $e1
+            $from = 'Get-ScheduledTask, Get-ScheduledTaskInfo'
         } else {
-            $r = Invoke-Native ([System.IO.Path]::Combine($script:System32, 'schtasks.exe')) '/query /fo csv /v' 300
-            Save-Text 'scheduled_tasks.csv' $r.StdOut 'schtasks.exe /query /fo csv /v (times are local time)'
+            # That command came with Server 2012.
+            try { $rows = @(Get-SchedulerRows) } catch { $why = ' (' + (Get-ErrText $_) + ')' }
+            $from = 'the Task Scheduler (Schedule.Service)'
         }
+        # Every Windows has tasks, so none at all means that the Task Scheduler did not answer. In
+        # Safe Mode it is not running. What it was told is in one file for each task.
+        if ($rows.Length -eq 0) {
+            $lost = 0
+            $rows = @(foreach ($f in @(Get-TaskFiles)) {
+                    if ($null -eq $f.Text) { $lost++; continue }
+                    try { Get-TaskRow $f.Name $f.Text '' $null } catch { $lost++ }
+                })
+            if ($rows.Length -eq 0) { throw ('the Task Scheduler did not answer' + $why + ' and none of its files could be read') }
+            Add-CollectionError 'Scheduled tasks' '' ('the Task Scheduler did not answer{0}, so this is from the files of the tasks: when each last ran, and will run next, is missing. Files that could not be read: {1}' -f $why, $lost)
+            $from = 'the files in ' + $script:SysRoot + '\System32\Tasks'
+        }
+        $cols = 'TaskName', 'TaskPath', 'State', 'Actions', 'RunAs', 'RunLevel', 'Author', 'Registered', 'LastRunTime', 'LastTaskResult', 'NextRunTime', 'Description'
+        Save-Table -File 'scheduled_tasks.csv' -Columns $cols -Rows $rows -Source $from
     }
 
     Invoke-Step 'Autoruns (Run keys, startup folders, Winlogon)' {
         $rows = New-Object System.Collections.ArrayList
         $runKeys = 'Run', 'RunOnce', 'RunOnceEx', 'Policies\Explorer\Run'
-        foreach ($view in Get-RegistryViews) {
+        foreach ($view in @(Get-RegistryViews)) {
             $lm = Open-BaseKey 'LocalMachine' $view
             try {
-                $soft = 'SOFTWARE'
+                $soft = Get-SoftwarePath $view
                 $label = 'HKLM\SOFTWARE'
                 if ($view -eq 'Registry32') { $label = 'HKLM\SOFTWARE\WOW6432Node' }
                 foreach ($rk in $runKeys) {
@@ -2201,15 +2712,15 @@ function Invoke-LiveCollection {
                     try {
                         foreach ($n in 'Shell', 'Userinit', 'Taskman', 'AppSetup') {
                             $v = Get-RegText $wl $n
-                            if ($v -ne '') { [void]$rows.Add([pscustomobject]@{ Type = 'Winlogon'; Location = ($label + '\Microsoft\Windows NT\CurrentVersion\Winlogon'); User = ''; Name = $n; Command = $v; Modified = '' }) }
+                            if ($v -ne '') { [void]$rows.Add(@{ Type = 'Winlogon'; Location = ($label + '\Microsoft\Windows NT\CurrentVersion\Winlogon'); User = ''; Name = $n; Command = $v; Modified = '' }) }
                         }
-                    } finally { $wl.Dispose() }
+                    } finally { $wl.Close() }
                 }
-            } finally { $lm.Dispose() }
+            } finally { $lm.Close() }
         }
         $hku = Open-BaseKey 'Users' 'Default'
         try {
-            foreach ($sid in Get-LoadedUserSids) {
+            foreach ($sid in @(Get-LoadedUserSids)) {
                 $who = Resolve-Sid $sid
                 if ($who -eq '') { $who = $sid }
                 foreach ($node in '', 'WOW6432Node\') {
@@ -2222,15 +2733,15 @@ function Invoke-LiveCollection {
                 if ($null -ne $wl) {
                     try {
                         $v = Get-RegText $wl 'Shell'
-                        if ($v -ne '') { [void]$rows.Add([pscustomobject]@{ Type = 'Winlogon'; Location = ('HKU\' + $sid + '\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'); User = $who; Name = 'Shell'; Command = $v; Modified = '' }) }
-                    } finally { $wl.Dispose() }
+                        if ($v -ne '') { [void]$rows.Add(@{ Type = 'Winlogon'; Location = ('HKU\' + $sid + '\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'); User = $who; Name = 'Shell'; Command = $v; Modified = '' }) }
+                    } finally { $wl.Close() }
                 }
             }
-        } finally { $hku.Dispose() }
+        } finally { $hku.Close() }
         $shell = $null
         try { $shell = New-Object -ComObject WScript.Shell } catch { }
         Add-StartupFolder $rows ([System.IO.Path]::Combine([string]$env:ProgramData, 'Microsoft\Windows\Start Menu\Programs\StartUp')) 'All users' $shell
-        foreach ($prof in Get-UserProfiles) {
+        foreach ($prof in @(Get-UserProfiles)) {
             $who = Resolve-Sid $prof.Sid
             if ($who -eq '') { $who = $prof.Sid }
             Add-StartupFolder $rows ([System.IO.Path]::Combine($prof.Path, 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup')) $who $shell
@@ -2248,22 +2759,22 @@ function Invoke-LiveCollection {
             $filters = @{}
             $consumers = @{}
             $used = @{}
-            foreach ($f in @(Get-CimInstance -Namespace $ns -ClassName __EventFilter -ErrorAction Stop)) { $filters[[string]$f.Name] = [string]$f.Query }
-            foreach ($c in @(Get-CimInstance -Namespace $ns -ClassName __EventConsumer -ErrorAction Stop)) {
+            foreach ($f in @(Get-Wmi '__EventFilter' '' $ns)) { $filters[[string]$f.Name] = [string]$f.Query }
+            foreach ($c in @(Get-Wmi '__EventConsumer' '' $ns)) {
                 $runs = ''
                 if ($c.CommandLineTemplate) { $runs = [string]$c.CommandLineTemplate } elseif ($c.ExecutablePath) { $runs = [string]$c.ExecutablePath }
                 elseif ($c.ScriptFileName) { $runs = [string]$c.ScriptFileName } elseif ($c.ScriptText) { $runs = [string]$c.ScriptText }
-                $consumers[[string]$c.Name] = @{ Class = [string]$c.CimClass.CimClassName; Runs = $runs }
+                $consumers[[string]$c.Name] = @{ Class = (Get-WmiClass $c); Runs = $runs }
             }
             $add = {
                 param([string]$Consumer, [string]$Filter)
                 $c = $consumers[$Consumer]
-                [void]$rows.Add([pscustomobject]@{ Consumer = $Consumer; Class = $c.Class; Runs = $c.Runs; Filter = $Filter; Query = $filters[$Filter]; Namespace = $ns })
+                [void]$rows.Add(@{ Consumer = $Consumer; Class = $c.Class; Runs = $c.Runs; Filter = $Filter; Query = $filters[$Filter]; Namespace = $ns })
             }
-            foreach ($b in @(Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding -ErrorAction Stop)) {
-                $name = [string]$b.Consumer.Name
+            foreach ($b in @(Get-Wmi '__FilterToConsumerBinding' '' $ns)) {
+                $name = (Get-WmiReference $b.Consumer).Name
                 $used[$name] = $true
-                & $add $name ([string]$b.Filter.Name)
+                & $add $name (Get-WmiReference $b.Filter).Name
             }
             foreach ($name in @($consumers.Keys)) { if (-not $used.ContainsKey($name)) { & $add $name '' } }
         }
@@ -2271,24 +2782,34 @@ function Invoke-LiveCollection {
     }
 
     Invoke-Step 'Background downloads (BITS)' {
-        $jobs = @(if ($script:Elevated) { Get-BitsTransfer -AllUsers -ErrorAction Stop } else { Get-BitsTransfer -ErrorAction Stop })
-        $rows = foreach ($j in $jobs) {
-            [pscustomobject]@{
-                JobId = ([guid]$j.JobId).ToString('B'); DisplayName = $j.DisplayName; State = [string]$j.JobState; Owner = $j.OwnerAccount; Created = $j.CreationTime
-                RemoteName = @($j.FileList | ForEach-Object { $_.RemoteName }); LocalName = @($j.FileList | ForEach-Object { $_.LocalName })
-                NotifyCommand = (@($j.NotifyCmdLine | Where-Object { $_ }) -join ' ')
+        # PowerShell 2.0 loads no module by itself, and Server 2008 has bitsadmin.exe and no module.
+        try { Import-Module BitsTransfer -ErrorAction Stop } catch { }
+        $from = 'Get-BitsTransfer'
+        if (Test-Command 'Get-BitsTransfer') {
+            $jobs = @(if ($script:Elevated) { Get-BitsTransfer -AllUsers -ErrorAction Stop } else { Get-BitsTransfer -ErrorAction Stop })
+            $rows = foreach ($j in $jobs) {
+                @{
+                    JobId = ([guid]$j.JobId).ToString('B'); DisplayName = $j.DisplayName; State = [string]$j.JobState; Owner = $j.OwnerAccount; Created = $j.CreationTime
+                    RemoteName = @($j.FileList | ForEach-Object { $_.RemoteName }); LocalName = @($j.FileList | ForEach-Object { $_.LocalName })
+                    NotifyCommand = (@($j.NotifyCmdLine | Where-Object { $_ }) -join ' ')
+                }
             }
+        } else {
+            $from = 'bitsadmin.exe /list /verbose'
+            $r = Invoke-Native ([System.IO.Path]::Combine($script:System32, 'bitsadmin.exe')) $(if ($script:Elevated) { '/list /allusers /verbose' } else { '/list /verbose' }) 120
+            if ($r.ExitCode -ne 0) { throw ('bitsadmin.exe: ' + (Get-LastLine ($r.StdErr + "`n" + $r.StdOut))) }
+            $rows = @(Read-Bitsadmin $r.StdOut)
         }
-        Save-Table -File 'bits_jobs.csv' -Columns ('JobId', 'DisplayName', 'State', 'Owner', 'Created', 'RemoteName', 'LocalName', 'NotifyCommand') -Rows $rows -Source 'Get-BitsTransfer'
+        Save-Table -File 'bits_jobs.csv' -Columns ('JobId', 'DisplayName', 'State', 'Owner', 'Created', 'RemoteName', 'LocalName', 'NotifyCommand') -Rows $rows -Source $from
     }
 
     Invoke-Step 'Local users' {
         # Last logon and password change come from Get-LocalUser where it exists.
         $more = @{}
-        if (Get-Command Get-LocalUser -ErrorAction SilentlyContinue) {
+        if (Test-Command 'Get-LocalUser') {
             try { foreach ($lu in @(Get-LocalUser -ErrorAction Stop)) { $more[[string]$lu.SID] = $lu } } catch { }
         }
-        $rows = foreach ($u in @(Get-CimInstance -ClassName Win32_UserAccount -Filter 'LocalAccount=True')) {
+        $rows = foreach ($u in @(Get-Wmi 'Win32_UserAccount' 'LocalAccount=True')) {
             $last = $null
             $pwSet = $null
             $lu = $more[[string]$u.SID]
@@ -2299,11 +2820,14 @@ function Invoke-LiveCollection {
                 # Older systems: ask the local account database directly. An account
                 # that has never signed in has no LastLogin property at all.
                 try {
-                    $v = ([ADSI]('WinNT://{0}/{1},user' -f $env:COMPUTERNAME, $u.Name)).psbase.Properties['LastLogin'].Value
+                    $known = ([ADSI]('WinNT://{0}/{1},user' -f $env:COMPUTERNAME, $u.Name)).psbase.Properties
+                    $v = $known['PasswordAge'].Value            # in seconds
+                    if ($null -ne $v -and [double]$v -gt 0) { $pwSet = (Get-Date).AddSeconds(-[double]$v) }
+                    $v = $known['LastLogin'].Value
                     if ($v -is [datetime]) { $last = $v }
                 } catch { }
             }
-            [pscustomobject]@{
+            @{
                 Name = $u.Name; SID = $u.SID; Disabled = $u.Disabled; Lockout = $u.Lockout; PasswordRequired = $u.PasswordRequired
                 PasswordChangeable = $u.PasswordChangeable; PasswordExpires = $u.PasswordExpires; FullName = $u.FullName
                 Description = $u.Description; LastLogon = $last; PasswordLastSet = $pwSet
@@ -2316,6 +2840,7 @@ function Invoke-LiveCollection {
     Invoke-Step 'Members of Administrators and Remote Desktop Users' {
         $rows = New-Object System.Collections.ArrayList
         # The groups are found by SID because their names are translated on non-English systems.
+        $unread = 0
         foreach ($gsid in 'S-1-5-32-544', 'S-1-5-32-555') {
             $full = Resolve-Sid $gsid
             if ($full -eq '') { Add-CollectionError 'Group members' $gsid 'the group could not be found'; continue }
@@ -2323,47 +2848,74 @@ function Invoke-LiveCollection {
             try {
                 $g = [ADSI]('WinNT://{0}/{1},group' -f $env:COMPUTERNAME, $gname)
                 foreach ($m in @($g.psbase.Invoke('Members'))) {
-                    $t = $m.GetType()
-                    $path = [string]$t.InvokeMember('ADsPath', 'GetProperty', $null, $m, $null)
-                    $class = [string]$t.InvokeMember('Class', 'GetProperty', $null, $m, $null)
+                    $path = [string](Get-ComValue $m 'ADsPath')
                     $msid = ''
-                    try { $msid = (New-Object System.Security.Principal.SecurityIdentifier([byte[]]$t.InvokeMember('objectSid', 'GetProperty', $null, $m, $null), 0)).Value } catch { }
-                    [void]$rows.Add([pscustomobject]@{ Group = $gname; GroupSID = $gsid; Member = (($path -replace '^WinNT://', '') -replace '/', '\'); Class = $class; MemberSID = $msid })
+                    try { $msid = (New-Object System.Security.Principal.SecurityIdentifier([byte[]](Get-ComValue $m 'objectSid'), 0)).Value } catch { }
+                    [void]$rows.Add(@{ Group = $gname; GroupSID = $gsid; Member = (($path -replace '^WinNT://', '') -replace '/', '\'); Class = [string](Get-ComValue $m 'Class'); MemberSID = $msid })
                 }
-            } catch { Add-CollectionError 'Group members' $gname (Get-ErrText $_) }
+            } catch {
+                # The Workstation service has to run for that, and in Safe Mode it does not.
+                $why = Get-ErrText $_
+                try { foreach ($row in @(Get-WmiMembers $gname $gsid)) { [void]$rows.Add($row) } }
+                catch { Add-CollectionError 'Group members' $gname ($why + ' Then WMI: ' + (Get-ErrText $_)); $unread++ }
+            }
         }
+        if ($unread -eq 2) { return }           # no table: an empty one would say that nobody is in them
         $cols = 'Group', 'GroupSID', 'Member', 'Class', 'MemberSID'
         Save-Table -File 'local_group_members.csv' -Columns $cols -Rows $rows -Source 'local group membership (WinNT provider)'
     }
 
     Invoke-Step 'SMB shares' {
-        $rows = foreach ($s in @(Get-CimInstance -ClassName Win32_Share)) {
-            [pscustomobject]@{ Name = $s.Name; Path = $s.Path; Description = $s.Description; Type = $s.Type }
+        $rows = foreach ($s in @(Get-Wmi 'Win32_Share')) {
+            @{ Name = $s.Name; Path = $s.Path; Description = $s.Description; Type = $s.Type }
         }
         Save-Table -File 'smb_shares.csv' -Columns ('Name', 'Path', 'Description', 'Type') -Rows $rows -Source 'Win32_Share'
     }
     Invoke-Step 'SMB sessions' {
-        $rows = foreach ($s in @(Get-SmbSession -ErrorAction Stop)) {
-            [pscustomobject]@{
-                SessionId = $s.SessionId; ClientComputerName = $s.ClientComputerName; ClientUserName = $s.ClientUserName
-                NumOpens = $s.NumOpens; SecondsExists = $s.SecondsExists; SecondsIdle = $s.SecondsIdle; Dialect = $s.Dialect
+        # Get-SmbSession and Get-SmbOpenFile came with Server 2012.
+        $from = 'Get-SmbSession'
+        if (Test-Command 'Get-SmbSession') {
+            $rows = foreach ($s in @(Get-SmbSession -ErrorAction Stop)) {
+                @{
+                    SessionId = $s.SessionId; ClientComputerName = $s.ClientComputerName; ClientUserName = $s.ClientUserName
+                    NumOpens = $s.NumOpens; SecondsExists = $s.SecondsExists; SecondsIdle = $s.SecondsIdle; Dialect = $s.Dialect
+                }
+            }
+        } else {
+            $from = 'Win32_ServerSession'
+            $rows = foreach ($s in @(Get-Wmi 'Win32_ServerSession')) {
+                @{ ClientComputerName = $s.ComputerName; ClientUserName = $s.UserName; NumOpens = $s.ResourcesOpened; SecondsExists = $s.ActiveTime; SecondsIdle = $s.IdleTime }
             }
         }
         $cols = 'SessionId', 'ClientComputerName', 'ClientUserName', 'NumOpens', 'SecondsExists', 'SecondsIdle', 'Dialect'
-        Save-Table -File 'smb_sessions.csv' -Columns $cols -Rows $rows -Source 'Get-SmbSession'
+        Save-Table -File 'smb_sessions.csv' -Columns $cols -Rows $rows -Source $from
     }
     Invoke-Step 'SMB open files' {
-        $rows = foreach ($f in @(Get-SmbOpenFile -ErrorAction Stop)) {
-            [pscustomobject]@{
-                FileId = $f.FileId; SessionId = $f.SessionId; Path = $f.Path; ShareRelativePath = $f.ShareRelativePath
-                ClientComputerName = $f.ClientComputerName; ClientUserName = $f.ClientUserName
+        $from = 'Get-SmbOpenFile'
+        if (Test-Command 'Get-SmbOpenFile') {
+            $rows = foreach ($f in @(Get-SmbOpenFile -ErrorAction Stop)) {
+                @{
+                    FileId = $f.FileId; SessionId = $f.SessionId; Path = $f.Path; ShareRelativePath = $f.ShareRelativePath
+                    ClientComputerName = $f.ClientComputerName; ClientUserName = $f.ClientUserName
+                }
+            }
+        } else {
+            $from = 'LanmanServer resources (WinNT provider)'
+            # Anybody else is told of none, which would read as "nobody has a file open".
+            if (-not $script:Elevated) { throw 'Access is denied.' }
+            $server = [ADSI]('WinNT://{0}/LanmanServer' -f $env:COMPUTERNAME)
+            $rows = foreach ($f in @($server.psbase.Invoke('Resources'))) {
+                if ($null -eq $f) { continue }
+                @{ FileId = [string](Get-ComValue $f 'Name'); Path = [string](Get-ComValue $f 'Path'); ClientUserName = [string](Get-ComValue $f 'User') }
             }
         }
         $cols = 'FileId', 'SessionId', 'Path', 'ShareRelativePath', 'ClientComputerName', 'ClientUserName'
-        Save-Table -File 'smb_open_files.csv' -Columns $cols -Rows $rows -Source 'Get-SmbOpenFile'
+        Save-Table -File 'smb_open_files.csv' -Columns $cols -Rows $rows -Source $from
     }
 
+    $noDefender = 'this Windows does not have the commands of Microsoft Defender'
     Invoke-Step 'Defender status' {
+        if (-not (Test-Command 'Get-MpComputerStatus')) { throw $noDefender }
         $s = Get-MpComputerStatus -ErrorAction Stop
         $cols = 'AMServiceEnabled', 'AntivirusEnabled', 'AntispywareEnabled', 'RealTimeProtectionEnabled', 'BehaviorMonitorEnabled',
         'IoavProtectionEnabled', 'OnAccessProtectionEnabled', 'NISEnabled', 'IsTamperProtected', 'AMRunningMode', 'AMProductVersion',
@@ -2371,10 +2923,11 @@ function Invoke-LiveCollection {
         Save-Table -File 'defender_status.csv' -Columns $cols -Rows @($s) -Source 'Get-MpComputerStatus'
     }
     Invoke-Step 'Defender detections' {
+        if (-not (Test-Command 'Get-MpThreatDetection')) { throw $noDefender }
         $names = @{}
         try { foreach ($t in @(Get-MpThreat -ErrorAction Stop)) { $names[[string]$t.ThreatID] = [string]$t.ThreatName } } catch { }
         $rows = foreach ($d in @(Get-MpThreatDetection -ErrorAction Stop)) {
-            [pscustomobject]@{
+            @{
                 DetectionID = $d.DetectionID; ThreatID = $d.ThreatID; ThreatName = $names[[string]$d.ThreatID]
                 InitialDetectionTime = $d.InitialDetectionTime; LastThreatStatusChangeTime = $d.LastThreatStatusChangeTime
                 RemediationTime = $d.RemediationTime; ProcessName = $d.ProcessName; DomainUser = $d.DomainUser
@@ -2387,24 +2940,25 @@ function Invoke-LiveCollection {
         Save-Table -File 'defender_detections.csv' -Columns $cols -Rows $rows -Source 'Get-MpThreatDetection, Get-MpThreat'
     }
     Invoke-Step 'Defender exclusions and settings' {
+        if (-not (Test-Command 'Get-MpPreference')) { throw $noDefender }
         $pref = Get-MpPreference -ErrorAction Stop
         $rows = New-Object System.Collections.ArrayList
         foreach ($n in 'ExclusionPath', 'ExclusionExtension', 'ExclusionProcess', 'ExclusionIpAddress') {
             foreach ($v in @($pref.$n)) {
-                if ($null -ne $v -and [string]$v -ne '') { [void]$rows.Add([pscustomobject]@{ Type = 'Exclusion'; Name = $n; Value = [string]$v }) }
+                if ($null -ne $v -and [string]$v -ne '') { [void]$rows.Add(@{ Type = 'Exclusion'; Name = $n; Value = [string]$v }) }
             }
         }
         foreach ($n in 'DisableRealtimeMonitoring', 'DisableBehaviorMonitoring', 'DisableIOAVProtection', 'DisableScriptScanning',
             'DisableBlockAtFirstSeen', 'MAPSReporting', 'SubmitSamplesConsent', 'PUAProtection', 'EnableControlledFolderAccess', 'EnableNetworkProtection') {
-            [void]$rows.Add([pscustomobject]@{ Type = 'Setting'; Name = $n; Value = [string]$pref.$n })
+            [void]$rows.Add(@{ Type = 'Setting'; Name = $n; Value = [string]$pref.$n })
         }
         Save-Table -File 'defender_exclusions.csv' -Columns ('Type', 'Name', 'Value') -Rows $rows -Source 'Get-MpPreference'
     }
 
     Invoke-Step 'Shadow copies' {
-        $rows = foreach ($s in @(Get-CimInstance -ClassName Win32_ShadowCopy)) {
-            [pscustomobject]@{
-                ID = $s.ID; InstallDate = $s.InstallDate; VolumeName = $s.VolumeName; DeviceObject = $s.DeviceObject
+        $rows = foreach ($s in @(Get-Wmi 'Win32_ShadowCopy')) {
+            @{
+                ID = $s.ID; InstallDate = (Get-WmiTime $s.InstallDate); VolumeName = $s.VolumeName; DeviceObject = $s.DeviceObject
                 OriginatingMachine = $s.OriginatingMachine; ClientAccessible = $s.ClientAccessible; Persistent = $s.Persistent
             }
         }
@@ -2425,36 +2979,36 @@ function Invoke-LiveCollection {
                     try {
                         $display = Get-RegText $k 'DisplayName'
                         if ($display -eq '') { continue }
-                        [void]$rows.Add([pscustomobject]@{
+                        [void]$rows.Add(@{
                                 DisplayName = $display; DisplayVersion = (Get-RegText $k 'DisplayVersion'); Publisher = (Get-RegText $k 'Publisher')
                                 InstallDate = (Get-RegText $k 'InstallDate'); InstallLocation = (Get-RegText $k 'InstallLocation')
                                 UninstallString = (Get-RegText $k 'UninstallString'); Scope = $Scope; KeyName = $name
                             })
-                    } finally { $k.Dispose() }
+                    } finally { $k.Close() }
                 }
-            } finally { $un.Dispose() }
+            } finally { $un.Close() }
         }
-        foreach ($view in Get-RegistryViews) {
+        foreach ($view in @(Get-RegistryViews)) {
             $lm = Open-BaseKey 'LocalMachine' $view
-            try { & $add $lm 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' $(if ($view -eq 'Registry32') { 'Machine (32-bit)' } else { 'Machine' }) }
-            finally { $lm.Dispose() }
+            try { & $add $lm ((Get-SoftwarePath $view) + '\Microsoft\Windows\CurrentVersion\Uninstall') $(if ($view -eq 'Registry32') { 'Machine (32-bit)' } else { 'Machine' }) }
+            finally { $lm.Close() }
         }
         $hku = Open-BaseKey 'Users' 'Default'
         try {
-            foreach ($sid in Get-LoadedUserSids) {
+            foreach ($sid in @(Get-LoadedUserSids)) {
                 $who = Resolve-Sid $sid
                 if ($who -eq '') { $who = $sid }
                 & $add $hku ($sid + '\Software\Microsoft\Windows\CurrentVersion\Uninstall') ('User ' + $who)
             }
-        } finally { $hku.Dispose() }
+        } finally { $hku.Close() }
         $cols = 'DisplayName', 'DisplayVersion', 'Publisher', 'InstallDate', 'InstallLocation', 'UninstallString', 'Scope', 'KeyName'
         Save-Table -File 'installed_software.csv' -Columns $cols -Rows $rows -Source 'Uninstall registry keys (64-bit, 32-bit and loaded users)'
     }
 
     Invoke-Step 'DNS client cache' {
-        if (Get-Command Get-DnsClientCache -ErrorAction SilentlyContinue) {
+        if (Test-Command 'Get-DnsClientCache') {
             $rows = foreach ($d in @(Get-DnsClientCache -ErrorAction Stop)) {
-                [pscustomobject]@{
+                @{
                     Entry = $d.Entry; Name = $d.Name; Type = $d.Type; Status = $d.Status; Section = $d.Section
                     TimeToLive = $d.TimeToLive; DataLength = $d.DataLength; Data = $d.Data
                 }
@@ -2472,11 +3026,11 @@ function Invoke-LiveCollection {
         # of name=value pairs. That works without administrator rights and
         # gives ports and programs; the firewall commands need elevation for those.
         $display = @{}
-        if (Get-Command Get-NetFirewallRule -ErrorAction SilentlyContinue) {
+        if (Test-Command 'Get-NetFirewallRule') {
             try { foreach ($r in @(Get-NetFirewallRule -Enabled True -ErrorAction SilentlyContinue)) { $display[[string]$r.Name] = [string]$r.DisplayName } } catch { }
         }
         $rows = New-Object System.Collections.ArrayList
-        $lm = Open-BaseKey 'LocalMachine' $(if ([System.Environment]::Is64BitOperatingSystem) { 'Registry64' } else { 'Default' })
+        $lm = Open-BaseKey 'LocalMachine' $script:MainView
         try {
             $stores = @(
                 @('Local', 'SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules'),
@@ -2507,24 +3061,24 @@ function Invoke-LiveCollection {
                             }
                             @($vals | Where-Object { $_ }) -join ','
                         }
-                        [void]$rows.Add([pscustomobject]@{
+                        [void]$rows.Add(@{
                                 RuleId = $id; DisplayName = $shown; Direction = $f['Dir']; Action = $f['Action']; Profile = $f['Profile']
                                 Protocol = $f['Protocol']; LocalPort = (& $all 'LPort'); RemotePort = (& $all 'RPort')
                                 LocalAddress = (& $all 'LA4', 'LA6'); RemoteAddress = (& $all 'RA4', 'RA6')
                                 Program = $f['App']; Service = $f['Svc']; Package = $f['PFN']; Group = $f['EmbedCtxt']; Store = $store[0]
                             })
                     }
-                } finally { $k.Dispose() }
+                } finally { $k.Close() }
             }
-        } finally { $lm.Dispose() }
+        } finally { $lm.Close() }
         $cols = 'RuleId', 'DisplayName', 'Direction', 'Action', 'Profile', 'Protocol', 'LocalPort', 'RemotePort', 'LocalAddress', 'RemoteAddress', 'Program', 'Service', 'Package', 'Group', 'Store'
         Save-Table -File 'firewall_rules.csv' -Columns $cols -Rows $rows -Source 'Windows Firewall rules in the registry (Active=TRUE), local and Group Policy'
     }
 
     Invoke-Step 'Network adapters and addresses' {
-        $rows = foreach ($a in @(Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration)) {
+        $rows = foreach ($a in @(Get-Wmi 'Win32_NetworkAdapterConfiguration')) {
             if (-not $a.IPEnabled -and -not $a.MACAddress) { continue }
-            [pscustomobject]@{
+            @{
                 Description = $a.Description; InterfaceIndex = $a.InterfaceIndex; MACAddress = $a.MACAddress; IPEnabled = $a.IPEnabled
                 IPAddress = $a.IPAddress; IPSubnet = $a.IPSubnet; DefaultIPGateway = $a.DefaultIPGateway
                 DNSServers = $a.DNSServerSearchOrder; DNSDomain = $a.DNSDomain; DHCPEnabled = $a.DHCPEnabled; DHCPServer = $a.DHCPServer
@@ -2540,7 +3094,7 @@ function Invoke-LiveCollection {
         $rows = New-Object System.Collections.ArrayList
         $hku = Open-BaseKey 'Users' 'Default'
         try {
-            foreach ($sid in Get-LoadedUserSids) {
+            foreach ($sid in @(Get-LoadedUserSids)) {
                 $net = Open-SubKey $hku ($sid + '\Network')
                 if ($null -eq $net) { continue }
                 try {
@@ -2549,18 +3103,18 @@ function Invoke-LiveCollection {
                     foreach ($letter in $net.GetSubKeyNames()) {
                         $k = Open-SubKey $net $letter
                         if ($null -eq $k) { continue }
-                        try { [void]$rows.Add([pscustomobject]@{ Source = 'Reconnect at sign-in (registry)'; User = $who; Drive = ($letter.ToUpperInvariant() + ':'); RemotePath = (Get-RegText $k 'RemotePath'); ConnectAs = (Get-RegText $k 'UserName') }) }
-                        finally { $k.Dispose() }
+                        try { [void]$rows.Add(@{ Source = 'Reconnect at sign-in (registry)'; User = $who; Drive = ($letter.ToUpperInvariant() + ':'); RemotePath = (Get-RegText $k 'RemotePath'); ConnectAs = (Get-RegText $k 'UserName') }) }
+                        finally { $k.Close() }
                     }
-                } finally { $net.Dispose() }
+                } finally { $net.Close() }
             }
-        } finally { $hku.Dispose() }
+        } finally { $hku.Close() }
         Save-Table -File 'mapped_drives.csv' -Columns ('Source', 'User', 'Drive', 'RemotePath', 'ConnectAs') -Rows $rows -Source 'HKU\<SID>\Network'
     }
 
     Invoke-Step 'USB storage history' {
         $rows = New-Object System.Collections.ArrayList
-        $lm = Open-BaseKey 'LocalMachine' $(if ([System.Environment]::Is64BitOperatingSystem) { 'Registry64' } else { 'Default' })
+        $lm = Open-BaseKey 'LocalMachine' $script:MainView
         try {
             $usb = Open-SubKey $lm 'SYSTEM\CurrentControlSet\Enum\USBSTOR'
             if ($null -ne $usb) {
@@ -2573,25 +3127,25 @@ function Invoke-LiveCollection {
                                 $k = Open-SubKey $dk $serial
                                 if ($null -eq $k) { continue }
                                 try {
-                                    [void]$rows.Add([pscustomobject]@{
+                                    [void]$rows.Add(@{
                                             Device = $dev; Serial = $serial; FriendlyName = (Get-RegText $k 'FriendlyName'); DeviceDesc = (Get-RegText $k 'DeviceDesc')
                                             Manufacturer = (Get-RegText $k 'Mfg'); Service = (Get-RegText $k 'Service'); ContainerID = (Get-RegText $k 'ContainerID')
                                             HardwareID = (Get-RegText $k 'HardwareID'); ParentIdPrefix = (Get-RegText $k 'ParentIdPrefix')
                                         })
-                                } finally { $k.Dispose() }
+                                } finally { $k.Close() }
                             }
-                        } finally { $dk.Dispose() }
+                        } finally { $dk.Close() }
                     }
-                } finally { $usb.Dispose() }
+                } finally { $usb.Close() }
             }
-        } finally { $lm.Dispose() }
+        } finally { $lm.Close() }
         $cols = 'Device', 'Serial', 'FriendlyName', 'DeviceDesc', 'Manufacturer', 'Service', 'ContainerID', 'HardwareID', 'ParentIdPrefix'
         Save-Table -File 'usb_storage.csv' -Columns $cols -Rows $rows -Source 'HKLM\SYSTEM\CurrentControlSet\Enum\USBSTOR'
     }
 
     Invoke-Step 'Remote Desktop settings' {
         $rows = New-Object System.Collections.ArrayList
-        $lm = Open-BaseKey 'LocalMachine' $(if ([System.Environment]::Is64BitOperatingSystem) { 'Registry64' } else { 'Default' })
+        $lm = Open-BaseKey 'LocalMachine' $script:MainView
         try {
             $wanted = @(
                 @('SYSTEM\CurrentControlSet\Control\Terminal Server', 'fDenyTSConnections'),
@@ -2606,11 +3160,11 @@ function Invoke-LiveCollection {
                 $k = Open-SubKey $lm $w[0]
                 $v = '(not set)'
                 if ($null -ne $k) {
-                    try { if ($null -ne $k.GetValue($w[1], $null)) { $v = Get-RegText $k $w[1] } } finally { $k.Dispose() }
+                    try { if ($null -ne $k.GetValue($w[1], $null)) { $v = Get-RegText $k $w[1] } } finally { $k.Close() }
                 }
-                [void]$rows.Add([pscustomobject]@{ Key = ('HKLM\' + $w[0]); Name = $w[1]; Value = $v })
+                [void]$rows.Add(@{ Key = ('HKLM\' + $w[0]); Name = $w[1]; Value = $v })
             }
-        } finally { $lm.Dispose() }
+        } finally { $lm.Close() }
         Save-Table -File 'rdp_settings.csv' -Columns ('Key', 'Name', 'Value') -Rows $rows -Source 'Terminal Server registry keys'
     }
 }
@@ -2627,9 +3181,20 @@ function Invoke-LiveCollection {
 # This is what the LinkType property calls; called directly, a refusal is an
 # error here instead of looking like "not a link".
 function Get-ReparseKind($Dir) {
-    try { $type = [Microsoft.PowerShell.Commands.InternalSymbolicLinkLinkCodeMethods]::GetLinkType([psobject]$Dir) }
-    catch { return 'unknown' }
+    # That came with PowerShell 5.0. Before it, a tool of Windows is asked for the number of the kind.
+    $ask = 'Microsoft.PowerShell.Commands.InternalSymbolicLinkLinkCodeMethods' -as [type]
+    try {
+        if ($null -eq $ask -or -not $script:Has.Enumerate) { return Get-ReparseTag $Dir.FullName }
+        $type = $ask::GetLinkType([psobject]$Dir)
+    } catch { return 'unknown' }
     if ([string]$type -ne '') { return 'link' }
+    return 'other'
+}
+
+function Get-ReparseTag([string]$Path) {
+    $r = Invoke-Native ([System.IO.Path]::Combine($script:System32, 'fsutil.exe')) ('reparsepoint query "' + $Path.Replace('\\?\', '') + '"') 30
+    if ($r.ExitCode -ne 0 -or $r.StdOut -notmatch '0x([0-9a-fA-F]{8})') { return 'unknown' }
+    if ('a0000003', 'a000000c' -contains $Matches[1]) { return 'link' }        # a junction or mount point, a symbolic link
     return 'other'
 }
 
@@ -2647,7 +3212,7 @@ function Write-FileListing([string]$Root, [string]$OutFile, [bool]$SkipCloud = $
     $prefix = ''
     if ($Root -match '^[A-Za-z]:\\') {
         # \\?\ lets Windows PowerShell 5.1 walk paths over 260 characters.
-        try { [void](New-Object System.IO.DirectoryInfo('\\?\' + $Root)).Exists; $prefix = '\\?\'; $start = $prefix + $Root } catch { }
+        if ($script:Has.LongPaths) { $prefix = '\\?\'; $start = $prefix + $Root }
     }
     $count = [long]0
     $never = $script:NeverTicks
@@ -2668,13 +3233,14 @@ function Write-FileListing([string]$Root, [string]$OutFile, [bool]$SkipCloud = $
     $w = New-Object System.IO.StreamWriter($OutFile, $false, $script:Utf8, 65536)
     try {
         $w.WriteLine('Path,Size,Created,Modified,Accessed')
-        $stack = New-Object 'System.Collections.Generic.Stack[string]'
+        $stack = New-Object System.Collections.Stack
         $stack.Push($start)
         while ($stack.Count -gt 0) {
             $dir = $stack.Pop()
             try {
                 $di = New-Object System.IO.DirectoryInfo($dir)
-                foreach ($e in $di.EnumerateFileSystemInfos()) {
+                if ($script:Has.Enumerate) { $inside = $di.EnumerateFileSystemInfos() } else { $inside = $di.GetFileSystemInfos() }
+                foreach ($e in $inside) {
                     $isFolder = $false
                     try {
                         $attr = [int]$e.Attributes
@@ -2721,7 +3287,7 @@ function Write-FileListing([string]$Root, [string]$OutFile, [bool]$SkipCloud = $
 # Removes a folder this script made, with everything in it. The \\?\ form is
 # tried first because the folder can hold paths over 260 characters.
 function Remove-Folder([string]$Path) {
-    if ($Path -match '^[A-Za-z]:\\') {
+    if ($script:Has.LongPaths -and $Path -match '^[A-Za-z]:\\') {
         try { [System.IO.Directory]::Delete('\\?\' + $Path, $true); return } catch { }
     }
     [System.IO.Directory]::Delete($Path, $true)
@@ -2741,7 +3307,7 @@ function Copy-WithHash([string]$Source, [string]$Dest) {
     try {
         [void][System.IO.Directory]::CreateDirectory((Get-LongPath ([System.IO.Path]::GetDirectoryName($Dest))))
         $out = New-Object System.IO.FileStream((Get-LongPath $Dest), [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None, 1048576)
-        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $sha = New-Sha256
         try {
             $buf = New-Object byte[] 1048576
             while ($true) {
@@ -2753,7 +3319,7 @@ function Copy-WithHash([string]$Source, [string]$Dest) {
             }
             [void]$sha.TransformFinalBlock($buf, 0, 0)
             $hex = ([System.BitConverter]::ToString($sha.Hash)).Replace('-', '').ToLowerInvariant()
-        } finally { $out.Dispose(); $sha.Dispose() }
+        } finally { $out.Dispose(); $sha.Clear() }
     } finally { $in.Dispose() }
     return @{ Size = $total; Sha256 = $hex }
 }
@@ -2959,7 +3525,7 @@ $script:SiteFolders = @('inetpub\wwwroot', 'xampp\htdocs', 'xampp\tomcat\webapps
     'Program Files\Common Files\microsoft shared\Web Server Extensions\*\TEMPLATE\LAYOUTS')
 
 function Get-Catalogue {
-    if ($null -eq $script:Catalogue) { $script:Catalogue = $script:CatalogueJson | ConvertFrom-Json }
+    if ($null -eq $script:Catalogue) { $script:Catalogue = Read-Json $script:CatalogueJson }
     return $script:Catalogue
 }
 
@@ -2976,7 +3542,7 @@ function Test-Asked([string]$Needs) {
 
 function Write-Catalogue {
     'What {0} {1} picks up. This is only the list: nothing was collected.' -f $script:ToolName, $script:ToolVersion
-    foreach ($group in (Get-Catalogue)) {
+    foreach ($group in @(Get-Catalogue)) {
         ''
         $group.name.ToUpperInvariant()
         $group.question
@@ -3010,7 +3576,7 @@ function Add-NotCollected([string]$Source, [string]$Reason) {
 function Get-Looked {
     $live = @{}
     foreach ($f in $script:Files) { if ($f.Path.StartsWith('Live/')) { $live[$f.Path] = $f.Size } }
-    foreach ($group in (Get-Catalogue)) {
+    foreach ($group in @(Get-Catalogue)) {
         foreach ($item in $group.items) {
             $l = @{ Id = $item.id; Found = 0; Copied = 0; Bytes = [long]0; Unreadable = 0; Skipped = '' }
             $s = $script:Seen[$item.id]
@@ -3020,6 +3586,7 @@ function Get-Looked {
             elseif (-not (Test-Asked $item.switch)) { $l.Skipped = 'needs ' + $script:SwitchNames[$item.switch] }
             elseif ($script:SkipPersist -and $item.id -eq 'persistence') { $l.Skipped = '-NoPersist' }
             elseif ($script:OnlyLive -and (-not $isLive -or @('listing', 'web-pages') -contains $item.id)) { $l.Skipped = '-LiveOnly' }
+            elseif ($script:With -ne '' -and $isLive -and @('listing', 'web-pages') -notcontains $item.id) { $l.Skipped = 'it is in the zip of drive ' + $script:With + ':' }
             elseif ($script:SkipStrange -and $script:StrangeItems -contains $item.id) { $l.Skipped = '-NoStrange' }
             elseif ($script:SkipListing -and $item.id -eq 'listing') { $l.Skipped = '-NoListing' }
             elseif ($isLive) {
@@ -3053,7 +3620,7 @@ function Format-Count([long]$N, [string]$What) {
 function Get-Summary($Looked) {
     $by = @{}
     foreach ($l in $Looked) { $by[$l.Id] = $l }
-    foreach ($group in (Get-Catalogue)) {
+    foreach ($group in @(Get-Catalogue)) {
         $copied = 0; $left = 0; $away = 0; $skipped = 0; $bytes = [long]0; $because = ''
         foreach ($item in $group.items) {
             $l = $by[$item.id]
@@ -3111,7 +3678,7 @@ function Get-Names([string]$Rel) {
 
 # Every file below a folder. Links are not followed.
 function Find-Tree([string]$RelDir) {
-    $stack = New-Object 'System.Collections.Generic.Stack[string]'
+    $stack = New-Object System.Collections.Stack
     $stack.Push($RelDir)
     $n = 0
     while ($stack.Count -gt 0) {
@@ -3179,8 +3746,8 @@ function Save-UserHives([string[]]$Patterns) {
     $sidOf = @{}
     $loaded = @{}
     if ($script:IsLiveRoot) {
-        foreach ($prof in Get-UserProfiles) { $sidOf[$prof.Path.ToLowerInvariant()] = $prof.Sid }
-        foreach ($s in Get-LoadedUserSids) { $loaded[$s] = $true }
+        foreach ($prof in @(Get-UserProfiles)) { $sidOf[$prof.Path.ToLowerInvariant()] = $prof.Sid }
+        foreach ($s in @(Get-LoadedUserSids)) { $loaded[$s] = $true }
     }
     foreach ($p in $Patterns) {
         foreach ($rel in @(Find-Paths $p)) {
@@ -3202,18 +3769,18 @@ function Save-Item($Item) {
     $hives = @($paths | Where-Object { $_ -notmatch '\.LOG[12]$' })     # Save-Hive takes the logs with each hive
     switch ($Item.id) {
         'registry-users' { Save-UserHives $hives; return }
-        'amcache' { foreach ($h in $hives) { Save-Hive -Rel $h }; return }
+        'amcache' { foreach ($h in $hives) { Save-Hive -Rel $h -Optional:$script:NoWindows }; return }
         { $_ -eq 'registry-system' -or $_ -eq 'registry-secrets' } {
             foreach ($h in $hives) {
                 $key = ''
                 if ($script:IsLiveRoot) { $key = 'HKLM\' + $h.Split('\')[-1] }
-                Save-Hive -Rel $h -RegKey $key
+                Save-Hive -Rel $h -RegKey $key -Optional:$script:NoWindows
             }
             return
         }
     }
     $locked = $script:LockedItems -contains $Item.id
-    if ($script:MustItems -contains $Item.id) {
+    if ($script:MustItems -contains $Item.id -and -not $script:NoWindows) {
         foreach ($p in $paths) {
             $cut = $p.LastIndexOf('\')
             $name = $p.Substring($cut + 1)
@@ -3233,14 +3800,14 @@ function Save-Item($Item) {
 
 # The folder policy sends PowerShell transcripts to, which can be anywhere.
 function Get-TranscriptFolder {
-    $lm = Open-BaseKey 'LocalMachine' $(if ([System.Environment]::Is64BitOperatingSystem) { 'Registry64' } else { 'Default' })
+    $lm = Open-BaseKey 'LocalMachine' $script:MainView
     try {
         foreach ($sub in 'SOFTWARE\Policies\Microsoft\Windows\PowerShell\Transcription', 'SOFTWARE\Policies\Microsoft\PowerShellCore\Transcription') {
             $k = Open-SubKey $lm $sub
             if ($null -eq $k) { continue }
-            try { $v = (Get-RegText $k 'OutputDirectory').Trim(); if ($v -ne '') { return $v } } finally { $k.Dispose() }
+            try { $v = (Get-RegText $k 'OutputDirectory').Trim(); if ($v -ne '') { return $v } } finally { $k.Close() }
         }
-    } finally { $lm.Dispose() }
+    } finally { $lm.Close() }
     return ''
 }
 
@@ -3347,7 +3914,8 @@ function Get-IisConf([string]$Text) {
     $sites = New-Object System.Collections.ArrayList
     $set = New-Object System.Xml.XmlReaderSettings
     $set.XmlResolver = $null
-    $set.DtdProcessing = [System.Xml.DtdProcessing]::Ignore
+    # .NET 4 can pass over a document type; before it, it can only be refused.
+    if ($null -ne ('System.Xml.DtdProcessing' -as [type])) { $set.DtdProcessing = 'Ignore' } else { $set.ProhibitDtd = $true }
     $problem = ''
     $r = [System.Xml.XmlReader]::Create((New-Object System.IO.StringReader($Text)), $set)
     try {
@@ -3358,7 +3926,7 @@ function Get-IisConf([string]$Text) {
             else { continue }
             if ($v -and $list -notcontains $v.Trim()) { [void]$list.Add($v.Trim()) }
         }
-    } catch { $problem = 'not readable as XML: ' + (Get-ErrText $_) } finally { $r.Dispose() }
+    } catch { $problem = 'not readable as XML: ' + (Get-ErrText $_) } finally { $r.Close() }
     return @{ Logs = $logs; Sites = $sites; Problem = $problem }
 }
 
@@ -3444,7 +4012,7 @@ function Get-WebConf {
         $key = ($Id + $Pattern).ToLowerInvariant()
         if (-not $done.ContainsKey($key)) { $done[$key] = $true; [void]$named.Add(@{ Id = $Id; By = $By; Path = $Path; Pattern = $Pattern }) }
     }
-    $where = @(foreach ($g in (Get-Catalogue)) { foreach ($i in $g.items) { if ($i.id -eq 'web-settings') { $i.where } } })
+    $where = @(foreach ($g in @(Get-Catalogue)) { foreach ($i in $g.items) { if ($i.id -eq 'web-settings') { $i.where } } })
     foreach ($w in $where) {
         foreach ($f in @(Read-Conf ($script:DriveLetter + $w.Substring(1)))) {
             $kind = $f.Path.Split('\')[-1]
@@ -3487,10 +4055,10 @@ function Add-Candidates($To, [string]$Id, [string]$Pattern, [scriptblock]$Pick =
             $fi = New-Object System.IO.FileInfo((Get-LongPath (Get-ReadPath ($script:Root + $rel))))
             $len = $fi.Length
             $script:Picked[$key] = $true
-            [void]$To.Add([pscustomobject]@{
+            [void]$To.Add((New-Object PSObject -Property @{
                     Id = $Id; Letter = $script:DriveLetter; Rel = $rel; Size = $len; Mod = $fi.LastWriteTimeUtc
                     Script = [int]($script:ScriptEndings -contains $fi.Extension.ToLowerInvariant())
-                })
+                }))
         } catch {
             if (-not (Test-NotFound $_)) { $script:Picked[$key] = $true; $script:Now.Found++; Add-CollectionError 'copy' ($script:Root + $rel) (Get-ErrText $_) }
         }
@@ -3578,7 +4146,7 @@ function Save-WebPages($Conf) {
                 $done[$full] = $true
                 try {
                     $fi = New-Object System.IO.FileInfo((Get-LongPath (Get-ReadPath ($script:Root + $rel))))
-                    [void]$rows.Add([pscustomobject]@{ Site = ($script:DriveLetter + ':\' + $r.Rel); Path = $full; Size = $fi.Length; Created = $fi.CreationTimeUtc; Modified = $fi.LastWriteTimeUtc; Accessed = $fi.LastAccessTimeUtc })
+                    [void]$rows.Add(@{ Site = ($script:DriveLetter + ':\' + $r.Rel); Path = $full; Size = $fi.Length; Created = $fi.CreationTimeUtc; Modified = $fi.LastWriteTimeUtc; Accessed = $fi.LastAccessTimeUtc })
                 } catch { }
             }
         }
@@ -3638,7 +4206,7 @@ function Write-LeftOut {
         if (Test-Asked $k[0]) { continue }
         $use = $script:SwitchNames[$k[0]]
         $there = New-Object System.Collections.ArrayList
-        foreach ($group in (Get-Catalogue)) {
+        foreach ($group in @(Get-Catalogue)) {
             foreach ($item in $group.items) {
                 if ($item.switch -ne $k[0]) { continue }
                 Set-Look $item.id
@@ -3671,7 +4239,7 @@ function Invoke-FileCollection {
     $before = $script:Files.Count
     $web = @()
     $strange = @()
-    foreach ($group in (Get-Catalogue)) {
+    foreach ($group in @(Get-Catalogue)) {
         $shown = $false
         foreach ($item in $group.items) {
             if ($item.tools -eq 'program' -or -not $item.where[0].StartsWith('C:\') -or -not (Test-Asked $item.switch)) { continue }
@@ -3716,7 +4284,7 @@ $script:KeyServices = 'HKLM\SYSTEM\CurrentControlSet\Services'
 
 function Get-PersistRules {
     if ($null -ne $script:Rules) { return $script:Rules }
-    $j = $script:PersistJson | ConvertFrom-Json
+    $j = Read-Json $script:PersistJson
     $r = @{ RecentDays = [int]$j.recentDays; Show = [int]$j.show; ShowPlace = [int]$j.showPlace; Tools = @($j.tools) }
     foreach ($part in 'words', 'signs', 'kinds', 'folders', 'patterns', 'known') {
         $h = @{}
@@ -3869,7 +4437,7 @@ function Get-Ranked($List, [datetime]$Now, $Since) {
         $i++
         $points = 0
         if ($e.Rank -ne 'ordinary') { $points = -$e.Score }
-        [pscustomobject]@{ A = $order[$e.Rank]; B = $points; C = $e.Kind; D = $i; E = $e }
+        New-Object PSObject -Property @{ A = $order[$e.Rank]; B = $points; C = $e.Kind; D = $i; E = $e }
     }
     return @($keyed | Sort-Object A, B, C, D | ForEach-Object { $_.E })
 }
@@ -3920,7 +4488,7 @@ function Get-EntryRow($E) {
     if ($E.Exists -eq 'no') { $signed = '' }
     $where = [string]$E.Where
     if ($E.Kind -eq 'bits' -or $E.Kind -eq 'wmi') { $where = Hide-Secret $where }
-    return [pscustomobject]@{
+    return @{
         Rank = $E.Rank; Kind = (Get-PersistRules).kinds[$E.Kind][0]; Name = (Format-Plain $E.Name); Runs = (Format-Plain (Hide-Secret $E.Runs))
         Where = (Format-Plain $where); Account = (Format-Plain $E.Account); SetUpUtc = $set; Signed = (Format-Plain $signed); Running = $E.Running
         Why = (Format-Plain (Hide-Secret $E.Why)); TurnOff = (Get-TurnOff $E)
@@ -4038,7 +4606,7 @@ function Get-ItemLines($Place, [int]$Width) {
         $i++
         $class = 2
         if ($e.Rank -eq 'first') { $class = 0 } elseif ($e.Rank -eq 'look') { $class = 1 } elseif (Test-OfWindows $e) { $class = 4 } elseif ($e.Off) { $class = 3 }
-        [pscustomobject]@{ A = $class; B = $i; E = $e }
+        New-Object PSObject -Property @{ A = $class; B = $i; E = $e }
     }
     $items = @($keyed | Sort-Object A, B)
     $show = $items.Count
@@ -4188,7 +4756,7 @@ function Open-Key([string]$Path, [switch]$Quietly) {
     $rest = $Path.Substring($Path.IndexOf('\') + 1)
     if ($Path.StartsWith('HKU\')) { $hive = 'Users' }
     if (-not $script:BaseKeys.ContainsKey($hive)) {
-        $script:BaseKeys[$hive] = Open-BaseKey $hive $(if ([System.Environment]::Is64BitOperatingSystem) { 'Registry64' } else { 'Default' })
+        $script:BaseKeys[$hive] = Open-BaseKey $hive $script:MainView
     }
     try { return $script:BaseKeys[$hive].OpenSubKey($rest) }
     catch {
@@ -4213,7 +4781,7 @@ function Read-Key([string]$Path, [switch]$Quietly) {
         }
         $h['names'] = $names
         return $h
-    } finally { $k.Dispose() }
+    } finally { $k.Close() }
 }
 
 function Get-Text($Key, [string]$Name) {
@@ -4307,7 +4875,7 @@ function Add-Entry([hashtable]$With) {
 function Read-LiveTable([string]$File) {
     $path = [System.IO.Path]::Combine($script:LiveDir, $File)
     if (-not [System.IO.File]::Exists($path)) { return $null }
-    return , @(Import-Csv -LiteralPath $path -Encoding UTF8)
+    return , (Read-Csv $path)
 }
 
 function ConvertTo-TaskTime([string]$Text) {
@@ -4326,7 +4894,7 @@ function Find-StillServices {
         foreach ($s in [System.ServiceProcess.ServiceController]::GetDevices()) { $on[$s.ServiceName] = $s.Status -eq 'Running' }
     } catch { $known = $false; Add-Unseen 'which services are running' }
     Add-Place $script:KeyServices
-    foreach ($name in (Get-Below (Read-Key $script:KeyServices))) {
+    foreach ($name in @(Get-Below (Read-Key $script:KeyServices))) {
         $path = $script:KeyServices + '\' + $name
         $k = Read-Key $path
         $type = Get-Number $k 'Type'
@@ -4352,21 +4920,9 @@ function Find-StillServices {
 # Every task as @{ Name; Text; When }. An administrator may read the files;
 # anybody else gets what schtasks.exe will show them.
 function Get-TaskTexts {
-    $top = [System.IO.Path]::Combine($script:System32, 'Tasks')
     $list = New-Object System.Collections.ArrayList
     if ($script:Elevated) {
-        $stack = New-Object System.Collections.Stack
-        $stack.Push((New-Object System.IO.DirectoryInfo($top)))
-        while ($stack.Count -gt 0) {
-            $dir = $stack.Pop()
-            try {
-                foreach ($d in $dir.GetDirectories()) { $stack.Push($d) }
-                foreach ($f in $dir.GetFiles()) {
-                    try { [void]$list.Add(@{ Name = $f.FullName.Substring($top.Length); Text = [System.IO.File]::ReadAllText($f.FullName); When = $f.LastWriteTimeUtc }) }
-                    catch { Add-Shut $script:TaskFolder 'some scheduled tasks' }
-                }
-            } catch { Add-Shut $script:TaskFolder 'some scheduled tasks' }
-        }
+        foreach ($f in @(Get-TaskFiles)) { if ($null -ne $f.Text) { [void]$list.Add($f) } else { Add-Shut $script:TaskFolder 'some scheduled tasks' } }
         if ($list.Count -gt 0) { return $list }
     }
     $text = (Invoke-Native ([System.IO.Path]::Combine($script:System32, 'schtasks.exe')) '/query /xml ONE' 60).StdOut
@@ -4390,9 +4946,8 @@ function Find-StillTasks {
     Add-Place $tree
     Add-Shut $tree 'tasks hidden from the list'
     foreach ($t in @(Get-TaskTexts)) {
-        $x = $null
-        try { $x = [xml]($t.Text.TrimStart([char]0xFEFF).Trim() -replace '^<\?xml[^>]*\?>', '') } catch { Add-Unseen 'some scheduled tasks that are not written as they should be'; continue }
-        $task = $x.DocumentElement
+        $task = $null
+        try { $task = Read-TaskXml $t.Text } catch { Add-Unseen 'some scheduled tasks that are not written as they should be'; continue }
         $when = $t.When
         if ($null -eq $when) { $when = ConvertTo-TaskTime ([string]$task.RegistrationInfo.Date) }
         $who = ''
@@ -4519,7 +5074,7 @@ function Find-StillReplaced {
     foreach ($node in '', 'WOW6432Node\') {
         $base = 'HKLM\SOFTWARE\' + $node + 'Microsoft\Windows NT\CurrentVersion\'
         Add-Place ($base + 'Image File Execution Options') '' 'no program is replaced'
-        foreach ($name in (Get-Below (Read-Key ($base + 'Image File Execution Options')))) {
+        foreach ($name in @(Get-Below (Read-Key ($base + 'Image File Execution Options')))) {
             $path = $base + 'Image File Execution Options\' + $name
             $k = $null
             $step = $script:StillStep
@@ -4532,7 +5087,7 @@ function Find-StillReplaced {
             Set-Aim $e ''
         }
         Add-Place ($base + 'SilentProcessExit')
-        foreach ($name in (Get-Below (Read-Key ($base + 'SilentProcessExit')))) {
+        foreach ($name in @(Get-Below (Read-Key ($base + 'SilentProcessExit')))) {
             $path = $base + 'SilentProcessExit\' + $name
             $cmd = Get-Text (Read-Key $path) 'MonitorProcess'
             if ($cmd -ne '') { Set-Aim (Add-Entry @{ Kind = 'debugger'; Name = $name; Runs = $cmd; Where = $path; Value = 'MonitorProcess'; Signs = @('exit') }) '' }
@@ -4578,7 +5133,7 @@ function Find-StillAddOns {
         }
         $path = 'HKLM\SOFTWARE\' + $node + 'Microsoft\Active Setup\Installed Components'
         Add-Place $path
-        foreach ($id in (Get-Below (Read-Key $path))) {
+        foreach ($id in @(Get-Below (Read-Key $path))) {
             $k = Read-Key ($path + '\' + $id)
             $cmd = Get-Text $k 'StubPath'
             if ($cmd -eq '') { continue }
@@ -4609,7 +5164,7 @@ function Find-StillAddOns {
     }
     foreach ($s in @(@('monitor', ($script:KeyControl + '\Print\Monitors'), 'Driver'), @('timeprovider', ($script:KeyServices + '\W32Time\TimeProviders'), 'DllName'))) {
         Add-Place $s[1]
-        foreach ($name in (Get-Below (Read-Key $s[1]))) {
+        foreach ($name in @(Get-Below (Read-Key $s[1]))) {
             $k = Read-Key ($s[1] + '\' + $name)
             $e = Add-Loaded $s[0] $name (Get-Text $k $s[2]) ($s[1] + '\' + $name)
             if ($null -ne $e) { $e.Off = $s[0] -eq 'timeprovider' -and (Get-Number $k 'Enabled') -eq 0 }
@@ -4628,7 +5183,7 @@ function Find-StillComponents {
         foreach ($node in '', 'WOW6432Node\') {
             $base = 'HKU\' + $u.Sid + '_Classes\' + $node + 'CLSID'
             Add-Place $base $u.Name
-            foreach ($id in (Get-Below (Read-Key $base))) {
+            foreach ($id in @(Get-Below (Read-Key $base))) {
                 foreach ($server in 'InprocServer32', 'LocalServer32') {
                     $path = $base + '\' + $id + '\' + $server
                     $v = Get-Text (Read-Key $path -Quietly) ''
@@ -4680,8 +5235,8 @@ function Find-StillPolicyScripts {
         foreach ($when in 'Startup', 'Shutdown', 'Logon', 'Logoff') {
             $top = $p[0] + $script:KeyCV + '\Group Policy\Scripts\' + $when
             Add-Place $top $p[1]
-            foreach ($gpo in (Get-Below (Read-Key $top))) {
-                foreach ($n in (Get-Below (Read-Key ($top + '\' + $gpo)))) {
+            foreach ($gpo in @(Get-Below (Read-Key $top))) {
+                foreach ($n in @(Get-Below (Read-Key ($top + '\' + $gpo)))) {
                     $path = $top + '\' + $gpo + '\' + $n
                     $k = Read-Key $path
                     $file = Get-Text $k 'Script'
@@ -4720,7 +5275,7 @@ function Find-StillProfiles {
 function Find-StillExtensions {
     $r = Get-PersistRules
     $joined = $false
-    try { $joined = [bool](Get-CimInstance -ClassName Win32_ComputerSystem).PartOfDomain } catch { }
+    try { $joined = [bool](Get-Wmi 'Win32_ComputerSystem').PartOfDomain } catch { }
     $places = New-Object System.Collections.ArrayList
     [void]$places.Add(@('HKLM\', ''))
     foreach ($u in $script:Users) { if ($u.Sid) { [void]$places.Add(@(('HKU\' + $u.Sid + '\'), $u.Name)) } }
@@ -4755,7 +5310,8 @@ function Find-StillSettings {
         if ($rows[0].RealTimeProtectionEnabled -eq 'False') {
             $e.Runs = 'off'
             $mode = [string]$rows[0].AMRunningMode
-            if ($mode -eq '' -or $mode -eq 'Normal') { Add-Sign $e 'defenderoff' }
+            if ($script:SafeMode -ne '') { $e.Extra = 'This machine is in ' + $script:SafeMode + ', where Defender does not watch files.' }
+            elseif ($mode -eq '' -or $mode -eq 'Normal') { Add-Sign $e 'defenderoff' }
             else { $e.Extra = 'Defender says it is in this mode: ' + $mode + '. That is normal when another antivirus is installed.' }
         }
     } else { Add-Shut $security 'whether Microsoft Defender is on' }
@@ -4861,7 +5417,7 @@ function Find-StillRemote {
     foreach ($u in $script:Users) { if ($u.Sid) { $bases += 'HKU\' + $u.Sid + '\SOFTWARE\' } }
     foreach ($base in $bases) {
         $top = $base + 'Microsoft\Windows\CurrentVersion\Uninstall'
-        foreach ($id in (Get-Below (Read-Key $top))) {
+        foreach ($id in @(Get-Below (Read-Key $top))) {
             $k = Read-Key ($top + '\' + $id)
             $name = Get-Text $k 'DisplayName'
             if ($name -eq '') { continue }
@@ -4872,7 +5428,8 @@ function Find-StillRemote {
         }
     }
     $connected = @{}
-    foreach ($c in @(Read-LiveTable 'tcp_connections.csv')) {
+    $rows = Read-LiveTable 'tcp_connections.csv'
+    foreach ($c in @($rows)) {
         if ($null -eq $c -or $c.State -ne 'Established' -or @('', '127.0.0.1', '::1') -contains $c.RemoteAddress) { continue }
         $connected[[string]$c.OwningProcess] = [string]$c.RemoteAddress
     }
@@ -4928,7 +5485,7 @@ function Set-FileFacts {
     # Before Windows 10, PowerShell does not look in the catalogues that sign
     # Windows' own files, and all of them would seem to be unsigned.
     $catalogues = $false
-    try { $catalogues = (Get-AuthenticodeSignature -LiteralPath ([System.IO.Path]::Combine($script:System32, 'spoolsv.exe'))).Status -eq 'Valid' } catch { }
+    try { $catalogues = (Get-Signature ([System.IO.Path]::Combine($script:System32, 'spoolsv.exe'))).Status -eq 'Valid' } catch { }
     $on = @{}
     foreach ($p in $script:StillProcs) { if ($p.Path) { $on[$p.Path] = $true } }
     $facts = @{}
@@ -4950,7 +5507,7 @@ function Set-FileFacts {
                     # Store: those are signed as a package, in a folder only Windows writes to.
                     if (([int]$info.Attributes -band 0x401000) -eq 0 -and $s -notlike '?:\Program Files\WindowsApps\*' -and $watch.Elapsed.TotalSeconds -lt 120) {
                         try {
-                            $sig = Get-AuthenticodeSignature -LiteralPath $read
+                            $sig = Get-Signature $read
                             if ($sig.Status -eq 'Valid') {
                                 $f.Signed = 'yes'
                                 $f.Signer = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
@@ -4988,8 +5545,10 @@ function Get-Still {
         else { Add-Unseen 'the registry of people who are not signed in'; [void]$script:Users.Add(@{ Sid = ''; Name = ''; Folder = $p.Path }) }
     }
     $script:StillProcs = @()
-    try { $script:StillProcs = @(foreach ($p in (Get-CimInstance -ClassName Win32_Process)) { @{ Id = [string]$p.ProcessId; Name = [string]$p.Name; Path = [string]$p.ExecutablePath } }) }
-    catch { Add-Unseen 'which programs are running' }
+    try {
+        try { $all = @(Get-Wmi 'Win32_Process') } catch { $all = @(Get-PlainProcesses) }
+        $script:StillProcs = @(foreach ($p in $all) { @{ Id = [string]$p.ProcessId; Name = [string]$p.Name; Path = [string]$p.ExecutablePath } })
+    } catch { Add-Unseen 'which programs are running' }
     $script:StillStep = 'people''s settings'
     $script:StillSince = Get-SetUpTime
     $steps = @(
@@ -5013,7 +5572,7 @@ function Get-Still {
         }
         Set-FileFacts
     } finally {
-        foreach ($k in $script:BaseKeys.Values) { $k.Dispose() }
+        foreach ($k in $script:BaseKeys.Values) { $k.Close() }
         $script:BaseKeys = @{}
     }
     $list = @(Get-Ranked $script:Still $script:StillNow $script:StillSince)
@@ -5039,6 +5598,10 @@ function Save-Still {
         $s.Screen += $line
         $s.File += $line
     }
+    if ($script:SafeMode -ne '') {
+        $s.Screen += New-Line (Get-SafeModeNote $script:SafeMode) 'look'
+        $s.File += New-Line (Get-SafeModeNote $script:SafeMode) 'look'
+    }
     return $s
 }
 
@@ -5049,8 +5612,8 @@ function Test-OwnWindow {
         if ([System.Console]::IsInputRedirected -or [System.Console]::IsOutputRedirected) { return $false }
         $line = [System.Environment]::CommandLine
         if ($line -notmatch [regex]::Escape($script:ToolName) -or $line -match '-noe[a-z]*\b') { return $false }
-        $me = Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $PID)
-        $parent = Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $me.ParentProcessId)
+        $me = Get-Wmi 'Win32_Process' ('ProcessId=' + $PID)
+        $parent = Get-Wmi 'Win32_Process' ('ProcessId=' + $me.ParentProcessId)
         return $parent.Name -eq 'explorer.exe'
     } catch { return $false }
 }
@@ -5076,6 +5639,17 @@ function Write-Manifest([string]$Path, [hashtable]$Info) {
         else { '"' + $k + '": ' + (ConvertTo-JsonText ([string]$v)) }
     }
     [void]$sb.Append('  "parameters": {' + (@($pairs) -join ', ') + '},' + $nl)
+    $all = foreach ($d in @($Info.Drives)) {
+        if ($null -eq $d) { continue }
+        $parts = @(foreach ($k in 'Letter', 'Kind', 'Name', 'FileSystem', 'Size', 'Free', 'At', 'Zip', 'Left') {
+                $v = $d[$k]
+                $name = '"' + $k.Substring(0, 1).ToLowerInvariant() + $k.Substring(1) + '": '
+                if ($v -is [long]) { if ($v -ne 0) { $name + $v.ToString($script:Inv) } }
+                elseif ([string]$v -ne '') { $name + (ConvertTo-JsonText $v) }
+            })
+        '    {' + ($parts -join ', ') + '}'
+    }
+    [void]$sb.Append('  "drives": [' + $nl + (@($all) -join (',' + $nl)) + $nl + '  ],' + $nl)
     $notes = foreach ($n in $script:Notes) { '    ' + (ConvertTo-JsonText ([string]$n)) }
     [void]$sb.Append('  "notes": [' + $nl + (@($notes) -join (',' + $nl)) + $nl + '  ],' + $nl)
 
@@ -5132,42 +5706,36 @@ function Write-Manifest([string]$Path, [hashtable]$Info) {
     [System.IO.File]::WriteAllText($Path, $sb.ToString(), $script:Utf8)
 }
 
+# Every file of a folder, for the zip: collection.json at the top is first.
+function Get-ZipFiles([string]$Base) {
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($Base)
+    while ($stack.Count -gt 0) {
+        $dir = $stack.Pop()
+        $di = New-Object System.IO.DirectoryInfo((Get-LongPath $dir))
+        foreach ($f in @($di.GetFiles() | Sort-Object Name)) {
+            if ($null -eq $f) { continue }
+            $full = $dir + '\' + $f.Name
+            @{ Path = $full; Name = $full.Substring($Base.Length + 1).Replace('\', '/'); When = $f.LastWriteTimeUtc }
+        }
+        foreach ($d in @($di.GetDirectories() | Sort-Object Name -Descending)) { if ($null -ne $d) { $stack.Push($dir + '\' + $d.Name) } }
+    }
+}
+
+function Open-ZipSource([string]$Path) { return New-Object System.IO.FileStream((Get-LongPath $Path), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read, 1048576) }
+
 # Zips a folder with System.IO.Compression directly. Compress-Archive is not
 # used: it is slow and, in Windows PowerShell 5.1, stops at 2 GB per file.
 # Entry names use forward slashes and keep each file's modified time.
 # If it fails, the unfinished zip is removed. CreateNew means an error for a
 # zip that is already there, so only one made here can ever be removed.
 function Write-Zip([string]$Folder, [string]$ZipPath) {
-    Add-Type -AssemblyName System.IO.Compression
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
     $base = $Folder.TrimEnd('\')
-    $count = 0
+    $files = @(Get-ZipFiles $base)
     $done = $false
-    $fs = New-Object System.IO.FileStream($ZipPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    $fs = New-Object System.IO.FileStream($ZipPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
     try {
-        $zip = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Create, $false)
-        try {
-            $stack = New-Object 'System.Collections.Generic.Stack[string]'
-            $stack.Push($base)
-            while ($stack.Count -gt 0) {
-                $dir = $stack.Pop()
-                $di = New-Object System.IO.DirectoryInfo((Get-LongPath $dir))
-                # Files first, so collection.json at the top is the first entry.
-                foreach ($f in @($di.GetFiles() | Sort-Object Name)) {
-                    $full = $dir + '\' + $f.Name
-                    $name = $full.Substring($base.Length + 1).Replace('\', '/')
-                    $entry = $zip.CreateEntry($name, [System.IO.Compression.CompressionLevel]::Optimal)
-                    try { $entry.LastWriteTime = New-Object System.DateTimeOffset($f.LastWriteTimeUtc.Ticks, [System.TimeSpan]::Zero) } catch { }
-                    $es = $entry.Open()
-                    try {
-                        $in = New-Object System.IO.FileStream((Get-LongPath $full), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read, 1048576)
-                        try { $in.CopyTo($es, 1048576) } finally { $in.Dispose() }
-                    } finally { $es.Dispose() }
-                    $count++
-                }
-                foreach ($d in @($di.GetDirectories() | Sort-Object Name -Descending)) { $stack.Push($dir + '\' + $d.Name) }
-            }
-        } finally { $zip.Dispose() }
+        if ($script:Has.Zip) { Write-ZipEntries $fs $files } else { Write-OldZip $fs $files }
         $done = $true
     } finally {
         try { $fs.Dispose() }
@@ -5178,7 +5746,638 @@ function Write-Zip([string]$Folder, [string]$ZipPath) {
             }
         }
     }
-    return $count
+    return $files.Length
+}
+
+function Write-ZipEntries($Stream, $Entries) {
+    $zip = New-Object System.IO.Compression.ZipArchive($Stream, [System.IO.Compression.ZipArchiveMode]::Create, $true)
+    try {
+        foreach ($f in $Entries) {
+            $entry = $zip.CreateEntry($f.Name, [System.IO.Compression.CompressionLevel]::Optimal)
+            try { $entry.LastWriteTime = New-Object System.DateTimeOffset($f.When.Ticks, [System.TimeSpan]::Zero) } catch { }
+            $es = $entry.Open()
+            try {
+                $in = Open-ZipSource $f.Path
+                try { $in.CopyTo($es, 1048576) } finally { $in.Dispose() }
+            } finally { $es.Dispose() }
+        }
+    } finally { $zip.Dispose() }
+}
+
+$script:ZipBig = [long]4294967295     # a number that no longer fits in a plain zip; the tests lower it
+$script:ZipMost = [long]4294967295    # the size of one file that does not
+
+# A zip written by hand, for a .NET before 4.5. That one can only write gzip,
+# which is the same packing with ten bytes before it and, after it, the checksum
+# and the size a zip wants. The ten bytes land in the last ten of the entry's own
+# header, which is written over them once the sizes are known.
+function Write-OldZip($Stream, $Entries) {
+    $w = New-Object System.IO.BinaryWriter($Stream)
+    $list = New-Object System.IO.MemoryStream          # the list of files at the end of a zip
+    $lw = New-Object System.IO.BinaryWriter($list)
+    $buf = New-Object byte[] 1048576
+    $tail = New-Object byte[] 8
+    $far = $false
+    foreach ($f in $Entries) {
+        $name = $script:Utf8.GetBytes($f.Name)
+        $start = $Stream.Position
+        $data = $start + 30 + $name.Length
+        $size = [long]0
+        $in = Open-ZipSource $f.Path
+        try {
+            $Stream.Position = $data - 10
+            $gz = New-Object System.IO.Compression.GZipStream($Stream, [System.IO.Compression.CompressionMode]::Compress, $true)
+            try {
+                while ($true) {
+                    $n = $in.Read($buf, 0, $buf.Length)
+                    if ($n -le 0) { break }
+                    $size += $n
+                    if ($size -ge $script:ZipMost) { throw ('{0} is 4 GB or more, which needs .NET Framework 4.5 to zip' -f $f.Name) }
+                    $gz.Write($buf, 0, $n)
+                }
+            } finally { $gz.Close() }
+        } finally { $in.Dispose() }
+        $crc = [uint32]0; $way = 0; $end = $data
+        if ($size -gt 0) {
+            $end = $Stream.Position - 8
+            $Stream.Position = $end
+            $got = 0
+            while ($got -lt 8) { $n = $Stream.Read($tail, $got, 8 - $got); if ($n -le 0) { break }; $got += $n }
+            $crc = [System.BitConverter]::ToUInt32($tail, 0)
+            $way = 8
+            if ([System.BitConverter]::ToUInt32($tail, 4) -ne $size -or $end - $data -ge $script:ZipMost) { throw ('{0} could not be zipped' -f $f.Name) }
+        }
+        $t = $f.When
+        if ($t.Year -lt 1980) { $t = New-Object System.DateTime(1980, 1, 1) }
+        $same = {
+            param($To)       # what the entry's header and the list both say
+            $To.Write([uint16]0x0800); $To.Write([uint16]$way)                                                                   # names are UTF-8
+            $To.Write([uint16]($t.Hour * 2048 + $t.Minute * 32 + [math]::Floor($t.Second / 2))); $To.Write([uint16](($t.Year - 1980) * 512 + $t.Month * 32 + $t.Day))
+            $To.Write([uint32]$crc); $To.Write([uint32]($end - $data)); $To.Write([uint32]$size); $To.Write([uint16]$name.Length)
+        }
+        $Stream.Position = $start
+        $w.Write([uint32]0x04034b50); $w.Write([uint16]20); & $same $w; $w.Write([uint16]0)
+        $w.Write($name, 0, $name.Length)
+        $Stream.Position = $end
+
+        $big = $start -ge $script:ZipBig
+        $lw.Write([uint32]0x02014b50); $lw.Write([uint16]45); $lw.Write([uint16]$(if ($big) { 45 } else { 20 })); & $same $lw
+        $lw.Write([uint16]$(if ($big) { 12 } else { 0 })); $lw.Write([uint16]0); $lw.Write([uint16]0); $lw.Write([uint16]0); $lw.Write([uint32]0)
+        $lw.Write([uint32]$(if ($big) { 4294967295 } else { $start }))
+        $lw.Write($name, 0, $name.Length)
+        if ($big) { $far = $true; $lw.Write([uint16]1); $lw.Write([uint16]8); $lw.Write([uint64]$start) }
+    }
+    $lw.Flush()
+    $at = $Stream.Position
+    $list.WriteTo($Stream)
+    $count = $Entries.Length
+    if ($far -or $at -ge $script:ZipBig -or $count -ge 65535) {
+        # The same end once more, with room for large numbers, and where that is.
+        $here = $Stream.Position
+        $w.Write([uint32]0x06064b50); $w.Write([uint64]44); $w.Write([uint16]45); $w.Write([uint16]45); $w.Write([uint32]0); $w.Write([uint32]0)
+        $w.Write([uint64]$count); $w.Write([uint64]$count); $w.Write([uint64]$list.Length); $w.Write([uint64]$at)
+        $w.Write([uint32]0x07064b50); $w.Write([uint32]0); $w.Write([uint64]$here); $w.Write([uint32]1)
+        $at = [long]4294967295
+        if ($count -ge 65535) { $count = 65535 }
+    }
+    $w.Write([uint32]0x06054b50); $w.Write([uint16]0); $w.Write([uint16]0); $w.Write([uint16]$count); $w.Write([uint16]$count)
+    $w.Write([uint32]$list.Length); $w.Write([uint32]$at); $w.Write([uint16]0)
+    $w.Flush()
+    $Stream.SetLength($Stream.Position)
+}
+
+# ---------------------------------------------------------------------------
+# Drives
+# ---------------------------------------------------------------------------
+
+# Which drives there are, which are collected, and why the others are not. The
+# program has the same rules and words (drives.go). A drive is @{ Letter; Kind;
+# Name; FileSystem; Size; Free; At; Zip; Left }.
+
+function New-Drive([string]$Letter, [string]$Kind, [string]$At = '') {
+    return @{ Letter = $Letter; Kind = $Kind; Name = ''; FileSystem = ''; Size = [long]0; Free = [long]0; At = $At; Zip = ''; Left = '' }
+}
+
+# The key of the thing a reference points to, as the newer or the older WMI gives it.
+function Get-WmiKey($Value) {
+    if ($Value -isnot [string]) { return [string]$Value.DeviceID }
+    if ($Value -match 'DeviceID="([^"]*)"') { return $Matches[1] }
+    return ''
+}
+
+# The letters on disks that are connected by USB or FireWire. Windows calls an
+# external hard disk fixed, like the ones inside. Links ties a letter to
+# "Disk #1, Partition #0", which some Windows write in their own language.
+function Select-CableLetters($Disks, $Storage, $Links) {
+    $on = @{}
+    foreach ($d in @($Disks)) { if ($null -ne $d -and (@('USB', '1394') -contains [string]$d.InterfaceType -or [string]$d.PNPDeviceID -like 'USBSTOR\*')) { $on[[string]$d.Index] = $true } }
+    foreach ($d in @($Storage)) { if ($null -ne $d -and @(4, 7) -contains [int]$d.BusType) { $on[[string]$d.Number] = $true } }
+    foreach ($l in @($Links)) {
+        if ($null -eq $l) { continue }
+        $letter = Get-WmiKey $l.Dependent
+        if ((Get-WmiKey $l.Antecedent) -match '(\d+)\D+\d+' -and $on.ContainsKey($Matches[1]) -and $letter -ne '') { $letter.Substring(0, 1).ToUpperInvariant() }
+    }
+}
+
+function Get-CableLetters {
+    $storage = @()
+    try { $storage = @(Get-Wmi 'MSFT_Disk' '' 'root/Microsoft/Windows/Storage') } catch { }      # from Windows 8; knows what the other calls SCSI
+    return Select-CableLetters @(Get-Wmi 'Win32_DiskDrive') $storage @(Get-Wmi 'Win32_LogicalDiskToPartition')
+}
+
+# The letters made with subst, from what it printed: "X:\: => C:\folder".
+function Read-Subst([string]$Text) {
+    $r = @{}
+    foreach ($m in [regex]::Matches($Text, '(?m)^([A-Za-z]):\\: => (.+?)\r?$')) { $r[$m.Groups[1].Value.ToUpperInvariant()] = $m.Groups[2].Value }
+    return $r
+}
+
+function Get-Drives {
+    $cable = @()
+    $alias = @{}
+    try { $cable = @(Get-CableLetters) } catch { }
+    try { $alias = Read-Subst (Invoke-Native ([System.IO.Path]::Combine($script:System32, 'subst.exe')) '' 30).StdOut } catch { }
+    foreach ($d in [System.IO.DriveInfo]::GetDrives()) {
+        $letter = $d.Name.Substring(0, 1).ToUpperInvariant()
+        $kind = 'unknown'
+        switch ([string]$d.DriveType) {
+            'Network' { $kind = 'network' }         # asking more would contact the other computer
+            'CDRom' { $kind = 'cd' }
+            'Removable' { $kind = 'removable' }
+            'Fixed' { $kind = 'fixed' }
+            'Ram' { $kind = 'fixed' }
+        }
+        if (@('fixed', 'removable') -contains $kind -and $alias.ContainsKey($letter)) { New-Drive $letter 'alias' $alias[$letter]; continue }
+        if ($kind -eq 'fixed' -and $cable -contains $letter) { $kind = 'usb' }
+        $r = New-Drive $letter $kind
+        if (@('fixed', 'usb', 'removable') -contains $kind) {
+            try {
+                $r.FileSystem = [string]$d.DriveFormat
+                $r.Name = Format-Plain $d.VolumeLabel
+                $r.Size = [long]$d.TotalSize
+                $r.Free = [long]$d.AvailableFreeSpace
+            } catch { }
+        }
+        $r
+    }
+    # The volumes without a letter: a folder of another drive, and hidden partitions.
+    $volumes = @()
+    try { $volumes = @(Get-Wmi 'Win32_Volume') } catch { }
+    foreach ($v in $volumes) {
+        if ($null -eq $v -or [int]$v.DriveType -ne 3 -or [string]$v.DriveLetter -ne '') { continue }
+        $r = New-Drive '' 'hidden'
+        if (([string]$v.Name) -match '^[A-Za-z]:\\.') { $r.Kind = 'folder'; $r.At = ([string]$v.Name).TrimEnd('\') }
+        $r.Name = Format-Plain ([string]$v.Label)
+        $r.FileSystem = [string]$v.FileSystem
+        if ($null -ne $v.Capacity) { $r.Size = [long]$v.Capacity }
+        if ($null -ne $v.FreeSpace) { $r.Free = [long]$v.FreeSpace }
+        $r
+    }
+}
+
+# The kind in a word or two, for a line of the question.
+function Get-ShortKind($Drive) {
+    switch ($Drive.Kind) {
+        'usb' { return 'USB' }
+        'removable' { return 'removable' }
+        'network' { return 'network' }
+        'cd' { return 'CD' }
+        'alias' { return 'another name for ' + $Drive.At }
+        'fixed' { return 'cannot be read' }
+    }
+    return 'unknown'
+}
+
+# Why a drive is never collected as one of several, or ''.
+function Get-Refusal($Drive) {
+    switch ($Drive.Kind) {
+        'network' { return 'it is a network drive: its files are on another computer' }
+        'cd' { return 'it is a CD or DVD drive' }
+        'alias' { return 'it is only another name for ' + $Drive.At }
+        'folder' { return 'it has no letter of its own: it is the folder ' + $Drive.At }
+        'hidden' { return 'it has no letter, like the partitions Windows starts and repairs itself from' }
+        'unknown' { return 'Windows does not say what it is' }
+    }
+    if ($Drive.FileSystem -eq '') { return 'Windows cannot read it: it can be locked by BitLocker, empty or not formatted' }
+    return ''
+}
+
+# Why "all drives" leaves this one out, or ''.
+function Get-NotInAll($Drive) {
+    $why = Get-Refusal $Drive
+    if ($why -ne '') { return $why }
+    if ($Drive.Kind -eq 'usb') { return 'it is connected by USB, and is only taken when its letter is given' }
+    if ($Drive.Kind -eq 'removable') { return 'it is a removable drive, and is only taken when its letter is given' }
+    return ''
+}
+
+function Find-Drive($List, [string]$Letter) {
+    foreach ($d in @($List)) { if ($Letter -ne '' -and $d.Letter -eq $Letter) { return $d } }
+}
+
+# The letter in "C", "c:" or "C:\".
+function Get-DriveLetter([string]$Text) {
+    $letter = $Text.Trim().TrimEnd('\', '/')
+    if ($letter.EndsWith(':')) { $letter = $letter.Substring(0, $letter.Length - 1) }
+    if ($letter -notmatch '^[A-Za-z]$') { throw ('"{0}" is not a drive letter' -f $Text) }
+    return $letter.ToUpperInvariant()
+}
+
+# The letters "all" stands for, the one Windows runs from first.
+function Get-EveryDrive($List, [string]$System) {
+    $System
+    foreach ($d in @($List)) { if ($d.Letter -ne '' -and $d.Letter -ne $System -and (Get-NotInAll $d) -eq '') { $d.Letter } }
+}
+
+# Turns what was asked for into letters. The first one's zip gets the live data:
+# that is the drive Windows runs from, when it is among them. One letter is taken
+# as it is. Of several, each has to be a drive that can be read.
+function Resolve-Drives([string]$Asked, [string]$System, $List) {
+    if ($Asked.Trim() -eq 'all') { return Get-EveryDrive $List $System }
+    $parts = @($Asked -split '[,; ]' | Where-Object { $_ -ne '' })
+    if ($parts.Count -lt 2) { return Get-DriveLetter $Asked }
+    $letters = New-Object System.Collections.ArrayList
+    foreach ($p in $parts) {
+        $l = Get-DriveLetter $p
+        if ($letters.Contains($l)) { continue }
+        $d = Find-Drive $List $l
+        if ($null -eq $d) { throw ('this computer has no drive {0}:' -f $l) }
+        $why = Get-Refusal $d
+        if ($why -ne '' -and $l -ne $System) { throw ('{0}: cannot be collected: {1}' -f $l, $why) }
+        if ($l -eq $System) { $letters.Insert(0, $l) } else { [void]$letters.Add($l) }
+    }
+    return $letters.ToArray()
+}
+
+# The name of what the drive at place At goes into: the first has the name of the
+# run, and the others have their letter behind it.
+function Get-RunName([string]$Base, [string[]]$Letters, [int]$At) {
+    if ($At -eq 0) { return $Base }
+    return $Base + '_' + $Letters[$At]
+}
+
+# Says for each drive where it goes, or why it is left.
+function Set-DriveMarks($List, [string[]]$Letters, [string]$Base, [string]$Ending) {
+    foreach ($d in @($List)) {
+        $d.Zip = ''
+        $d.Left = ''
+        for ($i = 0; $i -lt $Letters.Count; $i++) { if ($d.Letter -eq $Letters[$i]) { $d.Zip = (Get-RunName $Base $Letters $i) + $Ending } }
+        if ($d.Zip -eq '') {
+            $d.Left = Get-NotInAll $d
+            if ($d.Left -eq '') { $d.Left = 'it was not asked for' }
+        }
+    }
+}
+
+# The drives that are in no zip, for the list of what was left out.
+function Add-DrivesLeft($List) {
+    foreach ($d in @($List)) {
+        if ($d.Zip -ne '' -or $d.Kind -eq 'hidden') { continue }
+        $where = $d.At
+        if ($d.Letter -ne '') { $where = $d.Letter + ':\' }
+        Add-NotCollected $where ('this whole drive: ' + $d.Left)
+    }
+}
+
+# Letters as "C:, D:".
+function Format-Colons([string[]]$Letters) { return ($Letters -join ':, ') + ':' }
+
+# ---------------------------------------------------------------------------
+# The questions at the start
+# ---------------------------------------------------------------------------
+
+# For whoever does not want to remember the switches. This only asks and answers:
+# what it needs to know of the machine is in $Ask, so the tests can run it without
+# a window. The program asks the same (menu.go), and testdata\menu.txt is what
+# both have to print. Plain numbered lines, no colours and no moving about, so
+# that it works in Safe Mode, in a small window and through a remote prompt.
+#
+# $Ask is @{ Admin; NoAdmin; Safe; System; Drives; Folder; Look; Command; Read; Write }:
+# Look finds out about a folder, Command gives the same run as a command line, and
+# Read gives a line, or nothing when there are no more.
+
+function Write-Ask([string]$Text = '') { & $Ask.Write ($Text + "`n") }
+
+# Prints a question and reads one line. An empty answer is the one in brackets.
+function Read-Ask([string]$Question, [string]$Usual) {
+    & $Ask.Write ('{0} [{1}]: ' -f $Question, $Usual)
+    $line = & $Ask.Read
+    if ($null -eq $line) { Write-Ask; throw 'ask: no more answers' }
+    $line = ([string]$line).Trim()
+    if ($line -eq 'q') { throw 'ask: stop' }
+    if ($line -eq '') { return $Usual }
+    return $line
+}
+
+# Asks for a number from Least to Most, until there is one.
+function Read-AskNumber([string]$Question, [int]$Usual, [int]$Least, [int]$Most) {
+    while ($true) {
+        $s = Read-Ask $Question ([string]$Usual)
+        if ($s -match '^\d{1,9}$' -and [int]$s -ge $Least -and [int]$s -le $Most) { return [int]$s }
+        Write-Ask ('  Type a number from {0} to {1}, or Q to stop.' -f $Least, $Most)
+    }
+}
+
+# Asks a question whose usual answer is no.
+function Read-AskYes([string]$Question) {
+    while ($true) {
+        $s = Read-Ask ($Question + ' Y or N') 'N'
+        if (@('y', 'yes') -contains $s) { return $true }
+        if (@('n', 'no') -contains $s) { return $false }
+        Write-Ask '  Type Y or N, or Q to stop.'
+    }
+}
+
+# The groups that are left out unless somebody asks for them.
+$script:Extras = @(
+    @{ Key = 'Secrets'; Switch = '-IncludeSecrets'; Name = 'password hashes (the SAM and SECURITY hives)'
+        Adds = "Adds this computer's own accounts, and when each last signed in."
+        Why = 'Left out because the passwords can be cracked from them.' },
+    @{ Key = 'Settings'; Switch = '-IncludeToolSettings'; Name = 'settings of remote access tools, copying tools and web servers'
+        Adds = 'Adds where they connect to and what they allow.'
+        Why = 'Left out because they can hold saved passwords and keys.' },
+    @{ Key = 'Screens'; Switch = '-IncludeScreens'; Name = "small pictures of other computers' screens, from Remote Desktop"
+        Adds = 'Adds pieces of what was on the screen of computers this one connected to.'
+        Why = 'Left out because anything can be on them.' },
+    @{ Key = 'Content'; Switch = '-IncludeContent'; Name = 'what people wrote and looked at: notes, AI requests, small pictures'
+        Adds = "Adds that, and the search index, which has words from people's files."
+        Why = 'Left out because it is private, and can be several GB.' }
+)
+
+# Asks everything and returns what to do: Do is 'collect', 'list' or 'stop'.
+function Invoke-Ask($Ask) {
+    try { return Read-Questions }
+    catch {
+        $why = [string]$_.Exception.Message
+        if (-not $why.StartsWith('ask: ')) { throw }
+        if ($why -eq 'ask: no more answers') { Write-Ask 'There was no answer.' }
+        Write-Ask 'Stopped. Nothing was collected.'
+        return @{ Do = 'stop' }
+    }
+}
+
+function Read-Questions {
+    Write-Ask
+    Write-Ask 'A few questions first. Enter takes the answer in [ ], Q stops.'
+    Write-Ask 'Nothing is collected before the last one.'
+    if (-not $Ask.Admin) {
+        Write-Ask
+        Write-Ask 'NOTE: you are not an administrator here, so much will be missing.'
+        foreach ($l in @($Ask.NoAdmin)) { Write-Ask $l }
+    }
+    if ($Ask.Safe -ne '') {
+        Write-Ask
+        foreach ($l in @(Format-Wrapped $Ask.Safe 78)) { Write-Ask $l }
+    }
+    while ($true) {
+        $a = Read-What
+        if ($a.Do -eq 'list') { return $a }
+        $a.Drives = Read-DriveChoice $a.LiveOnly
+        $a.Out = Read-Folder $a
+        if (Read-Sure $a) { return $a }
+    }
+}
+
+function Read-What {
+    while ($true) {
+        Write-Ask
+        Write-Ask 'What would you like to do?'
+        Write-Ask '  1  The usual collection (recommended)'
+        Write-Ask '  2  Everything, password hashes and private content too'
+        Write-Ask '  3  A quick look: what is running now, and no files'
+        Write-Ask '  4  Choose for yourself'
+        Write-Ask '  5  Show what is collected, and stop'
+        $n = Read-AskNumber 'Your choice' 1 1 5
+        $a = @{ Do = 'collect'; What = 'the usual collection'; Drives = ''; Out = ''; LiveOnly = $false; WebDays = 60; WebMaxMB = 2048 }
+        foreach ($e in $script:Extras) { $a[$e.Key] = $false }
+        if ($n -eq 2) {
+            Write-Ask
+            Write-Ask 'Everything is the usual collection, and these too:'
+            foreach ($e in $script:Extras) { Write-Ask ('  - ' + $e.Name) }
+            Write-Ask 'Whoever has the zip can read all of it, and try to crack the passwords.'
+            if (-not (Read-AskYes 'Are you allowed to take that, and do you want to?')) { continue }
+            $a.What = 'everything'
+            foreach ($e in $script:Extras) { $a[$e.Key] = $true }
+        }
+        if ($n -eq 3) { $a.What = 'a quick look: what is running now, and no files'; $a.LiveOnly = $true }
+        if ($n -eq 4) { $a.What = 'your own choice'; Read-Own $a }
+        if ($n -eq 5) { $a.Do = 'list' }
+        return $a
+    }
+}
+
+function Read-Own([hashtable]$A) {
+    Write-Ask
+    Write-Ask 'It starts from the usual collection. What should it take besides?'
+    foreach ($e in $script:Extras) {
+        Write-Ask
+        Write-Ask ($e.Name.Substring(0, 1).ToUpperInvariant() + $e.Name.Substring(1))
+        Write-Ask ('  ' + $e.Adds)
+        Write-Ask ('  ' + $e.Why)
+        $A[$e.Key] = Read-AskYes 'Take it?'
+    }
+    Write-Ask
+    Write-Ask 'Web server logs, if there are any'
+    $A.WebDays = Read-AskNumber 'From the last how many days? 0 takes all' $A.WebDays 0 36500
+    $A.WebMaxMB = Read-AskNumber 'At most how many MB of them? 0 sets no limit' $A.WebMaxMB 0 1000000
+}
+
+# Asks which drives to collect. The live data is about the computer and not about a drive.
+function Read-DriveChoice([bool]$OnlyLive) {
+    $system = $Ask.System
+    if ($OnlyLive) { return $system }
+    $all = @(Get-EveryDrive $Ask.Drives $system)
+    $byLetter = @()
+    $never = @()
+    Write-Ask
+    Write-Ask 'The drives of this computer:'
+    foreach ($d in @($Ask.Drives)) {
+        if ($d.Letter -eq '') {
+            if ($d.Kind -eq 'folder') { $never += (Format-CutPath $d.At 40) + ' (no letter)' }
+            continue
+        }
+        if ((Get-Refusal $d) -ne '' -and $d.Letter -ne $system) { $never += '{0}: ({1})' -f $d.Letter, (Get-ShortKind $d); continue }
+        $line = ('  {0}:  {1,10}  {2,-6}  {3}' -f $d.Letter, (Format-Size $d.Size), $d.FileSystem, (Format-Cut $d.Name 24)).TrimEnd()
+        if ($d.Kind -ne 'fixed') { $line += '  (' + (Get-ShortKind $d) + ')' }
+        Write-Ask $line
+        if ((Get-NotInAll $d) -ne '' -and $d.Letter -ne $system) { $byLetter += $d.Letter }
+    }
+    if ($never.Count -gt 0) { foreach ($l in @(Format-Wrapped ('Not collected: ' + ($never -join ', ')) 76)) { Write-Ask ('  ' + $l) } }
+    if ($all.Count -eq 1 -and $byLetter.Count -eq 0) {
+        Write-Ask ('Only {0}: can be collected, so there is nothing to choose.' -f $system)
+        return $system
+    }
+    Write-Ask
+    Write-Ask 'Which drives would you like to collect?'
+    Write-Ask ('  1  Only the one Windows is on, {0}:' -f $system)
+    $most = 2
+    if ($all.Count -gt 1) {
+        $most = 3
+        Write-Ask ('  2  All of them: ' + (Format-Colons $all))
+    }
+    Write-Ask ('  {0}  Some of them, by letter' -f $most)
+    if ($byLetter.Count -gt 0 -and $all.Count -gt 1) { Write-Ask ('     {0} only if you name it here' -f (Format-Colons $byLetter)) }
+    $n = Read-AskNumber 'Your choice' 1 1 $most
+    if ($n -eq 1) { return $system }
+    if ($n -eq 2 -and $most -eq 3) { return 'all' }
+    while ($true) {
+        $s = Read-Ask 'Letters, such as C,D' $system
+        $why = ''
+        try {
+            $letters = @(Resolve-Drives $s $system $Ask.Drives)
+            if ($letters.Count -eq 1) {                                 # one letter is not checked there
+                $d = Find-Drive $Ask.Drives $letters[0]
+                if ($null -eq $d) { $why = 'this computer has no drive {0}:' -f $letters[0] }
+                elseif ((Get-Refusal $d) -ne '' -and $d.Letter -ne $system) { $why = '{0}: cannot be collected: {1}' -f $d.Letter, (Get-Refusal $d) }
+            }
+        } catch { $why = [string]$_.Exception.Message }
+        if ($why -eq '') { return ($letters -join ',') }
+        foreach ($l in @(Format-Wrapped ('Sorry, ' + $why + '.') 76)) { Write-Ask ('  ' + $l) }
+    }
+}
+
+function Write-SameDrive([string]$Letter) { Write-Ask ('  {0}: is being collected too. Writing to it can overwrite deleted files on it.' -f $Letter) }
+
+function Read-Folder($A) {
+    $chosen = @()
+    if (-not $A.LiveOnly) { $chosen = @(Resolve-Drives $A.Drives $Ask.System $Ask.Drives) }
+    Write-Ask
+    Write-Ask 'Where should it be saved? Another disk or a share is best.'
+    $usual = & $Ask.Look $Ask.Folder
+    if ($chosen -contains $usual.Drive) { Write-SameDrive $usual.Drive }
+    while ($true) {
+        $f = & $Ask.Look ((Read-Ask 'Folder' $usual.Path).Trim('"'))
+        if ($f.Problem -ne '') { Write-Ask ('  ' + $f.Problem); continue }
+        if ($f.Free -ge 0) { Write-Ask ('  {0} is free there.' -f (Format-Size $f.Free)) }
+        if ($chosen -contains $f.Drive -and $f.Drive -ne $usual.Drive) { Write-SameDrive $f.Drive }
+        return $f.Path
+    }
+}
+
+# Shows what is about to happen. Returns $false to ask everything again.
+function Read-Sure($A) {
+    Write-Ask
+    Write-Ask 'Ready to start:'
+    Write-Ask ('  Collect   ' + $A.What)
+    if (-not $A.LiveOnly) {
+        $first = 'With      '
+        foreach ($e in $script:Extras) { if ($A[$e.Key]) { Write-Ask ('  ' + $first + $e.Name); $first = '          ' } }
+        if ($first -eq 'With      ') { Write-Ask '  Without   password hashes, tool settings, screens and what people wrote' }
+        $web = 'of any age'
+        if ($A.WebDays -gt 0) { $web = 'from the last ' + (Format-Count $A.WebDays 'day') }
+        if ($A.WebMaxMB -gt 0) { $web += ', at most {0} MB' -f $A.WebMaxMB }
+        Write-Ask ('  Web logs  ' + $web)
+        $letters = @(Resolve-Drives $A.Drives $Ask.System $Ask.Drives)
+        if ($letters.Count -gt 1) { Write-Ask ('  Drives    {0}, a zip for each' -f (Format-Colons $letters)) }
+        else { Write-Ask ('  Drive     ' + (Format-Colons $letters)) }
+    }
+    Write-Ask ('  Save in   ' + $A.Out)
+    Write-Ask
+    Write-Ask 'The same again without questions, for your notes:'
+    Write-Ask ('  ' + (& $Ask.Command $A))
+    Write-Ask
+    while ($true) {
+        $s = Read-Ask 'Start? Y, or B to go back to the questions' 'Y'
+        if (@('y', 'yes') -contains $s) { return $true }
+        if (@('b', 'back') -contains $s) { return $false }
+        if (@('n', 'no') -contains $s) { throw 'ask: stop' }
+        Write-Ask '  Type Y, B, or Q to stop.'
+    }
+}
+
+# A path written so that cmd.exe and PowerShell both take it as one word.
+function Format-Argument([string]$Path) {
+    if ($Path -match '^[A-Za-z0-9:\\._-]+$') { return $Path }
+    return '"' + $Path.TrimEnd('\') + '"'       # a backslash before the closing quote would be read as part of the name
+}
+
+# The switches of this script for the same run. -Out is always among them, so
+# that it does not ask again.
+function Get-SwitchLine($A) {
+    $line = @()
+    if ($A.Drives -eq 'all') { $line += '-Drive All' } elseif ($A.Drives -ne 'C') { $line += '-Drive ' + $A.Drives }
+    if ($A.LiveOnly) { $line += '-LiveOnly' }
+    foreach ($e in $script:Extras) { if ($A[$e.Key]) { $line += $e.Switch } }
+    if ($A.WebDays -ne 60) { $line += '-WebDays {0}' -f $A.WebDays }
+    if ($A.WebMaxMB -ne 2048) { $line += '-WebMaxMB {0}' -f $A.WebMaxMB }
+    $line += '-Out ' + (Format-Argument $A.Out)
+    return ($line -join ' ')
+}
+
+function Get-CommandLine($A) {
+    $shell = 'powershell.exe'
+    if ($PSVersionTable.PSVersion.Major -ge 6) { $shell = 'pwsh.exe' }
+    $me = $script:Self
+    if ([System.IO.Path]::GetDirectoryName($me) -eq (Get-Location -PSProvider FileSystem).ProviderPath) { $me = '.\' + [System.IO.Path]::GetFileName($me) }
+    return '{0} -NoProfile -ExecutionPolicy Bypass -File {1} {2}' -f $shell, (Format-Argument $me), (Get-SwitchLine $A)
+}
+
+# Finds out about a folder somebody wants to save in: @{ Path; Drive; Free; Problem }.
+# Free is -1 when it is not known. It makes nothing.
+function Get-FolderFacts([string]$Path, $Drives) {
+    $f = @{ Path = $Path; Drive = ''; Free = [long]-1; Problem = '' }
+    try {
+        if ($Path -match '^[A-Za-z]:$') { $Path += '\' }
+        $full = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine((Get-Location -PSProvider FileSystem).ProviderPath, $Path))
+        $root = [System.IO.Path]::GetPathRoot($full)
+    } catch { $f.Problem = 'A folder cannot have that name.'; return $f }
+    if ($full.Length -gt $root.Length) { $full = $full.TrimEnd('\') }
+    $f.Path = $full
+    if ($full.Substring($root.Length) -match '[<>:"|?*]') { $f.Problem = 'A folder cannot have that name.'; return $f }
+    if ($root -match '^[A-Za-z]:') {
+        $f.Drive = $root.Substring(0, 1).ToUpperInvariant()
+        $d = Find-Drive $Drives $f.Drive
+        if ($null -ne $d -and $d.Kind -eq 'alias' -and $d.At -match '^[A-Za-z]:') { $f.Drive = $d.At.Substring(0, 1).ToUpperInvariant() }
+    }
+    if (-not [System.IO.Directory]::Exists($root)) { $f.Problem = $root.TrimEnd('\') + ' cannot be reached.'; return $f }
+    $at = $full
+    while ($at -and -not [System.IO.Directory]::Exists($at)) {
+        if ([System.IO.File]::Exists($at)) { $f.Problem = $at + ' is a file, not a folder.'; return $f }
+        $at = [System.IO.Path]::GetDirectoryName($at)
+    }
+    try { $f.Free = [long](New-Object -ComObject Scripting.FileSystemObject).GetDrive($root.TrimEnd('\')).AvailableSpace } catch { }     # .NET does not ask a share
+    return $f
+}
+
+# Where the zip goes unless somebody says otherwise: the current folder. An
+# administrator prompt starts in System32, and a zip has no business there; then it
+# is the folder of this script.
+function Get-UsualFolder {
+    $here = (Get-Location -PSProvider FileSystem).ProviderPath
+    if (($here + '\').StartsWith($script:SysRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)) { return [System.IO.Path]::GetDirectoryName($script:Self) }
+    return $here
+}
+
+# Whether somebody can answer: a window that a person sees, and nothing that takes
+# the place of the keyboard or the screen. A service or a task in the background can
+# have a console that nobody sees, and a question there would wait for ever.
+function Test-SomeoneThere {
+    if ($Host.Name -ne 'ConsoleHost' -or -not [System.Environment]::UserInteractive) { return $false }
+    foreach ($a in [System.Environment]::GetCommandLineArgs()) { if ($a -match '^[-/]noni') { return $false } }
+    return -not (Test-Redirected)
+}
+
+function Test-Redirected {
+    try {
+        $in = [System.Console]::IsInputRedirected
+        if ($null -ne $in) { return ($in -or [System.Console]::IsOutputRedirected) }
+    } catch { }
+    # Before .NET 4.5 these two fail when there is no window behind them.
+    try { [void][System.Console]::KeyAvailable; [void][System.Console]::CursorTop; return $false } catch { return $true }
+}
+
+# Puts the questions to whoever started this.
+function Get-Answers([string]$System, $Drives) {
+    $safe = ''
+    if ($script:SafeMode -ne '') { $safe = Get-SafeModeNote $script:SafeMode }
+    return Invoke-Ask @{
+        Admin = $script:Elevated; Safe = $safe; System = $System; Drives = $Drives; Folder = Get-UsualFolder
+        NoAdmin = @('Missing: the registry hives, most event logs and other locked files.', 'To get them: Q, then PowerShell with "Run as administrator", and start again.')
+        Look = { param($p) Get-FolderFacts $p $Drives }
+        Command = { param($a) Get-CommandLine $a }
+        Read = { [System.Console]::In.ReadLine() }
+        Write = { param($t) Write-Host $t -NoNewline }
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -5196,79 +6395,51 @@ function Resolve-OutFolder([string]$Path) {
     return $full
 }
 
-function Invoke-Main {
-    $started = [System.DateTime]::UtcNow
-    Reset-Collection
-    $script:Started = $started
-
-    $letter = $Drive.Trim().TrimEnd('\', '/').TrimEnd(':')
-    if ($letter -notmatch '^[A-Za-z]$') {
-        Write-Host ('-Drive: "{0}" is not a drive letter.' -f $Drive)
-        return 2
-    }
-    $script:DriveLetter = $letter.ToUpperInvariant()
-    $script:Root = $script:DriveLetter + ':\'
+# Collects one drive into a zip of its own and returns @{ Exit; Drive; Result;
+# Files; Size; Errors; Left; Looked; Still }. The first one also gets what is about
+# the computer: the live data, and the check of what is still set to run.
+function Invoke-OneDrive([hashtable]$Run, [int]$At) {
+    $first = $At -eq 0
+    if (-not $first) { Reset-Collection }
+    $letter = $Run.Letters[$At]
+    $base = Get-RunName $Run.Base $Run.Letters $At
+    $script:DriveLetter = $letter
+    $script:Root = $letter + ':\'
     # Only the drive Windows is running from has its hives loaded in the registry.
     # On any other drive, reg save would save this system's hives, not that drive's.
     $script:IsLiveRoot = [string]::Equals($script:Root, ([string]$env:SystemDrive + '\'), [System.StringComparison]::OrdinalIgnoreCase)
-    $script:IncludeSecrets = [bool]$IncludeSecrets
-    $script:IncludeToolSettings = [bool]$IncludeToolSettings
-    $script:IncludeScreens = [bool]$IncludeScreens
-    $script:IncludeContent = [bool]$IncludeContent
-    $script:SkipStrange = [bool]$NoStrange
-    $script:SkipListing = [bool]$NoListing
-    $script:OnlyLive = [bool]$LiveOnly
-    $script:SkipPersist = [bool]$NoPersist
-    $script:WebLogDays = $WebDays
-    $script:WebLogMaxMB = $WebMaxMB
     $script:SystemRootDrive = $script:IsLiveRoot
     $script:TranscriptFolder = ''
     if ($script:IsLiveRoot) { try { $script:TranscriptFolder = Get-TranscriptFolder } catch { } }
-    $script:Elevated = Test-Elevated
-
-    if (-not $Quiet -and -not [System.Console]::IsOutputRedirected) {
+    $script:With = ''
+    $script:NoWindows = $false
+    if (-not $first) {
+        $script:With = $Run.Letters[0]
+        $script:NoWindows = -not [System.IO.Directory]::Exists($script:Root + 'Windows\System32\config')
         Write-Host ''
-        Write-Host $script:Banner
-        Write-Host ('  {0} {1}   reads only, changes nothing on purpose' -f $script:ToolName, $script:ToolVersion)
+        Write-Host ('Drive {0}:' -f $letter)
     }
-
-    $hostName = [string]$env:COMPUTERNAME
-    if ($hostName -eq '') { $hostName = [System.Environment]::MachineName }
-    $hostSafe = $hostName -replace '[^A-Za-z0-9._-]', '_'
-    $base = '{0}_{1}Z' -f $hostSafe, $started.ToString('yyyyMMdd-HHmmss', $script:Inv)
-
+    $done = @{ Exit = 0; Drive = $letter; Result = ''; Files = 0; Size = [long]0; Errors = 0; Left = 0; Looked = @(); Still = $null }
     try {
-        $outDir = Resolve-OutFolder $Out
-        [void][System.IO.Directory]::CreateDirectory($outDir)
-        # Never build on top of an earlier collection: pick a name that is free.
-        $name = $base
-        $n = 1
-        while ([System.IO.Directory]::Exists([System.IO.Path]::Combine($outDir, $name)) -or [System.IO.File]::Exists([System.IO.Path]::Combine($outDir, $name + '.zip'))) {
-            $n++
-            $name = '{0}-{1}' -f $base, $n
-        }
-        $base = $name
-        $script:Stage = [System.IO.Path]::Combine($outDir, $base)
+        $script:Stage = [System.IO.Path]::Combine($Run.Out, $base)
         $script:LiveDir = [System.IO.Path]::Combine($script:Stage, 'Live')
         [void][System.IO.Directory]::CreateDirectory($script:LiveDir)
     } catch {
         Write-Host ('Cannot use the output folder: ' + (Get-ErrText $_))
-        return 1
+        $done.Exit = 1
+        return $done
     }
 
-    Write-Host ('{0} {1}: host {2}, drive {3}:, started {4}' -f $script:ToolName, $script:ToolVersion, $hostName, $script:DriveLetter, $started.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv))
-    if (-not $script:Elevated) {
-        Write-Warning 'Not running as administrator. Collecting what can be read; locked and protected files will be missing. Run from an administrator prompt for a full collection.'
-    }
-    if ($script:Wow64) {
-        Write-Warning 'This is a 32-bit PowerShell on 64-bit Windows. It works, but a 64-bit PowerShell is the one to use.'
-    }
-    $missing = 'This script does not collect $MFT or the change journal ($UsnJrnl:$J): they need raw volume reads. Use trawl-collect.exe for those.'
-    [void]$script:Notes.Add($missing)
+    if ($script:SafeMode -ne '') { [void]$script:Notes.Add((Get-SafeModeNote $script:SafeMode)) }
+    [void]$script:Notes.Add($Run.Missing)
     [void]$script:Notes.Add('Read-only collection. Not collected as files: documents, Recycle Bin $R contents, memory.')
     if (-not $script:IncludeSecrets) { [void]$script:Notes.Add('SAM and SECURITY were not collected (they hold password hashes; use -IncludeSecrets to include them).') }
-
-    try { Invoke-LiveCollection } catch { Add-CollectionError 'Live data' '' (Get-ErrText $_) }
+    if ($first) {
+        if ($Run.Letters.Count -gt 1 -or $Run.Asked) { Add-DrivesLeft $Run.Drives }
+        try { Invoke-LiveCollection } catch { Add-CollectionError 'Live data' '' (Get-ErrText $_) }
+    } else {
+        [void]$script:Notes.Add(('This is drive {0}: only. What is running on the computer, and what is set to run on it, is in {1}.' -f $letter, ((Get-RunName $Run.Base $Run.Letters 0) + $Run.Ending)))
+    }
 
     if ($LiveOnly) {
         [void]$script:Notes.Add('-LiveOnly: no file listing and no file copies.')
@@ -5292,59 +6463,195 @@ function Invoke-Main {
     }
 
     # Last, when every record is already on the disk of the output folder.
-    $still = $null
-    if (-not $NoPersist) {
+    if ($first -and -not $NoPersist) {
         Write-Host 'What is still set to run:'
-        try { $still = Save-Still } catch { Add-CollectionError 'Still set to run' '' (Get-ErrText $_); Write-Host '  not checked; see collection.json' }
+        try { $done.Still = Save-Still } catch { Add-CollectionError 'Still set to run' '' (Get-ErrText $_); Write-Host '  not checked; see collection.json' }
     }
 
     $info = @{
-        Host = $hostName
-        StartedUtc = $started.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv)
+        Host = $Run.Host
+        StartedUtc = $Run.Started.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv)
         EndedUtc = [System.DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv)
         Elevated = $script:Elevated
+        Drives = $Run.Drives
         Parameters = @{
-            out = $outDir; drive = $script:DriveLetter; includeSecrets = [bool]$IncludeSecrets; includeToolSettings = [bool]$IncludeToolSettings
+            out = $Run.Out; drive = $letter; includeSecrets = [bool]$IncludeSecrets; includeToolSettings = [bool]$IncludeToolSettings
             liveOnly = [bool]$LiveOnly; noZip = [bool]$NoZip; noListing = [bool]$NoListing; noCloud = [bool]$NoCloud
-            includeScreens = [bool]$IncludeScreens; includeContent = [bool]$IncludeContent; strange = -not [bool]$NoStrange; webDays = [int]$WebDays; webMaxMb = [int]$WebMaxMB; persist = -not [bool]$NoPersist
+            includeScreens = [bool]$IncludeScreens; includeContent = [bool]$IncludeContent; strange = -not [bool]$NoStrange; webDays = [int]$WebDays; webMaxMb = [int]$WebMaxMB
+            persist = $first -and -not [bool]$NoPersist
         }
     }
+    if ($Run.Letters.Count -gt 1) { $info.Parameters.drives = $Run.Letters -join ',' }
+    if ($Run.Asked) { $info.Parameters.menu = $true; $info.Parameters.commandLine = $Run.Command }
     try { Remove-Unrecorded } catch { }
     $looked = @()
     try { $looked = @(Get-Looked) } catch { Add-CollectionError 'Counting' '' (Get-ErrText $_) }
     $info.Looked = $looked
+    $done.Looked = $looked
     try { Write-Manifest ([System.IO.Path]::Combine($script:Stage, 'collection.json')) $info }
     catch {
         Write-Host ('collection.json could not be written: ' + (Get-ErrText $_))
-        return 1
+        $done.Exit = 1
+        return $done
     }
 
-    $exit = 0
-    $result = $script:Stage
+    $done.Result = $script:Stage
     if (-not $NoZip) {
-        $zipPath = [System.IO.Path]::Combine($outDir, $base + '.zip')
+        $zipPath = [System.IO.Path]::Combine($Run.Out, $base + '.zip')
         try {
             Write-Host 'Zipping ...'
             [void](Write-Zip $script:Stage $zipPath)
-            $result = $zipPath
+            $done.Result = $zipPath
             # The folder was only a staging area; the zip is the collection.
             try { Remove-Folder $script:Stage }
             catch { Write-Warning ('The working folder could not be removed: ' + $script:Stage) }
         } catch {
-            $exit = 1
+            $done.Exit = 1
             Write-Warning ('The zip could not be written (' + (Get-ErrText $_) + '). The collection is left as a folder.')
         }
     }
+    $done.Files = $script:Files.Count
+    foreach ($f in $script:Files) { $done.Size += $f.Size }
+    $done.Errors = $script:Errors.Count
+    $done.Left = $script:NotCollected.Count
+    return $done
+}
+
+function Invoke-Main {
+    $started = [System.DateTime]::UtcNow
+    Reset-Collection
+    $script:Started = $started
+
+    $system = ([string]$env:SystemDrive + 'C').Substring(0, 1).ToUpperInvariant()
+    $drives = @()
+    try { $drives = @(Get-Drives) } catch { }
+    if ($Menu -and $script:Given -gt 1) {
+        Write-Host '-Menu goes alone: the questions take the place of the other switches.'
+        return 2
+    }
+    try { $letters = @(Resolve-Drives ($Drive -join ',') $system $drives) }
+    catch {
+        Write-Host ('-Drive: {0}.' -f $_.Exception.Message)
+        return 2
+    }
+    if ($script:Wow64 -and -not $script:Has.Views) {
+        Write-Host 'This is a 32-bit PowerShell on 64-bit Windows, and this old one is only shown half of the registry. Start the 64-bit PowerShell and run this again.'
+        return 2
+    }
+    $script:Elevated = Test-Elevated
+    $script:SafeMode = Get-SafeMode
+
+    if (-not $Quiet -and -not [System.Console]::IsOutputRedirected) {
+        Write-Host ''
+        Write-Host $script:Banner
+        Write-Host ('  {0} {1}   reads only, changes nothing on purpose' -f $script:ToolName, $script:ToolVersion)
+    }
+
+    # Without a single switch it asks, but never where nobody could answer.
+    $asked = $Menu -or ($script:Given -eq 0 -and (Test-SomeoneThere))
+    $command = ''
+    if ($asked) {
+        $a = Get-Answers $system $drives
+        if ($a.Do -eq 'stop') { $script:Stopped = $true; return 2 }
+        if ($a.Do -eq 'list') { Write-Catalogue | Out-Host; return 0 }
+        $script:Out = $a.Out
+        $script:LiveOnly = $a.LiveOnly
+        $script:IncludeSecrets = $a.Secrets
+        $script:IncludeToolSettings = $a.Settings
+        $script:IncludeScreens = $a.Screens
+        $script:IncludeContent = $a.Content
+        $script:WebDays = $a.WebDays
+        $script:WebMaxMB = $a.WebMaxMB
+        $letters = @(Resolve-Drives $a.Drives $system $drives)
+        $command = Get-CommandLine $a
+        $started = [System.DateTime]::UtcNow
+        $script:Started = $started
+        Write-Host ''
+    }
+    if ($LiveOnly) { $letters = @($letters[0]) }
+    $script:IncludeSecrets = [bool]$IncludeSecrets
+    $script:IncludeToolSettings = [bool]$IncludeToolSettings
+    $script:IncludeScreens = [bool]$IncludeScreens
+    $script:IncludeContent = [bool]$IncludeContent
+    $script:SkipStrange = [bool]$NoStrange
+    $script:SkipListing = [bool]$NoListing
+    $script:OnlyLive = [bool]$LiveOnly
+    $script:SkipPersist = [bool]$NoPersist
+    $script:WebLogDays = $WebDays
+    $script:WebLogMaxMB = $WebMaxMB
+
+    $hostName = [string]$env:COMPUTERNAME
+    if ($hostName -eq '') { $hostName = [System.Environment]::MachineName }
+    $hostSafe = $hostName -replace '[^A-Za-z0-9._-]', '_'
+    $base = '{0}_{1}Z' -f $hostSafe, $started.ToString('yyyyMMdd-HHmmss', $script:Inv)
+
+    try {
+        $outDir = Resolve-OutFolder $Out
+        [void][System.IO.Directory]::CreateDirectory($outDir)
+        # Never build on top of an earlier collection: pick a name that is free.
+        $name = $base
+        $n = 1
+        while ([System.IO.Directory]::Exists([System.IO.Path]::Combine($outDir, $name)) -or [System.IO.File]::Exists([System.IO.Path]::Combine($outDir, $name + '.zip'))) {
+            $n++
+            $name = '{0}-{1}' -f $base, $n
+        }
+        $base = $name
+        [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::Combine($outDir, $base))
+    } catch {
+        Write-Host ('Cannot use the output folder: ' + (Get-ErrText $_))
+        return 1
+    }
+
+    $on = 'drive ' + $letters[0] + ':'
+    if ($letters.Count -gt 1) { $on = 'drives ' + (Format-Colons $letters) }
+    Write-Host ('{0} {1}: host {2}, {3}, started {4}' -f $script:ToolName, $script:ToolVersion, $hostName, $on, $started.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv))
+    if (-not $script:Elevated) {
+        Write-Warning 'Not running as administrator. Collecting what can be read; locked and protected files will be missing. Run from an administrator prompt for a full collection.'
+    }
+    if ($script:Wow64) {
+        Write-Warning 'This is a 32-bit PowerShell on 64-bit Windows. It works, but a 64-bit PowerShell is the one to use.'
+    }
+    if ($script:SafeMode -ne '') { Write-Warning (Get-SafeModeNote $script:SafeMode) }
+
+    # One zip for each drive: the website reads one list of files at a time, and
+    # another drive can hold another Windows, whose registry is not this one's.
+    $missing = 'This script does not collect $MFT or the change journal ($UsnJrnl:$J): they need raw volume reads. Use trawl-collect.exe for those.'
+    $ending = '.zip'
+    if ($NoZip) { $ending = '' }
+    Set-DriveMarks $drives $letters $base $ending
+    $run = @{ Out = $outDir; Base = $base; Letters = $letters; Drives = $drives; Host = $hostName; Started = $started; Asked = $asked; Command = $command; Ending = $ending; Missing = $missing }
+    $exit = 0
+    $all = @()
+    for ($i = 0; $i -lt $letters.Count; $i++) {
+        $done = @(Invoke-OneDrive $run $i)
+        $done = $done[$done.Count - 1]
+        if ($done.Exit -ne 0) { $exit = 1 }
+        if ($done.Result -eq '') {
+            if ($i -eq 0) { return 1 }
+            Write-Warning ('Drive {0}: was not collected.' -f $letters[$i])
+            continue
+        }
+        $all += $done
+    }
+    $still = $all[0].Still
 
     $width = Get-ConsoleWidth
     Show-Lines (Get-Heading 'What was picked up' $width)
-    try {
-        foreach ($line in @(Get-Summary $looked)) {
-            $tone = ''
-            if ($line -match ' none found| not looked for \(') { $tone = 'faint' }
-            Show-Lines (New-Line $line $tone)
-        }
-    } catch { }
+    for ($i = 0; $i -lt $all.Count; $i++) {
+        try {
+            $lines = @(Get-Summary $all[$i].Looked)
+            if ($i -gt 0) {
+                Show-Lines (Get-Heading ('Drive ' + $all[$i].Drive + ':') $width)
+                $lines = @($lines | Where-Object { $_ -notmatch ' none found$| not looked for \(' })
+                if ($lines.Count -eq 0) { $lines = @('  nothing that Trawl reads') }
+            }
+            foreach ($line in $lines) {
+                $tone = ''
+                if ($line -match ' none found| not looked for \(') { $tone = 'faint' }
+                Show-Lines (New-Line $line $tone)
+            }
+        } catch { }
+    }
     $beside = ''
     $sheet = ''
     $trouble = ''
@@ -5360,26 +6667,30 @@ function Invoke-Main {
     }
     # Last, so that it is what is still on the screen.
     Show-Lines (Get-Heading 'Saved' $width)
-    $size = [long]0
-    foreach ($f in $script:Files) { $size += $f.Size }
-    Write-Host ('{0}, {1} of evidence, {2} noted in collection.json' -f (Format-Count $script:Files.Count 'file'), (Format-Size $size), (Format-Count $script:Errors.Count 'problem'))
-    if ($script:NotCollected.Count -gt 0) { Write-Host ('{0} left out on purpose: see notCollected in collection.json' -f (Format-Count $script:NotCollected.Count 'thing')) }
+    foreach ($d in $all) {
+        $in = ''
+        if ($letters.Count -gt 1) { $in = $d.Drive + ': ' }
+        Write-Host ('{0}{1}, {2} of evidence, {3} noted in collection.json' -f $in, (Format-Count $d.Files 'file'), (Format-Size $d.Size), (Format-Count $d.Errors 'problem'))
+    }
+    if ($all[0].Left -gt 0) { Write-Host ('{0} left out on purpose: see notCollected in collection.json' -f (Format-Count $all[0].Left 'thing')) }
     Write-Host $missing
-    Show-Lines (New-Line ('Collection       ' + $result) 'place')
+    Show-Lines (New-Line ('Collection       ' + $all[0].Result) 'place')
+    for ($i = 1; $i -lt $all.Count; $i++) { Show-Lines (New-Line ('Drive ' + $all[$i].Drive + ':         ' + $all[$i].Result) 'place') }
     if ($trouble -ne '') { Write-Host ('The list of what is still set to run could not be written to a file: ' + $trouble) }
     elseif ($beside -ne '') { Show-Lines (New-Line ('Still set to run ' + $beside) 'place') }
     if ($sheet -ne '') {
         Show-Lines (New-Line ('The same as CSV  ' + $sheet) 'place')
         Write-Host 'Drop the zip, or that CSV by itself, on the Trawl website to read it there.'
     }
+    if ($all.Count -gt 1) { Write-Host 'Each drive has a zip of its own. Open them on the website one at a time.' }
     Write-Host 'The collection holds sensitive data. Handle it as evidence.'
     return $exit
 }
 
 # Dot-sourcing the script (". .\Collect-Trawl.ps1") only defines the
 # functions above; the tests use that. Run normally, it collects.
-if ($MyInvocation.InvocationName -eq '.') { return }
+if ($MyInvocation.InvocationName -eq '.') { $script:Given = 1; return }
 if ($List) { Write-Catalogue; exit 0 }
 $code = @(Invoke-Main)
-if (-not $Quiet -and (Test-OwnWindow)) { [void](Read-Host 'Press Enter to close this window') }
+if (-not $Quiet -and -not $script:Stopped -and (Test-OwnWindow)) { [void](Read-Host 'Press Enter to close this window') }
 exit [int]$code[$code.Count - 1]

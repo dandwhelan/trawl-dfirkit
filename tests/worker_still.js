@@ -24,6 +24,9 @@ const cases = {
   renamed: [file("autoruns from reception.csv", list.replace(HEAD, HEAD.split(",").map((x) => `"${x}"`).join(",")))],
   both: [beside, file("persistence.csv", list, "Live/persistence.csv"), file("collection.json", JSON.stringify({ tool: "trawl-collect" }))],
   two: [beside, file("PC2-still-running.csv", list.replaceAll("Helper", "Other"))],
+  drives: ["C", "D"].map((d) => file("collection.json", JSON.stringify({ tool: "trawl-collect", parameters: { drive: d } }), `HOST_1Z_${d}/collection.json`)),
+  sameDrive: [beside, ...["trawl-collect", "Collect-Trawl.ps1"].map((tool, i) => file("collection.json", JSON.stringify({ tool, parameters: { drive: "C" } }), `HOST_${i}Z/collection.json`))],
+  copied: [beside, file("collection.json", JSON.stringify({ tool: "trawl-collect", parameters: { drive: "C" } })), file("collection.json", JSON.stringify({ tool: "trawl-collect", parameters: { drive: "D" } }), "C/Users/Public/collection.json")],
   empty: [file("PC1-still-running.csv", HEAD + "\r\n")],
   listing: [file("persistence.csv", "Path,Size\r\nC:\\a\\rank.docx,12\r\n")],
 };
@@ -31,7 +34,7 @@ let id = 0;
 const waiting = new Map(), stop = (message) => { console.error(message); process.exit(1); };
 const ask = (type, args) => new Promise((done, fail) => { waiting.set(++id, [done, fail]); global.onmessage({ data: { ...args, type, id } }); });
 global.postMessage = async (data) => {
-  if (data.type === "error") stop(data.message);
+  if (data.type === "error") return wanted === "drives" ? process.stdout.write(JSON.stringify({ refused: data.message }), () => process.exit(0)) : stop(data.message);
   if (data.id) { const [done, fail] = waiting.get(data.id); return data.error ? fail(new Error(data.error)) : done(data.result); }
   if (data.type !== "done") return;
   try {

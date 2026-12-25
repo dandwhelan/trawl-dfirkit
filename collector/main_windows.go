@@ -50,7 +50,7 @@ func run() int {
 		return answerCheck(os.Stdin, os.Stdout)
 	}
 	outDir := flag.String("out", ".", "folder to write the collection zip into")
-	driveFlag := flag.String("drive", "C", "letter of the NTFS drive to collect from")
+	driveFlag := flag.String("drive", "C", "letter of the drive to collect from, several such as C,D, or all for every disk in this computer; each has a zip of its own")
 	secrets := flag.Bool("secrets", false, "also collect the SAM and SECURITY hives (they hold password hashes)")
 	settings := flag.Bool("tool-settings", false, "also collect the settings of remote access and copying tools and of web servers, and saved Remote Desktop files (they can hold saved passwords or tokens)")
 	screens := flag.Bool("screens", false, "also collect the Remote Desktop picture cache: pieces of the screens of machines this one connected to")
@@ -62,6 +62,8 @@ func run() int {
 	persist := flag.Bool("persist", true, "at the end, check what is still set to run on this machine and list what stands out; it changes nothing")
 	quiet := flag.Bool("quiet", false, "no picture at the start, and no waiting for a key at the end")
 	live := flag.Bool("live", true, "also collect live data (processes, connections ...) by running the built-in PowerShell script")
+	liveOnly := flag.Bool("live-only", false, "only the live data and the check of what is still set to run: no $MFT and no files")
+	menuFlag := flag.Bool("menu", false, "ask what to collect, as it does when it is started without any switches")
 	maxEvtxMB := flag.Int64("max-evtx-mb", 0, "skip any single event log larger than this many MB (0 = no limit)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() {
@@ -82,7 +84,16 @@ func run() int {
 		flag.Usage()
 		return 2
 	}
-	drive, err := normaliseDrive(*driveFlag)
+	if *menuFlag && flag.NFlag() > 1 {
+		fmt.Fprintln(os.Stderr, "-menu goes alone: the questions take the place of the other switches")
+		return 2
+	}
+	if *liveOnly && !*live {
+		fmt.Fprintln(os.Stderr, "-live-only and -live=false together leave nothing to collect")
+		return 2
+	}
+	system, drives := systemDrive(), findDrives()
+	letters, err := chooseDrives(*driveFlag, system, drives)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "-drive:", err)
 		return 2
@@ -99,16 +110,20 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "-web-days: not a sensible number of days")
 		return 2
 	}
-	opt := Options{Secrets: *secrets, Settings: *settings, Screens: *screens, Content: *content, Strange: *strange, Live: *live, Persist: *persist,
-		MaxEvtx: *maxEvtxMB << 20, WebAge: time.Duration(*webDays) * 24 * time.Hour, WebMax: *webMaxMB << 20}
-
 	if !*quiet && isConsole(os.Stdout) {
 		fmt.Print("\n", strings.ReplaceAll(banner, "\r", ""))
-		logf("  %s %s   reads only, changes nothing on purpose\n", toolName, toolVersion)
+		logf("  %s %s   reads only, changes nothing on purpose", toolName, toolVersion)
+		if flag.NFlag() > 0 {
+			logf("")
+		}
 	}
 	// Opened with a double click, the window goes away when the program ends.
-	if !*quiet && ownWindow() && isConsole(os.Stdin) {
+	wait := !*quiet && ownWindow() && isConsole(os.Stdin)
+	if wait {
 		defer func() {
+			if !wait {
+				return
+			}
 			fmt.Print("\nPress Enter to close this window. ")
 			bufio.NewReader(os.Stdin).ReadString('\n')
 		}()
@@ -119,9 +134,49 @@ func run() int {
 	start := time.Now().UTC()
 	host := hostName()
 	elevated := isElevated()
-	logf("%s %s: host %s, drive %s:, started %s", toolName, toolVersion, host, drive, start.Format(time.RFC3339))
+	safe := safeMode()
+
+	// Without a single switch it asks, but never where nobody could answer.
+	ask := *menuFlag || flag.NFlag() == 0 && isConsole(os.Stdin) && isConsole(os.Stdout) && someoneThere()
+	command := ""
+	if ask {
+		a := askPerson(host, system, drives, elevated, safe)
+		switch a.Do {
+		case askStop:
+			wait = false
+			return 2
+		case askList:
+			writeList(os.Stdout, catalogue())
+			return 0
+		}
+		*outDir, *liveOnly = a.Out, a.Opt.LiveOnly
+		*secrets, *settings, *screens, *content = a.Opt.Secrets, a.Opt.Settings, a.Opt.Screens, a.Opt.Content
+		*webDays, *webMaxMB = int(a.Opt.WebDays), a.Opt.WebMaxMB
+		if letters, err = chooseDrives(a.Drives, system, drives); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		command = thisCommand(a)
+		start = time.Now().UTC()
+		logf("")
+	}
+	if *liveOnly {
+		letters = letters[:1]
+	}
+	opt := Options{Secrets: *secrets, Settings: *settings, Screens: *screens, Content: *content, Strange: *strange, Live: *live, Persist: *persist, LiveOnly: *liveOnly,
+		MaxEvtx: *maxEvtxMB << 20, WebAge: time.Duration(*webDays) * 24 * time.Hour, WebMax: *webMaxMB << 20}
+	several := len(letters) > 1
+
+	if several {
+		logf("%s %s: host %s, drives %s, started %s", toolName, toolVersion, host, colons(letters), start.Format(time.RFC3339))
+	} else {
+		logf("%s %s: host %s, drive %s:, started %s", toolName, toolVersion, host, letters[0], start.Format(time.RFC3339))
+	}
 	if !elevated {
 		logf("Not elevated. Run this from an administrator prompt to collect $MFT, $J and locked files.")
+	}
+	if safe != "" {
+		logf("%s", safeModeNote(safe))
 	}
 	if isWow64() {
 		logf("This is the 32-bit build on 64-bit Windows. It works, but the 64-bit build is the one to use.")
@@ -135,49 +190,77 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "Cannot use the output folder:", err)
 		return 1
 	}
-	zipPath := filepath.Join(absOut, fmt.Sprintf("%s_%sZ.zip", host, start.Format("20060102-150405")))
-	zf, err := os.OpenFile(zipPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "Cannot create the output zip:", err)
-		return 1
-	}
+	base := fmt.Sprintf("%s_%sZ", host, start.Format("20060102-150405"))
+	marked := markDrives(drives, letters, base)
 
-	man := NewManifest(host, start, elevated)
-	man.Parameters = map[string]interface{}{
-		"out": absOut, "drive": drive, "secrets": *secrets, "toolSettings": *settings, "live": *live, "maxEvtxMb": *maxEvtxMB,
-		"screens": *screens, "content": *content, "strange": *strange, "webDays": *webDays, "webMaxMb": *webMaxMB, "persist": *persist,
+	// One zip for each drive: the website reads one list of files at a time, and
+	// another drive can hold another Windows, whose registry is not this one's.
+	var done []outcome
+	var failed error
+	for i, letter := range letters {
+		o := opt
+		if i > 0 {
+			o.Live, o.Persist, o.With = false, false, letters[0]
+			logf("")
+			logf("Drive %s:", letter)
+		}
+		man := NewManifest(host, start, elevated)
+		man.Drives = marked
+		man.Parameters = map[string]interface{}{
+			"out": absOut, "drive": letter, "secrets": *secrets, "toolSettings": *settings, "live": o.Live, "maxEvtxMb": *maxEvtxMB,
+			"screens": *screens, "content": *content, "strange": *strange, "webDays": *webDays, "webMaxMb": *webMaxMB, "persist": o.Persist,
+		}
+		if *liveOnly {
+			man.Parameters["liveOnly"] = true
+		}
+		if several {
+			man.Parameters["drives"] = strings.Join(letters, ",")
+		}
+		if ask {
+			man.Parameters["menu"], man.Parameters["commandLine"] = true, command
+		}
+		if (several || ask) && i == 0 {
+			man.NotCollected = append(man.NotCollected, drivesLeft(marked)...)
+		}
+		man.Notes = append(man.Notes, "Not collected as files: documents, Recycle Bin $R contents, memory.")
+		if !*liveOnly {
+			man.Notes = append(man.Notes, "Raw reads show what is on disk; changes Windows still holds in memory are not in them. Registry hives come with their .LOG1/.LOG2 files for that reason.")
+		}
+		if !*secrets {
+			man.Notes = append(man.Notes, "SAM and SECURITY were not collected (they hold password hashes; use -secrets to include them).")
+		}
+		if safe != "" {
+			man.Notes = append(man.Notes, safeModeNote(safe))
+		}
+		if i > 0 {
+			man.Notes = append(man.Notes, "This is drive "+letter+": only. What is running on the computer, and what is set to run on it, is in "+zipOf(base, letters, 0)+".")
+		}
+		fs := ""
+		if d := findDrive(drives, letter); d != nil {
+			fs = d.FileSystem
+		}
+		got, err := collectInto(filepath.Join(absOut, zipOf(base, letters, i)), man, letter, fs, safe, absOut, o)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			if i == 0 {
+				return 1
+			}
+			failed = fmt.Errorf("not collected, or not whole: %s", colons(letters[i:]))
+			break
+		}
+		done = append(done, got)
 	}
-	man.Notes = append(man.Notes,
-		"Not collected as files: documents, Recycle Bin $R contents, memory.",
-		"Raw reads show what is on disk; changes Windows still holds in memory are not in them. Registry hives come with their .LOG1/.LOG2 files for that reason.")
-	if !*secrets {
-		man.Notes = append(man.Notes, "SAM and SECURITY were not collected (they hold password hashes; use -secrets to include them).")
-	}
-	arch := NewArchive(zf, man, start)
-
-	seen := map[string]*Looked{}
-	liveFiles := map[string][]byte{}
-	err = collect(arch, absOut, drive, opt, seen, liveFiles)
-	// Last, so that whatever happens here every record is already in the zip.
-	var still answer
-	if err == nil && opt.Persist {
-		still, err = checkStill(arch, drive, liveFiles)
-	}
-	fillLooked(man, opt, seen)
-	if err == nil {
-		err = arch.Close(time.Now())
-	}
-	if cerr := zf.Close(); err == nil && cerr != nil {
-		err = cerr
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "The collection could not be written: %v\nThe file %s is incomplete.\n", err, zipPath)
-		return 1
-	}
+	first := done[0]
+	man, still := first.man, first.still
+	zipPath := first.path
 
 	width := consoleWidth()
 	show(heading("What was picked up", width)...)
 	show(pickedUp(summary(man.Looked))...)
+	for _, d := range done[1:] {
+		show(heading("Drive "+d.drive+":", width)...)
+		show(pickedUp(foundOnly(summary(d.man.Looked)))...)
+	}
 	beside, csvBeside, besideErr := "", "", error(nil)
 	if len(still.File) > 0 {
 		logf("")
@@ -195,11 +278,22 @@ func run() int {
 	}
 	// Last, so that it is what is still on the screen.
 	show(heading("Saved", width)...)
-	logf("%s, %s of evidence, %s noted in collection.json", plural(len(man.Files), "file"), humanBytes(arch.Bytes), plural(len(man.Errors), "problem"))
+	files := 0
+	for _, d := range done {
+		files += len(d.man.Files)
+		in := ""
+		if several {
+			in = d.drive + ": "
+		}
+		logf("%s%s, %s of evidence, %s noted in collection.json", in, plural(len(d.man.Files), "file"), humanBytes(d.bytes), plural(len(d.man.Errors), "problem"))
+	}
 	if n := len(man.NotCollected); n > 0 {
 		logf("%s left out on purpose: see notCollected in collection.json", plural(n, "thing"))
 	}
 	show(Line{"Collection       " + zipPath, tonePlace})
+	for _, d := range done[1:] {
+		show(Line{"Drive " + d.drive + ":         " + d.path, tonePlace})
+	}
 	if besideErr != nil {
 		logf("The list of what is still set to run could not be written to a file: %v", besideErr)
 	} else if beside != "" {
@@ -209,15 +303,150 @@ func run() int {
 		show(Line{"The same as CSV  " + csvBeside, tonePlace})
 		logf("Drop the zip, or that CSV by itself, on the Trawl website to read it there.")
 	}
+	if len(done) > 1 {
+		logf("Each drive has a zip of its own. Open them on the website one at a time.")
+	}
 	if !elevated {
 		logf("Run this from an administrator prompt to collect $MFT, $J and locked files.")
 	}
 	logf("The zip holds sensitive data. Handle it as evidence.")
-	if len(man.Files) == 0 {
+	if failed != nil {
+		show(Line{failed.Error(), toneFirst})
+		return 1
+	}
+	if files == 0 {
 		logf("Nothing could be collected.")
 		return 2
 	}
 	return 0
+}
+
+// outcome is one finished zip.
+type outcome struct {
+	drive, path string
+	man         *Manifest
+	bytes       int64
+	still       answer
+}
+
+// collectInto writes one zip. The error is one of writing it, in words for the screen.
+func collectInto(zipPath string, man *Manifest, drive, fs, safe, outDir string, opt Options) (outcome, error) {
+	zf, err := os.OpenFile(zipPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return outcome{}, fmt.Errorf("Cannot create the output zip: %w", err)
+	}
+	began, _ := time.Parse(time.RFC3339, man.StartedUTC)
+	arch := NewArchive(zf, man, began)
+	seen := map[string]*Looked{}
+	liveFiles := map[string][]byte{}
+	err = collect(arch, outDir, drive, fs, opt, seen, liveFiles)
+	// Last, so that whatever happens here every record is already in the zip.
+	var still answer
+	if err == nil && opt.Persist {
+		still, err = checkStill(arch, drive, safe, liveFiles)
+	}
+	fillLooked(man, opt, seen)
+	if err == nil {
+		err = arch.Close(time.Now())
+	}
+	if cerr := zf.Close(); err == nil && cerr != nil {
+		err = cerr
+	}
+	if err != nil {
+		return outcome{}, fmt.Errorf("The collection could not be written: %w\nThe file %s is incomplete.", err, zipPath)
+	}
+	return outcome{drive: drive, path: zipPath, man: man, bytes: arch.Bytes, still: still}, nil
+}
+
+// askPerson puts the questions to whoever started the program.
+func askPerson(host, system string, drives []Drive, elevated bool, safe string) Asked {
+	m := menu{in: bufio.NewReader(os.Stdin), out: os.Stdout, menuFor: menuFor{Host: host, Admin: elevated, System: system, Drives: drives,
+		NoAdmin: []string{
+			"Missing: $MFT, the change journal, the registry hives and most event logs.",
+			`To get them, type Q and use "Run as administrator" on this program.`,
+		},
+		Folder: usualFolder(), Look: lookAt, Command: thisCommand, NoIndex: noIndex}}
+	if safe != "" {
+		m.Safe = safeModeNote(safe)
+	}
+	return m.run()
+}
+
+// noIndex says what this program cannot get from a drive that is not NTFS.
+func noIndex(d Drive) string {
+	if d.FileSystem == "" || d.FileSystem == "NTFS" {
+		return ""
+	}
+	return d.FileSystem + " has no $MFT, so there will be no list of the files on it."
+}
+
+func thisCommand(a Asked) string {
+	self, here := os.Args[0], ""
+	if full, err := os.Executable(); err == nil {
+		self = full
+		if here, err = os.Getwd(); err == nil && strings.EqualFold(filepath.Dir(full), here) {
+			self = `.\` + filepath.Base(full) // PowerShell does not look in the current folder by itself
+		}
+	}
+	return inCommand(self) + " " + strings.Join(a.commandLine(), " ")
+}
+
+// usualFolder is where the zip goes unless somebody says otherwise: the current
+// folder. "Run as administrator" starts a program in System32, and a zip has no
+// business there; then it is the folder the program is in.
+func usualFolder() string {
+	here, err := os.Getwd()
+	root := os.Getenv("SystemRoot")
+	if err == nil && (root == "" || !strings.HasPrefix(strings.ToLower(here)+`\`, strings.ToLower(root)+`\`)) {
+		return here
+	}
+	if self, err := os.Executable(); err == nil {
+		return filepath.Dir(self)
+	}
+	return here
+}
+
+// lookAt finds out about a folder somebody wants to save in. It makes nothing.
+func lookAt(path string) Folder {
+	full, err := filepath.Abs(path)
+	if err != nil {
+		return Folder{Path: path, Free: -1, Problem: "That is not a folder."}
+	}
+	f := Folder{Path: full, Free: -1}
+	root := filepath.VolumeName(full)
+	if strings.ContainsAny(full[len(root):], `<>:"|?*`) {
+		f.Problem = "A folder cannot have that name."
+		return f
+	}
+	if len(root) == 2 && root[1] == ':' {
+		f.Drive = strings.ToUpper(root[:1])
+		if at := standsFor(f.Drive); len(at) > 1 && at[1] == ':' {
+			f.Drive = strings.ToUpper(at[:1])
+		}
+	}
+	if _, err := os.Stat(root + `\`); err != nil {
+		f.Problem = root + " cannot be reached."
+		return f
+	}
+	at := full
+	for {
+		st, err := os.Stat(at)
+		if err == nil {
+			if !st.IsDir() {
+				f.Problem = at + " is a file, not a folder."
+			}
+			break
+		}
+		up := filepath.Dir(at)
+		if up == at {
+			break
+		}
+		at = up
+	}
+	if _, free, err := diskSpace(at); err == nil {
+		f.Free = free
+	}
+	return f
 }
 
 // hostName is the machine name, made safe for a file name.
@@ -245,8 +474,12 @@ func hostName() string {
 // cannot be written; everything else is noted in the manifest. seen gets what
 // came of each catalogue item.
 // liveFiles gets the live files that the check at the end reads.
-func collect(arch *Archive, outDir, drive string, opt Options, seen map[string]*Looked, liveFiles map[string][]byte) error {
+// fs is the drive's file system, or "" when it is not known.
+func collect(arch *Archive, outDir, drive, fs string, opt Options, seen map[string]*Looked, liveFiles map[string][]byte) error {
 	man := arch.Man
+	if opt.LiveOnly {
+		return collectLive(arch, outDir, drive, liveFiles)
+	}
 	var src Source = &osSource{root: drive + `:\`}
 	// Until they have been read, these two have not been looked at.
 	seen["mft"], seen["journal"] = &Looked{Unreadable: 1}, &Looked{Unreadable: 1}
@@ -254,8 +487,10 @@ func collect(arch *Archive, outDir, drive string, opt Options, seen map[string]*
 	// Step 1: the raw volume. Needs administrator rights.
 	volPath := `\\.\` + drive + `:`
 	var vol *Volume
-	vr, err := openVolume(drive)
-	if err != nil {
+	if fs != "" && fs != "NTFS" {
+		logf("Drive %s: is %s and not NTFS. There is no $MFT or change journal on it to collect.", drive, fs)
+		man.AddError("open-volume", volPath, "it is "+fs+" and not NTFS, so there is no $MFT or change journal to take. Collect-Trawl.ps1 -Drive "+drive+" can list its files")
+	} else if vr, err := openVolume(drive); err != nil {
 		logf("Raw volume %s: could not be opened (%s). $MFT and $J not collected.", volPath, shortError(err))
 		man.AddError("open-volume", volPath, shortError(err)+" (raw volume reads need an administrator prompt)")
 	} else {
@@ -335,7 +570,18 @@ func collect(arch *Archive, outDir, drive string, opt Options, seen map[string]*
 	if c.System {
 		c.Transcripts = transcriptFolder()
 	}
-	if err := c.Run(Targets(opt)); err != nil {
+	targets := Targets(opt)
+	if opt.With != "" {
+		// Without a Windows on it, none of what every Windows has is missing.
+		if _, err := src.ReadDir(`Windows\System32\config`); err != nil {
+			for i := range targets {
+				for n := range targets[i].Items {
+					targets[i].Items[n].Optional = true
+				}
+			}
+		}
+	}
+	if err := c.Run(targets); err != nil {
 		return err
 	}
 	c.NoteLeftOut(notAskedFor(opt))
@@ -345,7 +591,7 @@ func collect(arch *Archive, outDir, drive string, opt Options, seen map[string]*
 		if err := collectLive(arch, outDir, drive, liveFiles); err != nil {
 			return err
 		}
-	} else {
+	} else if opt.With == "" {
 		logf("%-44s skipped (-live=false)", "Live data:")
 	}
 	return nil
@@ -410,6 +656,35 @@ func powershellPath() string {
 	return ""
 }
 
+// powershellVersion is the version in one of the two places PowerShell notes it, or "".
+func powershellVersion(engine string) string {
+	k, err := readRegKey(`HKLM\SOFTWARE\Microsoft\PowerShell\` + engine + `\PowerShellEngine`)
+	if err != nil {
+		return ""
+	}
+	return k.Text["powershellversion"]
+}
+
+// startFolder is where Windows' own programs are started. It is not the working
+// folder: others may be able to put files there, and Windows looks for some DLLs in
+// the current folder. Nor is it the folder of the program: the 32-bit build has that as
+// "Sysnative", a name a 64-bit program does not know, and then nothing that program
+// starts by itself will run.
+func startFolder() string { return os.Getenv("SystemRoot") }
+
+// runSystem runs one of Windows' own programs from System32. What it says when
+// it fails is worth keeping too: quser.exe says that nobody is signed in that way.
+func runSystem(exe string, args ...string) (string, error) {
+	path := redirectPath(filepath.Join(os.Getenv("SystemRoot"), "System32", exe))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Dir = startFolder()
+	cmd.WaitDelay = 5 * time.Second
+	out, err := cmd.CombinedOutput()
+	return oemText(out), err
+}
+
 // scriptManifest is the part of the script's own collection.json used here.
 type scriptManifest struct {
 	Files  []FileEntry  `json:"files"`
@@ -427,9 +702,23 @@ func collectLive(arch *Archive, outDir, drive string, keep map[string][]byte) er
 		man.AddError("live", target, msg)
 		return nil
 	}
+	// Without the script, this program gets the most fleeting part by itself.
+	instead := func(target, msg string) error {
+		n, err := collectPlain(arch, runningPrograms(), runSystem)
+		if n == 0 {
+			fail(target, msg)
+			return err
+		}
+		logf("%-44s %d files, without PowerShell (%s)", label, n, msg)
+		man.AddError("live", target, msg+". This program got what it can by itself: the running programs and, where Windows answered, the connections, who is signed in and the names looked up. The rest of the live data is missing.")
+		return err
+	}
 	ps := powershellPath()
 	if ps == "" {
-		return fail("powershell.exe", "Windows PowerShell was not found")
+		return instead("powershell.exe", "Windows PowerShell was not found")
+	}
+	if tooOld(powershellVersion("1"), powershellVersion("3")) {
+		return instead(ps, "this Windows has PowerShell 1.0, and the script needs 2.0")
 	}
 	tmp, err := os.MkdirTemp(outDir, "trawl-live-")
 	if err != nil {
@@ -456,9 +745,7 @@ func collectLive(arch *Archive, outDir, drive string, keep map[string][]byte) er
 	defer cancel()
 	cmd := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-File", script, "-LiveOnly", "-NoZip", "-NoPersist", "-Quiet", "-Out", liveOut, "-Drive", drive)
-	// Not the working folder: others may be able to put files there, and
-	// Windows looks for some DLLs in the current folder.
-	cmd.Dir = filepath.Dir(ps)
+	cmd.Dir = startFolder()
 	// After the time limit, do not wait for a program the script started that
 	// still holds the output open.
 	cmd.WaitDelay = 10 * time.Second
@@ -489,7 +776,7 @@ func collectLive(arch *Archive, outDir, drive string, keep map[string][]byte) er
 		if tail := lastLines(output.String(), 3); tail != "" {
 			msg += ": " + tail
 		}
-		return fail(ps, msg)
+		return instead(ps, msg)
 	}
 	if runErr != nil {
 		man.AddError("live", ps, "the script ended early: "+runErr.Error())
@@ -566,7 +853,7 @@ var checkReads = map[string]bool{"wmi_subscriptions.csv": true, "bits_jobs.csv":
 
 // checkStill looks at what is still set to run, adds all of it to the zip and
 // returns the lists to show and to keep. Only an error writing the zip is returned.
-func checkStill(arch *Archive, drive string, live map[string][]byte) (answer, error) {
+func checkStill(arch *Archive, drive, safe string, live map[string][]byte) (answer, error) {
 	const label = "Still set to run:"
 	now := time.Now().UTC()
 	a, err := askCheck(question{Live: live, Width: consoleWidth()}, checkTimeout)
@@ -590,6 +877,9 @@ func checkStill(arch *Archive, drive string, live map[string][]byte) (answer, er
 	if !strings.EqualFold(drive+":", os.Getenv("SystemDrive")) {
 		note := "This is about the machine the tool ran on, not about what is on drive " + drive + ":."
 		a.Screen, a.File = append(a.Screen, Line{note, toneLook}), append(a.File, note)
+	}
+	if safe != "" {
+		a.Screen, a.File = append(a.Screen, Line{safeModeNote(safe), toneLook}), append(a.File, safeModeNote(safe))
 	}
 	return a, nil
 }

@@ -71,8 +71,10 @@ connections.
 No collection yet? [`collector/`](collector/README.md) has a PowerShell script
 and a small Go program that copy these records from a Windows machine into one
 zip: 95 kinds of record, listed in full on that page and under **Everything the
-collector picks up** in Trawl. Both need to run as an administrator. Read that
-page first: it says what they leave behind and what has not been tested.
+collector picks up** in Trawl. Start either one and it asks what to collect, from
+which drives and where to save it; each drive gets a zip of its own. Both need to
+run as an administrator. Read that page first: it says what they leave behind and
+what has not been tested.
 Settings files that can hold a saved password or token
 (`rclone.conf`, WinSCP and FileZilla settings, saved `.rdp` files) are left
 behind unless asked for, and listed by path so you know to go back for them.
@@ -467,11 +469,11 @@ ever asked, never through a proxy, and your key does not go with it.
 - *What Trawl cannot see to.* Trawl leaves out the models that Ollama runs in its cloud. It cannot see whether the
   program keeps a log, or whether LM Studio passes the work on to another of your computers (LM Link). Look at the
   program's own settings if the evidence has to stay on this computer.
-- *Size matters.* We tried two small ones on a made-up break-in, with a quick look and no graphics card. One with 4
-  billion parameters took 20 to 35 minutes. Able to read 16,000 tokens at once, it found the task set to stay and the
+- *Size matters.* We tried two small ones on a made-up break-in, with no graphics card. One with 4 billion parameters
+  took 20 to 35 minutes for a quick look. Able to read 16,000 tokens at once, it found the task set to stay and the
   files copied out, but missed how the intruder got in. With 32,000 it found all three, but never closed the review
-  properly, so the result says that it is not finished. One with 0.6 billion opened no records at all. Use the largest
-  one your computer runs well.
+  properly, so the result says that it is not finished. One with 0.6 billion, asked for an in-depth review, opened no
+  records at all. Use the largest one your computer runs well.
 - *Names* are given to it as they are unless you tick "Swap names for stand-ins".
 
 **The money.** Before each question the program works out the most it could cost, and does not send one that could go
