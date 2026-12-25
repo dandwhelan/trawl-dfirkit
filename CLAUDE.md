@@ -474,6 +474,14 @@ Frontend (`frontend/src/`):
   `...Security%4Firewall.evtx` is not `...SecurityOirewall.evtx`.
 - A test script that prints JSON ends with `process.stdout.write(text, () =>
   process.exit(0))`. A bare `process.exit` cuts a pipe off at 64 KB.
+- `docs/sigma.js` runs Sigma rules over events as the `evtx` reader gives them
+  (`TRAWL_SIGMA`: `read`, `compile`; not yet on any page). "No match" must never
+  stand for "could not look": a rule is run whole or `read` says why not, and
+  `stats()` says `no log`, `cannot`, `partly` or `stopped`. Rules are untrusted:
+  regular expressions go to its own linear-time engine, never to `RegExp`. A new
+  log source goes in `SERVICES` or `CATEGORIES`, a Security record that stands
+  in for a Sysmon one in `VIEWS`. SigmaHQ's rules are not ours to copy in (DRL
+  1.1), so `tests/test_sigma.py` makes its own.
 - Which record a finding came from is `chipOf` in the worker and `seenBy` in
   `web/explorer.js`; the Investigate filters are drawn from it (`paintPicker`).
 - `calm` on a finding is why it looks ordinary: `CALM` in
