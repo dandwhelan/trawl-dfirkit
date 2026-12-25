@@ -506,7 +506,15 @@ Frontend (`frontend/src/`):
   that says an AI wrote it, counted with nothing, without the ones somebody unticked or with no record behind them, and
   with what became of each finding they name. Taken out, the rest of the report has to be the same, letter for letter
   (tested). Nothing about it is stored. What small models do wrong is met for them alone, never for Claude: a
-  table by its shown name (`AI.easy`), a call written as text, a `finish` with nothing opened (sent back once).
+  table by its shown name (`AI.easy`), a call written as text, a `finish` with nothing opened (sent back once), a line of a record opened as a finding.
+- A quick look by a model on this computer is guided (`guided` in `docs/analyst.js`; `aiGuide`, `aiStep`, `aiClaims`
+  and `aiSum` in the worker): Trawl picks the records (`aiSteps`: what is set to stay, then each stretch of time with
+  findings, always the first strong one, and the rest in one last question), and each question stands alone and is
+  answered in a form (a JSON Schema, `one_answer` in `backend/analyst.py`). So it needs no tools, and `tools: false`
+  on a model means that this is all it can take. The claims are looked over again in the worker (`aiClaims`): only
+  references of that step, no record claimed twice, the time from the records. `madeUp` names what a claim, by any
+  model, has that was in nothing it was shown (`aiShown` keeps that): it is told to the person only and never to the
+  model. Whatever a guided look leaves out has to be said (`guidedFacts`, `cutShort`).
 - `analyst.py` (`backend/analyst.py`) serves `docs/` on 127.0.0.1 and is the only part of Trawl that sends anything
   anywhere. A tab may ask when it sends the start key back in a header (never a cookie: those go to every port on
   127.0.0.1), and a path from a request is only looked up in a list, never given to the disk. Keep it so that the key is never printed, logged, put in an error or given to the page; that `request_for`
@@ -521,7 +529,7 @@ Frontend (`frontend/src/`):
   noticed while one is waited for (`while_told`, `Line`). The programs can drop the start of a conversation that is
   too long and say nothing, so how much a model can read is asked for (`ready`, which has Ollama load it as it will
   for the question), the page keeps under it, and the server refuses what cannot fit. A new program needs a row in
-  `NAMES`, `USUAL`, `LONGER` and `_LOOK`. `tests/test_local_ai.py` has made-up ones.
+  `NAMES`, `USUAL`, `LONGER` and `_LOOK`. `QUIET` is how each is told not to think aloud when its answer is held to a form. `tests/test_local_ai.py` has made-up ones.
 - A test script that prints JSON ends with `process.stdout.write(text, () =>
   process.exit(0))`. A bare `process.exit` cuts a pipe off at 64 KB.
 - `docs/sigma.js` runs Sigma rules over events as the `evtx` reader gives them

@@ -26,7 +26,9 @@ class Here(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length)) if length else None
         self.server.asked.append((self.command, self.path, dict(self.headers), body))
-        if self.path == "/v1/messages":
+        if self.path == "/v1/chat/completions":
+            what = self.server.answers.pop(0) if self.server.answers else (200, formed('{"claims": []}'))
+        elif self.path == "/v1/messages":
             what = self.server.answers.pop(0) if self.server.answers else (200, answer([{"type": "text", "text": "Hello"}]))
         else:
             what = self.server.says.get(self.path, (404, {"error": "not found"}))
@@ -42,6 +44,8 @@ class Here(BaseHTTPRequestHandler):
         if isinstance(out, dict):
             return self.wfile.write(json.dumps(out).encode())
         for event in out:
+            if isinstance(event, dict) and "type" not in event:
+                event = b"data: " + json.dumps(event).encode() + b"\n\n"  # as OpenAI's programs send it
             try:
                 if event == "drip":
                     while True:
@@ -65,6 +69,17 @@ class Here(BaseHTTPRequestHandler):
                 return
 
     do_GET = do_POST = _go
+
+
+def formed(text, stop="stop", usage=(700, 40), **more):
+    """An answer held to a form, in the pieces all three programs send."""
+    piece = lambda delta, end=None: {"object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": end}]}
+    half = len(text) // 2
+    return [piece({"role": "assistant", "content": None}), *([piece(more)] if more else []), piece({"content": text[:half]}), piece({"content": text[half:]}), piece({}, stop),
+            {"object": "chat.completion.chunk", "choices": [], "usage": {"prompt_tokens": usage[0], "completion_tokens": usage[1]}}, b"data: [DONE]\n\n"]
+
+
+FORM = {"type": "object", "properties": {"claims": {"type": "array"}}, "required": ["claims"]}
 
 
 def ollama(*models, context=32768, loaded=True, shown=None):
@@ -124,6 +139,14 @@ class Local(Program):
     def chat(self, **changes):
         self.status()
         return self.question(**{"model": self.id(), **changes})
+
+    def form(self, model="", **changes):
+        """One question whose answer is held to a form."""
+        if not model:
+            self.status()
+        got, body = self.ask("/ai/message", {"run": "r1", "most": 1, "model": model or self.id(), "context": 8192, "max_tokens": 1800, "system": "Be brief.", "question": "What was run?", "schema": FORM, **changes})
+        lines = [json.loads(x) for x in body.splitlines()]
+        return lines[-1], lines[:-1]
 
     def questions(self):
         return [x for x in self.here.asked if x[1] == "/v1/messages"]
@@ -194,10 +217,10 @@ class WhereItGoes(Local):
 
 class WhatThereIs(Local):
     def test_ollama(self):
-        self.here.says = ollama("small:4b", "words-only", shown={"words-only": {"capabilities": ["completion"]}})
+        self.here.says = ollama("small:4b", "words-only", "numbers", shown={"words-only": {"capabilities": ["completion"]}, "numbers": {"capabilities": ["embedding"]}})
         got = self.status()
-        self.assertEqual(got["here"], [{"id": self.id(), "name": "small:4b", "where": "Ollama", "context": 0, "longer": local_ai.LONGER["ollama"]}])
-        self.assertEqual(got["notes"], ["Ollama: 1 left out, because it is not made to use tools, which the review needs."])
+        self.assertEqual(got["here"], [{"id": self.id(name), "name": name, "where": "Ollama", "context": 0, "tools": tools, "longer": local_ai.LONGER["ollama"]} for name, tools in (("small:4b", True), ("words-only", False))])
+        self.assertEqual(got["notes"], ["Ollama: 1 left out, because it is not made to answer questions."])
         self.assertEqual(got["models"][0]["id"], MODEL)
 
     def test_ollama_loads_a_model_to_see_how_much_it_can_read(self):
@@ -243,8 +266,9 @@ class WhatThereIs(Local):
                 {"key": "maker/plain", "capabilities": {"trained_for_tool_use": False}}, {"key": "embed", "type": "embedding"}]
         self.here.says = lmstudio(*rows)
         got = self.status()
-        self.assertEqual([(m["id"], m["name"], m["context"], m["where"]) for m in got["here"]], [(self.id("maker/one:2"), "One", 40000, "LM Studio"), (self.id("maker/two"), "Two", 0, "LM Studio")])
-        self.assertEqual(len(got["notes"]), 1)
+        self.assertEqual([(m["id"], m["name"], m["context"], m["where"], m["tools"]) for m in got["here"]],
+                         [(self.id("maker/one:2"), "One", 40000, "LM Studio", True), (self.id("maker/two"), "Two", 0, "LM Studio", True), (self.id("maker/plain"), "maker/plain", 0, "LM Studio", False)])
+        self.assertEqual(got["notes"], [])
         self.assertEqual(self.ready(self.id("maker/one:2"))["context"], 40000)
 
         def load(body):
@@ -269,7 +293,10 @@ class WhatThereIs(Local):
         self.here.says["/props"][1]["chat_template_caps"] = {"supports_tools": False}
         self.assertEqual(self.question(model=got[0]["id"])[0]["type"], "error")
         got = self.status()
-        self.assertEqual((got["here"], got["notes"]), ([], ["llama.cpp: 1 left out, because it is not made to use tools, which the review needs."]))
+        self.assertEqual(([m["tools"] for m in got["here"]], got["notes"]), ([False], []))
+        last = self.question(model=got["here"][0]["id"])[0]
+        self.assertEqual((last["kind"], "only take a quick look" in last["text"]), ("tools", True))
+        self.assertEqual(self.form(got["here"][0]["id"])[0]["answer"], {"claims": []})
 
     def test_an_address_of_its_own_can_be_any_of_them(self):
         for says, where in ((ollama("small:4b"), "Ollama"), (lmstudio({"key": "a"}), "LM Studio"), (llama(), "llama.cpp")):
@@ -439,6 +466,60 @@ class OneQuestion(Local):
         for usage, want in (({"input_tokens": 10, "cache_read_input_tokens": 90}, 100), ({"input_tokens": "9"}, 0), ({"input_tokens": -4, "cache_read_input_tokens": True}, 0), ({}, 0), (None, 0)):
             one.message = {"usage": usage}
             self.assertEqual(analyst.tokens_read(one), want)
+
+
+class HeldToAForm(Local):
+    """One question on its own, for a quick look."""
+
+    def asked(self):
+        return [x[3] for x in self.here.asked if x[1] == "/v1/chat/completions"]
+
+    def test_the_answer_comes_back_as_what_it_says(self):
+        self.here.answers = [(200, formed('{"claims": [{"title": "One"}]}'))]
+        last, _ = self.form()
+        self.assertEqual((last["type"], last["answer"], last["stop"], last["read"], last["cost"]), ("message", {"claims": [{"title": "One"}]}, "stop", 700, 0))
+        body = self.asked()[0]
+        self.assertEqual(body["response_format"], {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": FORM}})
+        self.assertEqual(body["messages"], [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "What was run?"}])
+        self.assertEqual((body["model"], body["stream"], body["max_tokens"]), ("small:4b", True, 1800))
+        self.assertEqual(self.questions(), [])
+
+    def test_each_program_is_told_to_answer_at_once_in_its_own_way(self):
+        for kind, says, more in (("ollama", ollama("m"), {"reasoning_effort": "none"}), ("lmstudio", lmstudio({"key": "m", "loaded_instances": [{"id": "m", "config": {"context_length": 32768}}]}), {}), ("llama", llama(), {"chat_template_kwargs": {"enable_thinking": False}})):
+            with self.subTest(kind):
+                self.usual(kind)
+                self.here.says = says
+                self.assertEqual(self.form(self.status()["here"][0]["id"])[0]["type"], "message")
+                self.assertEqual({k: v for k, v in self.asked()[-1].items() if k in ("reasoning_effort", "chat_template_kwargs")}, more)
+
+    def test_an_answer_that_cannot_be_read_is_nothing_and_no_error(self):
+        for text, want in (('{"claims": [{"ti', None), ("I think it was mshta.", None), ("[1, 2]", None), ("", None), ('<think>{"no": 1}</think>\n{"claims": []}', {"claims": []}), ('```json\n{"claims": []}\n```', {"claims": []}), ("[" * 100000, None), ('{"a":' * 100000 + "}", None)):
+            with self.subTest(text[:30]):
+                self.here.answers = [(200, formed(text, reasoning_content="Hm, {."))]
+                last, _ = self.form()
+                self.assertEqual((last["type"], last["answer"]), ("message", want))
+
+    def test_what_can_go_wrong(self):
+        whole = formed('{"claims": []}')
+        for what, words in (((400, {"error": {"message": "response_format is not known"}}), "response_format is not known"), ((200, whole[:4]), "cut off"), ((200, [b"data: {not json\n\n"]), "could not be read"), ((200, [b"data: [1]\n\n"]), "could not be read"),
+                            ((200, [b'data: {"choices": 5}\n\n']), "could not be read"), ((200, [whole[0], {"error": {"message": "out of memory"}}]), "out of memory")):
+            with self.subTest(words):
+                self.here.answers = [what]
+                last, _ = self.form()
+                self.assertEqual(last["type"], "error")
+                self.assertIn(words, last["text"])
+
+    def test_only_what_it_should_be_asked(self):
+        for change in ({"schema": "x"}, {"schema": None}, {"schema": {"a": "x" * 30000}}, {"question": 5}, {"question": [{"type": "text", "text": "x"}]}, {"system": None}, {"max_tokens": 0}, {"max_tokens": True}, {"max_tokens": "9"}):
+            with self.subTest(str(change)[:40]):
+                self.assertEqual(self.form(**change)[0]["kind"], "bad")
+        self.assertEqual(self.form(question="x" * 200000)[0]["kind"], "full")
+        self.assertEqual(self.form(context=65536)[0]["kind"], "full")
+        self.assertEqual(self.asked(), [])
+
+    def test_claude_is_never_asked_this_way(self):
+        self.assertEqual(self.form(MODEL)[0]["type"], "error")
+        self.assertEqual((self.asked(), self.questions()), ([], []))
 
 
 class Starting(Local):

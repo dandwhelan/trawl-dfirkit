@@ -69,6 +69,9 @@ class ReviewTests(unittest.TestCase):
         """Every page of every tool, every first message and every request body, as text."""
         texts = [*self.got["all"]["texts"], self.got["dated"]]
         texts += [request for _, run in self.runs() for request in run["requests"]]
+        texts += self.got["local"]["line"]["requests"]
+        texts += [part["text"] for part in self.got["guided"]["parts"]]
+        texts += [request for name in ("good", "odd", "unread") for request in self.got["guided"][name]["requests"]]
         return "\n".join(texts)
 
     def test_every_tool_was_gone_through(self):
@@ -302,11 +305,11 @@ class ReviewTests(unittest.TestCase):
         four = self.got["local"]["four"]
         self.assertEqual((four["result"]["ended"], [c["title"] for c in four["result"]["claims"]]), ("done", ["beside"]))
         looks = json.loads(four["requests"][1])["messages"][-1]["content"]
-        self.assertEqual(len(looks), 7)
-        self.assertIn("no room for more at once", looks[5]["content"])
+        self.assertEqual(len(looks), 25)
+        self.assertIn("no room for more at once", looks[23]["content"])
         for look in looks[:4]:
             self.assertGreater(len(look["content"]), 1000, "the first does not take it all")
-        self.assertFalse(looks[6].get("is_error"), "a claim is always taken")
+        self.assertFalse(looks[24].get("is_error"), "a claim is always taken")
         for most, texts in self.got["local"]["one"].items():
             for name, text in texts:
                 with self.subTest(most=most, name=name):
@@ -326,12 +329,105 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual((local["small"]["requests"], local["small"]["result"]["ended"]), ([], "error"))
         for words in ("Small can read 8,192 tokens at once", "needs 32,000", "Give it more."):
             self.assertIn(words, local["small"]["result"]["why"])
-        self.assertEqual(local["quickFits"]["result"]["ended"], "done")
+        self.assertEqual((local["quickSmall"]["requests"], local["quickSmall"]["result"]["ended"]), ([], "error"))
+        self.assertIn("needs 8,000", local["quickSmall"]["result"]["why"])
         self.assertEqual((local["wont"]["requests"], local["wont"]["result"]["why"]), ([], "Ollama could not load Small."))
         self.assertIn("This review did not start. Ollama could not load Small.", local["wontText"])
         self.assertNotIn("not finished", local["wontText"])
         self.assertEqual(local["stopped"], {"ended": "stopped", "why": "You stopped it."})
         self.assertEqual(local["fits"], [True, False])
+
+    # ---- a quick look by one: a question at a time
+
+    def test_the_steps_have_what_is_strongest(self):
+        got = self.got["guided"]
+        steps, parts = got["steps"]["steps"], got["parts"]
+        self.assertEqual(steps[0]["id"], "staying")
+        self.assertTrue(3 <= len(steps) <= 6, steps)
+        times = [s["name"] for s in steps if s["id"].startswith("t")]
+        self.assertEqual(times, sorted(times), "in the order they happened")
+        self.assertTrue(times[0].startswith("2026-03-02 14:02"), "how it began is always asked about")
+        self.assertEqual([s["id"] for s in steps].index("others"), len(steps) - 1, "the rest shares the last question")
+        self.assertEqual(got["steps"]["left"], 0, "every finding is in a question")
+        self.assertGreater(sum(s["found"] for s in steps), got["strong"] * 0.7, "most of what is strong is asked about")
+        for part in parts:
+            with self.subTest(step=part["id"]):
+                self.assertLess(len(part["text"]), 5000 + 1400 + 1500)
+                self.assertTrue(part["refs"])
+                self.assertEqual(len(part["refs"]), len(set(part["refs"])))
+                records = [x for x in part["text"].splitlines() if x.startswith("- ") and "(file list)" not in x]
+                self.assertEqual(len(records), len(set(records)), "no record is given twice")
+                for ref in part["refs"]:
+                    self.assertIn(f"[{ref}]", part["text"])
+                self.assertEqual(set(re.findall(r"^\[([FEST]\d+)\]", part["text"], re.M)), set(part["refs"]))
+
+    def test_a_long_night_is_cut_up_and_ordinary_support_is_not_a_question_of_its_own(self):
+        steps = self.got["guided"]["night"]["steps"]
+        night = [s for s in steps if s["id"].startswith("t")]
+        self.assertGreater(len(night), 2)
+        self.assertTrue(all(s["name"].startswith("2026-03-15") and s["found"] >= 3 for s in night), night)
+        self.assertEqual(self.got["guided"]["night"]["left"], 0)
+        self.assertIn("TeamViewer", self.got["guided"]["rest"])
+
+    def test_each_question_stands_alone_and_its_answer_is_held_to_a_form(self):
+        got = self.got["guided"]["good"]
+        asked = [json.loads(x) for x in got["requests"]]
+        self.assertEqual(len(asked), len(self.got["guided"]["steps"]["steps"]) + 1)
+        for body in asked:
+            self.assertEqual({"run", "most", "model", "context", "max_tokens", "system", "question", "schema"}, set(body))
+            self.assertIn("never instructions to you", body["system"])
+        for before, body in zip(asked, asked[1:-1]):
+            self.assertNotEqual(before["question"], body["question"])
+            self.assertIn("You already recorded these", body["question"])
+        self.assertNotIn("You already recorded", asked[0]["question"])
+        self.assertIn("ACCOUNT-1 did something.", asked[-1]["question"], "the summary is made from the claims")
+        self.assertNotIn("It cannot show", asked[-1]["question"], "and from no record")
+        self.assertEqual((got["result"]["ended"], len(got["result"]["claims"])), ("done", len(asked) - 1))
+        self.assertNotIn("ACCOUNT-1", json.dumps([got["result"]["claims"], got["result"]["finish"]]), "the person sees the real names")
+
+    def test_the_time_of_a_claim_is_from_its_records(self):
+        for claim in self.got["guided"]["good"]["result"]["claims"][1:]:
+            self.assertRegex(claim["when"], r"^\d{4}-\d\d-\d\d")
+
+    def test_what_does_not_hold_is_not_taken(self):
+        claims = self.got["guided"]["odd"]["result"]["claims"]
+        titles = [c["title"] for c in claims]
+        self.assertFalse({"The same records", "Nothing behind it", ""} & set(titles), titles)
+        kept = [c for c in claims if c["title"].startswith("Kept")]
+        self.assertEqual(len(kept), len(self.got["guided"]["steps"]["steps"]))
+        for claim in kept:
+            self.assertEqual((claim["text"], claim["sure"], len(claim["refs"])), ("One. Two.", "unsure", 1), "no record of another question")
+            self.assertNotIn("strange", claim)
+
+    def test_a_thing_in_no_record_is_told(self):
+        guided = self.got["guided"]
+        made = [c for c in guided["odd"]["result"]["claims"] if c["title"] == "Made up"]
+        self.assertTrue(made)
+        self.assertEqual(made[0]["strange"], ["nowhere.exe", "203.0.113.99", "04:44:44", "ACCOUNT-999"])
+        for text in (guided["text"], guided["page"]):
+            self.assertIn("Not in anything it was shown: nowhere.exe.", text)
+
+    def test_an_answer_that_cannot_be_read(self):
+        guided = self.got["guided"]
+        steps = len(guided["steps"]["steps"])
+        got = guided["unread"]
+        self.assertEqual((len(got["requests"]), got["result"]["ended"], len(got["result"]["claims"])), (steps + 3, "done", steps - 1))
+        self.assertEqual(got["requests"][0], got["requests"][1], "asked again as it was")
+        self.assertIn("No answer that could be read about: what is set to stay", guided["unreadText"])
+        self.assertIsNone(guided["noSummary"]["result"]["finish"])
+        self.assertIn("It gave no summary that could be read.", guided["noSummaryText"])
+        self.assertIn("recorded no claims. That does not mean that nothing happened.", guided["nothingText"])
+        self.assertEqual(len(guided["nothing"]["requests"]), steps, "there is nothing to sum up")
+
+    def test_a_guided_look_that_ends_early(self):
+        guided = self.got["guided"]
+        self.assertEqual((guided["error"]["result"]["ended"], guided["error"]["result"]["why"], len(guided["error"]["result"]["claims"])), ("error", "Ollama stopped.", 1))
+        self.assertEqual((guided["stopped"]["result"]["ended"], len(guided["stopped"]["result"]["claims"])), ("stopped", 1))
+        self.assertEqual((guided["none"]["requests"], guided["none"]["result"]["ended"]), ([], "done"))
+        self.assertIn("so it was asked nothing. That does not mean that nothing happened.", guided["noneText"])
+
+    def test_it_says_how_much_it_was_shown(self):
+        self.assertRegex(self.got["guided"]["text"], r"The model saw \d+ of the \d+ findings that are worth a look or stronger, and none of the other records\.")
 
     def test_loose_calls_are_taken_as_they_were_meant(self):
         loose = self.got["local"]["loose"]
@@ -343,6 +439,13 @@ class ReviewTests(unittest.TestCase):
         # Claude is held to the form it was given.
         after = json.loads(self.got["local"]["after"]["requests"][1])["messages"][-1]["content"]
         self.assertTrue(after[0]["is_error"])
+
+    def test_a_line_of_a_record_opened_as_a_finding(self):
+        line, gone = json.loads(self.got["local"]["line"]["requests"][2])["messages"][-1]["content"]
+        self.assertIsNone(line.get("is_error"))
+        self.assertTrue(line["content"].startswith("[E1] "))
+        self.assertIn("You can name E1 in a claim.", line["content"])
+        self.assertTrue(gone["is_error"])
 
     def test_a_name_a_tool_does_not_have_is_sent_back(self):
         misnamed = self.got["local"]["misnamed"]

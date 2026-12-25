@@ -181,11 +181,30 @@ def request_here(asked: dict, model: local_ai.Model, context: int) -> dict:
     short enough. This stops one that cannot fit, because a program can drop the start of it and say nothing."""
     if local_ai.whole(asked.get("context")) > context:
         raise Refused("full", f"{model.name} can read less at once than when the review began. Start the review again.")
+    if not model.tools:
+        raise Refused("tools", f"{model.name} is not made to use tools, so it can only take a quick look.")
     body = {"model": model.asked, **parts_of(asked)}
     body["tools"] = [{k: v for k, v in tool.items() if k != "strict"} for tool in body["tools"]]
     body["max_tokens"] = min(body["max_tokens"], context // 4)
     if size_of(body) / FEWEST > context - body["max_tokens"]:
         raise Refused("full", f"The review grew too long for {model.name}, which can read {context:,} tokens at once.")
+    return body
+
+
+def one_answer(asked: dict, model: local_ai.Model, context: int) -> dict:
+    """One question on its own to a model on this computer, whose answer is held to a form: a JSON Schema. A small model
+    cannot write that wrongly, and needs no tools for it. Asked as OpenAI's programs do, which all three know."""
+    if local_ai.whole(asked.get("context")) > context:
+        raise Refused("full", f"{model.name} can read less at once than when the review began. Start the review again.")
+    schema, most = asked.get("schema"), asked.get("max_tokens")
+    if not isinstance(schema, dict) or len(json.dumps(schema)) > 20000 or not isinstance(most, int) or isinstance(most, bool) or most < 1:
+        raise Refused("bad", "The page asked for something that is not allowed: the form of an answer.")
+    system, question = _text(asked.get("system"), 60000, "its instructions"), _text(asked.get("question"), 400000, "its question")
+    body = {"model": model.asked, "stream": True, "stream_options": {"include_usage": True}, "max_tokens": min(most, MOST_ANSWER, context // 3),
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": question}],
+            "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}}, **model.place.no_thinking}
+    if (len(system) + len(question)) / FEWEST > context - body["max_tokens"]:
+        raise Refused("full", f"The question is too long for {model.name}, which can read {context:,} tokens at once.")
     return body
 
 
@@ -249,6 +268,10 @@ class Answer:
         self.letters = 0
         self.whole = False
 
+    def take(self, raw: bytes) -> None:
+        """One line of the stream."""
+        self.add(json.loads(raw))
+
     def add(self, event: dict) -> None:
         kind = event.get("type")
         if kind == "message_start":
@@ -311,6 +334,42 @@ class Answer:
         if any(isinstance(x, dict) and x.get("type") == "fallback_message" for x in usage.get("iterations") or []) or any(b.get("type") == "fallback" for b in self.blocks.values()):
             return KNOWN.get(self.message.get("model"), {}).get("name") or "Another model"
         return ""
+
+
+class Form(Answer):
+    """An answer held to a form, in the pieces OpenAI's programs send. Only the text of it is kept, and what it was
+    given back as: the JSON in it, or nothing when there is none."""
+
+    def __init__(self, body: dict, who: str) -> None:
+        super().__init__(body, who)
+        self.text: list[str] = []
+
+    def take(self, raw: bytes) -> None:
+        if raw.strip() == b"[DONE]":
+            self.whole = True
+        else:
+            self.add(json.loads(raw))
+
+    def add(self, event: dict) -> None:
+        if event.get("error"):
+            raise Refused("network", _words(event["error"]) or f"{self.who} stopped part-way.")
+        if isinstance(event.get("usage"), dict):
+            self.message["usage"] = {"input_tokens": event["usage"].get("prompt_tokens")}
+        for one in event.get("choices") or []:
+            said = one.get("delta") or {}
+            if isinstance(said.get("content"), str):
+                self.text.append(said["content"])
+            self.letters += sum(len(said[k]) for k in ("content", "reasoning_content", "reasoning") if isinstance(said.get(k), str))
+            if one.get("finish_reason"):
+                self.message["stop_reason"] = str(one["finish_reason"])
+
+    def given(self) -> dict | None:
+        text = re.sub(r"^.*</think>", "", "".join(self.text), flags=re.S)
+        try:
+            got = json.loads(text[text.index("{"):text.rindex("}") + 1])
+        except (ValueError, RecursionError):
+            return None
+        return got if isinstance(got, dict) else None
 
 
 def _words(error: object) -> str:
@@ -397,7 +456,7 @@ def _hear(lines, answer: Answer, tell, longest: float, most: float = float("inf"
         if came > most:
             raise Refused("network", f"{answer.who} went on for much longer than it was asked to, and was stopped.")
         if line.startswith(b"data:"):
-            answer.add(json.loads(line[5:]))
+            answer.take(line[5:])
         now = time.monotonic()
         if now - told >= 1:
             told = now
@@ -433,8 +492,9 @@ def while_told(work, tell):
 
 def ask_here(body: dict, model: local_ai.Model, tell) -> Answer:
     """The same for a model on this computer. Nothing is paid, so nothing is counted, and nothing is tried again."""
-    answer = Answer(body, model.place.name)
-    line = local_ai.Line(model, body)
+    form = "response_format" in body
+    answer = (Form if form else Answer)(body, model.place.name)
+    line = local_ai.Line(model, body, "/v1/chat/completions" if form else "/v1/messages")
     try:
         # A piece of an answer is one token or more, and comes as a line of some 200 bytes.
         _hear(line, answer, tell, LONGEST_HERE, 4_000_000 + 1000 * body["max_tokens"])
@@ -580,7 +640,7 @@ class Handler(BaseHTTPRequestHandler):
         server.here, notes = local_ai.find(server.also)
         return {"why": why, "limit": purse.limit, "spent": round(purse.spent, 6), "notes": notes,
                 "models": [] if why else [{k: m[k] for k in ("id", "name", "input", "output", "note")} for m in MODELS.values()],
-                "here": [{"id": m.id, "name": m.name, "where": m.place.name, "context": m.context, "longer": local_ai.LONGER[m.place.kind]} for m in server.here.values()]}
+                "here": [{"id": m.id, "name": m.name, "where": m.place.name, "context": m.context, "tools": m.tools, "longer": local_ai.LONGER[m.place.kind]} for m in server.here.values()]}
 
     def _model_here(self, asked: dict) -> local_ai.Model | None:
         """The model on this computer that was asked for. Only one that was found and offered can be."""
@@ -625,6 +685,10 @@ class Handler(BaseHTTPRequestHandler):
             here = self._model_here(asked)
             if here:
                 context = while_told(lambda: local_ai.ready(here), tell)
+                if "schema" in asked:
+                    answer = ask_here(one_answer(asked, here, context), here, tell)
+                    tell({"type": "message", "stop": answer.message.get("stop_reason") or "", "answer": answer.given(), "context": context, "read": tokens_read(answer), **purse.says(name, 0.0)})
+                    return
                 answer = ask_here(request_here(asked, here, context), here, tell)
                 tell({"type": "message", "stop": answer.message.get("stop_reason") or "", "why": "", "content": answer.content(), "broken": answer.broken, "other": "", "tight": False,
                       "context": context, "read": tokens_read(answer), **purse.says(name, 0.0)})
