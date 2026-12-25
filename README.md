@@ -11,7 +11,7 @@ Open <https://dandwhelan.github.io/trawl-dfirkit/> and drop in a collection (a z
 
 ![Findings on a time line, one row for each question, with a checklist](screenshots/investigate.jpg)
 
-Every screenshot on this page uses made-up data. To try it without any of your own, press **See a made-up break-in** on the start page.
+Every screenshot on this page uses made-up data. To try it without any of your own, press **Open this break-in** on the start page.
 
 Only looking for personal data on a drive or share? [Trawl PII Check](https://github.com/dandwhelan/trawlpiicheck) is the same file browser without the forensic parts.
 
@@ -371,7 +371,7 @@ In Triage, a file behind one of the stronger findings carries a badge, and
 **Signs to investigate** in the side list counts them.
 
 To see it without a listing of your own, open the browser-only version and
-click **See a made-up break-in**. It offers seven: a pasted command (ClickFix),
+click **Open this break-in**, or **Pick another**. There are seven: a pasted command (ClickFix),
 an ASPX web shell on an IIS web site, Remote Desktop open to the internet, a
 stolen VPN password, TeamViewer with a weak password, a fake invoice that
 installs ScreenConnect, and a two-week one with everything in it. Each loads
@@ -492,16 +492,16 @@ python3 tools/build_static.py
 ```
 
 It has no Settings page of its own. The countries are chosen on the start page, under
-"Countries to look for", and the public threat lists under **Settings** in the title
+"What it opens, and options", and the public threat lists under **Settings** in the title
 bar. Both are remembered in that browser.
 
-![The start page, with a made-up break-in to try](screenshots/start.jpg)
+![The start page: where to drop a collection, beside a made-up break-in to try](screenshots/start.jpg)
 
 ## Keeping Trawl on a computer, to use with no internet
 
 There are three ways. None of them sends anything anywhere.
 
-1. **Keep it from the website.** The start page offers "Keep it on this computer".
+1. **Keep it from the website.** The foot of the start page offers "Keep it on this computer".
    Say yes and the whole site, about 4 MB, is stored in that browser, so the same
    address opens with no internet. Chrome and Edge also offer to add it as an app.
    Firefox and Safari do not: bookmark the page (in Safari you can also try File,

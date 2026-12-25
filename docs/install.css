@@ -1,4 +1,4 @@
-/* The line about keeping Trawl on this computer: quiet, under the top of the start page. */
+/* The line about keeping Trawl on this computer: quiet, at the foot of the start page. A new version is said at the top. */
 .keep { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 22px; margin-top:16px; padding:10px 16px; border:1px solid var(--line); border-radius:12px; background:var(--panel); font-size:15px; }
 .keep[hidden] { display:none; }
 .keep p { margin:0; }

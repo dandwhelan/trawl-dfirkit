@@ -73,6 +73,9 @@ window.TrawlInstall = (() => {
       }
     }
     if (note) parts.push(Object.assign(line(note), { className: "keep-note" }));
+    // The offer waits at the foot of the page. A new version is said at the top.
+    const head = document.querySelector(".start > header"), foot = document.getElementById("home-end");
+    if (ready) { if (box.previousElementSibling !== head) head.after(box); } else if (box.parentElement !== foot) foot.append(box);
     box.className = kind;
     box.replaceChildren(...parts);
     box.hidden = !parts.length;

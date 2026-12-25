@@ -1,13 +1,11 @@
-/* The picture on the start page (preview.js): the seven questions, and what one made-up break-in left on each. */
-.lanes { margin-top:12px; font-size:14.5px; }
-.lane { display:grid; grid-template-columns:148px minmax(0,1fr); align-items:center; gap:14px; }
-.lane > span { font-weight:600; }
-.lane .track { position:relative; height:38px; border-top:1px solid var(--line); background:linear-gradient(to right, transparent calc(33.333% - 1px), var(--line) calc(33.333% - 1px) 33.333%, transparent 33.333% calc(66.666% - 1px), var(--line) calc(66.666% - 1px) 66.666%, transparent 66.666%); }
-.lane:nth-child(odd) .track { background-color:var(--side); }
-.lane .track i { position:absolute; top:9px; width:6px; height:20px; margin-left:-3px; border-radius:3px; background:var(--c); }
-.lane .track i:hover { top:5px; height:28px; }
-.lane.days .track { display:grid; grid-template-columns:repeat(3,1fr); height:26px; border-top:0; background:none; }
-.lane.days .track > small { position:static; padding-left:6px; }
-.lanes-said { min-height:3em; margin:12px 0; color:var(--soft); font-size:15.5px; }
-.start h3.sub { margin:26px 0 4px; font-size:19px; }
-@media (max-width:560px) { .lane { grid-template-columns:minmax(0,1fr); gap:0; } .lane > span { padding-top:8px; } .lane .track { height:32px; } .lane .track i { top:6px; } .lane.days > span { display:none; } }
+/* The example on the start page (preview.js): one made-up break-in, told in the order it happened. */
+.home .show { padding:26px 28px 24px; } .home .show h2 { font-size:20px; margin:0; } .show .whole { white-space:nowrap; }
+.tale h3 { font-size:14.5px; color:var(--soft); margin:20px 0 4px; }
+.tale li li { position:relative; display:grid; grid-template-columns:46px 12px minmax(0,1fr) auto; align-items:start; gap:0 14px; padding:7px 0; }
+.tale time { font-variant-numeric:tabular-nums; color:var(--soft); font-size:15px; line-height:24px; }
+.tale i { width:12px; height:12px; margin-top:6px; border-radius:50%; background:var(--c); }
+/* The line that joins one dot to the next, on the same day. */
+.tale li li:not(:last-child)::before { content:""; position:absolute; left:65px; top:25px; bottom:-13px; width:2px; background:var(--line); }
+.tale span { line-height:24px; } .tale small { line-height:24px; font-size:14px; white-space:nowrap; }
+.show-end { display:flex; flex-wrap:wrap; align-items:center; gap:10px 22px; margin-top:20px; }
+@media (max-width:560px) { .home .show { padding:20px 18px; } .tale li li { grid-template-columns:46px 12px minmax(0,1fr); } .tale small { grid-column:3; line-height:1.4; } }
