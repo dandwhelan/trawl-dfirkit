@@ -31,7 +31,13 @@
     Folder to write the collection into. Default: the current folder.
 
 .PARAMETER Drive
-    Drive letter to list and copy artefact files from. Default: C.
+    Drive letter to list and copy artefact files from. Default: C. Several, such
+    as C,D, or All for every disk in this computer: each has a zip of its own.
+    All leaves out USB disks, network drives and CDs, and collection.json says so.
+
+.PARAMETER Menu
+    Ask what to collect, from which drives and where to save it. Without any
+    switches it does this by itself when somebody can answer.
 
 .PARAMETER NoZip
     Leave the collection as a folder instead of zipping it.
@@ -90,12 +96,15 @@
     It does not fetch the contents of the files.
 
 .EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Collect-Trawl.ps1
+
+.EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Collect-Trawl.ps1 -Out E:\cases\host1
 #>
 [CmdletBinding()]
 param(
     [string]$Out = '',
-    [string]$Drive = 'C',
+    [string[]]$Drive = @('C'),
     [switch]$NoZip,
     [switch]$IncludeSecrets,
     [switch]$IncludeToolSettings,
@@ -109,8 +118,13 @@ param(
     [ValidateRange(0, 1000000)][int]$WebMaxMB = 2048,
     [switch]$List,
     [switch]$NoPersist,
+    [switch]$Menu,
     [switch]$Quiet
 )
+
+$script:Given = $PSBoundParameters.Count      # with no switches at all it asks what to do
+$script:Self = $MyInvocation.MyCommand.Path
+$script:Stopped = $false
 
 $ErrorActionPreference = 'Stop'
 
@@ -136,6 +150,8 @@ $script:Root = ''           # root the artefact files are read from, e.g. C:\
 $script:DriveLetter = 'C'
 $script:IsLiveRoot = $true  # $true when Root is the drive Windows is running from
 $script:Elevated = $false
+$script:With = ''           # for a further drive: the one whose zip has the live data
+$script:NoWindows = $false  # that drive has no Windows, so what every Windows has is not missing
 $script:ProcNames = @{}
 $script:SidNames = @{}
 $script:Unread = 0          # per-file problems are counted, not printed one by one
@@ -2046,7 +2062,9 @@ function Read-JsonPart {
     }
     if ($word[0] -eq '"') { return [regex]::Unescape($word.Substring(1, $word.Length - 2)) }
     if ($word.Contains('.')) { return [double]::Parse($word, $script:Inv) }
-    return [int]::Parse($word, $script:Inv)
+    $n = [long]::Parse($word, $script:Inv)
+    if ($n -gt [int]::MaxValue -or $n -lt [int]::MinValue) { return $n }
+    return [int]$n
 }
 
 # The rows of a CSV file, each a hashtable by column. Import-Csv takes neither
@@ -3568,6 +3586,7 @@ function Get-Looked {
             elseif (-not (Test-Asked $item.switch)) { $l.Skipped = 'needs ' + $script:SwitchNames[$item.switch] }
             elseif ($script:SkipPersist -and $item.id -eq 'persistence') { $l.Skipped = '-NoPersist' }
             elseif ($script:OnlyLive -and (-not $isLive -or @('listing', 'web-pages') -contains $item.id)) { $l.Skipped = '-LiveOnly' }
+            elseif ($script:With -ne '' -and $isLive -and @('listing', 'web-pages') -notcontains $item.id) { $l.Skipped = 'it is in the zip of drive ' + $script:With + ':' }
             elseif ($script:SkipStrange -and $script:StrangeItems -contains $item.id) { $l.Skipped = '-NoStrange' }
             elseif ($script:SkipListing -and $item.id -eq 'listing') { $l.Skipped = '-NoListing' }
             elseif ($isLive) {
@@ -3750,18 +3769,18 @@ function Save-Item($Item) {
     $hives = @($paths | Where-Object { $_ -notmatch '\.LOG[12]$' })     # Save-Hive takes the logs with each hive
     switch ($Item.id) {
         'registry-users' { Save-UserHives $hives; return }
-        'amcache' { foreach ($h in $hives) { Save-Hive -Rel $h }; return }
+        'amcache' { foreach ($h in $hives) { Save-Hive -Rel $h -Optional:$script:NoWindows }; return }
         { $_ -eq 'registry-system' -or $_ -eq 'registry-secrets' } {
             foreach ($h in $hives) {
                 $key = ''
                 if ($script:IsLiveRoot) { $key = 'HKLM\' + $h.Split('\')[-1] }
-                Save-Hive -Rel $h -RegKey $key
+                Save-Hive -Rel $h -RegKey $key -Optional:$script:NoWindows
             }
             return
         }
     }
     $locked = $script:LockedItems -contains $Item.id
-    if ($script:MustItems -contains $Item.id) {
+    if ($script:MustItems -contains $Item.id -and -not $script:NoWindows) {
         foreach ($p in $paths) {
             $cut = $p.LastIndexOf('\')
             $name = $p.Substring($cut + 1)
@@ -5620,6 +5639,17 @@ function Write-Manifest([string]$Path, [hashtable]$Info) {
         else { '"' + $k + '": ' + (ConvertTo-JsonText ([string]$v)) }
     }
     [void]$sb.Append('  "parameters": {' + (@($pairs) -join ', ') + '},' + $nl)
+    $all = foreach ($d in @($Info.Drives)) {
+        if ($null -eq $d) { continue }
+        $parts = @(foreach ($k in 'Letter', 'Kind', 'Name', 'FileSystem', 'Size', 'Free', 'At', 'Zip', 'Left') {
+                $v = $d[$k]
+                $name = '"' + $k.Substring(0, 1).ToLowerInvariant() + $k.Substring(1) + '": '
+                if ($v -is [long]) { if ($v -ne 0) { $name + $v.ToString($script:Inv) } }
+                elseif ([string]$v -ne '') { $name + (ConvertTo-JsonText $v) }
+            })
+        '    {' + ($parts -join ', ') + '}'
+    }
+    [void]$sb.Append('  "drives": [' + $nl + (@($all) -join (',' + $nl)) + $nl + '  ],' + $nl)
     $notes = foreach ($n in $script:Notes) { '    ' + (ConvertTo-JsonText ([string]$n)) }
     [void]$sb.Append('  "notes": [' + $nl + (@($notes) -join (',' + $nl)) + $nl + '  ],' + $nl)
 
@@ -5817,6 +5847,540 @@ function Write-OldZip($Stream, $Entries) {
 }
 
 # ---------------------------------------------------------------------------
+# Drives
+# ---------------------------------------------------------------------------
+
+# Which drives there are, which are collected, and why the others are not. The
+# program has the same rules and words (drives.go). A drive is @{ Letter; Kind;
+# Name; FileSystem; Size; Free; At; Zip; Left }.
+
+function New-Drive([string]$Letter, [string]$Kind, [string]$At = '') {
+    return @{ Letter = $Letter; Kind = $Kind; Name = ''; FileSystem = ''; Size = [long]0; Free = [long]0; At = $At; Zip = ''; Left = '' }
+}
+
+# The key of the thing a reference points to, as the newer or the older WMI gives it.
+function Get-WmiKey($Value) {
+    if ($Value -isnot [string]) { return [string]$Value.DeviceID }
+    if ($Value -match 'DeviceID="([^"]*)"') { return $Matches[1] }
+    return ''
+}
+
+# The letters on disks that are connected by USB or FireWire. Windows calls an
+# external hard disk fixed, like the ones inside. Links ties a letter to
+# "Disk #1, Partition #0", which some Windows write in their own language.
+function Select-CableLetters($Disks, $Storage, $Links) {
+    $on = @{}
+    foreach ($d in @($Disks)) { if ($null -ne $d -and (@('USB', '1394') -contains [string]$d.InterfaceType -or [string]$d.PNPDeviceID -like 'USBSTOR\*')) { $on[[string]$d.Index] = $true } }
+    foreach ($d in @($Storage)) { if ($null -ne $d -and @(4, 7) -contains [int]$d.BusType) { $on[[string]$d.Number] = $true } }
+    foreach ($l in @($Links)) {
+        if ($null -eq $l) { continue }
+        $letter = Get-WmiKey $l.Dependent
+        if ((Get-WmiKey $l.Antecedent) -match '(\d+)\D+\d+' -and $on.ContainsKey($Matches[1]) -and $letter -ne '') { $letter.Substring(0, 1).ToUpperInvariant() }
+    }
+}
+
+function Get-CableLetters {
+    $storage = @()
+    try { $storage = @(Get-Wmi 'MSFT_Disk' '' 'root/Microsoft/Windows/Storage') } catch { }      # from Windows 8; knows what the other calls SCSI
+    return Select-CableLetters @(Get-Wmi 'Win32_DiskDrive') $storage @(Get-Wmi 'Win32_LogicalDiskToPartition')
+}
+
+# The letters made with subst, from what it printed: "X:\: => C:\folder".
+function Read-Subst([string]$Text) {
+    $r = @{}
+    foreach ($m in [regex]::Matches($Text, '(?m)^([A-Za-z]):\\: => (.+?)\r?$')) { $r[$m.Groups[1].Value.ToUpperInvariant()] = $m.Groups[2].Value }
+    return $r
+}
+
+function Get-Drives {
+    $cable = @()
+    $alias = @{}
+    try { $cable = @(Get-CableLetters) } catch { }
+    try { $alias = Read-Subst (Invoke-Native ([System.IO.Path]::Combine($script:System32, 'subst.exe')) '' 30).StdOut } catch { }
+    foreach ($d in [System.IO.DriveInfo]::GetDrives()) {
+        $letter = $d.Name.Substring(0, 1).ToUpperInvariant()
+        $kind = 'unknown'
+        switch ([string]$d.DriveType) {
+            'Network' { $kind = 'network' }         # asking more would contact the other computer
+            'CDRom' { $kind = 'cd' }
+            'Removable' { $kind = 'removable' }
+            'Fixed' { $kind = 'fixed' }
+            'Ram' { $kind = 'fixed' }
+        }
+        if (@('fixed', 'removable') -contains $kind -and $alias.ContainsKey($letter)) { New-Drive $letter 'alias' $alias[$letter]; continue }
+        if ($kind -eq 'fixed' -and $cable -contains $letter) { $kind = 'usb' }
+        $r = New-Drive $letter $kind
+        if (@('fixed', 'usb', 'removable') -contains $kind) {
+            try {
+                $r.FileSystem = [string]$d.DriveFormat
+                $r.Name = Format-Plain $d.VolumeLabel
+                $r.Size = [long]$d.TotalSize
+                $r.Free = [long]$d.AvailableFreeSpace
+            } catch { }
+        }
+        $r
+    }
+    # The volumes without a letter: a folder of another drive, and hidden partitions.
+    $volumes = @()
+    try { $volumes = @(Get-Wmi 'Win32_Volume') } catch { }
+    foreach ($v in $volumes) {
+        if ($null -eq $v -or [int]$v.DriveType -ne 3 -or [string]$v.DriveLetter -ne '') { continue }
+        $r = New-Drive '' 'hidden'
+        if (([string]$v.Name) -match '^[A-Za-z]:\\.') { $r.Kind = 'folder'; $r.At = ([string]$v.Name).TrimEnd('\') }
+        $r.Name = Format-Plain ([string]$v.Label)
+        $r.FileSystem = [string]$v.FileSystem
+        if ($null -ne $v.Capacity) { $r.Size = [long]$v.Capacity }
+        if ($null -ne $v.FreeSpace) { $r.Free = [long]$v.FreeSpace }
+        $r
+    }
+}
+
+# The kind in a word or two, for a line of the question.
+function Get-ShortKind($Drive) {
+    switch ($Drive.Kind) {
+        'usb' { return 'USB' }
+        'removable' { return 'removable' }
+        'network' { return 'network' }
+        'cd' { return 'CD' }
+        'alias' { return 'another name for ' + $Drive.At }
+        'fixed' { return 'cannot be read' }
+    }
+    return 'unknown'
+}
+
+# Why a drive is never collected as one of several, or ''.
+function Get-Refusal($Drive) {
+    switch ($Drive.Kind) {
+        'network' { return 'it is a network drive: its files are on another computer' }
+        'cd' { return 'it is a CD or DVD drive' }
+        'alias' { return 'it is only another name for ' + $Drive.At }
+        'folder' { return 'it has no letter of its own: it is the folder ' + $Drive.At }
+        'hidden' { return 'it has no letter, like the partitions Windows starts and repairs itself from' }
+        'unknown' { return 'Windows does not say what it is' }
+    }
+    if ($Drive.FileSystem -eq '') { return 'Windows cannot read it: it can be locked by BitLocker, empty or not formatted' }
+    return ''
+}
+
+# Why "all drives" leaves this one out, or ''.
+function Get-NotInAll($Drive) {
+    $why = Get-Refusal $Drive
+    if ($why -ne '') { return $why }
+    if ($Drive.Kind -eq 'usb') { return 'it is connected by USB, and is only taken when its letter is given' }
+    if ($Drive.Kind -eq 'removable') { return 'it is a removable drive, and is only taken when its letter is given' }
+    return ''
+}
+
+function Find-Drive($List, [string]$Letter) {
+    foreach ($d in @($List)) { if ($Letter -ne '' -and $d.Letter -eq $Letter) { return $d } }
+}
+
+# The letter in "C", "c:" or "C:\".
+function Get-DriveLetter([string]$Text) {
+    $letter = $Text.Trim().TrimEnd('\', '/')
+    if ($letter.EndsWith(':')) { $letter = $letter.Substring(0, $letter.Length - 1) }
+    if ($letter -notmatch '^[A-Za-z]$') { throw ('"{0}" is not a drive letter' -f $Text) }
+    return $letter.ToUpperInvariant()
+}
+
+# The letters "all" stands for, the one Windows runs from first.
+function Get-EveryDrive($List, [string]$System) {
+    $System
+    foreach ($d in @($List)) { if ($d.Letter -ne '' -and $d.Letter -ne $System -and (Get-NotInAll $d) -eq '') { $d.Letter } }
+}
+
+# Turns what was asked for into letters. The first one's zip gets the live data:
+# that is the drive Windows runs from, when it is among them. One letter is taken
+# as it is. Of several, each has to be a drive that can be read.
+function Resolve-Drives([string]$Asked, [string]$System, $List) {
+    if ($Asked.Trim() -eq 'all') { return Get-EveryDrive $List $System }
+    $parts = @($Asked -split '[,; ]' | Where-Object { $_ -ne '' })
+    if ($parts.Count -lt 2) { return Get-DriveLetter $Asked }
+    $letters = New-Object System.Collections.ArrayList
+    foreach ($p in $parts) {
+        $l = Get-DriveLetter $p
+        if ($letters.Contains($l)) { continue }
+        $d = Find-Drive $List $l
+        if ($null -eq $d) { throw ('this computer has no drive {0}:' -f $l) }
+        $why = Get-Refusal $d
+        if ($why -ne '' -and $l -ne $System) { throw ('{0}: cannot be collected: {1}' -f $l, $why) }
+        if ($l -eq $System) { $letters.Insert(0, $l) } else { [void]$letters.Add($l) }
+    }
+    return $letters.ToArray()
+}
+
+# The name of what the drive at place At goes into: the first has the name of the
+# run, and the others have their letter behind it.
+function Get-RunName([string]$Base, [string[]]$Letters, [int]$At) {
+    if ($At -eq 0) { return $Base }
+    return $Base + '_' + $Letters[$At]
+}
+
+# Says for each drive where it goes, or why it is left.
+function Set-DriveMarks($List, [string[]]$Letters, [string]$Base, [string]$Ending) {
+    foreach ($d in @($List)) {
+        $d.Zip = ''
+        $d.Left = ''
+        for ($i = 0; $i -lt $Letters.Count; $i++) { if ($d.Letter -eq $Letters[$i]) { $d.Zip = (Get-RunName $Base $Letters $i) + $Ending } }
+        if ($d.Zip -eq '') {
+            $d.Left = Get-NotInAll $d
+            if ($d.Left -eq '') { $d.Left = 'it was not asked for' }
+        }
+    }
+}
+
+# The drives that are in no zip, for the list of what was left out.
+function Add-DrivesLeft($List) {
+    foreach ($d in @($List)) {
+        if ($d.Zip -ne '' -or $d.Kind -eq 'hidden') { continue }
+        $where = $d.At
+        if ($d.Letter -ne '') { $where = $d.Letter + ':\' }
+        Add-NotCollected $where ('this whole drive: ' + $d.Left)
+    }
+}
+
+# Letters as "C:, D:".
+function Format-Colons([string[]]$Letters) { return ($Letters -join ':, ') + ':' }
+
+# ---------------------------------------------------------------------------
+# The questions at the start
+# ---------------------------------------------------------------------------
+
+# For whoever does not want to remember the switches. This only asks and answers:
+# what it needs to know of the machine is in $Ask, so the tests can run it without
+# a window. The program asks the same (menu.go), and testdata\menu.txt is what
+# both have to print. Plain numbered lines, no colours and no moving about, so
+# that it works in Safe Mode, in a small window and through a remote prompt.
+#
+# $Ask is @{ Admin; NoAdmin; Safe; System; Drives; Folder; Look; Command; Read; Write }:
+# Look finds out about a folder, Command gives the same run as a command line, and
+# Read gives a line, or nothing when there are no more.
+
+function Write-Ask([string]$Text = '') { & $Ask.Write ($Text + "`n") }
+
+# Prints a question and reads one line. An empty answer is the one in brackets.
+function Read-Ask([string]$Question, [string]$Usual) {
+    & $Ask.Write ('{0} [{1}]: ' -f $Question, $Usual)
+    $line = & $Ask.Read
+    if ($null -eq $line) { Write-Ask; throw 'ask: no more answers' }
+    $line = ([string]$line).Trim()
+    if ($line -eq 'q') { throw 'ask: stop' }
+    if ($line -eq '') { return $Usual }
+    return $line
+}
+
+# Asks for a number from Least to Most, until there is one.
+function Read-AskNumber([string]$Question, [int]$Usual, [int]$Least, [int]$Most) {
+    while ($true) {
+        $s = Read-Ask $Question ([string]$Usual)
+        if ($s -match '^\d{1,9}$' -and [int]$s -ge $Least -and [int]$s -le $Most) { return [int]$s }
+        Write-Ask ('  Type a number from {0} to {1}, or Q to stop.' -f $Least, $Most)
+    }
+}
+
+# Asks a question whose usual answer is no.
+function Read-AskYes([string]$Question) {
+    while ($true) {
+        $s = Read-Ask ($Question + ' Y or N') 'N'
+        if (@('y', 'yes') -contains $s) { return $true }
+        if (@('n', 'no') -contains $s) { return $false }
+        Write-Ask '  Type Y or N, or Q to stop.'
+    }
+}
+
+# The groups that are left out unless somebody asks for them.
+$script:Extras = @(
+    @{ Key = 'Secrets'; Switch = '-IncludeSecrets'; Name = 'password hashes (the SAM and SECURITY hives)'
+        Adds = "Adds this computer's own accounts, and when each last signed in."
+        Why = 'Left out because the passwords can be cracked from them.' },
+    @{ Key = 'Settings'; Switch = '-IncludeToolSettings'; Name = 'settings of remote access tools, copying tools and web servers'
+        Adds = 'Adds where they connect to and what they allow.'
+        Why = 'Left out because they can hold saved passwords and keys.' },
+    @{ Key = 'Screens'; Switch = '-IncludeScreens'; Name = "small pictures of other computers' screens, from Remote Desktop"
+        Adds = 'Adds pieces of what was on the screen of computers this one connected to.'
+        Why = 'Left out because anything can be on them.' },
+    @{ Key = 'Content'; Switch = '-IncludeContent'; Name = 'what people wrote and looked at: notes, AI requests, small pictures'
+        Adds = "Adds that, and the search index, which has words from people's files."
+        Why = 'Left out because it is private, and can be several GB.' }
+)
+
+# Asks everything and returns what to do: Do is 'collect', 'list' or 'stop'.
+function Invoke-Ask($Ask) {
+    try { return Read-Questions }
+    catch {
+        $why = [string]$_.Exception.Message
+        if (-not $why.StartsWith('ask: ')) { throw }
+        if ($why -eq 'ask: no more answers') { Write-Ask 'There was no answer.' }
+        Write-Ask 'Stopped. Nothing was collected.'
+        return @{ Do = 'stop' }
+    }
+}
+
+function Read-Questions {
+    Write-Ask
+    Write-Ask 'A few questions first. Enter takes the answer in [ ], Q stops.'
+    Write-Ask 'Nothing is collected before the last one.'
+    if (-not $Ask.Admin) {
+        Write-Ask
+        Write-Ask 'NOTE: you are not an administrator here, so much will be missing.'
+        foreach ($l in @($Ask.NoAdmin)) { Write-Ask $l }
+    }
+    if ($Ask.Safe -ne '') {
+        Write-Ask
+        foreach ($l in @(Format-Wrapped $Ask.Safe 78)) { Write-Ask $l }
+    }
+    while ($true) {
+        $a = Read-What
+        if ($a.Do -eq 'list') { return $a }
+        $a.Drives = Read-DriveChoice $a.LiveOnly
+        $a.Out = Read-Folder $a
+        if (Read-Sure $a) { return $a }
+    }
+}
+
+function Read-What {
+    while ($true) {
+        Write-Ask
+        Write-Ask 'What would you like to do?'
+        Write-Ask '  1  The usual collection (recommended)'
+        Write-Ask '  2  Everything, password hashes and private content too'
+        Write-Ask '  3  A quick look: what is running now, and no files'
+        Write-Ask '  4  Choose for yourself'
+        Write-Ask '  5  Show what is collected, and stop'
+        $n = Read-AskNumber 'Your choice' 1 1 5
+        $a = @{ Do = 'collect'; What = 'the usual collection'; Drives = ''; Out = ''; LiveOnly = $false; WebDays = 60; WebMaxMB = 2048 }
+        foreach ($e in $script:Extras) { $a[$e.Key] = $false }
+        if ($n -eq 2) {
+            Write-Ask
+            Write-Ask 'Everything is the usual collection, and these too:'
+            foreach ($e in $script:Extras) { Write-Ask ('  - ' + $e.Name) }
+            Write-Ask 'Whoever has the zip can read all of it, and try to crack the passwords.'
+            if (-not (Read-AskYes 'Are you allowed to take that, and do you want to?')) { continue }
+            $a.What = 'everything'
+            foreach ($e in $script:Extras) { $a[$e.Key] = $true }
+        }
+        if ($n -eq 3) { $a.What = 'a quick look: what is running now, and no files'; $a.LiveOnly = $true }
+        if ($n -eq 4) { $a.What = 'your own choice'; Read-Own $a }
+        if ($n -eq 5) { $a.Do = 'list' }
+        return $a
+    }
+}
+
+function Read-Own([hashtable]$A) {
+    Write-Ask
+    Write-Ask 'It starts from the usual collection. What should it take besides?'
+    foreach ($e in $script:Extras) {
+        Write-Ask
+        Write-Ask ($e.Name.Substring(0, 1).ToUpperInvariant() + $e.Name.Substring(1))
+        Write-Ask ('  ' + $e.Adds)
+        Write-Ask ('  ' + $e.Why)
+        $A[$e.Key] = Read-AskYes 'Take it?'
+    }
+    Write-Ask
+    Write-Ask 'Web server logs, if there are any'
+    $A.WebDays = Read-AskNumber 'From the last how many days? 0 takes all' $A.WebDays 0 36500
+    $A.WebMaxMB = Read-AskNumber 'At most how many MB of them? 0 sets no limit' $A.WebMaxMB 0 1000000
+}
+
+# Asks which drives to collect. The live data is about the computer and not about a drive.
+function Read-DriveChoice([bool]$OnlyLive) {
+    $system = $Ask.System
+    if ($OnlyLive) { return $system }
+    $all = @(Get-EveryDrive $Ask.Drives $system)
+    $byLetter = @()
+    $never = @()
+    Write-Ask
+    Write-Ask 'The drives of this computer:'
+    foreach ($d in @($Ask.Drives)) {
+        if ($d.Letter -eq '') {
+            if ($d.Kind -eq 'folder') { $never += (Format-CutPath $d.At 40) + ' (no letter)' }
+            continue
+        }
+        if ((Get-Refusal $d) -ne '' -and $d.Letter -ne $system) { $never += '{0}: ({1})' -f $d.Letter, (Get-ShortKind $d); continue }
+        $line = ('  {0}:  {1,10}  {2,-6}  {3}' -f $d.Letter, (Format-Size $d.Size), $d.FileSystem, (Format-Cut $d.Name 24)).TrimEnd()
+        if ($d.Kind -ne 'fixed') { $line += '  (' + (Get-ShortKind $d) + ')' }
+        Write-Ask $line
+        if ((Get-NotInAll $d) -ne '' -and $d.Letter -ne $system) { $byLetter += $d.Letter }
+    }
+    if ($never.Count -gt 0) { foreach ($l in @(Format-Wrapped ('Not collected: ' + ($never -join ', ')) 76)) { Write-Ask ('  ' + $l) } }
+    if ($all.Count -eq 1 -and $byLetter.Count -eq 0) {
+        Write-Ask ('Only {0}: can be collected, so there is nothing to choose.' -f $system)
+        return $system
+    }
+    Write-Ask
+    Write-Ask 'Which drives would you like to collect?'
+    Write-Ask ('  1  Only the one Windows is on, {0}:' -f $system)
+    $most = 2
+    if ($all.Count -gt 1) {
+        $most = 3
+        Write-Ask ('  2  All of them: ' + (Format-Colons $all))
+    }
+    Write-Ask ('  {0}  Some of them, by letter' -f $most)
+    if ($byLetter.Count -gt 0 -and $all.Count -gt 1) { Write-Ask ('     {0} only if you name it here' -f (Format-Colons $byLetter)) }
+    $n = Read-AskNumber 'Your choice' 1 1 $most
+    if ($n -eq 1) { return $system }
+    if ($n -eq 2 -and $most -eq 3) { return 'all' }
+    while ($true) {
+        $s = Read-Ask 'Letters, such as C,D' $system
+        $why = ''
+        try {
+            $letters = @(Resolve-Drives $s $system $Ask.Drives)
+            if ($letters.Count -eq 1) {                                 # one letter is not checked there
+                $d = Find-Drive $Ask.Drives $letters[0]
+                if ($null -eq $d) { $why = 'this computer has no drive {0}:' -f $letters[0] }
+                elseif ((Get-Refusal $d) -ne '' -and $d.Letter -ne $system) { $why = '{0}: cannot be collected: {1}' -f $d.Letter, (Get-Refusal $d) }
+            }
+        } catch { $why = [string]$_.Exception.Message }
+        if ($why -eq '') { return ($letters -join ',') }
+        foreach ($l in @(Format-Wrapped ('Sorry, ' + $why + '.') 76)) { Write-Ask ('  ' + $l) }
+    }
+}
+
+function Write-SameDrive([string]$Letter) { Write-Ask ('  {0}: is being collected too. Writing to it can overwrite deleted files on it.' -f $Letter) }
+
+function Read-Folder($A) {
+    $chosen = @()
+    if (-not $A.LiveOnly) { $chosen = @(Resolve-Drives $A.Drives $Ask.System $Ask.Drives) }
+    Write-Ask
+    Write-Ask 'Where should it be saved? Another disk or a share is best.'
+    $usual = & $Ask.Look $Ask.Folder
+    if ($chosen -contains $usual.Drive) { Write-SameDrive $usual.Drive }
+    while ($true) {
+        $f = & $Ask.Look ((Read-Ask 'Folder' $usual.Path).Trim('"'))
+        if ($f.Problem -ne '') { Write-Ask ('  ' + $f.Problem); continue }
+        if ($f.Free -ge 0) { Write-Ask ('  {0} is free there.' -f (Format-Size $f.Free)) }
+        if ($chosen -contains $f.Drive -and $f.Drive -ne $usual.Drive) { Write-SameDrive $f.Drive }
+        return $f.Path
+    }
+}
+
+# Shows what is about to happen. Returns $false to ask everything again.
+function Read-Sure($A) {
+    Write-Ask
+    Write-Ask 'Ready to start:'
+    Write-Ask ('  Collect   ' + $A.What)
+    if (-not $A.LiveOnly) {
+        $first = 'With      '
+        foreach ($e in $script:Extras) { if ($A[$e.Key]) { Write-Ask ('  ' + $first + $e.Name); $first = '          ' } }
+        if ($first -eq 'With      ') { Write-Ask '  Without   password hashes, tool settings, screens and what people wrote' }
+        $web = 'of any age'
+        if ($A.WebDays -gt 0) { $web = 'from the last ' + (Format-Count $A.WebDays 'day') }
+        if ($A.WebMaxMB -gt 0) { $web += ', at most {0} MB' -f $A.WebMaxMB }
+        Write-Ask ('  Web logs  ' + $web)
+        $letters = @(Resolve-Drives $A.Drives $Ask.System $Ask.Drives)
+        if ($letters.Count -gt 1) { Write-Ask ('  Drives    {0}, a zip for each' -f (Format-Colons $letters)) }
+        else { Write-Ask ('  Drive     ' + (Format-Colons $letters)) }
+    }
+    Write-Ask ('  Save in   ' + $A.Out)
+    Write-Ask
+    Write-Ask 'The same again without questions, for your notes:'
+    Write-Ask ('  ' + (& $Ask.Command $A))
+    Write-Ask
+    while ($true) {
+        $s = Read-Ask 'Start? Y, or B to go back to the questions' 'Y'
+        if (@('y', 'yes') -contains $s) { return $true }
+        if (@('b', 'back') -contains $s) { return $false }
+        if (@('n', 'no') -contains $s) { throw 'ask: stop' }
+        Write-Ask '  Type Y, B, or Q to stop.'
+    }
+}
+
+# A path written so that cmd.exe and PowerShell both take it as one word.
+function Format-Argument([string]$Path) {
+    if ($Path -match '^[A-Za-z0-9:\\._-]+$') { return $Path }
+    return '"' + $Path.TrimEnd('\') + '"'       # a backslash before the closing quote would be read as part of the name
+}
+
+# The switches of this script for the same run. -Out is always among them, so
+# that it does not ask again.
+function Get-SwitchLine($A) {
+    $line = @()
+    if ($A.Drives -eq 'all') { $line += '-Drive All' } elseif ($A.Drives -ne 'C') { $line += '-Drive ' + $A.Drives }
+    if ($A.LiveOnly) { $line += '-LiveOnly' }
+    foreach ($e in $script:Extras) { if ($A[$e.Key]) { $line += $e.Switch } }
+    if ($A.WebDays -ne 60) { $line += '-WebDays {0}' -f $A.WebDays }
+    if ($A.WebMaxMB -ne 2048) { $line += '-WebMaxMB {0}' -f $A.WebMaxMB }
+    $line += '-Out ' + (Format-Argument $A.Out)
+    return ($line -join ' ')
+}
+
+function Get-CommandLine($A) {
+    $shell = 'powershell.exe'
+    if ($PSVersionTable.PSVersion.Major -ge 6) { $shell = 'pwsh.exe' }
+    $me = $script:Self
+    if ([System.IO.Path]::GetDirectoryName($me) -eq (Get-Location -PSProvider FileSystem).ProviderPath) { $me = '.\' + [System.IO.Path]::GetFileName($me) }
+    return '{0} -NoProfile -ExecutionPolicy Bypass -File {1} {2}' -f $shell, (Format-Argument $me), (Get-SwitchLine $A)
+}
+
+# Finds out about a folder somebody wants to save in: @{ Path; Drive; Free; Problem }.
+# Free is -1 when it is not known. It makes nothing.
+function Get-FolderFacts([string]$Path, $Drives) {
+    $f = @{ Path = $Path; Drive = ''; Free = [long]-1; Problem = '' }
+    try {
+        if ($Path -match '^[A-Za-z]:$') { $Path += '\' }
+        $full = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine((Get-Location -PSProvider FileSystem).ProviderPath, $Path))
+        $root = [System.IO.Path]::GetPathRoot($full)
+    } catch { $f.Problem = 'A folder cannot have that name.'; return $f }
+    if ($full.Length -gt $root.Length) { $full = $full.TrimEnd('\') }
+    $f.Path = $full
+    if ($full.Substring($root.Length) -match '[<>:"|?*]') { $f.Problem = 'A folder cannot have that name.'; return $f }
+    if ($root -match '^[A-Za-z]:') {
+        $f.Drive = $root.Substring(0, 1).ToUpperInvariant()
+        $d = Find-Drive $Drives $f.Drive
+        if ($null -ne $d -and $d.Kind -eq 'alias' -and $d.At -match '^[A-Za-z]:') { $f.Drive = $d.At.Substring(0, 1).ToUpperInvariant() }
+    }
+    if (-not [System.IO.Directory]::Exists($root)) { $f.Problem = $root.TrimEnd('\') + ' cannot be reached.'; return $f }
+    $at = $full
+    while ($at -and -not [System.IO.Directory]::Exists($at)) {
+        if ([System.IO.File]::Exists($at)) { $f.Problem = $at + ' is a file, not a folder.'; return $f }
+        $at = [System.IO.Path]::GetDirectoryName($at)
+    }
+    try { $f.Free = [long](New-Object -ComObject Scripting.FileSystemObject).GetDrive($root.TrimEnd('\')).AvailableSpace } catch { }     # .NET does not ask a share
+    return $f
+}
+
+# Where the zip goes unless somebody says otherwise: the current folder. An
+# administrator prompt starts in System32, and a zip has no business there; then it
+# is the folder of this script.
+function Get-UsualFolder {
+    $here = (Get-Location -PSProvider FileSystem).ProviderPath
+    if (($here + '\').StartsWith($script:SysRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)) { return [System.IO.Path]::GetDirectoryName($script:Self) }
+    return $here
+}
+
+# Whether somebody can answer: a window that a person sees, and nothing that takes
+# the place of the keyboard or the screen. A service or a task in the background can
+# have a console that nobody sees, and a question there would wait for ever.
+function Test-SomeoneThere {
+    if ($Host.Name -ne 'ConsoleHost' -or -not [System.Environment]::UserInteractive) { return $false }
+    foreach ($a in [System.Environment]::GetCommandLineArgs()) { if ($a -match '^[-/]noni') { return $false } }
+    return -not (Test-Redirected)
+}
+
+function Test-Redirected {
+    try {
+        $in = [System.Console]::IsInputRedirected
+        if ($null -ne $in) { return ($in -or [System.Console]::IsOutputRedirected) }
+    } catch { }
+    # Before .NET 4.5 these two fail when there is no window behind them.
+    try { [void][System.Console]::KeyAvailable; [void][System.Console]::CursorTop; return $false } catch { return $true }
+}
+
+# Puts the questions to whoever started this.
+function Get-Answers([string]$System, $Drives) {
+    $safe = ''
+    if ($script:SafeMode -ne '') { $safe = Get-SafeModeNote $script:SafeMode }
+    return Invoke-Ask @{
+        Admin = $script:Elevated; Safe = $safe; System = $System; Drives = $Drives; Folder = Get-UsualFolder
+        NoAdmin = @('Missing: the registry hives, most event logs and other locked files.', 'To get them: Q, then PowerShell with "Run as administrator", and start again.')
+        Look = { param($p) Get-FolderFacts $p $Drives }
+        Command = { param($a) Get-CommandLine $a }
+        Read = { [System.Console]::In.ReadLine() }
+        Write = { param($t) Write-Host $t -NoNewline }
+    }
+}
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -5831,88 +6395,51 @@ function Resolve-OutFolder([string]$Path) {
     return $full
 }
 
-function Invoke-Main {
-    $started = [System.DateTime]::UtcNow
-    Reset-Collection
-    $script:Started = $started
-
-    $letter = $Drive.Trim().TrimEnd('\', '/').TrimEnd(':')
-    if ($letter -notmatch '^[A-Za-z]$') {
-        Write-Host ('-Drive: "{0}" is not a drive letter.' -f $Drive)
-        return 2
-    }
-    if ($script:Wow64 -and -not $script:Has.Views) {
-        Write-Host 'This is a 32-bit PowerShell on 64-bit Windows, and this old one is only shown half of the registry. Start the 64-bit PowerShell and run this again.'
-        return 2
-    }
-    $script:DriveLetter = $letter.ToUpperInvariant()
-    $script:Root = $script:DriveLetter + ':\'
+# Collects one drive into a zip of its own and returns @{ Exit; Drive; Result;
+# Files; Size; Errors; Left; Looked; Still }. The first one also gets what is about
+# the computer: the live data, and the check of what is still set to run.
+function Invoke-OneDrive([hashtable]$Run, [int]$At) {
+    $first = $At -eq 0
+    if (-not $first) { Reset-Collection }
+    $letter = $Run.Letters[$At]
+    $base = Get-RunName $Run.Base $Run.Letters $At
+    $script:DriveLetter = $letter
+    $script:Root = $letter + ':\'
     # Only the drive Windows is running from has its hives loaded in the registry.
     # On any other drive, reg save would save this system's hives, not that drive's.
     $script:IsLiveRoot = [string]::Equals($script:Root, ([string]$env:SystemDrive + '\'), [System.StringComparison]::OrdinalIgnoreCase)
-    $script:IncludeSecrets = [bool]$IncludeSecrets
-    $script:IncludeToolSettings = [bool]$IncludeToolSettings
-    $script:IncludeScreens = [bool]$IncludeScreens
-    $script:IncludeContent = [bool]$IncludeContent
-    $script:SkipStrange = [bool]$NoStrange
-    $script:SkipListing = [bool]$NoListing
-    $script:OnlyLive = [bool]$LiveOnly
-    $script:SkipPersist = [bool]$NoPersist
-    $script:WebLogDays = $WebDays
-    $script:WebLogMaxMB = $WebMaxMB
     $script:SystemRootDrive = $script:IsLiveRoot
     $script:TranscriptFolder = ''
     if ($script:IsLiveRoot) { try { $script:TranscriptFolder = Get-TranscriptFolder } catch { } }
-    $script:Elevated = Test-Elevated
-    $script:SafeMode = Get-SafeMode
-
-    if (-not $Quiet -and -not [System.Console]::IsOutputRedirected) {
+    $script:With = ''
+    $script:NoWindows = $false
+    if (-not $first) {
+        $script:With = $Run.Letters[0]
+        $script:NoWindows = -not [System.IO.Directory]::Exists($script:Root + 'Windows\System32\config')
         Write-Host ''
-        Write-Host $script:Banner
-        Write-Host ('  {0} {1}   reads only, changes nothing on purpose' -f $script:ToolName, $script:ToolVersion)
+        Write-Host ('Drive {0}:' -f $letter)
     }
-
-    $hostName = [string]$env:COMPUTERNAME
-    if ($hostName -eq '') { $hostName = [System.Environment]::MachineName }
-    $hostSafe = $hostName -replace '[^A-Za-z0-9._-]', '_'
-    $base = '{0}_{1}Z' -f $hostSafe, $started.ToString('yyyyMMdd-HHmmss', $script:Inv)
-
+    $done = @{ Exit = 0; Drive = $letter; Result = ''; Files = 0; Size = [long]0; Errors = 0; Left = 0; Looked = @(); Still = $null }
     try {
-        $outDir = Resolve-OutFolder $Out
-        [void][System.IO.Directory]::CreateDirectory($outDir)
-        # Never build on top of an earlier collection: pick a name that is free.
-        $name = $base
-        $n = 1
-        while ([System.IO.Directory]::Exists([System.IO.Path]::Combine($outDir, $name)) -or [System.IO.File]::Exists([System.IO.Path]::Combine($outDir, $name + '.zip'))) {
-            $n++
-            $name = '{0}-{1}' -f $base, $n
-        }
-        $base = $name
-        $script:Stage = [System.IO.Path]::Combine($outDir, $base)
+        $script:Stage = [System.IO.Path]::Combine($Run.Out, $base)
         $script:LiveDir = [System.IO.Path]::Combine($script:Stage, 'Live')
         [void][System.IO.Directory]::CreateDirectory($script:LiveDir)
     } catch {
         Write-Host ('Cannot use the output folder: ' + (Get-ErrText $_))
-        return 1
+        $done.Exit = 1
+        return $done
     }
 
-    Write-Host ('{0} {1}: host {2}, drive {3}:, started {4}' -f $script:ToolName, $script:ToolVersion, $hostName, $script:DriveLetter, $started.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv))
-    if (-not $script:Elevated) {
-        Write-Warning 'Not running as administrator. Collecting what can be read; locked and protected files will be missing. Run from an administrator prompt for a full collection.'
-    }
-    if ($script:Wow64) {
-        Write-Warning 'This is a 32-bit PowerShell on 64-bit Windows. It works, but a 64-bit PowerShell is the one to use.'
-    }
-    if ($script:SafeMode -ne '') {
-        Write-Warning (Get-SafeModeNote $script:SafeMode)
-        [void]$script:Notes.Add((Get-SafeModeNote $script:SafeMode))
-    }
-    $missing = 'This script does not collect $MFT or the change journal ($UsnJrnl:$J): they need raw volume reads. Use trawl-collect.exe for those.'
-    [void]$script:Notes.Add($missing)
+    if ($script:SafeMode -ne '') { [void]$script:Notes.Add((Get-SafeModeNote $script:SafeMode)) }
+    [void]$script:Notes.Add($Run.Missing)
     [void]$script:Notes.Add('Read-only collection. Not collected as files: documents, Recycle Bin $R contents, memory.')
     if (-not $script:IncludeSecrets) { [void]$script:Notes.Add('SAM and SECURITY were not collected (they hold password hashes; use -IncludeSecrets to include them).') }
-
-    try { Invoke-LiveCollection } catch { Add-CollectionError 'Live data' '' (Get-ErrText $_) }
+    if ($first) {
+        if ($Run.Letters.Count -gt 1 -or $Run.Asked) { Add-DrivesLeft $Run.Drives }
+        try { Invoke-LiveCollection } catch { Add-CollectionError 'Live data' '' (Get-ErrText $_) }
+    } else {
+        [void]$script:Notes.Add(('This is drive {0}: only. What is running on the computer, and what is set to run on it, is in {1}.' -f $letter, ((Get-RunName $Run.Base $Run.Letters 0) + $Run.Ending)))
+    }
 
     if ($LiveOnly) {
         [void]$script:Notes.Add('-LiveOnly: no file listing and no file copies.')
@@ -5936,59 +6463,195 @@ function Invoke-Main {
     }
 
     # Last, when every record is already on the disk of the output folder.
-    $still = $null
-    if (-not $NoPersist) {
+    if ($first -and -not $NoPersist) {
         Write-Host 'What is still set to run:'
-        try { $still = Save-Still } catch { Add-CollectionError 'Still set to run' '' (Get-ErrText $_); Write-Host '  not checked; see collection.json' }
+        try { $done.Still = Save-Still } catch { Add-CollectionError 'Still set to run' '' (Get-ErrText $_); Write-Host '  not checked; see collection.json' }
     }
 
     $info = @{
-        Host = $hostName
-        StartedUtc = $started.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv)
+        Host = $Run.Host
+        StartedUtc = $Run.Started.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv)
         EndedUtc = [System.DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv)
         Elevated = $script:Elevated
+        Drives = $Run.Drives
         Parameters = @{
-            out = $outDir; drive = $script:DriveLetter; includeSecrets = [bool]$IncludeSecrets; includeToolSettings = [bool]$IncludeToolSettings
+            out = $Run.Out; drive = $letter; includeSecrets = [bool]$IncludeSecrets; includeToolSettings = [bool]$IncludeToolSettings
             liveOnly = [bool]$LiveOnly; noZip = [bool]$NoZip; noListing = [bool]$NoListing; noCloud = [bool]$NoCloud
-            includeScreens = [bool]$IncludeScreens; includeContent = [bool]$IncludeContent; strange = -not [bool]$NoStrange; webDays = [int]$WebDays; webMaxMb = [int]$WebMaxMB; persist = -not [bool]$NoPersist
+            includeScreens = [bool]$IncludeScreens; includeContent = [bool]$IncludeContent; strange = -not [bool]$NoStrange; webDays = [int]$WebDays; webMaxMb = [int]$WebMaxMB
+            persist = $first -and -not [bool]$NoPersist
         }
     }
+    if ($Run.Letters.Count -gt 1) { $info.Parameters.drives = $Run.Letters -join ',' }
+    if ($Run.Asked) { $info.Parameters.menu = $true; $info.Parameters.commandLine = $Run.Command }
     try { Remove-Unrecorded } catch { }
     $looked = @()
     try { $looked = @(Get-Looked) } catch { Add-CollectionError 'Counting' '' (Get-ErrText $_) }
     $info.Looked = $looked
+    $done.Looked = $looked
     try { Write-Manifest ([System.IO.Path]::Combine($script:Stage, 'collection.json')) $info }
     catch {
         Write-Host ('collection.json could not be written: ' + (Get-ErrText $_))
-        return 1
+        $done.Exit = 1
+        return $done
     }
 
-    $exit = 0
-    $result = $script:Stage
+    $done.Result = $script:Stage
     if (-not $NoZip) {
-        $zipPath = [System.IO.Path]::Combine($outDir, $base + '.zip')
+        $zipPath = [System.IO.Path]::Combine($Run.Out, $base + '.zip')
         try {
             Write-Host 'Zipping ...'
             [void](Write-Zip $script:Stage $zipPath)
-            $result = $zipPath
+            $done.Result = $zipPath
             # The folder was only a staging area; the zip is the collection.
             try { Remove-Folder $script:Stage }
             catch { Write-Warning ('The working folder could not be removed: ' + $script:Stage) }
         } catch {
-            $exit = 1
+            $done.Exit = 1
             Write-Warning ('The zip could not be written (' + (Get-ErrText $_) + '). The collection is left as a folder.')
         }
     }
+    $done.Files = $script:Files.Count
+    foreach ($f in $script:Files) { $done.Size += $f.Size }
+    $done.Errors = $script:Errors.Count
+    $done.Left = $script:NotCollected.Count
+    return $done
+}
+
+function Invoke-Main {
+    $started = [System.DateTime]::UtcNow
+    Reset-Collection
+    $script:Started = $started
+
+    $system = ([string]$env:SystemDrive + 'C').Substring(0, 1).ToUpperInvariant()
+    $drives = @()
+    try { $drives = @(Get-Drives) } catch { }
+    if ($Menu -and $script:Given -gt 1) {
+        Write-Host '-Menu goes alone: the questions take the place of the other switches.'
+        return 2
+    }
+    try { $letters = @(Resolve-Drives ($Drive -join ',') $system $drives) }
+    catch {
+        Write-Host ('-Drive: {0}.' -f $_.Exception.Message)
+        return 2
+    }
+    if ($script:Wow64 -and -not $script:Has.Views) {
+        Write-Host 'This is a 32-bit PowerShell on 64-bit Windows, and this old one is only shown half of the registry. Start the 64-bit PowerShell and run this again.'
+        return 2
+    }
+    $script:Elevated = Test-Elevated
+    $script:SafeMode = Get-SafeMode
+
+    if (-not $Quiet -and -not [System.Console]::IsOutputRedirected) {
+        Write-Host ''
+        Write-Host $script:Banner
+        Write-Host ('  {0} {1}   reads only, changes nothing on purpose' -f $script:ToolName, $script:ToolVersion)
+    }
+
+    # Without a single switch it asks, but never where nobody could answer.
+    $asked = $Menu -or ($script:Given -eq 0 -and (Test-SomeoneThere))
+    $command = ''
+    if ($asked) {
+        $a = Get-Answers $system $drives
+        if ($a.Do -eq 'stop') { $script:Stopped = $true; return 2 }
+        if ($a.Do -eq 'list') { Write-Catalogue | Out-Host; return 0 }
+        $script:Out = $a.Out
+        $script:LiveOnly = $a.LiveOnly
+        $script:IncludeSecrets = $a.Secrets
+        $script:IncludeToolSettings = $a.Settings
+        $script:IncludeScreens = $a.Screens
+        $script:IncludeContent = $a.Content
+        $script:WebDays = $a.WebDays
+        $script:WebMaxMB = $a.WebMaxMB
+        $letters = @(Resolve-Drives $a.Drives $system $drives)
+        $command = Get-CommandLine $a
+        $started = [System.DateTime]::UtcNow
+        $script:Started = $started
+        Write-Host ''
+    }
+    if ($LiveOnly) { $letters = @($letters[0]) }
+    $script:IncludeSecrets = [bool]$IncludeSecrets
+    $script:IncludeToolSettings = [bool]$IncludeToolSettings
+    $script:IncludeScreens = [bool]$IncludeScreens
+    $script:IncludeContent = [bool]$IncludeContent
+    $script:SkipStrange = [bool]$NoStrange
+    $script:SkipListing = [bool]$NoListing
+    $script:OnlyLive = [bool]$LiveOnly
+    $script:SkipPersist = [bool]$NoPersist
+    $script:WebLogDays = $WebDays
+    $script:WebLogMaxMB = $WebMaxMB
+
+    $hostName = [string]$env:COMPUTERNAME
+    if ($hostName -eq '') { $hostName = [System.Environment]::MachineName }
+    $hostSafe = $hostName -replace '[^A-Za-z0-9._-]', '_'
+    $base = '{0}_{1}Z' -f $hostSafe, $started.ToString('yyyyMMdd-HHmmss', $script:Inv)
+
+    try {
+        $outDir = Resolve-OutFolder $Out
+        [void][System.IO.Directory]::CreateDirectory($outDir)
+        # Never build on top of an earlier collection: pick a name that is free.
+        $name = $base
+        $n = 1
+        while ([System.IO.Directory]::Exists([System.IO.Path]::Combine($outDir, $name)) -or [System.IO.File]::Exists([System.IO.Path]::Combine($outDir, $name + '.zip'))) {
+            $n++
+            $name = '{0}-{1}' -f $base, $n
+        }
+        $base = $name
+        [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::Combine($outDir, $base))
+    } catch {
+        Write-Host ('Cannot use the output folder: ' + (Get-ErrText $_))
+        return 1
+    }
+
+    $on = 'drive ' + $letters[0] + ':'
+    if ($letters.Count -gt 1) { $on = 'drives ' + (Format-Colons $letters) }
+    Write-Host ('{0} {1}: host {2}, {3}, started {4}' -f $script:ToolName, $script:ToolVersion, $hostName, $on, $started.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv))
+    if (-not $script:Elevated) {
+        Write-Warning 'Not running as administrator. Collecting what can be read; locked and protected files will be missing. Run from an administrator prompt for a full collection.'
+    }
+    if ($script:Wow64) {
+        Write-Warning 'This is a 32-bit PowerShell on 64-bit Windows. It works, but a 64-bit PowerShell is the one to use.'
+    }
+    if ($script:SafeMode -ne '') { Write-Warning (Get-SafeModeNote $script:SafeMode) }
+
+    # One zip for each drive: the website reads one list of files at a time, and
+    # another drive can hold another Windows, whose registry is not this one's.
+    $missing = 'This script does not collect $MFT or the change journal ($UsnJrnl:$J): they need raw volume reads. Use trawl-collect.exe for those.'
+    $ending = '.zip'
+    if ($NoZip) { $ending = '' }
+    Set-DriveMarks $drives $letters $base $ending
+    $run = @{ Out = $outDir; Base = $base; Letters = $letters; Drives = $drives; Host = $hostName; Started = $started; Asked = $asked; Command = $command; Ending = $ending; Missing = $missing }
+    $exit = 0
+    $all = @()
+    for ($i = 0; $i -lt $letters.Count; $i++) {
+        $done = @(Invoke-OneDrive $run $i)
+        $done = $done[$done.Count - 1]
+        if ($done.Exit -ne 0) { $exit = 1 }
+        if ($done.Result -eq '') {
+            if ($i -eq 0) { return 1 }
+            Write-Warning ('Drive {0}: was not collected.' -f $letters[$i])
+            continue
+        }
+        $all += $done
+    }
+    $still = $all[0].Still
 
     $width = Get-ConsoleWidth
     Show-Lines (Get-Heading 'What was picked up' $width)
-    try {
-        foreach ($line in @(Get-Summary $looked)) {
-            $tone = ''
-            if ($line -match ' none found| not looked for \(') { $tone = 'faint' }
-            Show-Lines (New-Line $line $tone)
-        }
-    } catch { }
+    for ($i = 0; $i -lt $all.Count; $i++) {
+        try {
+            $lines = @(Get-Summary $all[$i].Looked)
+            if ($i -gt 0) {
+                Show-Lines (Get-Heading ('Drive ' + $all[$i].Drive + ':') $width)
+                $lines = @($lines | Where-Object { $_ -notmatch ' none found$| not looked for \(' })
+                if ($lines.Count -eq 0) { $lines = @('  nothing that Trawl reads') }
+            }
+            foreach ($line in $lines) {
+                $tone = ''
+                if ($line -match ' none found| not looked for \(') { $tone = 'faint' }
+                Show-Lines (New-Line $line $tone)
+            }
+        } catch { }
+    }
     $beside = ''
     $sheet = ''
     $trouble = ''
@@ -6004,26 +6667,30 @@ function Invoke-Main {
     }
     # Last, so that it is what is still on the screen.
     Show-Lines (Get-Heading 'Saved' $width)
-    $size = [long]0
-    foreach ($f in $script:Files) { $size += $f.Size }
-    Write-Host ('{0}, {1} of evidence, {2} noted in collection.json' -f (Format-Count $script:Files.Count 'file'), (Format-Size $size), (Format-Count $script:Errors.Count 'problem'))
-    if ($script:NotCollected.Count -gt 0) { Write-Host ('{0} left out on purpose: see notCollected in collection.json' -f (Format-Count $script:NotCollected.Count 'thing')) }
+    foreach ($d in $all) {
+        $in = ''
+        if ($letters.Count -gt 1) { $in = $d.Drive + ': ' }
+        Write-Host ('{0}{1}, {2} of evidence, {3} noted in collection.json' -f $in, (Format-Count $d.Files 'file'), (Format-Size $d.Size), (Format-Count $d.Errors 'problem'))
+    }
+    if ($all[0].Left -gt 0) { Write-Host ('{0} left out on purpose: see notCollected in collection.json' -f (Format-Count $all[0].Left 'thing')) }
     Write-Host $missing
-    Show-Lines (New-Line ('Collection       ' + $result) 'place')
+    Show-Lines (New-Line ('Collection       ' + $all[0].Result) 'place')
+    for ($i = 1; $i -lt $all.Count; $i++) { Show-Lines (New-Line ('Drive ' + $all[$i].Drive + ':         ' + $all[$i].Result) 'place') }
     if ($trouble -ne '') { Write-Host ('The list of what is still set to run could not be written to a file: ' + $trouble) }
     elseif ($beside -ne '') { Show-Lines (New-Line ('Still set to run ' + $beside) 'place') }
     if ($sheet -ne '') {
         Show-Lines (New-Line ('The same as CSV  ' + $sheet) 'place')
         Write-Host 'Drop the zip, or that CSV by itself, on the Trawl website to read it there.'
     }
+    if ($all.Count -gt 1) { Write-Host 'Each drive has a zip of its own. Open them on the website one at a time.' }
     Write-Host 'The collection holds sensitive data. Handle it as evidence.'
     return $exit
 }
 
 # Dot-sourcing the script (". .\Collect-Trawl.ps1") only defines the
 # functions above; the tests use that. Run normally, it collects.
-if ($MyInvocation.InvocationName -eq '.') { return }
+if ($MyInvocation.InvocationName -eq '.') { $script:Given = 1; return }
 if ($List) { Write-Catalogue; exit 0 }
 $code = @(Invoke-Main)
-if (-not $Quiet -and (Test-OwnWindow)) { [void](Read-Host 'Press Enter to close this window') }
+if (-not $Quiet -and -not $script:Stopped -and (Test-OwnWindow)) { [void](Read-Host 'Press Enter to close this window') }
 exit [int]$code[$code.Count - 1]

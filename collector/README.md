@@ -83,8 +83,38 @@ Both are on the [releases page](https://github.com/dandwhelan/trawl-dfirkit/rele
 with their SHA-256 sums. The program is not signed, so Windows SmartScreen may
 warn about it.
 
-Open an **administrator** prompt. Write the output to a drive other than the
-one you are collecting from if you can: an external drive or a network share.
+**Start it and answer the questions.** Right-click `trawl-collect.exe` and choose
+"Run as administrator", or start either tool from an administrator prompt:
+
+```
+trawl-collect.exe
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Collect-Trawl.ps1
+```
+
+It asks what to do, which drives to collect and where to save, and Enter takes the
+usual answer:
+
+```
+What would you like to do?
+  1  The usual collection (recommended)
+  2  Everything, password hashes and private content too
+  3  A quick look: what is running now, and no files
+  4  Choose for yourself
+  5  Show what is collected, and stop
+Your choice [1]:
+```
+
+"Choose for yourself" goes through what is left out, one yes or no at a time, with
+what it adds and why it is left out. Before anything is collected you see what is
+about to happen, and the same as one line of switches, to use on other machines. Q
+stops at any question. Your answers and that line are kept in `collection.json`. Write
+the output to a drive other than the one you are collecting from if you can: an external
+drive or a network share.
+
+**Give any switch and it asks nothing.** It never asks either when input or output is
+redirected, or when it runs as a service or a task in the background: then no switches
+means the usual collection of C: into the current folder, as before. `-menu` asks in any
+case. (In PowerShell, put `&` before a program's path that has quotes round it.)
 
 ```
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Collect-Trawl.ps1 -Out E:\case\host1
@@ -101,7 +131,9 @@ click, the window waits for Enter at the end so that the list can be read.
 | Program | Script | |
 | --- | --- | --- |
 | `-out <folder>` | `-Out <folder>` | where to write; default: the current folder |
-| `-drive C` | `-Drive C` | the drive to collect from |
+| `-drive C` | `-Drive C` | the drive to collect from; several as `C,D`, or `all`: see "Several drives" |
+| `-live-only` | `-LiveOnly` | only the live data and what is still set to run: no listing, no file copies |
+| `-menu` | `-Menu` | ask, as it does without any switches; goes alone |
 | `-list` | `-List` | print what is picked up, in groups, and stop |
 | `-secrets` | `-IncludeSecrets` | also the SAM and SECURITY hives |
 | `-tool-settings` | `-IncludeToolSettings` | also settings that can hold saved passwords; see "Left out unless you ask" |
@@ -115,17 +147,17 @@ click, the window waits for Enter at the end so that the list can be read.
 | `-live=false` | | do not run the script for live data |
 | `-max-evtx-mb N` | | skip any one event log larger than N MB; 0 for no limit |
 | `-version` | | print the version |
-| | `-LiveOnly` | only the live data: no listing, no file copies |
 | | `-NoListing` | skip `Live\files.csv`, the slow part |
 | | `-NoCloud` | leave cloud folders (OneDrive and the like) out of `Live\files.csv` |
 | | `-NoZip` | leave the collection as a folder |
 
 The program exits with 0 when it wrote a collection, even if some files were
-missing, 2 when it could collect nothing, and 1 when the zip could not be
-written (the unfinished zip is then left, and the program says so). The script
-exits with 0 when it wrote a collection, 2 when `-Drive` is not a drive letter or
-a 32-bit PowerShell 2.0 runs it on 64-bit Windows, and 1 when the output folder
-could not be used or the zip could not be written.
+missing, 2 when it could collect nothing or was stopped at the questions, and 1 when
+a zip could not be written (the unfinished zip is then left, and the program says so).
+The script exits with 0 when it wrote a collection, 2 when it was stopped at the
+questions, when `-Drive` names a drive that cannot be collected or when a 32-bit
+PowerShell 2.0 runs it on 64-bit Windows, and 1 when the output folder could not be used
+or a zip could not be written.
 In that last case it removes the unfinished zip and leaves the collection as a
 folder.
 
@@ -138,6 +170,33 @@ Server 2016 it has to be Go 1.20, and the code uses nothing newer:
 ```
 go build -trimpath -o trawl-collect.exe .
 ```
+
+## Several drives
+
+By default only the drive Windows is on is collected. The questions offer the others,
+and so do `-drive all` and a list such as `-drive C,D`.
+
+**Each drive gets a zip of its own**, for example `HOST_20261225-101500Z.zip` for C: and
+`HOST_20261225-101500Z_D.zip` for D:. The website reads one list of files at a time, so
+two drives in one zip would hide one of them, and a second drive can hold another
+Windows, whose registry is not this one's. Open them one at a time: given both, the
+website says so and stops.
+
+- The first zip is the drive Windows is on. It alone has the live data and what is still
+  set to run, because those are about the computer. It is finished before the next drive
+  is started.
+- Each other drive has its list of files (`$MFT` and `$J` with the program,
+  `Live\files.csv` with the script), its Recycle Bin records and whatever else of the
+  list below is on it.
+- **All** means the disks in the computer. A disk on USB or a removable one is only
+  taken when you name its letter: it is often the one you are saving to.
+- Network drives, CDs, letters made with `subst`, volumes without a letter and drives
+  Windows cannot read, such as one locked by BitLocker, are left out.
+- `collection.json` lists every drive under `drives`, with the zip it went into (`zip`)
+  or why it was left (`left`).
+- A ReFS or FAT drive has no `$MFT`. The program notes that and goes on; the script can
+  list its files.
+- Web server logs on D: that the settings on C: point to are in both zips.
 
 ## What is still set to run
 
@@ -642,7 +701,7 @@ File times inside the zip are UTC. The zip format cannot hold a date before
   and `.LOG2` files each come from their own shadow copy, so a log can be newer
   than its hive and may not replay cleanly. The manifest has a note when this
   happened.
-- **Another drive.** With `-Drive D` (or `-drive D`) the files come from D:,
+- **Another drive.** With `-Drive D` (or `-drive D`) alone the files come from D:,
   but the live data is always about the running system. The script only uses
   `reg save` on the drive Windows is running from.
 - **BitLocker.** On an unlocked drive Windows hands the program decrypted
@@ -718,16 +777,28 @@ Tested with made-up files:
   programs, software and connections were the same but for the times and the few
   things named under "Which file for which Windows".
 - Safe Mode: from made-up answers of Windows.
+- The questions: made-up answers, wrong ones and none at all, on a made-up computer with
+  every kind of drive (`testdata\menu.json`). Both tools have to print the same, line for
+  line (`testdata\menu.txt`), in 79 columns and without colour.
+- Several drives: which are taken, which are left and why, and what goes into each zip.
+
+On one Windows 11 machine, without administrator rights: the questions of both tools in a
+real console window of 80 columns, a quick look from start to end after answering them,
+and both tools with `-drive all` on its two NTFS drives.
 
 Set up in `release.yml`, for every pull request: the tests with Go 1.20, and on
 Windows Server 2022 the script, its tests and both `old-servers` programs from start
-to end, with a real PowerShell 2.0 on .NET 2.0 for the script.
+to end, with a real PowerShell 2.0 on .NET 2.0 for the script. Also the program on three
+drives as an administrator, two of them made for it: one NTFS, one FAT32.
 
 Not tested:
 
 - **On a real Server 2008, 2008 R2, 2012, 2012 R2, 2016 or 2019.** The parts were
   tested as said above, never the whole on one of these.
 - **On a machine that was really in Safe Mode**, or in Directory Services Restore Mode.
+- Several drives as an administrator anywhere but in that job, and with real USB, ReFS
+  or locked drives.
+- The questions in a real PowerShell 2.0 window.
 - How the 0.3.0 list looks in a real `cmd.exe` or Windows PowerShell window (the run
   above had no window), and how long it gets on a machine that has been used for years.
 - Versions 0.3.0 and 0.4.0 on Windows 11, on a real domain controller, or on a DHCP, DNS, SQL,

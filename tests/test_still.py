@@ -62,6 +62,11 @@ class StillTests(unittest.TestCase):
         self.assertEqual(got["still"]["path"], "PC1_20260307-090000Z-still-running.csv")
         self.assertEqual([f["path"] for f in got["failed"]], ["PC2-still-running.csv"])
 
+    def test_the_zips_of_two_drives_are_not_read_as_one(self):
+        self.assertIn("different drives (C:, D:)", run("drives")["refused"])
+        self.assertTrue(run("sameDrive")["summary"]["evidence"])  # the program's and the script's, of one drive
+        self.assertEqual(run("copied")["still"]["total"], 6)  # one that was collected as a file says nothing
+
     def test_a_list_with_nothing_in_it(self):
         still = run("empty")["still"]
         self.assertEqual((still["total"], still["rows"]), (0, []))

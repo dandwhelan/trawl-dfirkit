@@ -820,6 +820,104 @@ Save-Table -File 'nothing.csv' -Columns ('A', 'B') -Rows @() -Source 'made up'
 Check 'safe: an empty table says that the service may not run' ($script:Errors.Count -eq 1 -and $script:Errors[0].Step -ceq 'nothing.csv' -and $script:Errors[0].Message -like '*Safe Mode*')
 $script:SafeMode = ''
 
+# --- drives --------------------------------------------------------------------
+function New-MadeDrive([string]$Letter, [string]$Kind, [string]$FileSystem = '', [string]$At = '') { $d = New-Drive $Letter $Kind $At; $d.FileSystem = $FileSystem; return $d }
+$madeDrives = @((New-MadeDrive 'C' 'fixed' 'NTFS'), (New-MadeDrive 'D' 'fixed' 'ReFS'), (New-MadeDrive 'E' 'usb' 'NTFS'), (New-MadeDrive 'F' 'removable' 'FAT32'), (New-MadeDrive 'G' 'cd'),
+    (New-MadeDrive 'H' 'network'), (New-MadeDrive 'I' 'fixed'), (New-MadeDrive 'J' 'alias' '' 'D:\x'), (New-MadeDrive '' 'folder' 'NTFS' 'C:\Mounts\x'), (New-MadeDrive '' 'hidden' 'NTFS'))
+foreach ($c in @('C', 'C'), @(' d:', 'D'), @('z:\', 'Z'), @('H', 'H'), @('all', 'C D'), @('ALL ', 'C D'), @('C,D', 'C D'), @('d;c', 'C D'), @('E D', 'E D'), @('F,E,f:,C', 'C F E')) {
+    Check ('drives: "' + $c[0] + '" is ' + $c[1]) ((@(Resolve-Drives $c[0] 'C' $madeDrives) -join ' ') -ceq $c[1])
+}
+foreach ($c in @('', 'not a drive letter'), @('CD', 'not a drive letter'), @('C,DE', 'not a drive letter'), @('C,Z', 'has no drive Z:'), @('C,G', 'CD'), @('C,H', 'network'), @('C,I', 'BitLocker'), @('C,J', 'D:\x'), @('all,C', 'not a drive letter')) {
+    $why = ''
+    try { [void]@(Resolve-Drives $c[0] 'C' $madeDrives) } catch { $why = [string]$_.Exception.Message }
+    Check ('drives: "' + $c[0] + '" is refused (' + $why + ')') ($why.Contains($c[1]))
+}
+Check 'drives: the one Windows is on comes first' ((@(Resolve-Drives 'all' 'D' $madeDrives) -join ' ') -ceq 'D C')
+Set-DriveMarks $madeDrives @('C', 'D') 'PC_1Z' '.zip'
+Check 'drives: each has a zip or a reason' ($madeDrives[0].Zip -ceq 'PC_1Z.zip' -and $madeDrives[1].Zip -ceq 'PC_1Z_D.zip' -and $madeDrives[0].Left -ceq '' -and $madeDrives[2].Left -like '*USB*')
+Reset-Collection
+Add-DrivesLeft $madeDrives
+Check 'drives: those that are left are named, hidden partitions are not' ($script:NotCollected.Count -eq 7 -and $script:NotCollected[0].Source -ceq 'E:\' -and $script:NotCollected[6].Source -ceq 'C:\Mounts\x' -and $script:NotCollected[0].Reason -like 'this whole drive: *')
+$new = { param($p) New-Object PSObject -Property $p }
+$disks = @((& $new @{ Index = 0; InterfaceType = 'SCSI'; PNPDeviceID = 'SCSI\DISK' }), (& $new @{ Index = 1; InterfaceType = 'USB'; PNPDeviceID = 'USBSTOR\DISK' }), (& $new @{ Index = 12; InterfaceType = 'SCSI'; PNPDeviceID = 'SCSI\DISK' }))
+$links = @(foreach ($l in @('#0, Partition #1', 'C'), @('#1, Partition #0', 'E'), @('Nr. 12, Partition 0', 'K')) {
+        & $new @{ Antecedent = '\\HOST\root\cimv2:Win32_DiskPartition.DeviceID="Disk ' + $l[0] + '"'; Dependent = '\\HOST\root\cimv2:Win32_LogicalDisk.DeviceID="' + $l[1] + ':"' }
+    })
+$links += & $new @{ Antecedent = (& $new @{ DeviceID = 'Disk #1, Partition #1' }); Dependent = (& $new @{ DeviceID = 'L:' }) }
+Check 'drives: what is connected by USB is known' ((@(Select-CableLetters $disks @(& $new @{ Number = 12; BusType = 7 }) $links) -join ' ') -ceq 'E K L')
+Check 'drives: and it needs no newer Windows for that' ((@(Select-CableLetters $disks @() $links) -join ' ') -ceq 'E L' -and @(Select-CableLetters @() @() @()).Length -eq 0)
+$alias = Read-Subst ("X:\: => C:\made up`r`ny:\: => UNC\nas\x`r`n")
+Check 'drives: subst is read' ($alias.Count -eq 2 -and $alias['X'] -ceq 'C:\made up' -and $alias['Y'] -ceq 'UNC\nas\x')
+$real = @(Get-Drives)
+$mine = Find-Drive $real ([string]$env:SystemDrive).Substring(0, 1)
+Check 'drives: the drive of this Windows is found, with its size' ($null -ne $mine -and $mine.Kind -ceq 'fixed' -and $mine.FileSystem -ne '' -and $mine.Size -gt 1000000000 -and $mine.Free -gt 0)
+
+$realRoot = @($script:Root, $script:IsLiveRoot)
+$script:Root = $script:Base + '\no windows\'
+$script:IsLiveRoot = $false
+$noted = foreach ($no in $true, $false) {
+    Reset-Collection
+    $script:NoWindows = $no
+    foreach ($group in @(Get-Catalogue)) { foreach ($item in $group.items) { if (@('amcache', 'registry-system', 'prefetch', 'srum') -contains $item.id) { Save-Item $item } } }
+    $script:Errors.Count
+}
+Check ('drives: one without Windows is not missing anything, one with it is ({0})' -f ($noted -join ', ')) ($noted[0] -eq 0 -and $noted[1] -ge 4)
+$script:NoWindows = $false
+$script:Root = $realRoot[0]
+$script:IsLiveRoot = $realRoot[1]
+
+# --- the questions, which have to be the same as the program's -----------------------
+$testdata = [System.IO.Path]::Combine((Split-Path -Parent $here), 'testdata')
+$asks = Read-Json ([System.IO.File]::ReadAllText([System.IO.Path]::Combine($testdata, 'menu.json')))
+$shown = New-Object System.Text.StringBuilder
+foreach ($c in $asks.cases) {
+    $drives = @(foreach ($d in $asks.drives) {
+            if ($c.only -and (-not $d.letter -or -not $c.only.Contains($d.letter))) { continue }
+            $r = New-Drive ([string]$d.letter) $d.kind ([string]$d.at)
+            $r.Name = [string]$d.name
+            $r.FileSystem = [string]$d.fileSystem
+            $r.Size = [long]$d.size
+            $r.Free = [long]$d.free
+            $r
+        })
+    $left = New-Object System.Collections.Queue
+    foreach ($x in $c.answers) { $left.Enqueue($x) }
+    $system = 'C'
+    if ($c.system) { $system = $c.system }
+    [void]$shown.Append('=== ' + $c.name + "`n")
+    $a = Invoke-Ask @{
+        Admin = $c.admin; NoAdmin = @('(what this tool misses then)'); Safe = [string]$c.safe; System = $system; Drives = $drives; Folder = 'C:\Users\pat\Downloads'
+        Look = {
+            param($p)
+            foreach ($f in $asks.folders) {
+                if ($f.typed -ne $p) { continue }
+                if ($f.path) { $p = $f.path }
+                return @{ Path = $p; Drive = [string]$f.drive; Free = [long]$f.free; Problem = [string]$f.problem }
+            }
+            return @{ Path = $p; Drive = ''; Free = [long]-1; Problem = 'not in menu.json: ' + $p }
+        }
+        Command = { '(the switches)' }
+        Read = { if ($left.Count -gt 0) { $x = $left.Dequeue(); [void]$shown.Append($x + "`n"); $x } }
+        Write = { param($t) [void]$shown.Append($t) }
+    }
+    $line = ''
+    if ($a.Do -eq 'collect') { $line = Get-SwitchLine $a }
+    Check ('questions: ' + $c.name + ' (' + $a.Do + ' ' + $line + ')') ($a.Do -ceq $c.do -and $left.Count -eq 0 -and $line -ceq [string]$c.script)
+}
+$want = [System.IO.File]::ReadAllText([System.IO.Path]::Combine($testdata, 'menu.txt')).Replace("`r`n", "`n")
+Check 'questions: word for word what testdata\menu.txt says, like the program' ($shown.ToString() -ceq $want)
+if ($shown.ToString() -cne $want) {
+    $x = $shown.ToString().Split("`n"); $y = $want.Split("`n")
+    for ($i = 0; $i -lt $x.Length; $i++) { if ($x[$i] -cne $y[$i]) { Write-Host ('  line {0}: {1}' -f ($i + 1), $x[$i]); break } }
+}
+foreach ($c in @('E:\', 'E:\'), @('E:\case\host-1', 'E:\case\host-1'), @('E:\my case\', '"E:\my case"'), @('\\nas\c$', '"\\nas\c$"')) { Check ('questions: ' + $c[0] + ' in a command') ((Format-Argument $c[0]) -ceq $c[1]) }
+$folder = $script:Base + '\tree'
+$f = Get-FolderFacts ($folder + '\new one\') $real
+Check 'questions: a new folder is fine, and is not made yet' ($f.Problem -ceq '' -and $f.Path -ceq ($folder + '\new one') -and $f.Free -gt 0 -and $f.Drive -ne '' -and -not [System.IO.Directory]::Exists($f.Path))
+$f = Get-FolderFacts ($MyInvocation.MyCommand.Path + '\x') $real
+Check 'questions: a file is no folder' ($f.Problem -like '*is a file, not a folder.')
+Check 'questions: nor is a name Windows does not take' ((Get-FolderFacts 'C:\a|b' $real).Problem -ne '' -and (Get-FolderFacts 'C:\a?b' $real).Problem -ne '')
+
 # --- the whole run, with stand-ins for the parts that collect or zip ----------------
 $realLive = ${function:Invoke-LiveCollection}
 $realZip = ${function:Write-Zip}
@@ -827,6 +925,8 @@ function Invoke-LiveCollection { Save-Text 'made-up.txt' 'made up' 'made up' }
 $script:LiveOnly = $true
 $script:Quiet = $true
 function Get-Still { return @{ List = $ranked; Away = @(); Screen = @(Get-Report $ranked @($madeUpPlace) @() $madeUpNow 119); File = @(Get-Report $ranked @($madeUpPlace) @() $madeUpNow 0) } }     # not this machine
+function Get-Drives { return $twoDrives }
+$twoDrives = @(New-MadeDrive 'C' 'fixed' 'NTFS')
 $script:Out = $script:Base + '\run1'
 $code = @(Invoke-Main)
 Check 'run: a good run returns 0 and leaves only the zip' ($code[$code.Count - 1] -eq 0 -and [System.IO.Directory]::GetFiles($script:Out, '*.zip').Count -eq 1 -and [System.IO.Directory]::GetDirectories($script:Out).Count -eq 0)
@@ -864,8 +964,78 @@ Check 'run: a failed zip returns 1 and keeps the folder' ($code[$code.Count - 1]
 $script:Out = 'HKLM:\SOFTWARE'
 $code = @(Invoke-Main)
 Check 'run: an output path that is not a folder returns 1' ($code[$code.Count - 1] -eq 1)
-${function:Invoke-LiveCollection} = $realLive
 ${function:Write-Zip} = $realZip
+$script:NoPersist = $false
+$script:LiveOnly = $false
+$twoDrives = @((New-MadeDrive 'C' 'fixed' 'NTFS'), (New-MadeDrive 'D' 'fixed' 'NTFS'), (New-MadeDrive 'E' 'usb' 'NTFS'), (New-MadeDrive '' 'hidden' 'NTFS'))
+$twoDrives[1].Name = 'Data'; $twoDrives[1].Size = [long]4000000000000
+$system = ([string]$env:SystemDrive).Substring(0, 1)
+$other = 'D'
+if ($system -eq 'D') { $other = 'C' }
+$realListing = ${function:Write-FileListing}
+$realFiles = ${function:Invoke-FileCollection}
+function Write-FileListing([string]$RootPath, [string]$OutFile, [bool]$SkipCloud) {
+    [System.IO.File]::WriteAllText($OutFile, 'files of ' + $RootPath)
+    return @{ Files = 1; Links = 0; Cloud = 0; Unknown = 0; Unreadable = 0; FilesFailed = 0; FolderPaths = @(); FilePaths = @() }
+}
+function Invoke-FileCollection { Save-Text 'copied.txt' ('copied from ' + $script:Root + ' must=' + (-not $script:NoWindows)) 'made up' }
+function Get-Entry([string]$Zip, [string]$Name) { foreach ($e in @(Get-TestZip $Zip)) { if ($e.FullName -ceq $Name) { return $script:Utf8.GetString($e.Bytes) } }; return '' }
+$script:Drive = @('All')
+$script:Out = $script:Base + '\run3'
+$code = @(Invoke-Main)
+$zips = @([System.IO.Directory]::GetFiles($script:Out, '*.zip') | Sort-Object { $_.Length })
+Check 'two drives: 0, and a zip for each' ($code[$code.Count - 1] -eq 0 -and $zips.Length -eq 2 -and $zips[1] -ceq $zips[0].Replace('.zip', '_' + $other + '.zip') -and [System.IO.Directory]::GetDirectories($script:Out).Length -eq 0)
+Check 'two drives: each has its own list of files' ((Get-Entry $zips[0] 'Live/files.csv') -like ('files of ' + $system + ':\*') -and (Get-Entry $zips[1] 'Live/files.csv') -like ('files of ' + $other + ':\*'))
+Check 'two drives: the live data and what is set to run are only in the first' ((Get-Entry $zips[0] 'Live/made-up.txt') -ne '' -and (Get-Entry $zips[0] 'Live/persistence.csv') -ne '' -and (Get-Entry $zips[1] 'Live/made-up.txt') -ceq '' -and (Get-Entry $zips[1] 'Live/persistence.csv') -ceq '')
+$one = Read-Json (Get-Entry $zips[0] 'collection.json').TrimStart([char]0xFEFF)
+$two = Read-Json (Get-Entry $zips[1] 'collection.json').TrimStart([char]0xFEFF)
+Check 'two drives: collection.json lists the drives and where each went' ($one.drives.Count -eq 4 -and $one.drives[1].name -ceq 'Data' -and $one.drives[1].size -eq 4000000000000 -and $one.drives[1].zip -like ('*Z*.zip') -and $one.drives[2].left -like '*USB*' -and $two.parameters.drive -ceq $other -and $two.parameters.drives -ceq ($system + ',' + $other))
+$why = @($one.notCollected | Where-Object { $_.source -ceq 'E:\' })
+Check 'two drives: the one that was left is among what was left out, once' ($why.Length -eq 1 -and $why[0].reason -like 'this whole drive: *USB*' -and @($two.notCollected | Where-Object { $_.reason -like 'this whole drive*' }).Length -eq 0)
+$here2 = @($two.looked | Where-Object { $_.skipped -ceq ('it is in the zip of drive ' + $system + ':') })
+Check 'two drives: the second says where the live data is' ($here2.Length -gt 5 -and @($two.notes | Where-Object { $_ -like ('This is drive ' + $other + ': only.*') }).Length -eq 1)
+$script:NoZip = $true
+$script:Out = $script:Base + '\run4'
+$code = @(Invoke-Main)
+$dirs = @([System.IO.Directory]::GetDirectories($script:Out) | Sort-Object { $_.Length })
+Check 'two drives: -NoZip leaves a folder for each' ($code[$code.Count - 1] -eq 0 -and $dirs.Length -eq 2 -and $dirs[1] -ceq ($dirs[0] + '_' + $other) -and [System.IO.Directory]::GetFiles($script:Out, '*.zip').Length -eq 0)
+$script:NoZip = $false
+$script:Drive = @('C', 'Q')
+$script:Out = $script:Base + '\run5'
+$code = @(Invoke-Main)
+Check 'two drives: one that is not there is an error, before anything is made' ($code[$code.Count - 1] -eq 2 -and -not [System.IO.Directory]::Exists($script:Out))
+$script:Drive = @('C')
+
+# --- a whole run after the questions ----------------------------------------------
+$realAnswers = ${function:Get-Answers}
+$script:Menu = $true
+$script:Given = 1
+function Get-Answers([string]$System, $Drives) { return @{ Do = 'stop' } }
+$code = @(Invoke-Main)
+Check 'questions: stopping returns 2, makes nothing and does not wait for a key' ($code[$code.Count - 1] -eq 2 -and $script:Stopped -and -not [System.IO.Directory]::Exists($script:Out))
+function Get-Answers([string]$System, $Drives) {
+    return @{ Do = 'collect'; What = 'your own choice'; Drives = ($system + ',' + $other); Out = ($script:Base + '\run6'); LiveOnly = $false; Secrets = $false; Settings = $true; Screens = $false; Content = $false; WebDays = 7; WebMaxMB = 100 }
+}
+$code = @(Invoke-Main)
+$zips = @([System.IO.Directory]::GetFiles($script:Base + '\run6', '*.zip') | Sort-Object { $_.Length })
+$one = Read-Json (Get-Entry $zips[0] 'collection.json').TrimStart([char]0xFEFF)
+$p = $one.parameters
+Check 'questions: the answers are what is collected, and are in collection.json' ($code[$code.Count - 1] -eq 0 -and $zips.Length -eq 2 -and $p.menu -eq $true -and $p.includeToolSettings -eq $true -and $p.includeSecrets -eq $false -and $p.webDays -eq 7 -and $p.webMaxMb -eq 100 -and $p.commandLine -like '*-IncludeToolSettings -WebDays 7 -WebMaxMB 100 -Out *')
+$script:Given = 2
+$code = @(Invoke-Main)
+Check 'questions: -Menu goes alone' ($code[$code.Count - 1] -eq 2)
+$script:Menu = $false
+$script:Given = 0
+function Test-SomeoneThere { return $false }
+function Get-Answers([string]$System, $Drives) { throw 'it asked' }
+$script:Out = $script:Base + '\run7'
+$code = @(Invoke-Main)
+Check 'questions: none when nobody could answer' ($code[$code.Count - 1] -eq 0 -and [System.IO.Directory]::GetFiles($script:Out, '*.zip').Length -eq 1)
+$script:Given = 1
+${function:Get-Answers} = $realAnswers
+${function:Write-FileListing} = $realListing
+${function:Invoke-FileCollection} = $realFiles
+${function:Invoke-LiveCollection} = $realLive
 
 # --- tidy up -------------------------------------------------------------------
 if ($haveJunction) { try { [System.IO.Directory]::Delete($junction, $false) } catch { } }

@@ -88,6 +88,32 @@ jobs:
           try { $names = @($open.Entries | ForEach-Object { $_.FullName }) } finally { $open.Dispose() }
           foreach ($need in 'collection.json', 'Live/persistence.csv') { if ($names -notcontains $need) { throw "$need is not in the zip." } }
           "{0} files in the zip, {1} lines in the list" -f $names.Count, @(Get-Content $list[0]).Count
+      - name: The program, on every drive
+        shell: pwsh
+        run: |
+          $lines = foreach ($d in @('V', 'ntfs'), @('W', 'fat32')) {
+            $file = Join-Path $env:RUNNER_TEMP ('disk' + $d[0] + '.vhd')
+            "create vdisk file=`"$file`" maximum=200 type=expandable"; "select vdisk file=`"$file`""; 'attach vdisk'; 'create partition primary'
+            "format fs=$($d[1]) quick label=MADEUP"; "assign letter=$($d[0])"
+          }
+          Set-Content "$env:RUNNER_TEMP\disks.txt" $lines -Encoding ascii
+          diskpart.exe /s "$env:RUNNER_TEMP\disks.txt"
+          if (-not (Test-Path V:\) -or -not (Test-Path W:\)) { throw 'The two made-up drives are not there.' }
+          Set-Content V:\made-up.txt 'made up'
+          & "$env:RUNNER_TEMP\trawl-collect.exe" -drive C,V,W -live=false -quiet -out "$env:RUNNER_TEMP\drives"
+          if ($LASTEXITCODE -ne 0) { throw "It ended with $LASTEXITCODE." }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          foreach ($d in 'V', 'W') {
+            $open = [System.IO.Compression.ZipFile]::OpenRead(@(Get-ChildItem "$env:RUNNER_TEMP\drives\*Z_$d.zip")[0].FullName)
+            try {
+              $names = @($open.Entries | ForEach-Object { $_.FullName })
+              $read = New-Object System.IO.StreamReader($open.GetEntry('collection.json').Open())
+              $said = $read.ReadToEnd() | ConvertFrom-Json
+            } finally { $open.Dispose() }
+            if (($names -contains "$d/`$MFT") -ne ($d -eq 'V')) { throw "$d`: the file list is not as it should be." }
+            if (@($names -like 'Live/persistence.csv').Count) { throw "$d`: what is set to run is in the wrong zip." }
+            if ($d -eq 'W' -and -not (@($said.errors.message) -match 'FAT32 and not NTFS')) { throw 'W: nothing says why there is no file list.' }
+          }
 
   # Server 2008 to 2012 R2 cannot be had here. This is as near as it gets: the
   # last Go that made programs for them, and the PowerShell 2.0 and the .NET 2.0

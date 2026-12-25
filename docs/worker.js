@@ -3723,6 +3723,20 @@ window.JEB_WORKER = function jebWorker() {
   }
 
   // [kit
+  // Trawl's collector writes a zip for each drive. Two of them read as one would mix two drives' files and, where
+  // both hold a Windows, two registries. A copy of a collection.json that was itself collected has a drive.
+  async function oneDrive(sources) {
+    const drives = new Set();
+    for (const s of sources) {
+      if (s.name.toLowerCase() !== "collection.json" || s.drive || !s.size || s.size > 64 * 1024 ** 2) continue;
+      try {
+        const m = JSON.parse(new TextDecoder().decode(await wholeOf(s, 64 * 1024 ** 2, () => {}))), drive = String((m.parameters || {}).drive || "");
+        if (/^(?:trawl-collect|collect-trawl)/i.test(String(m.tool)) && /^[a-z]$/i.test(drive)) drives.add(drive.toUpperCase());
+      } catch (e) { if (e instanceof RangeError) throw e; }
+    }
+    if (drives.size > 1) throw new ListingError(`These are collections of different drives (${[...drives].sort().map((d) => d + ":").join(", ")}). Each drive has a zip of its own, so open one at a time.`);
+  }
+
   // ``given`` is what was dropped: one listing, or the files of a collection, loose or in a zip.
   // kit]
   // pii: // ``given`` is what was dropped: one listing, or a zip or folder with one in it.
@@ -3761,6 +3775,7 @@ window.JEB_WORKER = function jebWorker() {
     let index = plain ? sources[0] : null;
     if (!plain) {
       // [kit
+      await oneDrive(sources);
       E = newEvidence();
       E.sources = sources;
       for (const s of sources) { E.byPath.set(s.path, s); E.byPlace.set((s.folder + "\\" + s.name).toLowerCase(), s); }
