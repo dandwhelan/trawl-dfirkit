@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
 # [kit
-from . import artefacts, confidence, config, contents, pii, regions
+from . import artefacts, confidence, config, contents, pii, regions, threat_lists
 # kit]
 # pii: from . import confidence, config, contents, pii, regions
 from .names import DETECTORS, FOLDER_DETECTORS, NOTES, for_regions
@@ -1079,16 +1079,19 @@ def findings(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
         f"""SELECT f.id, {', '.join('f.' + c for c in _FINDING_COLUMNS)}, d.seq AS folder_seq
             FROM listing_findings f LEFT JOIN listing_folders d ON d.listing_id = f.listing_id AND d.path = f.folder
             WHERE f.listing_id = ? ORDER BY f.id""", (listing_id,)).fetchall()
+    gone = threat_lists.off(conn)  # switched off in Settings
+    without = threat_lists.left_out(gone)
     names = about.get("names", {})  # by place in the list; a listing imported before this has none
     found = [{**{("when" if k == "at" else k): r[k] for k in ("id", *_FINDING_COLUMNS)}, "names": names.get(str(n), []),
               "folder_seq": -1 if r["folder_seq"] is None else r["folder_seq"],
               "calm": artefacts.calm(r["rule"], r["folder"], r["files"], r["flags"]),
-              "key": _finding_key(r["rule"], r["folder"], r["name"], r["at"], r["gone"])} for n, r in enumerate(rows)]
+              "key": _finding_key(r["rule"], r["folder"], r["name"], r["at"], r["gone"])} for n, r in enumerate(rows) if r["rule"] not in without]
     return {
         "ready": True, "format": FORMATS[kind], "utc": kind in ("mft", "chainsaw", "body"), "partial": kind == "chainsaw",
-        "examined": about["examined"], "gone": about["gone"], "totals": about["totals"], "days": about["days"],
+        "examined": about["examined"], "gone": about["gone"], "days": about["days"],
+        "totals": {rule: n for rule, n in about["totals"].items() if rule not in without}, "off": threat_lists.silent(gone),
         "opened": about["opened"],
-        "catalogue": artefacts.catalogue(), "findings": found,
+        "catalogue": artefacts.catalogue(without, "attack" not in gone), "findings": found,
         "checked": dict(conn.execute("SELECT rule, checked_at FROM listing_checks WHERE listing_name = ?",
                                      (listing["name"],)).fetchall()),
         **_marks(conn, listing["name"]),

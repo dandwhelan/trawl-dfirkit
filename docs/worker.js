@@ -74,6 +74,9 @@ window.JEB_WORKER = function jebWorker() {
   // [kit
   let A = null; // the Investigate rules, indexed as artefacts.Spotter does
   let attackOf = () => []; // a rule's ATT&CK techniques
+  // The public lists that are switched off in Settings (backend/threat_lists.py). Nothing that was read is let go: what is off is only not shown.
+  let OFF = new Set();
+  const isOff = (rule) => OFF.has((R.lists ? R.lists.rules : {})[rule]);
   // kit]
 
   function setRules(rules) {
@@ -95,7 +98,8 @@ window.JEB_WORKER = function jebWorker() {
     A = null;
     // Each rule's MITRE ATT&CK techniques, as [number, name]. backend/attack.py has them, for the rules here too.
     const T = R.attack || { rules: {}, techniques: {} };
-    attackOf = (rule) => (T.rules[rule] || []).map((number) => [number, T.techniques[number][0]]);
+    OFF = new Set(R.off || []);
+    attackOf = (rule) => (OFF.has("attack") ? [] : T.rules[rule] || []).map((number) => [number, T.techniques[number][0]]);
     if (R.artefacts) {
       const rules = R.artefacts.rules.map((r) => ({ ...r, nameSet: new Set(r.names), skipSet: new Set(r.skip), skipLike: r.skip_like ? new RegExp(r.skip_like) : null,
         whereRx: r.where ? new RegExp(r.where) : null, outsideRx: r.outside ? new RegExp(r.outside) : null }));
@@ -2499,7 +2503,7 @@ window.JEB_WORKER = function jebWorker() {
     const X = E.more, have = new Set(X.files.map((f) => f.kind)), found = [], totals = {}, rules = [];
     const wanted = (r) => r.needs.split(" ").some((k) => have.has(k));
     for (const r of EV_RULES) {
-      if (!wanted(r)) continue;
+      if (!wanted(r) || isOff(r.id)) continue;
       rules.push(r);
       const groups = new Map();
       for (const e of X.events) {
@@ -2537,7 +2541,7 @@ window.JEB_WORKER = function jebWorker() {
       }
     }
     for (const r of LIST_RULES) {
-      if (!have.has(r.needs)) continue;
+      if (!have.has(r.needs) || isOff(r.id)) continue;
       rules.push(r);
       const lists = X.lists.map((l) => [l, r.of(l)]).filter(([, marked]) => marked.length);
       if (lists.length) totals[r.id] = lists.length;
@@ -3205,14 +3209,15 @@ window.JEB_WORKER = function jebWorker() {
     return (E.board = { from, days });
   }
   function toolkit() {
+    const TOOLS = TOOLKIT.filter((t) => !t.ref || !OFF.has("notes"));
     const shown = ({ id, group, name, what, unit, learn, made, ref }) => ({ id, group, name, what, unit, learn, made, ...(ref ? { ref } : {}) });
     // The kinds of file each tool draws on. When some were read, an empty tool means there were none, not that they are missing.
     const FROM = { signins: "logs", remembered: "registry", commands: "logs", amcache: "registry", logs: "logs", remote: "tools", browser: "browser", network: "srum", drives: "registry tools logs", opened: "links registry", web: "weblog", starts: "registry tasks", lists: "registry history", machine: "registry", bin: "bin" };
     const why = (t) => (t.id === "bin" && drive.bin && !drive.bin.n ? "The Recycle Bin was empty." : t.id === "web" && drive.weblog && !drive.weblog.n ? "There are none on this drive." : (FROM[t.id] || "").split(" ").some((k) => k && (E.kinds.get(k) || {}).read) && (t.id !== "amcache" || E.sources.some((s) => t.from.test(s.name))) ? "Looked, and there were none." : "");
-    if (!E) return { ready: false, tools: TOOLKIT.map((t) => ({ ...shown(t), n: t.ref ? t.n() : 0, files: [] })) };
+    if (!E) return { ready: false, tools: TOOLS.map((t) => ({ ...shown(t), n: t.ref ? t.n() : 0, files: [] })) };
     const used = new Set(E.more.files.filter((f) => f.events || f.records).map((f) => f.path)), drive = onDrive() || {}; // the files with something in them first
     const { from, days } = board();
-    return { ready: true, days: from ? { from, step: 86400, n: BOARD } : null, tools: TOOLKIT.map((t) => {
+    return { ready: true, days: from ? { from, step: 86400, n: BOARD } : null, tools: TOOLS.map((t) => {
       const files = E.sources.filter((s) => (t.kinds || []).includes(s.kind) && (!t.from || t.from.test(s.name)) && opens(s));
       return { ...shown(t), n: t.n(), days: days.get(t.id) || null, why: t.n() ? "" : why(t), files: files.sort((a, b) => used.has(b.path) - used.has(a.path)).slice(0, 500).map((s) => ({ path: s.path, name: s.name, folder: s.folder, size: s.size })) };
     }) };
@@ -3960,6 +3965,9 @@ window.JEB_WORKER = function jebWorker() {
   // same when more evidence is added. As listings._finding_key.
   const findingKey = (...parts) => markOf(parts.join("|"));
 
+  // The names of the lists whose findings are missing because they are switched off: the page and the report say so.
+  const silent = () => (R.lists ? R.lists.names : []).filter(([id]) => OFF.has(id) && Object.values(R.lists.rules).includes(id)).map((x) => x[1]);
+
   // As artefacts.Spotter.findings and listings.findings.
   function findings() {
     if (!L.spots || !A) return { ready: false, why: "An offline copy holds the triage results only. Open the original listing to use Investigate." };
@@ -3969,6 +3977,7 @@ window.JEB_WORKER = function jebWorker() {
       // A copy of a drive is one finding, so its files are left out of the others.
       for (let row of L.spots.values()) {
         const r = A.rules[row.rule];
+        if (isOff(r.id)) continue;
         if (copies.size && r.check !== "copy" && copies.has(rootOf(row.folder))) { if (r.whereRx) continue; row = { ...row, flags: row.flags + "c" }; }
         if (!byRule.has(row.rule)) byRule.set(row.rule, []);
         byRule.get(row.rule).push(row);
@@ -4019,11 +4028,11 @@ window.JEB_WORKER = function jebWorker() {
       const changes = E && E.journal ? [...E.journal.days].sort((a, b) => a[0] - b[0]).map(([day, n]) => [stampOf(day * 86400).slice(0, 10), n]) : [];
       L.found = { findings: found, days: sorted(days), opened: sorted(opened), evidence: has, changes,
         totals: { ...Object.fromEntries([...byRule].sort((a, b) => a[0] - b[0]).map(([i, rows]) => [A.rules[i].id, rows.length])), ...extra.totals },
-        catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules, ...extra.rules].map((r) => ({ ...Object.fromEntries(shown.map((k) => [k, r[k]])), attack: attackOf(r.id) })) } };
+        catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules.filter((r) => !isOff(r.id)), ...extra.rules].map((r) => ({ ...Object.fromEntries(shown.map((k) => [k, r[k]])), attack: attackOf(r.id) })) } };
     }
     return { ready: true, format: FORMATS[L.format], utc: ["raw", "mft", "chainsaw", "body"].includes(L.format), partial: L.format === "chainsaw",
       examined: L.examined, gone: L.goneSeen, ...L.found, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside),
-      unread: E && !E.journal && E.kinds.get("journal") ? ["journal"] : [] };
+      unread: E && !E.journal && E.kinds.get("journal") ? ["journal"] : [], off: silent() };
   }
   // kit]
   // pii: // ---------------------------------------------------------------- downloads
@@ -4031,6 +4040,12 @@ window.JEB_WORKER = function jebWorker() {
 
   const nowStamp = () => new Date().toISOString().slice(0, 19) + "Z"/*[kit*/, noteOf = (text) => String(text || "").trim().slice(0, 300)/*kit]*/;
   // [kit
+  // Switch public lists on and off while a case is open. ``off`` is the ones that are off from now on.
+  function lists({ off }) {
+    OFF = new Set(off);
+    if (L) L.found = null;
+    return { off: [...OFF] };
+  }
   // Mark one finding "relevant" or "aside" (not relevant), with a note or without, or take its mark off.
   function mark({ key, as, why }) {
     L.relevant.delete(String(key));
@@ -4302,6 +4317,7 @@ window.JEB_WORKER = function jebWorker() {
       if (missing.length) put(`- Not read, because the collection had none: ${missing.join(", ")}.`);
       if (ev.failed.length) put(`- Could not be read: ${ev.failed.slice(0, 20).map((x) => say(x.path, 120)).join(", ")}.`);
     } else put("- Nothing else. There are no event logs, registry or other records here, so what ran and who signed in cannot be seen.");
+    if (whole.off.length) put(`- Switched off in Trawl's settings, so findings from these are not here even if there were any: ${whole.off.join(", ")}.`);
     if (scope) put(`- The investigator chose dates: ${scope.from || "the start"} to ${scope.to || "the end"}. Findings outside them are left out, apart from any marked relevant.`);
     put("");
 
@@ -4404,6 +4420,7 @@ window.JEB_WORKER = function jebWorker() {
     const dayWords = (day) => { const [y, m, d] = day.split("-"); return `${+d} ${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][m - 1]} ${y}`; };
     if (scope) put("<p><b>Dates chosen: ", scope.from && scope.to ? esc(dayWords(scope.from)) + " to " + esc(dayWords(scope.to)) : scope.from ? "from " + esc(dayWords(scope.from)) : "up to " + esc(dayWords(scope.to)), ".</b> ", n(dated_.length), " of the ", many(whole.findings.length, "finding"),
       " in this case ", dated_.length === 1 ? "has" : "have", " a record in those dates, or no date at all. The other ", n(whole.findings.length - dated_.length), " are not in this report", kept.some((f) => scope.at[f.id] === undefined) ? ", apart from those marked relevant" : "", ".</p>\n");
+    if (whole.off.length) put("<p><b>Switched off in Settings: ", esc(whole.off.join(", ")), ".</b> Findings that come from these are not in this report, whether or not there were any.</p>\n");
     if (kept.length) put("<p><b>", many(kept.length, "finding"), kept.length === 1 ? " was" : " were", " marked relevant by hand.</b> ", kept.length === 1 ? "It comes" : "They come", " first, with any note given.</p>\n");
     if (away.length) put("<p><b>", many(away.length, "finding"), away.length === 1 ? " was" : " were", " set aside by hand as not relevant.</b> ", away.length === 1 ? "It is" : "They are", " listed at the end, with any reason given.</p>\n");
 
@@ -4524,7 +4541,7 @@ window.JEB_WORKER = function jebWorker() {
     if (cards.length) {
       put("<h2>Check it yourself</h2>\n<p class=\"sub\">Where each kind of record lives, how to look at it by hand, and the tools that open it.</p>\n");
       for (const x of cards) {
-        const links = (Array.isArray(x.more) ? x.more : []).filter((l) => Array.isArray(l) && /^https:\/\//.test(String(l[1])));
+        const links = (Array.isArray(x.more) ? x.more : []).filter((l) => Array.isArray(l) && !(OFF.has("notes") && l[0] === "JWDFIR field notes") && /^https:\/\//.test(String(l[1])));
         put("<div class=\"rule how\"><h3>", esc(x.name), "</h3>\n<p>", esc(x.what), "</p>\n<dl><dt>Where it lives</dt><dd><code>", esc(x.where), "</code></dd><dt>Look for yourself</dt><dd>", esc(x.look),
           "</dd><dt>What it cannot tell you</dt><dd>", esc(x.cannot), "</dd>", links.length ? "<dt>Read more, and the tools</dt><dd>" + links.map((l) => "<a href=\"" + esc(l[1]) + "\" rel=\"noopener noreferrer\">" + esc(l[0]) + "</a>").join(" · ") + "</dd>" : "",
           "</dl></div>\n");
@@ -4536,7 +4553,7 @@ window.JEB_WORKER = function jebWorker() {
   // kit]
 
   // [kit
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, report, aiExport };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, aiExport };
   // kit]
   // pii: const operations = { folders, map, cells, hot, files, csv, tick, pack, review, restore, bar, choices };
 

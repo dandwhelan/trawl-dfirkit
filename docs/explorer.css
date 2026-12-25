@@ -387,6 +387,7 @@ dialog.story { margin:auto; border:1px solid var(--line); border-radius:14px; pa
 dialog.story h2 { margin:0 0 6px; font-size:24px; } dialog.story p { margin:0; color:var(--soft); } dialog.story ol { list-style:none; margin:14px 0 20px; padding:0; }
 dialog.story li { display:grid; grid-template-columns:150px minmax(0,1fr); gap:2px 16px; padding:9px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; } dialog.story li b { font-variant-numeric:tabular-nums; }
 /* [kit */
+dialog.lists .check { align-items:flex-start; margin-top:16px; } dialog.lists .check input { flex:none; margin-top:3px; } dialog.lists .check small { display:block; color:var(--soft); font-size:14px; } dialog.lists .lists-each { margin-left:28px; } dialog.lists p.small { min-height:1.5em; margin-top:14px; }
 dialog.ai { width:min(980px,94vw); } dialog.ai textarea { display:block; box-sizing:border-box; width:100%; height:min(44vh,460px); margin:8px 0 0; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--side); color:var(--ink); font:13px/1.5 "Cascadia Mono",Consolas,ui-monospace,monospace; resize:vertical; white-space:pre-wrap; overflow-wrap:anywhere; }
 .ai-choices { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:12px 28px; margin:16px 0 12px; } .ai-choices .check { flex:1 1 380px; align-items:flex-start; } .ai-choices small { display:block; color:var(--soft); font-size:14px; } .ai-size { display:grid; gap:4px; font-size:15px; }
 .ai-key { margin-top:12px; } .ai-key summary { cursor:pointer; } .ai-key dl { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:2px 22px; margin:8px 0 0; font-size:14px; } .ai-key dl > div { display:flex; gap:10px; } .ai-key dt { flex:none; color:var(--soft); } .ai-key dd { margin:0; overflow-wrap:anywhere; } dialog.ai .review-buttons button:disabled { opacity:.5; }
@@ -424,8 +425,10 @@ dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } 
 @media (max-width:1400px) { .explorer { --side-width:290px; font-size:15px; } .explorer small, .explorer .small { font-size:13px; } table.files { font-size:14.5px; } .files th, .views span:not(.rule) { font-size:13.5px; } .hero b { font-size:36px; } .details h2 { font-size:19px; } .big-art .folder-art { width:84px; } }
 /* [kit */
 /* The five steps need the room, so the buttons beside them keep their icons and give up their words, which stay as their names. */
-@media (max-width:1560px) { .titlebar { gap:6px; } .titlebar .brand small { max-width:clamp(0px, 100vw - 930px, 34ch); } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } }
-@media (min-width:761px) and (max-width:920px) { .titlebar .brand small, .mode.numbered button::before { display:none; } .mode.numbered button { padding:5px 10px; } }
+@media (max-width:1660px) { .titlebar { gap:6px; } .titlebar .brand small { max-width:clamp(0px, 100vw - 1035px, 34ch); } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } }
+@media (min-width:761px) and (max-width:1040px) { .titlebar .brand small, .mode.numbered button::before { display:none; } .mode.numbered button { padding:5px 10px; } }
+@media (min-width:761px) and (max-width:870px) { .titlebar { gap:2px; } .mode.numbered button { padding:5px 7px; } }
+@media (min-width:761px) and (max-width:870px), (max-width:430px) { .titlebar > .home { font-size:0; gap:0; } }
 /* kit] */
 /* pii: @media (max-width:1560px) { .titlebar .brand small { max-width:clamp(0px, 100vw - 760px, 34ch); } } */
 /* pii: @media (max-width:920px) { .titlebar { gap:6px; } .titlebar .brand small { display:none; } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } } */

@@ -242,8 +242,22 @@ window.Explorer = (() => {
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
       source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null,
       clear ? ["Clear what Trawl keeps", clear, "See what is kept on this computer, and delete it"] : null]);
+    // [kit
+    // Settings: the public lists, on or off. What one hides is left out by the source, so everything is asked for again.
+    let gone = new Set();
+    if (source.lists) source.lists.get().then((rows) => { gone = offIn(rows); }, () => {});
+    const relist = guard(async (rows) => {
+      gone = offIn(rows);
+      if (kit) kit.remove(); // the Toolkit goes on with a page that is still there
+      found = signs = kit = null;
+      flagged.clear();
+      await repaint();
+      noteSigns();
+    });
+    const tune = source.lists ? el("button", { type: "button", title: "Settings", ariaLabel: "Settings", onclick: () => settings(source.lists, relist) }, icon("sliders"), el("span", {}, "Settings")) : "";
+    // kit]
     const app = el("div", { className: "explorer" },
-      el("header", { className: "titlebar" }, ...left,/*[kit*/ modes,/*kit]*/ el("span", { className: "gap" }), help, Look.picker(), ...right),
+      el("header", { className: "titlebar" }, ...left,/*[kit*/ modes,/*kit]*/ el("span", { className: "gap" }),/*[kit*/ tune,/*kit]*/ help, Look.picker(), ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
       el("div", { className: "commands" }, views, options, barBox, banner),
       el("div", { className: "panes" }, side, edge, main, details), status);
@@ -863,7 +877,7 @@ window.Explorer = (() => {
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
       [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"], [/^ticket-file$/, "kerberos"], [/^domain-map$/, "directory"]];
     // Places to read more, and the tools that open the record. Each opens in a new tab.
-    const readMore = (x) => (x.more || []).flatMap(([label, href], i) => [i ? " · " : "", el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label)]);
+    const readMore = (x) => (x.more || []).filter(([label]) => label !== FIELD_NOTES || !gone.has("notes")).flatMap(([label, href], i) => [i ? " · " : "", el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label)]);
     const learnOf = (rule) => rule.learn || (RULE_LEARN.find(([rx]) => rx.test(rule.id)) || [])[1] || "";
     let aboutOpen = null;
     function closeAbout() {
@@ -1105,6 +1119,7 @@ window.Explorer = (() => {
       const crumbs = el("nav", { className: "inv-crumbs", ariaLabel: "Where on the time line" });
       main.replaceChildren(top,
         el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons below choose which records to look at${data.utc ? "" : "; their times are UTC"}.` : ""}`, explain("timestamps")),
+        data.off && data.off.length ? el("p", { className: "notice" }, `Switched off in Settings, so not shown: ${data.off.join(", ")}. `, el("button", { type: "button", onclick: () => settings(source.lists, relist) }, "Settings")) : "",
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "",
         picker, dater, el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, crumbs, el("p", { className: "inv-range small" }, range, openedButton, keepButton), stageBox, near, finding), list), about);
       // Every finding is outside the chosen dates: there is nothing to draw, but the way back is still there.
@@ -2184,6 +2199,8 @@ window.Explorer = (() => {
       // The numbers have changed, such as the status filter: read them again and stay here.
       refresh,
       // [kit
+      // The lists that are on have changed, from the start page.
+      relist,
       // For a saved review: the chosen dates, and drawing everything again once one is put back. Dates chosen here stay.
       dates: () => inv.dates,
       restored: (dates) => { if (dates && !inv.dates) { inv.dates = dates; inv.zoom = "all"; } readChoices(); return refresh(); },
@@ -2206,6 +2223,41 @@ window.Explorer = (() => {
     };
   }
 
+  // [kit
+  const FIELD_NOTES = "JWDFIR field notes", offIn = (rows) => new Set(rows.filter((r) => !r.on).map((r) => r.id));
+  // Settings: which public lists to use. ``lists.get()`` gives the rows, and ``lists.set(off)`` keeps the choice and gives
+  // them again. MITRE's is by itself, because no finding depends on it. The rest have one switch for all and one each.
+  async function settings(lists, changed = () => {}) {
+    let rows = await lists.get();
+    const box = el("dialog", { className: "story lists" }), said = el("p", { className: "small", role: "status" }), all = el("input", { type: "checkbox", role: "switch" });
+    const boxes = new Map(rows.map((r) => [r.id, el("input", { type: "checkbox", role: "switch" })])), others = rows.filter((r) => r.id !== "attack");
+    const paint = () => {
+      for (const r of rows) boxes.get(r.id).checked = r.on;
+      const on = rows.filter((r) => r.id !== "attack" && r.on).length;
+      all.checked = on === others.length;
+      all.indeterminate = on > 0 && on < others.length;
+    };
+    // One change after another, so that two quick presses cannot cross.
+    let last = Promise.resolve();
+    const save = () => { const off = [...boxes].filter(([, b]) => !b.checked).map(([id]) => id); last = last.then(async () => {
+      try { rows = await lists.set(off); said.textContent = "Saved."; await changed(rows); } catch (e) { said.textContent = String((e && e.message) || e); }
+      paint();
+    }); };
+    const row = (input, name, what) => el("label", { className: "check" }, input, el("span", {}, el("b", {}, name), el("small", {}, what)));
+    for (const b of boxes.values()) b.onchange = save;
+    all.onchange = () => { for (const r of others) boxes.get(r.id).checked = all.checked; save(); };
+    const mitre = rows.find((r) => r.id === "attack");
+    box.append(el("h2", {}, "Settings"), el("p", {}, "Which public threat lists to use. They are built into Trawl, so nothing is fetched. A change counts at once, and switching a list on again brings everything back."),
+      mitre ? row(boxes.get("attack"), mitre.name, mitre.what) : "",
+      row(all, "The other lists", "All of the ones below at once."),
+      el("div", { className: "lists-each" }, ...others.map((r) => row(boxes.get(r.id), r.name, r.what))), said,
+      el("div", { className: "review-buttons" }, el("button", { type: "button", className: "main-button", onclick: () => box.close() }, "Done")));
+    paint();
+    box.addEventListener("close", () => box.remove());
+    document.body.append(box);
+    box.showModal();
+  }
+  // kit]
   // A button that drops down a list of actions.
   function menu(label, picture, items) {
     const list = el("div", { className: "menu-list" }), box = el("details", { className: "menu" }, el("summary", { title: label }, icon(picture), el("span", {}, label)), list);
@@ -2221,5 +2273,5 @@ window.Explorer = (() => {
   // ``toured`` is for the start page, which offers the tutorial too. The last is for the tests: how a finding's records are read.
   // kit]
   // pii: // ``toured`` is for the start page, which offers the tour too.
-  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName }/*kit]*/ };
+  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName }/*kit]*/ };
 })();

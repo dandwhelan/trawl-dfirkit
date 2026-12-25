@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-toGz2TkJ27KvcsGbq+fIHFwvsHvfy4Wx0bhR1ap3FJ4=' 'sha256-6EebgWEVTVCH+vSHWllhjzKb/FEUVbQ9J1hCkNgORjg=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-JesNaZjbkKLWlwCa2kDqpiIST0r1usrFp15fBXa7XEg=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-uySNfaeZuNG41HoDKR3Ug1mPChkBBl3XmY4Xv9RU7IQ='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-q0u0mN/9k/PcOsliB/BPtbvvWl9zvG6TiuLooYgxRVI=' 'sha256-9AH/5xf8A3TDDljFB5zq7DFQeSIMyUCvk+uSfyHVMW8=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-4eHEuHuyDF0qT1UeKQSQ/J9W6fsqpvDajokf4+BgijI=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-iHurrIQdw4sFj8R8snyGLlhg1/TVTufPOTWgkLFhxxs='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -396,6 +396,7 @@ dialog.story { margin:auto; border:1px solid var(--line); border-radius:14px; pa
 dialog.story h2 { margin:0 0 6px; font-size:24px; } dialog.story p { margin:0; color:var(--soft); } dialog.story ol { list-style:none; margin:14px 0 20px; padding:0; }
 dialog.story li { display:grid; grid-template-columns:150px minmax(0,1fr); gap:2px 16px; padding:9px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; } dialog.story li b { font-variant-numeric:tabular-nums; }
 /* [kit */
+dialog.lists .check { align-items:flex-start; margin-top:16px; } dialog.lists .check input { flex:none; margin-top:3px; } dialog.lists .check small { display:block; color:var(--soft); font-size:14px; } dialog.lists .lists-each { margin-left:28px; } dialog.lists p.small { min-height:1.5em; margin-top:14px; }
 dialog.ai { width:min(980px,94vw); } dialog.ai textarea { display:block; box-sizing:border-box; width:100%; height:min(44vh,460px); margin:8px 0 0; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--side); color:var(--ink); font:13px/1.5 "Cascadia Mono",Consolas,ui-monospace,monospace; resize:vertical; white-space:pre-wrap; overflow-wrap:anywhere; }
 .ai-choices { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:12px 28px; margin:16px 0 12px; } .ai-choices .check { flex:1 1 380px; align-items:flex-start; } .ai-choices small { display:block; color:var(--soft); font-size:14px; } .ai-size { display:grid; gap:4px; font-size:15px; }
 .ai-key { margin-top:12px; } .ai-key summary { cursor:pointer; } .ai-key dl { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:2px 22px; margin:8px 0 0; font-size:14px; } .ai-key dl > div { display:flex; gap:10px; } .ai-key dt { flex:none; color:var(--soft); } .ai-key dd { margin:0; overflow-wrap:anywhere; } dialog.ai .review-buttons button:disabled { opacity:.5; }
@@ -433,8 +434,10 @@ dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } 
 @media (max-width:1400px) { .explorer { --side-width:290px; font-size:15px; } .explorer small, .explorer .small { font-size:13px; } table.files { font-size:14.5px; } .files th, .views span:not(.rule) { font-size:13.5px; } .hero b { font-size:36px; } .details h2 { font-size:19px; } .big-art .folder-art { width:84px; } }
 /* [kit */
 /* The five steps need the room, so the buttons beside them keep their icons and give up their words, which stay as their names. */
-@media (max-width:1560px) { .titlebar { gap:6px; } .titlebar .brand small { max-width:clamp(0px, 100vw - 930px, 34ch); } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } }
-@media (min-width:761px) and (max-width:920px) { .titlebar .brand small, .mode.numbered button::before { display:none; } .mode.numbered button { padding:5px 10px; } }
+@media (max-width:1660px) { .titlebar { gap:6px; } .titlebar .brand small { max-width:clamp(0px, 100vw - 1035px, 34ch); } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } }
+@media (min-width:761px) and (max-width:1040px) { .titlebar .brand small, .mode.numbered button::before { display:none; } .mode.numbered button { padding:5px 10px; } }
+@media (min-width:761px) and (max-width:870px) { .titlebar { gap:2px; } .mode.numbered button { padding:5px 7px; } }
+@media (min-width:761px) and (max-width:870px), (max-width:430px) { .titlebar > .home { font-size:0; gap:0; } }
 /* kit] */
 /* pii: @media (max-width:1560px) { .titlebar .brand small { max-width:clamp(0px, 100vw - 760px, 34ch); } } */
 /* pii: @media (max-width:920px) { .titlebar { gap:6px; } .titlebar .brand small { display:none; } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } } */
@@ -609,6 +612,9 @@ window.Visuals = (() => {
     close: "M6 6l12 12M18 6L6 18",
     download: "M12 4v11M7 11l5 5 5-5M5 20h14",
     book: "M5 5.5A1.5 1.5 0 0 1 6.5 4H18v13H6.5A1.5 1.5 0 0 0 5 18.5zM5 18.5A1.5 1.5 0 0 0 6.5 20H18v-3M9 8h5",
+    // [kit
+    sliders: "M4 7h8M17 7h3M14.5 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4 17h3M12 17h8M9.5 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+    // kit]
     help: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM9.7 9.7a2.4 2.4 0 1 1 3.5 2.1c-.8.5-1.2 1-1.2 1.9M12 16.6h.01",
     more: "M5 12h.01M12 12h.01M19 12h.01",
     add: "M12 5v14M5 12h14",
@@ -1949,8 +1955,22 @@ window.Explorer = (() => {
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
       source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null,
       clear ? ["Clear what Trawl keeps", clear, "See what is kept on this computer, and delete it"] : null]);
+    // [kit
+    // Settings: the public lists, on or off. What one hides is left out by the source, so everything is asked for again.
+    let gone = new Set();
+    if (source.lists) source.lists.get().then((rows) => { gone = offIn(rows); }, () => {});
+    const relist = guard(async (rows) => {
+      gone = offIn(rows);
+      if (kit) kit.remove(); // the Toolkit goes on with a page that is still there
+      found = signs = kit = null;
+      flagged.clear();
+      await repaint();
+      noteSigns();
+    });
+    const tune = source.lists ? el("button", { type: "button", title: "Settings", ariaLabel: "Settings", onclick: () => settings(source.lists, relist) }, icon("sliders"), el("span", {}, "Settings")) : "";
+    // kit]
     const app = el("div", { className: "explorer" },
-      el("header", { className: "titlebar" }, ...left,/*[kit*/ modes,/*kit]*/ el("span", { className: "gap" }), help, Look.picker(), ...right),
+      el("header", { className: "titlebar" }, ...left,/*[kit*/ modes,/*kit]*/ el("span", { className: "gap" }),/*[kit*/ tune,/*kit]*/ help, Look.picker(), ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
       el("div", { className: "commands" }, views, options, barBox, banner),
       el("div", { className: "panes" }, side, edge, main, details), status);
@@ -2570,7 +2590,7 @@ window.Explorer = (() => {
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
       [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"], [/^ticket-file$/, "kerberos"], [/^domain-map$/, "directory"]];
     // Places to read more, and the tools that open the record. Each opens in a new tab.
-    const readMore = (x) => (x.more || []).flatMap(([label, href], i) => [i ? " · " : "", el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label)]);
+    const readMore = (x) => (x.more || []).filter(([label]) => label !== FIELD_NOTES || !gone.has("notes")).flatMap(([label, href], i) => [i ? " · " : "", el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label)]);
     const learnOf = (rule) => rule.learn || (RULE_LEARN.find(([rx]) => rx.test(rule.id)) || [])[1] || "";
     let aboutOpen = null;
     function closeAbout() {
@@ -2812,6 +2832,7 @@ window.Explorer = (() => {
       const crumbs = el("nav", { className: "inv-crumbs", ariaLabel: "Where on the time line" });
       main.replaceChildren(top,
         el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons below choose which records to look at${data.utc ? "" : "; their times are UTC"}.` : ""}`, explain("timestamps")),
+        data.off && data.off.length ? el("p", { className: "notice" }, `Switched off in Settings, so not shown: ${data.off.join(", ")}. `, el("button", { type: "button", onclick: () => settings(source.lists, relist) }, "Settings")) : "",
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "",
         picker, dater, el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, crumbs, el("p", { className: "inv-range small" }, range, openedButton, keepButton), stageBox, near, finding), list), about);
       // Every finding is outside the chosen dates: there is nothing to draw, but the way back is still there.
@@ -3891,6 +3912,8 @@ window.Explorer = (() => {
       // The numbers have changed, such as the status filter: read them again and stay here.
       refresh,
       // [kit
+      // The lists that are on have changed, from the start page.
+      relist,
       // For a saved review: the chosen dates, and drawing everything again once one is put back. Dates chosen here stay.
       dates: () => inv.dates,
       restored: (dates) => { if (dates && !inv.dates) { inv.dates = dates; inv.zoom = "all"; } readChoices(); return refresh(); },
@@ -3913,6 +3936,41 @@ window.Explorer = (() => {
     };
   }
 
+  // [kit
+  const FIELD_NOTES = "JWDFIR field notes", offIn = (rows) => new Set(rows.filter((r) => !r.on).map((r) => r.id));
+  // Settings: which public lists to use. ``lists.get()`` gives the rows, and ``lists.set(off)`` keeps the choice and gives
+  // them again. MITRE's is by itself, because no finding depends on it. The rest have one switch for all and one each.
+  async function settings(lists, changed = () => {}) {
+    let rows = await lists.get();
+    const box = el("dialog", { className: "story lists" }), said = el("p", { className: "small", role: "status" }), all = el("input", { type: "checkbox", role: "switch" });
+    const boxes = new Map(rows.map((r) => [r.id, el("input", { type: "checkbox", role: "switch" })])), others = rows.filter((r) => r.id !== "attack");
+    const paint = () => {
+      for (const r of rows) boxes.get(r.id).checked = r.on;
+      const on = rows.filter((r) => r.id !== "attack" && r.on).length;
+      all.checked = on === others.length;
+      all.indeterminate = on > 0 && on < others.length;
+    };
+    // One change after another, so that two quick presses cannot cross.
+    let last = Promise.resolve();
+    const save = () => { const off = [...boxes].filter(([, b]) => !b.checked).map(([id]) => id); last = last.then(async () => {
+      try { rows = await lists.set(off); said.textContent = "Saved."; await changed(rows); } catch (e) { said.textContent = String((e && e.message) || e); }
+      paint();
+    }); };
+    const row = (input, name, what) => el("label", { className: "check" }, input, el("span", {}, el("b", {}, name), el("small", {}, what)));
+    for (const b of boxes.values()) b.onchange = save;
+    all.onchange = () => { for (const r of others) boxes.get(r.id).checked = all.checked; save(); };
+    const mitre = rows.find((r) => r.id === "attack");
+    box.append(el("h2", {}, "Settings"), el("p", {}, "Which public threat lists to use. They are built into Trawl, so nothing is fetched. A change counts at once, and switching a list on again brings everything back."),
+      mitre ? row(boxes.get("attack"), mitre.name, mitre.what) : "",
+      row(all, "The other lists", "All of the ones below at once."),
+      el("div", { className: "lists-each" }, ...others.map((r) => row(boxes.get(r.id), r.name, r.what))), said,
+      el("div", { className: "review-buttons" }, el("button", { type: "button", className: "main-button", onclick: () => box.close() }, "Done")));
+    paint();
+    box.addEventListener("close", () => box.remove());
+    document.body.append(box);
+    box.showModal();
+  }
+  // kit]
   // A button that drops down a list of actions.
   function menu(label, picture, items) {
     const list = el("div", { className: "menu-list" }), box = el("details", { className: "menu" }, el("summary", { title: label }, icon(picture), el("span", {}, label)), list);
@@ -3928,7 +3986,7 @@ window.Explorer = (() => {
   // ``toured`` is for the start page, which offers the tutorial too. The last is for the tests: how a finding's records are read.
   // kit]
   // pii: // ``toured`` is for the start page, which offers the tour too.
-  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName }/*kit]*/ };
+  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName }/*kit]*/ };
 })();
 </script>
 <script>// Generated by tools/build_static.py from the Python source. Do not edit.
@@ -4029,6 +4087,9 @@ window.JEB_WORKER = function jebWorker() {
   // [kit
   let A = null; // the Investigate rules, indexed as artefacts.Spotter does
   let attackOf = () => []; // a rule's ATT&CK techniques
+  // The public lists that are switched off in Settings (backend/threat_lists.py). Nothing that was read is let go: what is off is only not shown.
+  let OFF = new Set();
+  const isOff = (rule) => OFF.has((R.lists ? R.lists.rules : {})[rule]);
   // kit]
 
   function setRules(rules) {
@@ -4050,7 +4111,8 @@ window.JEB_WORKER = function jebWorker() {
     A = null;
     // Each rule's MITRE ATT&CK techniques, as [number, name]. backend/attack.py has them, for the rules here too.
     const T = R.attack || { rules: {}, techniques: {} };
-    attackOf = (rule) => (T.rules[rule] || []).map((number) => [number, T.techniques[number][0]]);
+    OFF = new Set(R.off || []);
+    attackOf = (rule) => (OFF.has("attack") ? [] : T.rules[rule] || []).map((number) => [number, T.techniques[number][0]]);
     if (R.artefacts) {
       const rules = R.artefacts.rules.map((r) => ({ ...r, nameSet: new Set(r.names), skipSet: new Set(r.skip), skipLike: r.skip_like ? new RegExp(r.skip_like) : null,
         whereRx: r.where ? new RegExp(r.where) : null, outsideRx: r.outside ? new RegExp(r.outside) : null }));
@@ -6454,7 +6516,7 @@ window.JEB_WORKER = function jebWorker() {
     const X = E.more, have = new Set(X.files.map((f) => f.kind)), found = [], totals = {}, rules = [];
     const wanted = (r) => r.needs.split(" ").some((k) => have.has(k));
     for (const r of EV_RULES) {
-      if (!wanted(r)) continue;
+      if (!wanted(r) || isOff(r.id)) continue;
       rules.push(r);
       const groups = new Map();
       for (const e of X.events) {
@@ -6492,7 +6554,7 @@ window.JEB_WORKER = function jebWorker() {
       }
     }
     for (const r of LIST_RULES) {
-      if (!have.has(r.needs)) continue;
+      if (!have.has(r.needs) || isOff(r.id)) continue;
       rules.push(r);
       const lists = X.lists.map((l) => [l, r.of(l)]).filter(([, marked]) => marked.length);
       if (lists.length) totals[r.id] = lists.length;
@@ -7160,14 +7222,15 @@ window.JEB_WORKER = function jebWorker() {
     return (E.board = { from, days });
   }
   function toolkit() {
+    const TOOLS = TOOLKIT.filter((t) => !t.ref || !OFF.has("notes"));
     const shown = ({ id, group, name, what, unit, learn, made, ref }) => ({ id, group, name, what, unit, learn, made, ...(ref ? { ref } : {}) });
     // The kinds of file each tool draws on. When some were read, an empty tool means there were none, not that they are missing.
     const FROM = { signins: "logs", remembered: "registry", commands: "logs", amcache: "registry", logs: "logs", remote: "tools", browser: "browser", network: "srum", drives: "registry tools logs", opened: "links registry", web: "weblog", starts: "registry tasks", lists: "registry history", machine: "registry", bin: "bin" };
     const why = (t) => (t.id === "bin" && drive.bin && !drive.bin.n ? "The Recycle Bin was empty." : t.id === "web" && drive.weblog && !drive.weblog.n ? "There are none on this drive." : (FROM[t.id] || "").split(" ").some((k) => k && (E.kinds.get(k) || {}).read) && (t.id !== "amcache" || E.sources.some((s) => t.from.test(s.name))) ? "Looked, and there were none." : "");
-    if (!E) return { ready: false, tools: TOOLKIT.map((t) => ({ ...shown(t), n: t.ref ? t.n() : 0, files: [] })) };
+    if (!E) return { ready: false, tools: TOOLS.map((t) => ({ ...shown(t), n: t.ref ? t.n() : 0, files: [] })) };
     const used = new Set(E.more.files.filter((f) => f.events || f.records).map((f) => f.path)), drive = onDrive() || {}; // the files with something in them first
     const { from, days } = board();
-    return { ready: true, days: from ? { from, step: 86400, n: BOARD } : null, tools: TOOLKIT.map((t) => {
+    return { ready: true, days: from ? { from, step: 86400, n: BOARD } : null, tools: TOOLS.map((t) => {
       const files = E.sources.filter((s) => (t.kinds || []).includes(s.kind) && (!t.from || t.from.test(s.name)) && opens(s));
       return { ...shown(t), n: t.n(), days: days.get(t.id) || null, why: t.n() ? "" : why(t), files: files.sort((a, b) => used.has(b.path) - used.has(a.path)).slice(0, 500).map((s) => ({ path: s.path, name: s.name, folder: s.folder, size: s.size })) };
     }) };
@@ -7915,6 +7978,9 @@ window.JEB_WORKER = function jebWorker() {
   // same when more evidence is added. As listings._finding_key.
   const findingKey = (...parts) => markOf(parts.join("|"));
 
+  // The names of the lists whose findings are missing because they are switched off: the page and the report say so.
+  const silent = () => (R.lists ? R.lists.names : []).filter(([id]) => OFF.has(id) && Object.values(R.lists.rules).includes(id)).map((x) => x[1]);
+
   // As artefacts.Spotter.findings and listings.findings.
   function findings() {
     if (!L.spots || !A) return { ready: false, why: "An offline copy holds the triage results only. Open the original listing to use Investigate." };
@@ -7924,6 +7990,7 @@ window.JEB_WORKER = function jebWorker() {
       // A copy of a drive is one finding, so its files are left out of the others.
       for (let row of L.spots.values()) {
         const r = A.rules[row.rule];
+        if (isOff(r.id)) continue;
         if (copies.size && r.check !== "copy" && copies.has(rootOf(row.folder))) { if (r.whereRx) continue; row = { ...row, flags: row.flags + "c" }; }
         if (!byRule.has(row.rule)) byRule.set(row.rule, []);
         byRule.get(row.rule).push(row);
@@ -7974,11 +8041,11 @@ window.JEB_WORKER = function jebWorker() {
       const changes = E && E.journal ? [...E.journal.days].sort((a, b) => a[0] - b[0]).map(([day, n]) => [stampOf(day * 86400).slice(0, 10), n]) : [];
       L.found = { findings: found, days: sorted(days), opened: sorted(opened), evidence: has, changes,
         totals: { ...Object.fromEntries([...byRule].sort((a, b) => a[0] - b[0]).map(([i, rows]) => [A.rules[i].id, rows.length])), ...extra.totals },
-        catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules, ...extra.rules].map((r) => ({ ...Object.fromEntries(shown.map((k) => [k, r[k]])), attack: attackOf(r.id) })) } };
+        catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules.filter((r) => !isOff(r.id)), ...extra.rules].map((r) => ({ ...Object.fromEntries(shown.map((k) => [k, r[k]])), attack: attackOf(r.id) })) } };
     }
     return { ready: true, format: FORMATS[L.format], utc: ["raw", "mft", "chainsaw", "body"].includes(L.format), partial: L.format === "chainsaw",
       examined: L.examined, gone: L.goneSeen, ...L.found, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside),
-      unread: E && !E.journal && E.kinds.get("journal") ? ["journal"] : [] };
+      unread: E && !E.journal && E.kinds.get("journal") ? ["journal"] : [], off: silent() };
   }
   // kit]
   // pii: // ---------------------------------------------------------------- downloads
@@ -7986,6 +8053,12 @@ window.JEB_WORKER = function jebWorker() {
 
   const nowStamp = () => new Date().toISOString().slice(0, 19) + "Z"/*[kit*/, noteOf = (text) => String(text || "").trim().slice(0, 300)/*kit]*/;
   // [kit
+  // Switch public lists on and off while a case is open. ``off`` is the ones that are off from now on.
+  function lists({ off }) {
+    OFF = new Set(off);
+    if (L) L.found = null;
+    return { off: [...OFF] };
+  }
   // Mark one finding "relevant" or "aside" (not relevant), with a note or without, or take its mark off.
   function mark({ key, as, why }) {
     L.relevant.delete(String(key));
@@ -8257,6 +8330,7 @@ window.JEB_WORKER = function jebWorker() {
       if (missing.length) put(`- Not read, because the collection had none: ${missing.join(", ")}.`);
       if (ev.failed.length) put(`- Could not be read: ${ev.failed.slice(0, 20).map((x) => say(x.path, 120)).join(", ")}.`);
     } else put("- Nothing else. There are no event logs, registry or other records here, so what ran and who signed in cannot be seen.");
+    if (whole.off.length) put(`- Switched off in Trawl's settings, so findings from these are not here even if there were any: ${whole.off.join(", ")}.`);
     if (scope) put(`- The investigator chose dates: ${scope.from || "the start"} to ${scope.to || "the end"}. Findings outside them are left out, apart from any marked relevant.`);
     put("");
 
@@ -8359,6 +8433,7 @@ window.JEB_WORKER = function jebWorker() {
     const dayWords = (day) => { const [y, m, d] = day.split("-"); return `${+d} ${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][m - 1]} ${y}`; };
     if (scope) put("<p><b>Dates chosen: ", scope.from && scope.to ? esc(dayWords(scope.from)) + " to " + esc(dayWords(scope.to)) : scope.from ? "from " + esc(dayWords(scope.from)) : "up to " + esc(dayWords(scope.to)), ".</b> ", n(dated_.length), " of the ", many(whole.findings.length, "finding"),
       " in this case ", dated_.length === 1 ? "has" : "have", " a record in those dates, or no date at all. The other ", n(whole.findings.length - dated_.length), " are not in this report", kept.some((f) => scope.at[f.id] === undefined) ? ", apart from those marked relevant" : "", ".</p>\n");
+    if (whole.off.length) put("<p><b>Switched off in Settings: ", esc(whole.off.join(", ")), ".</b> Findings that come from these are not in this report, whether or not there were any.</p>\n");
     if (kept.length) put("<p><b>", many(kept.length, "finding"), kept.length === 1 ? " was" : " were", " marked relevant by hand.</b> ", kept.length === 1 ? "It comes" : "They come", " first, with any note given.</p>\n");
     if (away.length) put("<p><b>", many(away.length, "finding"), away.length === 1 ? " was" : " were", " set aside by hand as not relevant.</b> ", away.length === 1 ? "It is" : "They are", " listed at the end, with any reason given.</p>\n");
 
@@ -8479,7 +8554,7 @@ window.JEB_WORKER = function jebWorker() {
     if (cards.length) {
       put("<h2>Check it yourself</h2>\n<p class=\"sub\">Where each kind of record lives, how to look at it by hand, and the tools that open it.</p>\n");
       for (const x of cards) {
-        const links = (Array.isArray(x.more) ? x.more : []).filter((l) => Array.isArray(l) && /^https:\/\//.test(String(l[1])));
+        const links = (Array.isArray(x.more) ? x.more : []).filter((l) => Array.isArray(l) && !(OFF.has("notes") && l[0] === "JWDFIR field notes") && /^https:\/\//.test(String(l[1])));
         put("<div class=\"rule how\"><h3>", esc(x.name), "</h3>\n<p>", esc(x.what), "</p>\n<dl><dt>Where it lives</dt><dd><code>", esc(x.where), "</code></dd><dt>Look for yourself</dt><dd>", esc(x.look),
           "</dd><dt>What it cannot tell you</dt><dd>", esc(x.cannot), "</dd>", links.length ? "<dt>Read more, and the tools</dt><dd>" + links.map((l) => "<a href=\"" + esc(l[1]) + "\" rel=\"noopener noreferrer\">" + esc(l[0]) + "</a>").join(" · ") + "</dd>" : "",
           "</dl></div>\n");
@@ -8491,7 +8566,7 @@ window.JEB_WORKER = function jebWorker() {
   // kit]
 
   // [kit
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, report, aiExport };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, aiExport };
   // kit]
   // pii: const operations = { folders, map, cells, hot, files, csv, tick, pack, review, restore, bar, choices };
 

@@ -1100,11 +1100,13 @@ def table() -> dict:
     }
 
 
-def catalogue() -> dict:
-    """The table without the matching parts: what the page shows."""
+def catalogue(without: frozenset[str] = frozenset(), numbers: bool = True) -> dict:
+    """The table without the matching parts: what the page shows. ``without`` are the rules of a list that is switched
+    off (``threat_lists``), and ``numbers`` is whether the ATT&CK techniques are wanted."""
     shown = ("id", "question", "title", "shows", "cannot", "next", "weight", "clock", "many", "times", "system", "expect")
     return {"cap": CAP, "questions": table()["questions"],
-            "rules": [{**{k: r[k] for k in shown}, "attack": attack.of(r["id"])} for r in RULES]}
+            "rules": [{**{k: r[k] for k in shown}, "attack": attack.of(r["id"]) if numbers else []}
+                      for r in RULES if r["id"] not in without]}
 
 
 def when(rule: dict, created: str, modified: str, changed: str, born: str, accessed: str = "") -> str:

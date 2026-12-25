@@ -279,6 +279,7 @@ window.Toolkit = (() => {
           ready = !got || got.ready !== false;
           side.replaceChildren();
         }
+        if (s.tool && !tools.some((t) => t.id === s.tool)) return ctx.go({}, true); // switched off in Settings
         if (home) { paintHome(); painted = key; place = spot; if (back) restore(kept.get(key)); return; }
         came = s.tool;
         paintSide();

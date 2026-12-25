@@ -274,6 +274,9 @@
       for (const box of $("countries").querySelectorAll("input")) box.checked = countries.includes(box.value);
       showCountries();
       Look.pick("");
+      // [kit
+      listsOff = [];
+      // kit]
     }
     held = false;
     startPage();
@@ -291,7 +294,7 @@
         // kit]
         // pii: open ? el("li", {}, el("span", {}, el("b", {}, open), el("small", {}, "Open now. It will be closed, with the folders you ticked. Save review keeps those."))) : "",
         el("li", {}, el("span", {}, el("b", {}, "Opened before"), el("small", {}, listed ? `${num(listed)} on the list, with where you were in each` : "Nothing on the list"))),
-        el("li", {}, el("label", { className: "check" }, too, el("span", {}, el("b", {}, "My settings too"), el("small", {}, "Countries, colours and whether the tour was offered"))))),
+        el("li", {}, el("label", { className: "check" }, too, el("span", {}, el("b", {}, "My settings too"), el("small", {}, "Countries, colours and whether the tour was offered"/*[kit*/ + ", and which threat lists are off"/*kit]*/))))),
       // [kit
       el("p", {}, "The files you opened, a collector's zip and anything you downloaded are ordinary files, and often the largest. Trawl cannot delete those, so do that yourself."),
       // kit]
@@ -473,7 +476,7 @@
     $("working-name").textContent = name;
     // Rules and detectors that belong to a country only run when it is ticked.
     const on = new Set(countries), use = (x) => !x.region || on.has(x.region);
-    const rules = { ...RULES, patterns: RULES.patterns.filter(use), detectors: RULES.detectors.filter(use), folderDetectors: RULES.folderDetectors.filter(use) };
+    const rules = { ...RULES, patterns: RULES.patterns.filter(use), detectors: RULES.detectors.filter(use), folderDetectors: RULES.folderDetectors.filter(use)/*[kit*/, off: listsOff/*kit]*/ };
     job.worker.postMessage({ type: "load", files, rules, includeDeleted: job.used.deleted });
   }
 
@@ -525,6 +528,25 @@
   }
   showCountries();
 
+  // [kit
+  // The public lists that are switched off, remembered in this browser only. An open case is told at once.
+  const LISTS_OFF = "trawl-dfir-lists-off";
+  let listsOff = [];
+  const cleanOff = (ids) => RULES.lists.names.map(([id]) => id).filter((id) => Array.isArray(ids) && ids.includes(id));
+  try { listsOff = cleanOff(JSON.parse(localStorage.getItem(LISTS_OFF))); } catch { /* storage is off, or holds something else */ }
+  const listRows = () => RULES.lists.names.map(([id, name, what]) => ({ id, name, what, on: !listsOff.includes(id) }));
+  const lists = {
+    get: async () => listRows(),
+    async set(off) {
+      listsOff = cleanOff(off);
+      try { localStorage.setItem(LISTS_OFF, JSON.stringify(listsOff)); } catch { /* not remembered */ }
+      if (live) await ask("lists", { off: listsOff });
+      return listRows();
+    },
+  };
+  $("settings").onclick = () => Explorer.settings(lists, (rows) => live?.explorer?.relist(rows));
+  // kit]
+
   // What reading takes, when it is a lot. No browser says how much memory is free, and only some say about how much there is.
   function roomFor(bytes) {
     const gb = bytes / 1e9, has = navigator.deviceMemory || 0;
@@ -574,6 +596,7 @@
     // [kit
     findings: () => ask("findings", {}),
     learn: window.TRAWL_LEARN || {},
+    lists,
     check: (o) => ask("check", o),
     mark: (o) => ask("mark", o),
     // kit]

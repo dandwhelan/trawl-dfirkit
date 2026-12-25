@@ -34,6 +34,9 @@ import {
 } from "@/lib/api";
 import { cn, severityBg } from "@/lib/utils";
 import { useToast } from "@/hooks/useToast";
+// [kit
+import { ThreatLists } from "@/components/ThreatLists";
+// kit]
 
 type Draft = PiiPatternInput & { id?: number };
 
@@ -380,6 +383,8 @@ export function Settings() {
           })}
         </div>
       </div>
+
+      {/*[kit*/<ThreatLists />/*kit]*/}
 
       {weights && (
         <div className="mb-6 rounded-xl border border-border bg-card p-4">
