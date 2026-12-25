@@ -1920,6 +1920,24 @@ function Save-Table {
     Register-LiveFile $File $Source
 }
 
+# The table for the file beside the zip, which people open in a spreadsheet:
+# marked as UTF-8, and with a ' before what would run as a formula there. The
+# website takes the ' off again.
+function Save-Sheet([string]$Path, $Rows) {
+    $lines = New-Object System.Collections.ArrayList
+    [void]$lines.Add($script:PersistColumns -join ',')
+    foreach ($r in @($Rows)) {
+        if ($null -eq $r) { continue }
+        $vals = foreach ($c in $script:PersistColumns) {
+            $v = [string]$r.$c
+            if ($v -match '^[=+\-@]') { $v = "'" + $v }
+            ConvertTo-CsvField $v
+        }
+        [void]$lines.Add(@($vals) -join ',')
+    }
+    [System.IO.File]::WriteAllText($Path, ((@($lines) -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
+}
+
 function Save-Text([string]$File, [string]$Text, [string]$Source) {
     [System.IO.File]::WriteAllText([System.IO.Path]::Combine($script:LiveDir, $File), $Text, $script:Utf8)
     Register-LiveFile $File $Source
@@ -3907,24 +3925,6 @@ function Get-EntryRow($E) {
         Where = (Format-Plain $where); Account = (Format-Plain $E.Account); SetUpUtc = $set; Signed = (Format-Plain $signed); Running = $E.Running
         Why = (Format-Plain (Hide-Secret $E.Why)); TurnOff = (Get-TurnOff $E)
     }
-}
-
-# The table for the file beside the zip, which people open in a spreadsheet:
-# marked as UTF-8, and with a ' before what would run as a formula there. The
-# website takes the ' off again.
-function Save-Sheet([string]$Path, $Rows) {
-    $lines = New-Object System.Collections.ArrayList
-    [void]$lines.Add($script:PersistColumns -join ',')
-    foreach ($r in @($Rows)) {
-        if ($null -eq $r) { continue }
-        $vals = foreach ($c in $script:PersistColumns) {
-            $v = [string]$r.$c
-            if ($v -match '^[=+\-@]') { $v = "'" + $v }
-            ConvertTo-CsvField $v
-        }
-        [void]$lines.Add(@($vals) -join ',')
-    }
-    [System.IO.File]::WriteAllText($Path, ((@($lines) -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
 }
 
 # Text in lines of at most Width characters.
