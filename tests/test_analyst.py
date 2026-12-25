@@ -20,7 +20,7 @@ from backend import analyst
 
 KEY = "sk-made-up-key-for-the-tests-0123456789"
 MODEL = next(iter(analyst.MODELS))
-OTHER = "claude-opus-4-8"
+OTHER = max((m for m in analyst.KNOWN if m not in analyst.MODELS), key=lambda m: analyst.KNOWN[m]["output"])  # one that takes over, the dearest
 QUESTION = {"run": "r1", "most": 5, "model": MODEL, "effort": "low", "max_tokens": 4000, "system": "Look.", "tools": [{"name": "look", "description": "Looks", "input_schema": {"type": "object"}, "strict": True}],
             "messages": [{"role": "user", "content": "What happened?"}]}
 
