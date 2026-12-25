@@ -178,12 +178,20 @@ func run() int {
 	width := consoleWidth()
 	show(heading("What was picked up", width)...)
 	show(pickedUp(summary(man.Looked))...)
-	beside, besideErr := "", error(nil)
+	beside, csvBeside, besideErr := "", "", error(nil)
 	if len(still.File) > 0 {
 		logf("")
 		show(still.Screen...)
 		beside = strings.TrimSuffix(zipPath, ".zip") + "-still-running.txt"
 		besideErr = os.WriteFile(beside, []byte(strings.Join(still.File, "\r\n")+"\r\n"), 0o600)
+		table, err := sheet(still.Table)
+		if err == nil {
+			csvBeside = strings.TrimSuffix(beside, ".txt") + ".csv"
+			err = os.WriteFile(csvBeside, table, 0o600)
+		}
+		if err != nil {
+			csvBeside, besideErr = "", errors.Join(besideErr, err)
+		}
 	}
 	// Last, so that it is what is still on the screen.
 	show(heading("Saved", width)...)
@@ -196,6 +204,10 @@ func run() int {
 		logf("The list of what is still set to run could not be written to a file: %v", besideErr)
 	} else if beside != "" {
 		show(Line{"Still set to run " + beside, tonePlace})
+	}
+	if csvBeside != "" {
+		show(Line{"The same as CSV  " + csvBeside, tonePlace})
+		logf("Drop the zip, or that CSV by itself, on the Trawl website to read it there.")
 	}
 	if !elevated {
 		logf("Run this from an administrator prompt to collect $MFT, $J and locked files.")

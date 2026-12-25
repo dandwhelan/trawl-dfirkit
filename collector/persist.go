@@ -12,6 +12,7 @@ package main
 // alike and say the same. testdata/persist-cases.json is run by the tests of both.
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/csv"
 	"encoding/json"
@@ -435,6 +436,29 @@ func (r *persistRules) writePersistCSV(w io.Writer, list []*Entry) error {
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+// sheet is the table for the file beside the zip, which people open in a
+// spreadsheet: marked as UTF-8, and with a ' before what would run as a formula
+// there. The website takes the ' off again.
+func sheet(table []byte) ([]byte, error) {
+	rows, err := csv.NewReader(bytes.NewReader(table)).ReadAll()
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		for i, cell := range row {
+			if cell != "" && strings.ContainsRune("=+-@", rune(cell[0])) {
+				row[i] = "'" + cell
+			}
+		}
+	}
+	var b bytes.Buffer
+	b.WriteString("\ufeff")
+	cw := csv.NewWriter(&b)
+	cw.UseCRLF = true
+	err = cw.WriteAll(rows)
+	return b.Bytes(), err
 }
 
 // Checked is what the check looked at and what it could not see.

@@ -619,7 +619,7 @@
     $("announce").textContent = "Results ready. " + num(s.files) + " files, " + num(s.high) + " high sensitivity.";
     screen("browser");
     job.explorer = Explorer.open($("browser"), source, {
-      say, start: job.start, resume: job.place,
+      say, start: job.start/*[kit*/ || (s.still ? "evidence" : "")/*kit]*/, resume: job.place,
       changed: (snapshot) => { if (live !== job) return; job.place = snapshot; keep(); },
       // What was done by hand, saved to a file and put back from one.
       review: { save: () => saveReview(name), load: () => $("review").click() },

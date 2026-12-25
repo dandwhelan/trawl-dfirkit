@@ -49,7 +49,7 @@ global.postMessage = async (data) => {
     const found = (await ask("findings", {})).findings, ev = await ask("evidence", {}), all = await ask("tool", { tool: "collected", limit: 200 }), opened = {};
     for (const f of files) opened[f.path] = await ask("look", { path: f.path }).then((v) => JSON.stringify(v), (e) => e.message);
     const lists = await ask("tool", { tool: "lists", limit: 50 });
-    process.stdout.write(JSON.stringify({ findings: found, still: ev.collector && ev.collector.still, opens: all.rows.filter((r) => r.open).map((r) => r.open),
+    process.stdout.write(JSON.stringify({ findings: found, still: ev.still, opens: all.rows.filter((r) => r.open).map((r) => r.open),
       leaks: [...Object.entries({ ...opened, findings: JSON.stringify(found), still: JSON.stringify(ev), lists: JSON.stringify(lists) })].filter(([, v]) => v.includes(SECRET)).map(([k]) => k),
       named: await ask("named", { marks: [window.V ? 0 : 1] }) }));
     process.stdout.write("", () => process.exit(0));
