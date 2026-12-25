@@ -504,8 +504,14 @@ your screen. That includes names in web addresses, in Base64 and in Windows' sho
 did not know to be one can still get through, and so can a password written in a file name, or either of them written
 in an unusual way. Anthropic keeps what is sent for up to 30 days. Ask first if the evidence is not yours to send.
 
-**Keeping it.** The result is held in the tab and nowhere else, so use "Save as a page" or "Copy" before you refresh
-or close it. It is not put in the case report, the findings CSV or a saved review.
+**In the case report.** Its claims go in the report, in a part of their own called "What an AI said": how sure it was,
+what speaks against each, the records it named, and what you did with those findings, such as setting one aside. They
+are never counted with Trawl's findings, and the report says at the top that they are there. Untick a claim that does
+not hold up, or all of them at once, on the review's page or beside the report. One with no record behind it starts
+unticked. The report says how many were left out, and the review's summary is never in it.
+
+**Keeping it.** The result is held in the tab and nowhere else. Refresh or close the tab and it is gone, from the report
+too, so download the report first, or use "Save as a page" or "Copy". It is never in the findings CSV or a saved review.
 
 **Records that talk back.** The evidence may have been written by an attacker, who may write instructions into it for
 an AI to read. The AI is told they are evidence, and all it can do is read and record claims. Its words can still be

@@ -35,6 +35,8 @@ dialog.ai-first summary { cursor:pointer; font-weight:600; margin-top:8px; }
 .ai-claim.likely { border-left-color:var(--high); } .ai-claim.possible { border-left-color:var(--medium); }
 .ai-claim p, .ai-summary, .ai-facts p { white-space:pre-line; }
 .ai-sure { display:inline-block; font-size:12.5px; font-weight:600; border:1px solid var(--line); border-radius:20px; padding:0 9px; vertical-align:2px; }
+.ai-page .ai-all { align-items:flex-start; margin:0 0 14px; } .ai-all input { flex:none; margin-top:3px; } .ai-all small { display:block; color:var(--soft); }
+.ai-page .ai-pick { margin-top:10px; font-size:14px; } .ai-pick[hidden] { display:none; }
 .ai-against { color:var(--soft); } .ai-against b { color:var(--ink); }
 .ai-unbacked { font-weight:650; }
 .ai-page ul.ai-refs { list-style:none; padding:0; display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 2px; }

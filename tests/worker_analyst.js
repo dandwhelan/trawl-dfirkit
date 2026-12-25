@@ -191,6 +191,28 @@ async function local() {
   return out;
 }
 
+// What a review adds to the case report: claims on findings that a person has marked or set aside, one on an event, one
+// that names nothing, and what they look like when some are left out.
+async function reported(done, unfinished) {
+  const page = async (ai, scope = null) => (await ask("report", { name: "A case", ai, scope })).text(), all = await ask("findings", {});
+  const by = (f) => ({ ref: "F1", label: "label of " + f.key, go: { type: "finding", key: f.key } }), pick = (test) => all.findings.find(test);
+  const good = pick((f) => all.relevant[f.key]), bad = pick((f) => all.aside[f.key]), calm = pick((f) => f.calm && !all.relevant[f.key] && !all.aside[f.key]), plain = pick((f) => !f.calm && f.when && f.key !== good.key && f.key !== bad.key);
+  const claim = (title, refs, more = {}) => ({ title, text: "Text of " + title, sure: "likely", when: "", against: "", refs, ...more });
+  const claims = [claim("unsure-one", [by(plain)], { sure: "unsure" }), claim("on-relevant", [by(good)], { against: "Or it was IT.", when: "2026-03-04" }), claim("on-aside", [by(bad), { ref: "E1", label: "label of an event", go: { type: "time", t: 1 } }]),
+    claim("on-calm", [by(calm)]), claim("on-gone", [{ ref: "F2", label: "label of one gone", go: { type: "finding", key: "gone" } }]), claim("half", [by(plain)], { unbacked: true }), claim("nothing-behind", [], { unbacked: true }),
+    claim("<script>alert(1)</script>", [{ ref: "T1", label: "<img src=x onerror=alert(2)>", go: { type: "row", tk: {} } }], { text: "\"><b>bold</b>" })];
+  const r = A.settled({ ...done, looked: new Set(), claims }), out = { none: await page(null), whole: await page(A.forReport(r)) };
+  claims[1].out = true;
+  out.less = await page(A.forReport(r));
+  out.dated = await page(A.forReport(r), { from: "2026-01-01", to: "2026-01-02", at: {} });
+  r.apart = true;
+  out.apart = A.forReport(r);
+  out.empty = [A.forReport(null), A.forReport(A.settled({ ...r, claims: [] })), A.forReport(A.settled({ ...r, claims: [claims[6]] }))];
+  out.unfinished = await page(A.forReport(A.settled({ ...unfinished, size: "depth", looked: new Set() })));
+  out.real = A.forReport(A.settled({ ...done, looked: new Set() }));
+  return out;
+}
+
 const shape = (got) => JSON.stringify({ findings: got.findings, relevant: got.relevant, aside: got.aside, checked: got.checked, totals: got.totals });
 
 (async () => {
@@ -243,6 +265,7 @@ const shape = (got) => JSON.stringify({ findings: got.findings, relevant: got.re
     out.saved = A.asPage({ ...hostile, looked: new Set(), claims: [{ ...hostile.claims[0], title: "<script>alert(1)</script>", text: "\"><img src=x onerror=alert(2)>" }] }, "<b>case</b>");
     out.copied = A.asText({ ...out.ends.limit.result, size: "depth", looked: new Set() }, "case");
     out.quick = A.asText(out.ends.stopped.result, "case");
+    out.report = await reported(out.done.result, out.ends.limit.result);
     out.tools = ["quick", "depth", "full"].map((size) => A.tools(size, questions));
     out.same = before === shape(await ask("findings", {})) && csvBefore === await (await ask("csv", { kind: "findings" })).text();
     process.stdout.write(JSON.stringify(out), () => process.exit(0));

@@ -902,7 +902,7 @@ window.Explorer = (() => {
           el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.rules.open() }, "Your rules"))] : []),
         ...(source.ai ? [el("h3", {}, "AI review"),
           el("p", {}, "Optional, and only on a copy on your own computer. Claude, or a model on your own computer, reads the records of the open case through tools that only read, and says what it thinks happened, with the records behind each claim. Quick look, In depth and Everything differ in how far it goes and what it costs. Nothing is sent to Anthropic until you have chosen Claude, ticked that you may send it and pressed Start."),
-          el("p", {}, "Claude is sent file names, folder names, commands and web addresses as they are. What the AI says is not one of Trawl\u2019s findings, can be wrong, and is not put in the report. It is kept in this tab only, so save it before you refresh or close the tab."),
+          el("p", {}, "Claude is sent file names, folder names, commands and web addresses as they are. What the AI says is not one of Trawl\u2019s findings and can be wrong. Its claims go in the case report, in a part of their own that says an AI wrote them, unless you untick them on its page. A review is kept in this tab only, so save it before you refresh or close the tab."),
           el("p", {}, el("button", { type: "button", className: "link", onclick: openAi }, "AI review"))]
           : source.evidence ? [el("h3", {}, "AI review"), el("p", {}, "There is an optional AI review of a case. It needs the copy of Trawl on your own computer, and this page sends nothing. See the README, under AI review."),
             el("p", {}, el("a", { href: "https://github.com/dandwhelan/trawl-dfirkit#ai-review", target: "_blank", rel: "noopener noreferrer" }, "How to set it up"))] : []),
@@ -2110,6 +2110,16 @@ window.Explorer = (() => {
 
     // ------------------------------------------------------------ report
 
+    // What the AI review adds to the report, with a switch: its claims are the only words in it that nobody checked.
+    function aiPart() {
+      const { all, in: n, on, running } = source.ai.claims();
+      const words = running ? "It is running. Its claims go in the report when it ends." : !all ? "Ask an AI to read the records of this case. What it claims goes in the report, in a part of its own that says an AI wrote it."
+        : !on ? "Its claims are not in the report." : n ? `${num(n)} of its ${num(all)} ${all === 1 ? "claim is" : "claims are"} in the report, in a part of their own. An AI wrote them, so check each one first. Untick any that do not hold up on its page.` : "No claim is ticked on its page, so none is in the report.";
+      return el("section", { className: "takeaway" }, el("h3", {}, "AI review"), el("p", {}, words),
+        all ? el("label", { className: "check ai-in" }, el("input", { type: "checkbox", checked: on, onchange: guard(async (e) => { source.ai.putIn(e.target.checked); await repaint(".ai-in input"); }) }), "Put its claims in the report") : "",
+        el("div", { className: "review-buttons" }, el("button", { type: "button", onclick: openAi }, "Open AI review")));
+    }
+
     // The case report, shown as the page it will be, beside everything else there is to take away.
     async function reportPage(mine) {
       const top = el("div", { className: "results-top" }, el("h2", {}, "Report"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
@@ -2125,7 +2135,7 @@ window.Explorer = (() => {
         el("aside", { className: "ev-side" },
           el("section", { className: "takeaway" }, el("h3", {}, "Download the case"), el("p", {}, "Made in this browser. Each file opens without Trawl."), el("ul", {}, ...rows.slice(0, out)),
             rows.length > out ? el("details", { className: "more-downloads" }, el("summary", {}, "More downloads"), el("ul", {}, ...rows.slice(out))) : ""),
-          source.ai ? el("section", { className: "takeaway" }, el("h3", {}, "AI review"), el("p", {}, "Ask an AI to read the records of this case. It has its own page, and what it says is not put in the report."), el("div", { className: "review-buttons" }, el("button", { type: "button", onclick: openAi }, "Open AI review"))) : "",
+          source.ai ? aiPart() : "",
           review ? el("section", { className: "takeaway" }, el("h3", {}, "Save your review"), el("p", {}, "Your ticks, marks, notes and dates in one small file. Load it with the same collection to carry on, on this computer or another."),
             el("div", { className: "review-buttons" }, el("button", { type: "button", onclick: review.save }, "Save review"), el("button", { type: "button", onclick: review.load }, "Load review"))) : "",
           el("section", { className: "plain" }, el("h3", {}, "Treat these like the evidence"), el("p", {}, "All but the ATT&CK layer hold file names, account names and times from the machine. Nothing is sent anywhere unless you send it.")),

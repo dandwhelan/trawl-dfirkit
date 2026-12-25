@@ -861,7 +861,7 @@
     named: (o) => ask("named", o),
     rules: { open: () => rulesDialog() },
     // The AI review, only where the small program on this computer serves the page.
-    ...(window.TrawlAnalyst?.on() ? { ai: { page: (nav) => window.TrawlAnalyst.page(nav) } } : {}),
+    ...(window.TrawlAnalyst?.on() ? { ai: { page: (nav) => window.TrawlAnalyst.page(nav), claims: () => window.TrawlAnalyst.claims(), putIn: (on) => window.TrawlAnalyst.putIn(on) } } : {}),
     // kit]
   };
 
@@ -1025,7 +1025,7 @@
     box.showModal();
     make();
   }
-  const caseReport = async (name) => ask("report", { name, learn: window.TRAWL_LEARN || {}, scope: await live.explorer.scope() });
+  const caseReport = async (name) => ask("report", { name, learn: window.TRAWL_LEARN || {}, scope: await live.explorer.scope(), ai: window.TrawlAnalyst?.inReport() || null });
   async function report(name) {
     say("");
     try { saveAs(await caseReport(name), "trawl-case-report.html"); }
