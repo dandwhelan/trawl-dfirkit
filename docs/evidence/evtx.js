@@ -431,6 +431,19 @@
     const threadMade = (d) => (has(d.TargetImage) && !/\\windows\\system32\\(?:csrss|wininit|winlogon|services|svchost|wbem\\wmiprvse)\.exe$/i.test(d.SourceImage || "") ? { what: "A program started code inside another", who: d.SourceUser || "", path: d.SourceImage || "", detail: "Inside " + d.TargetImage } : null);
     const sysmonWmi = (what) => (d) => (WMI_OWN.test(list(d.Name, d.Consumer, d.Filter)) ? null : { what, who: d.User || "", command: has(d.Destination) ? d.Destination : has(d.Query) ? d.Query : "", detail: list(d.Name, d.Type, d.Consumer, d.Filter) });
     const tampered = (d) => ({ what: "A running program's code was swapped", who: d.User || "", path: d.Image || "", detail: d.Type || "" });
+    // Sysmon writes the hash of the whole file beside a program or driver that starts, and a file that is made or deleted. Each
+    // file is noted once for each of these, however often it happened, for the worker to hold against its list of known drivers.
+    const HASHED = { 1: ["started", "Image"], 6: ["loaded", "ImageLoaded"], 23: ["deleted", "TargetFilename"], 26: ["deleted", "TargetFilename"], 29: ["made", "TargetFilename"] }, MOST_HASHED = 100000;
+    const hashed = (d, e, memory) => {
+      const [how, at] = HASHED[e.id], sha1 = (/(?:^|,)\s?SHA1=([0-9a-f]{40})(?![0-9a-f])/i.exec(String(d.Hashes || "").slice(0, 400)) || [])[1], path = String(d[at] || "").slice(0, 2000);
+      if (!memory.hashes || !sha1 || !has(path) || !(e.t > 0)) return null;
+      const key = [how, sha1, path].join("|").toLowerCase(), one = memory.hashes.get(key);
+      if (one) { one.count++; one.first = Math.min(one.first, e.t); one.last = Math.max(one.last, e.t); }
+      else if (memory.hashes.size < MOST_HASHED) memory.hashes.set(key, { sha1: sha1.toLowerCase(), path, how, who: String(d.User || "").slice(0, 300), first: e.t, last: e.t, count: 1, id: e.id,
+        detail: how === "loaded" ? (d.Signed === "false" ? "not signed" : has(d.Signature) ? "signed by " + flat(d.Signature).slice(0, 100) : "") : how !== "started" && has(d.Image) ? "by " + flat(d.Image).slice(0, 200) : "" });
+      else memory.unhashed = true;
+      return null; // not a line on the time line by itself
+    };
     // A program library the DNS server loads as itself, which on a domain controller is SYSTEM.
     const dnsServer = (d, e) => (/serverlevelplugindll/i.test(d.Setting || d.PropertyKey || "") && has(d.NewValue) ? { what: "DNS server told to load a plug-in", who: owner(e.sid), path: flat(d.NewValue), detail: "ServerLevelPluginDll" } : null);
 
@@ -543,6 +556,7 @@
       ["Microsoft-Windows-TaskScheduler/Operational", 141, "", "task-deleted", taskDeleted],
       ["Microsoft-Windows-Bits-Client/Operational", 59, "", "download", (d, e) => (has(d.url) ? { what: "Background download started", who: owner(e.sid), detail: d.url } : null)],
       [SYSMON, 1, "", "process", sysmonStart],
+      [SYSMON, [1, 6, 23, 26, 29], "", "hashed", hashed],
       [SYSMON, 3, "", "connection", sysmonNet],
       [SYSMON, 11, "", "file-made", sysmonFile],
       [SYSMON, 22, "", "dns", sysmonDns],
@@ -598,7 +612,7 @@
       const vAt = new Int32Array(VALUES), vLen = new Int32Array(VALUES), vType = new Uint8Array(VALUES); // the values an event gives its template
       const el = new Array(DEEP + 1), as = new Array(DEEP + 1), body = new Array(DEEP + 1), many = new Array(DEEP + 1), kids = new Uint8Array(DEEP + 1);
       const ids = new Map(), channels = new Map(), origins = new Map(), events = [];
-      const memory = { sessions: new Map(), blocks: new Map(), hosts: new Map(), ready: new Set(), late: [] }; // what one event needs to know of another
+      const memory = { sessions: new Map(), blocks: new Map(), hosts: new Map(), ready: new Set(), late: [], hashes: new Map() }; // what one event needs to know of another
       let b = carry, size = 0;                                       // the block being read and how much of it there is
       let stage = 0, need = 44, have = 0, headSize = 4096;           // 0 the header, 1 the blocks, 2 not an event log
       let records = 0, oldest = 0, newest = 0, damaged = 0, unread = 0, cut = false, dropped = 0;
@@ -1062,10 +1076,12 @@
         if (cut) notes.push("The file ends part-way through, so the events after that are missing.");
         if (damaged) notes.push(damaged === 1 ? "1 block of the log is damaged and was skipped." : count(damaged) + " blocks of the log are damaged and were skipped.");
         if (unread) notes.push(unread === 1 ? "1 event could not be read." : count(unread) + " events could not be read.");
+        if (memory.unhashed) notes.push("The log has the hashes of more than " + count(MOST_HASHED) + " files. The ones after that were not compared with the list of known drivers.");
         if (dropped) notes.push(count(dropped) + " older events were left out of the time line. The newest " + count(KEEP) + " are kept.");
         return { what: logName(channel || (records ? "" : String(fileName).replace(/\.evtx$/i, "").replace(/%4/g, "/").replace(/^the event log$/, ""))),
           records, from: oldest, to: newest, notes, events,
-          counts: [...ids].sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, 40) };
+          counts: [...ids].sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, 40),
+          ...(memory.hashes.size ? { hashes: [...memory.hashes.values()].map(({ id, ...one }) => ({ ...one, from: origin(id) })) } : {}) };
       }
 
       // One event once more, from the whole file: every value, and with whole its System part too. A damaged one

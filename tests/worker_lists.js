@@ -5,9 +5,10 @@ const [root, story] = process.argv.slice(2);
 if (typeof File === "undefined") process.exit(3); // needs Node 20 or later
 global.window = {};
 global.self = global;
-for (const name of ["patterns.js", "worker.js", "sample.js"]) require(path.join(root, "docs", name));
+for (const name of ["patterns.js", "hashes.js", "worker.js", "sample.js"]) require(path.join(root, "docs", name));
 const evidence = path.join(root, "docs", "evidence");
 for (const f of fs.readdirSync(evidence).sort()) if (f.endsWith(".js")) require(path.join(evidence, f));
+global.TRAWL_HASHES = window.TRAWL_HASHES;
 global.TRAWL_READ = {};
 for (const [kind, reader] of Object.entries(window.TRAWL_READERS || {})) global.TRAWL_READ[kind] = new Function("return (" + reader.toString() + ")()")();
 const R = window.JEB_RULES, on = new Set(R.defaultRegions), keep = (x) => !x.region || on.has(x.region);

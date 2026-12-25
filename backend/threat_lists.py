@@ -18,6 +18,9 @@ LISTS = (
     ("signs", "Signs from public threat lists",
      "Findings that came from Sigma, Atomic Red Team and others, such as ransom notes, hidden accounts and commands "
      "that switch off protection. The tool names those lists added to older findings stay."),
+    ("drivers", "Known bad drivers, by hash",
+     "On the website, the drivers in Amcache and Sysmon's log are compared with the hashes LOLDrivers lists. Off, a bad "
+     "driver is only found by its name."),
     ("remote", "Ordinary remote access software",
      f"The quiet findings that name {len(remote.TOOLS)} programs IT teams use, from LOLRMM. The remote tools intruders "
      "are known for are always looked for."),
@@ -33,6 +36,7 @@ RULES = {
         "ev-attack-service", "ev-attack-pipe", "ev-proxy", "ev-blind-command", "ev-defender-rule", "ev-driver",
         "ev-load-point", "ev-print-monitor", "ev-hidden-account", "ev-plain-passwords", "ev-weakened", "ev-records-off",
     ),
+    "drivers": ("ev-driver-harmful", "ev-driver-weak"),
     "remote": ("remote-other", "pf-remote-other", "ev-remote-other"),
 }
 _KEY = "threat_lists_off"

@@ -11,10 +11,15 @@ This fetches nothing. Clone the lists into one folder first (THREAT-DATA.md has 
         lists the file names those lists know and Trawl does not, most often named first. A person picks from it: a
         name goes in backend/artefacts.py only if nothing ordinary has it. Nothing is ever added by this script.
 
-The lists are other people's text. They are only read for names and numbers, never run and never copied whole.
+    python3 tools/threat_data.py hashes <folder of clones>
+        writes docs/hashes.js from LOLDrivers: a shortened SHA-1 of each weak or harmful driver, and which driver it is.
+
+The lists are other people's text. They are only read for names and numbers, never run and never copied whole. The
+hashes are the one exception: a hash is of no use unless every one is there, and it says nothing but which file it is.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -41,6 +46,18 @@ LISTS = (
 # A word, the signs of a pattern included, so that "*tool.exe" is not taken for the name "tool.exe"; what a name looks
 # like; and a name that is only a hash or a number, which says nothing about the file.
 WORD, NAME, NUMBERS = re.compile(r"[\w.+*?$%-]+"), re.compile(r"[a-z0-9][\w.+-]{2,60}"), re.compile(r"[0-9a-f]{8,}\.\w+")
+
+
+# The drivers, by hash. A SHA-1 is 40 characters, and 16 are kept. That is 64 bits: for a machine with 100,000 files and
+# a list of some 2,250 drivers, one machine in 80 billion would have a file that fits by chance.
+HASHES, KEPT = ROOT / "docs" / "hashes.js", 16
+KINDS = {"malicious": "harmful", "vulnerable driver": "weak", "vulnerable drivers": "weak"}
+# LOLDrivers files WinDivert under "malicious", because it can cut security software off from the network. It is also in
+# honest network tools that people install, so here it is one that can be misused, not a harmful one.
+HONEST = {"windivert.sys"}
+SHA1, EMPTY = re.compile(r"[0-9a-f]{40}"), hashlib.sha1(b"").hexdigest()
+# "Key: value" in a list's YAML, a name worth keeping, and a name that LOLDrivers made up from the file's own hash.
+FIELD, DRIVER, MADE_UP = re.compile(r"([A-Za-z]\w*):(?: +(.*))?"), re.compile(r"[\w.+()-][\w.+() -]{2,59}"), re.compile(r"(?=[0-9a-f]*\d)[0-9a-f]{8,}")
 
 
 class Problem(Exception):
@@ -115,6 +132,127 @@ def gaps(folder: Path) -> tuple[list[str], dict[str, set[str]]]:
     return found, named
 
 
+def value_of(text: str | None) -> str:
+    """A YAML value on one line, without its quotes."""
+    text = (text or "").strip()
+    if len(text) > 1 and text[0] == text[-1] == "'":
+        return text[1:-1].replace("''", "'").strip()
+    return text[1:-1].strip() if len(text) > 1 and text[0] == text[-1] == '"' else text
+
+
+def driver_entry(text: str) -> dict:
+    """The few fields wanted from one file of LOLDrivers: {category, created, tags, samples}. A sample has its sha1, its
+    names, and ``inside``: the SHA-1 in its Authentihash block, which leaves the signature out and so is no file's own.
+
+    Python has no YAML reader of its own, but how far in a line starts says what it belongs to: a sample starts with
+    a dash, its own fields are where the word after that dash is, and what is further in belongs to the field above it.
+    So the other hashes, such as those of its certificates, are passed by."""
+    out, top, dash, own, block = {"category": "", "created": "", "tags": [], "samples": []}, "", -1, -1, ""
+    for line in text.splitlines():
+        body = line.lstrip(" ")
+        depth = len(line) - len(body)
+        if not body or body.startswith("#"):
+            continue
+        item = body.startswith("- ")
+        if not depth and not item:
+            field = FIELD.fullmatch(body)
+            top, block = field[1] if field else top, ""
+            if field and top in ("Category", "Created"):
+                out[top.lower()] = value_of(field[2])
+        elif top == "Tags" and item:
+            out["tags"].append(value_of(body[2:]))
+        elif top == "KnownVulnerableSamples":
+            dash = depth if dash < 0 and item else dash
+            if item and depth == dash:
+                out["samples"].append({"sha1": "", "names": {}, "inside": ""})
+                body = body[2:].lstrip(" ")
+                own = depth = len(line) - len(body)
+            field = FIELD.fullmatch(body)
+            if not field or not out["samples"]:
+                continue
+            name, value, sample = field[1], value_of(field[2]), out["samples"][-1]
+            if depth == own:
+                block = name
+                if name == "SHA1":
+                    sample["sha1"] = value.lower()
+                elif name in ("Filename", "OriginalFilename", "InternalName"):
+                    sample["names"][name] = value
+            elif depth > own and block == "Authentihash" and name == "SHA1":
+                sample["inside"] = value.lower()
+    return out
+
+
+def bare(name: str) -> str:
+    """A driver's name without its ending and signs. ``bareName`` in docs/worker.js does the same."""
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"\.\w{1,5}$", "", name.lower()))
+
+
+def driver_names(sample: dict, tags: list[str]) -> list[str]:
+    """What a driver is called, the best name first. Left out are names made up from a hash, products, which have a space
+    and no ending, and a name that only adds to one before it, as cpuz141.sys does to cpuz.sys: the worker takes those for the same."""
+    own, kept, low = [sample["names"].get(k, "") for k in ("Filename", "OriginalFilename", "InternalName")], [], {t.lower() for t in tags}
+    for name in [n for n in own if n.lower() in low] + tags[:1] + own + tags[1:]:
+        name = " ".join(name.split())
+        if name and "." not in name and " " not in name:
+            name += ".sys"
+        if "." not in name or not DRIVER.fullmatch(name) or not name.isascii() or MADE_UP.search(name.lower()) or not bare(name):
+            continue
+        if not any(bare(name) == bare(k) or (len(bare(k)) > 3 and bare(name).startswith(bare(k))) for k in kept):
+            kept.append(name)
+    return kept
+
+
+def driver_hashes(folder: Path) -> dict:
+    """Every driver in the clone of LOLDrivers in ``folder``: {date, harmful, weak, passed, without}. Harmful and weak are
+    {"name|other name": [start of a SHA-1, ...]}, passed is how many were left out for being the other kind of hash,
+    and without is how many the list gives no SHA-1 for."""
+    where = next((d for d in sorted(folder.iterdir()) if d.is_dir() and d.name.lower() == "loldrivers"), None)
+    if not where:
+        raise Problem(f"LOLDrivers is not in {folder}. Clone it there first: THREAT-DATA.md has the commands.")
+    files = sorted(p for p in where.glob("yaml/*.y*ml") if p.is_file() and not p.is_symlink())
+    known, inside, dates, without = {}, set(), [], 0
+    for path in files:
+        entry = driver_entry(path.read_text(encoding="utf-8", errors="replace"))
+        kind = KINDS.get(entry["category"].lower())
+        if entry["samples"] and not kind:
+            raise Problem(f"{path.name} has the category \"{entry['category'][:60]}\", which is new. Say in KINDS in tools/threat_data.py if it is harmful or weak.")
+        if re.fullmatch(r"\d{4}-\d\d-\d\d", entry["created"]):
+            dates.append(entry["created"])
+        if kind == "harmful" and entry["tags"] and entry["tags"][0].lower() in HONEST:
+            kind = "weak"
+        for sample in entry["samples"]:
+            inside.add(sample["inside"])
+            without += not sample["sha1"]
+            if SHA1.fullmatch(sample["sha1"]) and sample["sha1"] != EMPTY:
+                one = known.setdefault(sample["sha1"], {"kind": kind, "names": []})
+                one["kind"] = "harmful" if "harmful" in (kind, one["kind"]) else "weak"
+                one["names"] += [n for n in driver_names(sample, entry["tags"]) if n.lower() not in {m.lower() for m in one["names"]}]
+    # Some entries give an Authentihash as if it were the file's own. No file has it, so it would only be in the way.
+    passed = [h for h in known if h in inside]
+    out = {"date": max(dates, default=""), "harmful": defaultdict(list), "weak": defaultdict(list), "passed": len(passed), "without": without}
+    for sha1 in sorted(set(known) - set(passed)):
+        out[known[sha1]["kind"]]["|".join(known[sha1]["names"])].append(sha1[:KEPT])
+    if not out["harmful"] or not out["weak"]:
+        raise Problem(f"No drivers could be read from {where}{'' if files else ', which has no yaml files'}. The list may be laid out in a new way: see driver_entry in tools/threat_data.py.")
+    return out
+
+
+def write_hashes(folder: Path, file: Path = HASHES) -> str:
+    got = driver_hashes(folder)
+    harmful, weak = (sum(map(len, got[k].values())) for k in ("harmful", "weak"))
+    text = (f"// Generated by tools/threat_data.py hashes: change that and run it again, not this file.\n"
+            f"// From the LOLDrivers project, https://github.com/magicsword-io/LOLDrivers, licence Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0).\n"
+            f"// Taken from it: the first {KEPT} characters of each driver's SHA-1 and what the driver is called, and nothing else.\n"
+            f"// {harmful + weak:,} drivers, {harmful:,} harmful and {weak:,} weak. The newest entry in the list is from {got['date'] or 'a day it does not give'}.\n"
+            f'"use strict";\nwindow.TRAWL_HASHES = {{ list: "LOLDrivers", date: {json.dumps(got["date"])}, kept: {KEPT}')
+    for kind in ("harmful", "weak"):
+        rows = sorted(got[kind].items(), key=lambda r: (r[0].lower(), r[0]))
+        text += f",\n {kind}: {{\n" + ",\n".join(f'  {json.dumps(names)}: "{" ".join(hashes)}"' for names, hashes in rows) + "\n }"
+    file.write_text(text + " };\n", encoding="utf-8", newline="\n")
+    return (f"LOLDrivers: wrote {harmful:,} harmful and {weak:,} weak drivers to {file.name}. "
+            f"Left out {got['passed']} that are not the hash of a whole file. The list gives no SHA-1 for {got['without']}.")
+
+
 def main() -> int:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     does = ask.add_subparsers(dest="do", required=True)
@@ -123,6 +261,8 @@ def main() -> int:
     two = does.add_parser("gaps", help="list the file names the public lists know and Trawl does not")
     two.add_argument("folder", type=Path)
     two.add_argument("--all", action="store_true", help="also the names only one list has")
+    three = does.add_parser("hashes", help="write docs/hashes.js from LOLDrivers")
+    three.add_argument("folder", type=Path)
     got = ask.parse_args()
     try:
         if got.do == "attack":
@@ -130,6 +270,9 @@ def main() -> int:
             return 0
         if not got.folder.is_dir():
             raise Problem(f"{got.folder} is not a folder.")
+        if got.do == "hashes":
+            print(write_hashes(got.folder))
+            return 0
         found, named = gaps(got.folder)
         if not found:
             raise Problem(f"None of the lists are in {got.folder}. Clone them there first: THREAT-DATA.md has the commands.")

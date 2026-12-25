@@ -43,11 +43,11 @@ FILES = (
 # What only the kit has. Any of these found over there is deleted, if git has it: a file git does not know is
 # somebody's own, such as a collection left in collector/, and is never touched.
 KIT_ONLY = (
-    "backend/artefacts.py", "backend/attack.*", "backend/threat_lists.py", "backend/remote.py", "tests/test_threat_lists.py", "tests/worker_lists.js", "frontend/src/components/ThreatLists.tsx", "tools/threat_data.py", "tests/test_attack*.py", "tests/worker_layer.js", "collector/**/*", "docs/evidence/*", "docs/targets.js", "docs/toolkit.*", "docs/learn.js", "docs/fieldnotes.js", "tools/field_notes.py", "docs/preview.*",
+    "backend/artefacts.py", "backend/attack.*", "backend/threat_lists.py", "backend/remote.py", "tests/test_threat_lists.py", "tests/worker_lists.js", "frontend/src/components/ThreatLists.tsx", "tools/threat_data.py", "tests/test_attack*.py", "tests/worker_layer.js", "collector/**/*", "docs/evidence/*", "docs/targets.js", "docs/toolkit.*", "docs/learn.js", "docs/fieldnotes.js", "docs/hashes.js", "tools/field_notes.py", "docs/preview.*",
     "web/toolkit.*", "web/learn.js", "frontend/public/toolkit.*", "frontend/public/learn.js",
     "tests/data/**/*", "tests/evidence_*.js", "tests/test_evidence*.py", "tests/test_artefacts.py", "tests/test_choices.py", "tests/test_ordinary.py", "tests/test_open_archives.py",
     "tests/test_toolkit.py", "tests/test_field_notes.py", "tests/test_remote.py", "tests/worker_remote.js", "tests/test_ai_export.py", "tests/test_collector_places.py", "tests/worker_ai.js", "tests/test_signs.py", "tests/worker_signs.js", "tests/explorer_reads.js", "tests/test_still.py", "tests/worker_still.js", "tests/worker_choices.js", "tests/worker_evidence.js", "tests/worker_findings.js", "tests/worker_ordinary.js",
-    "tests/worker_toolkit.js", "tests/test_make_pii.py", "tools/evidence/*", "tools/make_pii.py",
+    "tests/worker_toolkit.js", "tests/test_driver_hashes.py", "tests/worker_drivers.js", "tests/test_make_pii.py", "tools/evidence/*", "tools/make_pii.py",
 )
 # Both sites have the same address, so each keeps its things in the browser under names of its own.
 NAMES = (("trawl-dfir-", "trawl-"), ('"trawl-dfir"', '"trawl"'),

@@ -1439,7 +1439,7 @@ window.JEB_WORKER = function jebWorker() {
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
     bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null,
-    more: { files: [], machine: [], lists: [], events: [], programs: [], accounts: new Map(), dropped: 0, zone: null } });
+    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), dropped: 0, zone: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
   // stored secrets, is left out on purpose and never read.
@@ -1792,6 +1792,62 @@ window.JEB_WORKER = function jebWorker() {
     return { bare, folder: copy((unc ? "\\\\" : "") + (cut < 0 ? "" : p.slice(0, cut))), name: copy(cut < 0 ? p : p.slice(cut + 1)) };
   }
 
+  // ---- drivers known by their hash
+  // The start of the SHA-1 of each weak or harmful driver on the LOLDrivers list, put ahead of the worker as TRAWL_HASHES by
+  // docs/app.js (docs/hashes.js, made by tools/threat_data.py). A name is easy to change and a signed driver's bytes are
+  // not, so this finds the renamed ones. Without the list nothing is compared and its rules are not offered.
+  // Only the hash of a whole file is held against it. Amcache hashes the first 30 MB of a larger file, and that is never the
+  // hash of a whole one: the largest driver on the list is about 21 MB, so leaving those out loses nothing.
+  const HASHES = { harmful: {}, weak: {}, kept: 16, date: "", ...(self.TRAWL_HASHES || {}) };
+  const KNOWN = new Map(), bareName = (name) => name.toLowerCase().replace(/\.\w{1,5}$/, "").replace(/[^a-z0-9]/g, "");
+  for (const level of ["weak", "harmful"]) for (const [names, all] of Object.entries(HASHES[level])) { const one = { level, names: names.split("|").filter(Boolean) }; for (const start of all.split(" ")) KNOWN.set(start, one); }
+  // cpuz149.sys is cpuz.sys with a number to it, and no other name.
+  const sameDriver = (a, b) => { const [x, y] = [bareName(a), bareName(b)].sort((p, q) => p.length - q.length); return x === y || (x.length > 3 && y.startsWith(x)); };
+  const LISTED = " The time is when that entry was last written, not when the driver was loaded.";
+  const HOW = { loaded: ["loaded", "Sysmon saw Windows load it"], made: ["file made", "Sysmon saw the file made"], deleted: ["file deleted", "Sysmon saw the file deleted"], started: ["started", "Sysmon saw it started"],
+    listed: ["listed by Windows", "Windows' own list of drivers (Amcache) has it", LISTED], noted: ["listed by Windows", "Amcache lists it among the program files", LISTED] };
+  // One record that gives the SHA-1 of a whole file. When that is a driver on the list, the record is kept in E.more.known.
+  function holdUp(sha1, how, p, more) {
+    const X = E.more, known = /^[0-9a-f]{40}$/.test(sha1) ? KNOWN.get(sha1.slice(0, HASHES.kept)) : null;
+    X.hashed++;
+    if (!known || X.known.length >= 5000) return null;
+    const other = known.names.length > 0 && !known.names.some((name) => sameDriver(name, p.name)), [short, saw, ends] = HOW[how] || HOW.noted;
+    const said = saw + (more.count > 1 ? ` ${more.count.toLocaleString("en-GB")} times, first on ${stampOf(more.first)}` : "") + (more.detail ? ", " + more.detail : "") + "." + (ends || "");
+    X.known.push({ t: more.last || more.first || 0, src: more.src, kind: "known-driver", what: `${known.level === "harmful" ? "Harmful" : "Weak"} driver ${short}${other ? ", under another name" : ""}`, who: more.who || "", folder: p.folder, name: p.name, bare: p.bare,
+      detail: "", from: more.from, command: "", decoded: "", browser: "", profile: "", sent: 0, received: 0, host: "", began: more.count > 1 ? more.first : 0, again: true, level: known.level, called: known.names[0] || "", other, sha1, how, said });
+    return known;
+  }
+  const sayDriver = (e, records) => (e.other ? "The name here is not one the list has for it, so somebody may have renamed it. " : "") + (e.called ? `By its SHA-1 this is ${e.called}, which LOLDrivers lists as ` : "LOLDrivers has no name for it, but lists its SHA-1 as ")
+    + (e.level === "harmful" ? "harmful. " : "one that attackers misuse. ") + records.join(" ") + ` SHA-1: ${e.sha1}.`;
+  // What the time line and the Toolkit say of a listed driver: what it is or, while the list is switched off in Settings, only
+  // what Windows says itself (``plain``). Everything read is kept for when it is switched on again.
+  function showDrivers() {
+    const X = E.more, off = OFF.has("drivers");
+    if (!X.all) return;
+    X.events = X.all.filter((e) => (off ? e.kind !== "known-driver" : !e.plain));
+    for (const g of X.programs) if (g.listed && off === !!g.known) { g.known = off ? "" : g.listed.level; g.facts = off ? g.facts.filter((f) => f !== g.listed.fact) : [g.listed.fact, ...g.facts]; }
+  }
+  // Each record goes on the time line. All that is known of one file becomes one event for Investigate, led by the record that says most.
+  function knownDrivers() {
+    const X = E.more, files = new Map(), first = Object.keys(HOW), side = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    // Some versions of Windows keep no folder for a driver in Amcache, so those come last and join the same driver where another record gave one.
+    X.known.sort((a, b) => (a.folder ? 0 : 1) - (b.folder ? 0 : 1) || first.indexOf(a.how) - first.indexOf(b.how) || b.t - a.t || side(a.said, b.said) || side(a.from, b.from));
+    const where = new Map();
+    for (const e of X.known) {
+      const id = [e.sha1.slice(0, 16), e.name].join("\\").toLowerCase(), folder = e.folder || where.get(id) || "";
+      if (!where.has(id)) where.set(id, folder);
+      e.key = [id, folder].join("\\").toLowerCase();
+      const one = files.get(e.key);
+      if (!one) files.set(e.key, { ...e, records: [e.said] });
+      else if (!one.records.includes(e.said)) one.records.push(e.said);
+      e.detail = sayDriver(e, [e.said]);
+      // Seen many times: the first and the last are on the time line.
+      if (e.t) X.events.push(e);
+      if (e.began && e.began < e.t) X.events.push({ ...e, t: e.began });
+    }
+    X.known = [...files.values()].map((one) => ({ ...one, detail: sayDriver(one, one.records.slice(0, 6)) })).sort((a, b) => a.t - b.t || side(a.key, b.key));
+  }
+
   // Keeps what one reader said of one file.
   function take(s, got, where) {
     const X = E.more, text = (v, most) => String(v === undefined || v === null ? "" : v).slice(0, most);
@@ -1823,10 +1879,16 @@ window.JEB_WORKER = function jebWorker() {
     }
     for (const g of got.programs || []) {
       const p = g && tidy(g.path, g.who && !/^S-1-/i.test(g.who) ? g.who : s.user);
-      if (!p || !p.name || X.programs.length >= 400000) continue;
-      X.programs.push({ src: s.kind, by: text(g.by, 20), who: text(g.who || s.user, 120), folder: p.folder, name: p.name, bare: p.bare, first: g.first > 0 ? Math.floor(g.first) : 0, last: g.last > 0 ? Math.floor(g.last) : 0,
+      if (!p || !p.name) continue;
+      const whole = (g.facts || []).find((f) => f.label === "SHA-1"), known = whole ? holdUp(text(whole.value, 40), g.driver ? "listed" : "noted", p, { first: g.first > 0 ? Math.floor(g.first) : 0, src: s.kind, from: text(g.from, 200), detail: text(((g.facts || []).find((f) => g.driver && f.label === "Driver" && !/^Nothing/.test(f.value)) || {}).value, 300) }) : null;
+      if (X.programs.length >= 400000) continue;
+      X.programs.push({ ...(g.driver ? { driver: true } : {}), ...(known ? { listed: { level: known.level, fact: { label: "Known by its hash", value: `${known.names[0] || "A driver with no name of its own"}, listed by LOLDrivers as ${known.level === "harmful" ? "harmful" : "one that attackers misuse"}` } } } : {}), src: s.kind, by: text(g.by, 20), who: text(g.who || s.user, 120), folder: p.folder, name: p.name, bare: p.bare, first: g.first > 0 ? Math.floor(g.first) : 0, last: g.last > 0 ? Math.floor(g.last) : 0,
         count: g.count > 0 ? g.count : 0, facts: (g.facts || []).slice(0, 8).map((f) => ({ label: text(f.label, 60), value: text(f.value, 200) })), from: text(g.from, 200),
         sent: g.sent > 0 ? g.sent : 0, received: g.received > 0 ? g.received : 0 });
+    }
+    for (const one of got.hashes || []) {
+      const p = one && tidy(one.path, s.user);
+      if (p && p.name) holdUp(text(one.sha1, 40), one.how, p, { first: one.first, last: one.last, count: one.count, src: s.kind, who: text(one.who, 120), from: text(one.from, 200), detail: text(one.detail, 300) });
     }
   }
 
@@ -1856,9 +1918,11 @@ window.JEB_WORKER = function jebWorker() {
       const ran = BY[g.by] && BY[g.by][1];
       if (ran && g.last) X.events.push({ t: g.last, src: g.src, kind: "ran", what: ran, who: g.who, folder: g.folder, name: g.name, detail: `${byName(g)}${g.count ? `, ${g.count.toLocaleString("en-GB")} times in all` : ""}. This is the last time.`,
         from: g.from, command: "", sent: 0, received: 0, again: true });
-      if (g.by === "amcache" && g.first && !g.bare) X.events.push({ t: g.first, src: g.src, kind: "seen", what: "Recorded by Windows as a program", who: "", folder: g.folder, name: g.name, detail: "Amcache. The time is when the entry was written, usually soon after the program first ran or was installed.",
-        from: g.from, command: "", sent: 0, received: 0, again: true });
+      if (g.by === "amcache" && g.first && !g.bare) X.events.push({ t: g.first, src: g.src, kind: "seen", what: g.driver ? "Listed by Windows as a driver" : "Recorded by Windows as a program", who: "", folder: g.folder, name: g.name,
+        detail: g.driver ? "Amcache. The time is when the entry was last written, not when the driver was loaded." : "Amcache. The time is when the entry was written, usually soon after the program first ran or was installed.",
+        from: g.from, command: "", sent: 0, received: 0, again: true, ...(g.listed ? { plain: true } : {}) });
     }
+    knownDrivers();
     const side = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
     // The same order whichever order the files came in: by kind, then by where each file was on the machine.
     const HIVES = ["system", "software", "sam", "amcache.hve", "ntuser.dat", "usrclass.dat"], hive = (m) => { const i = HIVES.indexOf(m.at.slice(m.at.lastIndexOf("\\") + 1)); return i < 0 ? HIVES.length : i; };
@@ -1871,6 +1935,7 @@ window.JEB_WORKER = function jebWorker() {
     X.lists.sort((a, b) => b.t - a.t);
     // The time a task was made is in its own file, when it has one.
     for (const e of X.events) if (e.src === "tasks" && e.kind === "task") { const x = E.tasks.get(e.from.split(",")[0].toLowerCase()); if (x) x.t = e.t; }
+    if (X.known.length) { X.all = X.events; showDrivers(); }
   }
 
   // The first event at or after a time.
@@ -2003,6 +2068,14 @@ window.JEB_WORKER = function jebWorker() {
   const usualPart = (e) => (USUAL_PART.test(e.folder + "\\" + e.name) && !SCRIPTED.test(e.command || e.name) ? "OneDrive and Teams register this part for each account. That does not prove the file is the real one: check its signature if anything near it looks wrong." : "");
   // What a service that was turned off was there for, when it was not to protect: getting files back, or writing things down.
   const guarded = (e) => (e.kind !== "service-stopped" ? "" : /shadow|backup|system restore|veeam/i.test(e.detail) ? "recovery" : /event ?log|sysmon/i.test(e.detail) ? "records" : "");
+
+  // Weak drivers where the program they belong to keeps them, by the whole path and under their own name. The hash has already
+  // said that the file is the real one. Only what is known for certain is here: System32\drivers by itself is where intruders put theirs too.
+  const OWN_DRIVERS = [[/^windows\\system32\\drivers\\(?:afd|csc|termdd)\.sys$/i, "This is Windows' own driver in its own place, in an old version with a known weakness. So this Windows is missing updates, or was put back to an older version."],
+    [/^windows\\system32\\drivers\\wd\\ksld\.sys$/i, "Windows' own virus protection keeps this driver here. An intruder can still misuse the one that is already there."],
+    [/^program files \(x86\)\\msi afterburner\\rtcore(?:32|64)\.sys$/i, "MSI Afterburner, a program for graphics cards, keeps its driver here. An intruder can still misuse the one that is already there."]];
+  const ownDriver = (e) => (e.other || e.how === "made" || e.how === "deleted" ? "" : (OWN_DRIVERS.find(([rx]) => rx.test(e.folder + "\\" + e.name)) || ["", ""])[1]);
+  const LIST_LIMITS = `A driver that is not on the list${HASHES.date ? ", whose newest entry is from " + HASHES.date + "," : ""} gives nothing here, and neither does a file no record has the SHA-1 of.`;
 
   const EV_RULES = [
     { id: "ev-log-cleared", question: "traces", weight: 3, needs: "logs", learn: "log-cleared", title: "An event log was cleared",
@@ -2457,6 +2530,16 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Which program tried. An old hardware tool can be stopped the same way.",
       next: "If it says the driver loaded, treat security software on this machine as switched off from then on. Find the file and what arrived with it.",
       pick: (e) => e.kind === "driver-check" && (e.what + " " + e.folder + "\\" + e.name).toLowerCase() },
+    { id: "ev-driver-harmful", question: "traces", weight: 3, needs: "registry logs", byHash: true, learn: "driver-hash", title: "A harmful driver, known by its hash",
+      shows: "A driver file on this machine is, byte for byte, one that the LOLDrivers project lists as harmful. Attackers make or steal drivers like this to switch off security software or to hide from Windows. What the file is called makes no difference.",
+      cannot: "That it was loaded, unless Sysmon saw it. Amcache lists the drivers Windows had set up, and most of those were loaded, but it does not say so or when. " + LIST_LIMITS,
+      next: "Treat security software on this machine as switched off until you know better. Look for the service that started the driver in System event 7045, and for what arrived in the minutes around it. Search for the whole SHA-1 on loldrivers.io.",
+      pick: (e) => e.kind === "known-driver" && e.level === "harmful" && e.key },
+    { id: "ev-driver-weak", question: "traces", weight: 2, needs: "registry logs", byHash: true, learn: "driver-hash", title: "A driver that attackers misuse, known by its hash",
+      shows: "A driver file on this machine is, byte for byte, one that the LOLDrivers project lists as open to misuse. Attackers bring a signed driver like this and use its weakness to switch off security software. A renamed one is found too, and matters more: honest programs seldom rename their driver.",
+      cannot: "That anybody misused it. Most drivers on the list came with an honest program for overclocking, hardware, games or security, and may be here for that. Nor that it was loaded, unless Sysmon saw it: being on Windows' own list is not proof. " + LIST_LIMITS,
+      next: "See whether the program it belongs to is installed, and whether it arrived with it. One in a user, temporary or public folder, or with another name, needs explaining. Look for its service in System event 7045.",
+      pick: (e) => e.kind === "known-driver" && e.level === "weak" && e.key, calm: (g) => ownDriver(g.e) },
     { id: "ev-clickfix", question: "ran", weight: 3, needs: "logs", learn: "clickfix", title: "A command was run by hand from the desktop and reached for the internet",
       shows: "File Explorer started PowerShell, mshta or a similar program with a command that downloads or hides something. That is what the Run box leaves when a web page tells someone to paste a command to prove they are human (ClickFix).",
       cannot: "That a page tricked them: a technical person may type a command like this. A shortcut on the desktop starts the same way.",
@@ -2516,7 +2599,7 @@ window.JEB_WORKER = function jebWorker() {
   function wayTo(r, g, e, many) {
     const tool = r.tool || toolOf(e), stretch = { from: Math.max(1, Math.min(g.first, g.last) - 1), to: g.last + 1 };
     if (!tool) return null;
-    if (tool === "network") return { tool, q: many ? "" : e.name };
+    if (tool === "network" || tool === "amcache") return { tool, q: many ? "" : e.name };
     if (tool === "web") return { tool, filters: many ? { kind: [WEB_SIGNS[e.kind]] } : { kind: [WEB_SIGNS[e.kind]], host: [e.host] } };
     if (tool === "starts") return many ? { tool, ...stretch } : { tool, q: e.name };
     return { tool, ...stretch, filters: { [tool === "browser" ? "kind" : "what"]: [e.what] } };
@@ -2525,12 +2608,13 @@ window.JEB_WORKER = function jebWorker() {
   // Findings that are events: the same thing happening many times is one finding.
   function eventFindings(startId) {
     const X = E.more, have = new Set(X.files.map((f) => f.kind)), found = [], totals = {}, rules = [];
-    const wanted = (r) => r.needs.split(" ").some((k) => have.has(k));
+    // A rule that goes by hashes is only offered when there was a list, and something to hold against it.
+    const wanted = (r) => r.needs.split(" ").some((k) => have.has(k)) && (!r.byHash || (KNOWN.size > 0 && X.hashed > 0));
     for (const r of EV_RULES) {
       if (!wanted(r) || isOff(r.id)) continue;
       rules.push(r);
       const groups = new Map();
-      for (const e of X.events) {
+      for (const e of r.byHash ? X.known : X.events) {
         const key = r.pick(e);
         if (!key) continue;
         let g = groups.get(key);
@@ -2546,7 +2630,7 @@ window.JEB_WORKER = function jebWorker() {
         if (r.names && e.who && g.who.size < 200) g.who.add(e.who);
         // In a count of many, the one that began last: the newest account or address to appear.
         if (r.many && (!g.fresh || (e.began || e.t) >= (g.fresh.began || g.fresh.t))) g.fresh = e;
-        if (r.many && e.began && e.began < g.first) g.first = e.began;
+        if ((r.many || r.byHash) && e.began && e.began < g.first) g.first = e.began;
       }
       const kept = [...groups.values()].filter((g) => !r.keep || r.keep(g)).sort((a, b) => b.last - a.last);
       if (!kept.length) continue;
@@ -2559,7 +2643,7 @@ window.JEB_WORKER = function jebWorker() {
         const kept = many ? g.fresh : e, newest = kept.name ? (r.names ? kept.who || "no account name" : kept.name) : kept.who || "no account name";
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
         found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
-          calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
+          calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
           event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who, detail: many ? `The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received,
             ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
       }
@@ -2590,7 +2674,7 @@ window.JEB_WORKER = function jebWorker() {
         if (it.first) parts.push("first " + stampOf(it.first));
         if (it.last && it.first && it.last !== it.first) parts.push("last " + stampOf(it.last));
         for (const f of it.facts) parts.push(f.label + ": " + f.value);
-        out.push({ by: byName(it), src: chipOf(it), learn: it.by, t: stampOf(it.last || it.first), what: BY[it.by] && BY[it.by][1] ? BY[it.by][1] : "Listed, which is not proof it ran", who: it.who, detail: parts.join(", "), from: it.from,
+        out.push({ by: byName(it), src: chipOf(it), learn: it.by, t: stampOf(it.last || it.first), what: BY[it.by] && BY[it.by][1] ? BY[it.by][1] : it.driver ? "Listed as a driver, which is not proof it was loaded" : "Listed, which is not proof it ran", who: it.who, detail: parts.join(", "), from: it.from,
           n: it.count || 0, first: stampOf(it.first), sent: it.sent || 0, received: it.received || 0 });
       }
     }
@@ -2830,8 +2914,11 @@ window.JEB_WORKER = function jebWorker() {
         const key = i + "|" + path + "\\" + low;
         let rows = [L.spots.get(key + "|0"), L.spots.get(key + "|1"), L.spots.get(key + "|j"), L.spots.get(key + "|x")].filter(Boolean);
         if (!rows.length && !folder) rows = sameName(i, low);
+        // A driver has a finding of its own already, by its hash. One by its name too is only shown while that list is off.
+        const byHash = !!(item.driver && item.listed);
+        if (!byHash) for (const row of rows) if (row.byHash) row.byHash = false;
         if (!rows.length) {
-          const row = { ...blank, rule: i, f, folder: copy(folder), name: copy(item.name), gone: 0, at: "", source: "record", said: [] };
+          const row = { ...blank, rule: i, f, folder: copy(folder), name: copy(item.name), gone: 0, at: "", source: "record", said: [], byHash };
           L.spots.set(key + "|x", row);
           rows = [row];
         }
@@ -3045,7 +3132,7 @@ window.JEB_WORKER = function jebWorker() {
   const programTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.programs.filter(wanted), cols, facets, time: (g) => g.last || g.first, sort: cols[0][0], text: (g) => [g.name, g.folder, g.who, ...g.facts.map((f) => f.value)].join("\n"),
     more: (g) => [...g.facts, { label: "Sent", value: g.sent, type: "size" }, { label: "Received", value: g.received, type: "size" }, { label: "Read in", value: g.from }], way: (g) => ({ folder: g.folder, name: g.name, t: g.last || g.first }), ...more });
   // The tool that shows an event best.
-  const toolOf = (e) => (isCommand(e) ? "commands" : SIGNED.has(e.kind) ? "signins" : DRIVES.has(e.kind) ? "drives" : e.src === "tasks" || e.kind === "service" || e.kind === "autostart" ? "starts" : isOpened(e) ? "opened" : e.kind === "network-use" ? "network" : e.src === "browser" ? "browser" : e.src === "tools" ? "remote" : e.src === "weblog" ? "web" : e.src === "logs" ? "logs" : "");
+  const toolOf = (e) => (e.kind === "known-driver" ? (e.src === "registry" ? "amcache" : "logs") : isCommand(e) ? "commands" : SIGNED.has(e.kind) ? "signins" : DRIVES.has(e.kind) ? "drives" : e.src === "tasks" || e.kind === "service" || e.kind === "autostart" ? "starts" : isOpened(e) ? "opened" : e.kind === "network-use" ? "network" : e.src === "browser" ? "browser" : e.src === "tools" ? "remote" : e.src === "weblog" ? "web" : e.src === "logs" ? "logs" : "");
   const factOf = (g, label) => { const f = g.facts.find((x) => x.label === label); return f ? f.value : ""; };
 
   const SIGNED = new Set(["logon", "logon-failed", "logoff", "rdp-in", "rdp-out", "server-access", "account", "group", "explicit-logon", "lockout", "computer-account", "ticket", "gateway", "remote-shell"]);
@@ -3077,9 +3164,9 @@ window.JEB_WORKER = function jebWorker() {
         facets: [["place", "Ran from", (p) => placeName(p.path)], ["runs", "Runs", (p) => (p.count === 1 ? "Once" : p.count < 10 ? "2 to 9 times" : "10 or more times")]],
         more: (p) => [{ label: "All runs kept", value: p.runs.map(stampOf).join("\n") }, { label: "Loaded from outside Windows and Program Files", value: p.outside.join("\n") }, { label: "Prefetch file", value: p.file }],
         way: (p) => ({ folder: p.path.slice(0, Math.max(0, p.path.lastIndexOf("\\"))), name: p.exe, t: p.runs[0] || 0, open: p.source }) }) },
-    { id: "amcache", group: "What ran", name: "Amcache", what: "Programs Windows has seen on this machine, with the SHA-1 hash of each and, where it was kept, the maker and version.", unit: "programs", learn: "amcache", made: "Amcache.hve", from: /amcache\.hve$/i, kinds: ["registry"],
+    { id: "amcache", group: "What ran", name: "Amcache", what: "Programs and drivers Windows has seen on this machine, with the SHA-1 hash of each and, where it was kept, the maker and version.", unit: "entries", learn: "amcache", made: "Amcache.hve", from: /amcache\.hve$/i, kinds: ["registry"],
       n: () => count(E.more.programs, (g) => g.by === "amcache"), table: () => programTable((g) => g.by === "amcache", [["first", "Recorded", "time", (g) => g.first || g.last], programCells.name, ["maker", "Maker", "text", (g) => factOf(g, "Publisher") || factOf(g, "Company") || factOf(g, "Maker")], ["sha1", "SHA-1", "code", (g) => factOf(g, "SHA-1")], programCells.folder],
-        [["place", "Folder", (g) => placeName(g.folder + "\\")], ["maker", "Maker", (g) => factOf(g, "Publisher") || factOf(g, "Company") || factOf(g, "Maker")]]) },
+        [["kind", "Kind", (g) => (g.known ? `${g.known === "harmful" ? "Harmful" : "Weak"} driver, by its hash` : g.driver ? "Driver" : "Program")], ["place", "Folder", (g) => placeName(g.folder + "\\")], ["maker", "Maker", (g) => factOf(g, "Publisher") || factOf(g, "Company") || factOf(g, "Maker")]]) },
     { id: "remembered", group: "What ran", name: "Programs Windows remembers", what: "UserAssist, BAM and ShimCache in the registry, Windows 11's list of programs started from the desktop, and Defender's own log.", unit: "records", learn: "userassist", made: "registry hives", kinds: ["registry"],
       n: () => count(E.more.programs, isRemembered), table: () => programTable(isRemembered, [programCells.last, programCells.name, programCells.by, programCells.who, programCells.count, programCells.folder],
         [["by", "Record", (g) => byName(g)], ["who", "Account", (g) => g.who], ["place", "Folder", (g) => placeName(g.folder + "\\")]]) },
@@ -4016,7 +4103,7 @@ window.JEB_WORKER = function jebWorker() {
       // A copy of a drive is one finding, so its files are left out of the others.
       for (let row of L.spots.values()) {
         const r = A.rules[row.rule];
-        if (isOff(r.id)) continue;
+        if (isOff(r.id) || (row.byHash && !OFF.has("drivers"))) continue;
         if (copies.size && r.check !== "copy" && copies.has(rootOf(row.folder))) { if (r.whereRx) continue; row = { ...row, flags: row.flags + "c" }; }
         if (!byRule.has(row.rule)) byRule.set(row.rule, []);
         byRule.get(row.rule).push(row);
@@ -4084,6 +4171,7 @@ window.JEB_WORKER = function jebWorker() {
   function lists({ off }) {
     OFF = new Set(off);
     if (L) L.found = null;
+    if (E) showDrivers();
     return { off: [...OFF] };
   }
   // Mark one finding "relevant" or "aside" (not relevant), with a note or without, or take its mark off.

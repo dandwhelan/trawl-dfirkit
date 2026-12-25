@@ -1231,6 +1231,27 @@
       }
       if (bare) x.note(`Amcache gives no folder for ${many(bare, "program file")}, because this version of Windows does not record it${cuts ? `, and ${thousands(cuts)} of the names ${cuts === 1 ? "is" : "are"} cut short after 16 characters` : ""}.`);
     }
+    // Drivers have a list of their own. Depending on the version of Windows an entry is named after the file's path, with "/"
+    // for "\", or after its SHA-1 with "0000" in front, and then no folder is kept. There is no size of the file here, only
+    // of the driver in memory, so that says whether the hash covers all of it.
+    function amcacheDrivers(x) {
+      const h = x.h;
+      let bare = 0;
+      for (const k of x.some(h.key("Root\\InventoryDriverBinary"), MOST.keys, "drivers")) {
+        const v = h.values(k), of = (name) => { const n = h.int(v, name); return h.text(v, name) || (n === null ? "" : String(n)); };
+        const whole = /[\\/]/.test(k.name), path = whole ? k.name.replaceAll("/", "\\") : of("DriverName"), id = [of("DriverId"), k.name].find((one) => /^0000[0-9a-f]{40}$/i.test(one));
+        if (!path) continue;
+        if (!whole) bare++;
+        const yes = (name, is, not) => ({ 1: is, 0: not })[of(name)] || "", built = +of("DriverTimeStamp"), changed = of("DriverLastWriteTime"), t = usDate(changed), said = [];
+        if (id) said.push({ label: +of("ImageSize") > 31457280 ? "SHA-1 of its first 30 MB" : "SHA-1", value: id.slice(4).toLowerCase() });
+        said.push({ label: "Driver", value: [of("Service") && "set up as the service " + of("Service"), yes("DriverSigned", "signed", "not signed"), yes("DriverInBox", "came with Windows", "did not come with Windows")].filter(Boolean).join(", ") || "Nothing more is recorded" });
+        for (const [label, value] of [["Publisher", "DriverCompany"], ["Product", "Product"], ["Version", "DriverVersion"]]) if (of(value)) said.push({ label, value: of(value) });
+        if (changed) said.push({ label: "File last changed", value: t ? stamp(t) : changed });
+        if (sane(built)) said.push({ label: "Built, by its own account", value: stamp(built) });
+        x.program({ path, by: "amcache", driver: true, first: k.t, facts: said, from: x.from(k) });
+      }
+      if (bare) x.note(`Amcache gives no folder for ${many(bare, "driver")}, because this version of Windows does not record it.`);
+    }
     function amcacheApps(x) {
       const h = x.h;
       for (const k of x.some(h.key("Root\\InventoryApplication"), MOST.keys, "installed programs")) {
@@ -1252,7 +1273,7 @@
       { id: "SYSTEM", is: has("ControlSet001\\Control", "ControlSet001\\Services", "ControlSet002\\Control", "Select"), read: [controlSet, facts, zone, services, portForwards, certificateServer, loadedBySystem, weakened, recordsOff, usb, bam, shimCache] },
       { id: "SAM", is: has("SAM\\Domains\\Account"), read: [accounts] },
       { id: "SECURITY", is: has("Policy\\PolAdtEv", "Policy\\Secrets") },
-      { id: "Amcache.hve", is: has("Root\\InventoryApplicationFile", "Root\\InventoryApplication", "Root\\File", "Root\\Programs"), read: [amcacheFiles, amcacheApps] },
+      { id: "Amcache.hve", is: has("Root\\InventoryApplicationFile", "Root\\InventoryApplication", "Root\\InventoryDriverBinary", "Root\\File", "Root\\Programs"), read: [amcacheFiles, amcacheDrivers, amcacheApps] },
       { id: "SOFTWARE", is: (h) => h.key(CURRENT + "\\ProfileList") || (!account(h) && has(CURRENT, "Microsoft\\Windows\\CurrentVersion")(h)), soft: "",
         read: [facts, profiles, autostarts, winlogon, debuggers, loadedBySoftware, weakened, recordsOff, installed, defender, networks] },
       { id: "UsrClass.dat", is: (h) => h.key("Local Settings") && !account(h), user: true, read: [muiCache, comServers, bags] },
@@ -1288,7 +1309,7 @@
           if (command && command !== made.path) made.command = command;
           return out.events.push(made) && 1;
         },
-        program: (p) => out.programs.push({ path: p.path, by: p.by, who: text(p.who), first: p.first || 0, last: p.last || 0, count: p.count || 0, facts: p.facts || [], from: p.from, ...(p.modified ? { modified: p.modified } : {}) }) && 1 };
+        program: (p) => out.programs.push({ path: p.path, by: p.by, who: text(p.who), first: p.first || 0, last: p.last || 0, count: p.count || 0, facts: p.facts || [], from: p.from, ...(p.modified ? { modified: p.modified } : {}), ...(p.driver ? { driver: true } : {}) }) && 1 };
       if (replayed) x.note(replayed);
       if (h.short) x.note("The file is shorter than the hive says it is, so what was in the missing part could not be read.");
       for (const part of hive.read) {
@@ -1443,7 +1464,7 @@
         .map(([place, ...rest]) => ["Software\\" + place, ...rest]),
       "UsrClass.dat": [["Local Settings\\Software\\Microsoft\\Windows\\Shell\\BagMRU", "BagMRU", "Which folders were opened in File Explorer"], ["Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache", "MuiCache", "Which programs the account has started"]],
       "Amcache.hve": [["Root\\InventoryApplicationFile", "InventoryApplicationFile", "Which program files were on the machine, each with its SHA-1"], ["Root\\InventoryApplication", "InventoryApplication", "Which programs were installed"],
-        ["Root\\InventoryDriverBinary", "InventoryDriverBinary", "Which drivers were on the machine"], ["Root\\InventoryDevicePnp", "InventoryDevicePnp", "Which devices were connected"], ["Root\\File", "File", "Which program files were on the machine, in the older layout"]],
+        ["Root\\InventoryDriverBinary", "InventoryDriverBinary", "Which drivers Windows had set up, each with its SHA-1"], ["Root\\InventoryDevicePnp", "InventoryDevicePnp", "Which devices were connected"], ["Root\\File", "File", "Which program files were on the machine, in the older layout"]],
       SAM: [["SAM\\Domains\\Account\\Users\\Names", "Local accounts", "Which accounts are on the machine itself"], ["SAM\\Domains\\Builtin\\Aliases\\Names", "Local groups", "Which groups are on the machine, such as Administrators"]],
     };
     const ABOUT = ["displayname", "profilename", "profileimagepath", "friendlyname", "lowercaselongpath", "imagepath", "debugger", "hostname", "drivername", "driverdesc"];
