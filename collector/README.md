@@ -137,6 +137,10 @@ their points and the words are in `persist.json`.
   `SetUpUtc`, `Signed`, `Running`, `Why`, `TurnOff`. The website reads these names.
 - `<zip name>-still-running.txt`, beside the zip, is the same list with every
   entry, every place and whole account numbers. What stands out comes first there.
+- `<zip name>-still-running.csv`, beside the zip, is `Live\persistence.csv` again,
+  for a spreadsheet or for [the website](https://dandwhelan.github.io/trawl-dfirkit/):
+  drop it there by itself and every entry is listed by the place it is set in. A `'`
+  is put before anything a spreadsheet would run as a formula.
 - Passwords, keys and tokens in a command are replaced with `(hidden)`. That is
   done by pattern, so read the list before you pass it on.
 - `SetUpUtc` is when the registry key or task file was last written, or when the
@@ -646,7 +650,7 @@ Not tested:
 
 - How the 0.3.0 list looks in a real `cmd.exe` or Windows PowerShell window (the run
   above had no window), and how long it gets on a machine that has been used for years.
-- Version 0.3.0 on Windows 11, on a real domain controller, or on a DHCP, DNS, SQL,
+- Versions 0.3.0 and 0.4.0 on Windows 11, on a real domain controller, or on a DHCP, DNS, SQL,
   Veeam or Exchange server. The places come from public documentation and the
   [JWDFIR field notes](https://jwdfir.com/field-notes/).
 - The script from start to end in version 0.3.0, and as an administrator:

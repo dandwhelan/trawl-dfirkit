@@ -17,7 +17,7 @@ import (
 
 const (
 	toolName    = "trawl-collect"
-	toolVersion = "0.3.0"
+	toolVersion = "0.4.0"
 
 	// How a file was read, as written in collection.json. Collect-Trawl.ps1
 	// uses the same words, plus "esentutl-vss" and "reg-save".

@@ -640,6 +640,13 @@ Check 'run: a good run returns 0 and leaves only the zip' ($code[$code.Count - 1
 $beside = @([System.IO.Directory]::GetFiles($script:Out, '*-still-running.txt'))
 $zipName = [System.IO.Path]::GetFileNameWithoutExtension([System.IO.Directory]::GetFiles($script:Out, '*.zip')[0])
 Check 'run: the list of what is still set to run is beside the zip, named like it' ($beside.Count -eq 1 -and [System.IO.Path]::GetFileName($beside[0]) -ceq ($zipName + '-still-running.txt') -and [System.IO.File]::ReadAllText($beside[0]).Contains('LOOK AT FIRST'))
+$sheet = @([System.IO.File]::ReadAllText($script:Out + '\' + $zipName + '-still-running.csv') | ConvertFrom-Csv)
+$bytes = [System.IO.File]::ReadAllBytes($script:Out + '\' + $zipName + '-still-running.csv')
+Check 'run: the same list is beside the zip as a CSV, marked as UTF-8' ($sheet.Count -eq $ranked.Count -and $sheet[0].Rank -ceq 'first' -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+$script:SheetTest = $script:Base + '\sheet.csv'
+Save-Sheet $script:SheetTest @([pscustomobject]@{ Rank = 'first'; Kind = 'Service'; Name = '=cmd|calc'; Runs = '-enc AAAA'; Where = 'a "b", c'; Account = ''; SetUpUtc = ''; Signed = ''; Running = ''; Why = ''; TurnOff = '' })
+$row = [System.IO.File]::ReadAllText($script:SheetTest) | ConvertFrom-Csv
+Check 'sheet: nothing in it runs as a formula' ($row.Name -ceq "'=cmd|calc" -and $row.Runs -ceq "'-enc AAAA" -and $row.Where -ceq 'a "b", c' -and $row.Rank -ceq 'first')
 $zip = [System.IO.Compression.ZipFile]::OpenRead([System.IO.Directory]::GetFiles($script:Out, '*.zip')[0])
 try {
     $reader = New-Object System.IO.StreamReader($zip.GetEntry('Live/persistence.csv').Open())

@@ -111,7 +111,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $script:ToolName = 'Collect-Trawl.ps1'
-$script:ToolVersion = '0.3.0'
+$script:ToolVersion = '0.4.0'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:Utf8 = New-Object System.Text.UTF8Encoding($false)      # UTF-8 without a byte order mark
 $script:TimeFormat = 'yyyy-MM-ddTHH:mm:ss.fffffffZ'
@@ -1918,6 +1918,24 @@ function Save-Table {
         if (-not $done) { Remove-PartialFile $path }
     }
     Register-LiveFile $File $Source
+}
+
+# The table for the file beside the zip, which people open in a spreadsheet:
+# marked as UTF-8, and with a ' before what would run as a formula there. The
+# website takes the ' off again.
+function Save-Sheet([string]$Path, $Rows) {
+    $lines = New-Object System.Collections.ArrayList
+    [void]$lines.Add($script:PersistColumns -join ',')
+    foreach ($r in @($Rows)) {
+        if ($null -eq $r) { continue }
+        $vals = foreach ($c in $script:PersistColumns) {
+            $v = [string]$r.$c
+            if ($v -match '^[=+\-@]') { $v = "'" + $v }
+            ConvertTo-CsvField $v
+        }
+        [void]$lines.Add(@($vals) -join ',')
+    }
+    [System.IO.File]::WriteAllText($Path, ((@($lines) -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
 }
 
 function Save-Text([string]$File, [string]$Text, [string]$Source) {
@@ -5328,6 +5346,7 @@ function Invoke-Main {
         }
     } catch { }
     $beside = ''
+    $sheet = ''
     $trouble = ''
     if ($null -ne $still) {
         Write-Host ''
@@ -5335,6 +5354,9 @@ function Invoke-Main {
         $beside = [System.IO.Path]::Combine($outDir, $base + '-still-running.txt')
         try { [System.IO.File]::WriteAllText($beside, ((@($still.File | ForEach-Object { $_.Text }) -join "`r`n") + "`r`n"), $script:Utf8) }
         catch { $trouble = Get-ErrText $_ }
+        $sheet = [System.IO.Path]::Combine($outDir, $base + '-still-running.csv')
+        try { Save-Sheet $sheet @(foreach ($e in $still.List) { Get-EntryRow $e }) }
+        catch { $trouble = Get-ErrText $_; $sheet = '' }
     }
     # Last, so that it is what is still on the screen.
     Show-Lines (Get-Heading 'Saved' $width)
@@ -5346,6 +5368,10 @@ function Invoke-Main {
     Show-Lines (New-Line ('Collection       ' + $result) 'place')
     if ($trouble -ne '') { Write-Host ('The list of what is still set to run could not be written to a file: ' + $trouble) }
     elseif ($beside -ne '') { Show-Lines (New-Line ('Still set to run ' + $beside) 'place') }
+    if ($sheet -ne '') {
+        Show-Lines (New-Line ('The same as CSV  ' + $sheet) 'place')
+        Write-Host 'Drop the zip, or that CSV by itself, on the Trawl website to read it there.'
+    }
     Write-Host 'The collection holds sensitive data. Handle it as evidence.'
     return $exit
 }
