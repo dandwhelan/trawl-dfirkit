@@ -790,9 +790,10 @@ Set up in `release.yml`, for every pull request: the tests with Go 1.20, and on
 Windows Server 2022 the script, its tests and both `old-servers` programs from start
 to end, with a real PowerShell 2.0 on .NET 2.0 for the script. Also the program on three
 drives as an administrator, two of them made for it: one NTFS, one FAT32. All of it
-passed on 25 December 2026, version 0.4.0. The script, as an administrator and without
-its file listing, took 524 files, among them the system registry and SRUM, which Windows
-keeps locked. It noted three problems, all about reading Defender's state.
+passed on 25 December 2026, on the code of 0.5.0 before it had that number. The script,
+as an administrator and without its file listing, took 524 files, among them the system
+registry and SRUM, which Windows keeps locked. It noted three problems, all about reading
+Defender's state.
 
 Not tested:
 
@@ -804,9 +805,9 @@ Not tested:
 - The questions in a real PowerShell 2.0 window.
 - How the 0.3.0 list looks in a real `cmd.exe` or Windows PowerShell window (the run
   above had no window), and how long it gets on a machine that has been used for years.
-- Versions 0.3.0 and 0.4.0 on Windows 11, on a real domain controller, or on a DHCP, DNS, SQL,
-  Veeam or Exchange server. The places come from public documentation and the
-  [JWDFIR field notes](https://jwdfir.com/field-notes/).
+- Version 0.3.0 and later as an administrator on Windows 11, or at all on a real domain
+  controller or a DHCP, DNS, SQL, Veeam or Exchange server. The places come from public
+  documentation and the [JWDFIR field notes](https://jwdfir.com/field-notes/).
 - The script's file listing as an administrator, and which of its two ways, `esentutl /vss`
   or `reg save`, got each locked file in the run above.
 - The SAM and SECURITY hives in either tool.
@@ -818,7 +819,8 @@ Not tested:
   the remote access tools. Their places come from public write-ups.
 - The listing of a real cloud folder, and an output folder on a network share.
 - Windows 10, and Windows in another language.
-  The arm64 build and the newer 386 build are only built, not run.
+  The arm64 build is only built, not run. The newer 386 build was only run for the live
+  data, on 64-bit Windows 11.
 - Drives with 4K sectors, BitLocker, very large `$MFT`s, zips over 4 GB.
 
 Try it on a test machine before you rely on it in an incident.
