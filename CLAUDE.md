@@ -474,6 +474,9 @@ Frontend (`frontend/src/`):
   `titled(r)`. What could not run is always said (`sigmaSummary`, its groups). The dialog
   and what is kept (`Remember.rules`, cleared by "Clear what Trawl keeps") are in
   `docs/app.js`. `tests/test_sigma.py`, `tests/test_sigma_page.py`.
+- The rule packs under Your rules are `docs/packs.js`, one entry each. A pack's rules are never bundled, copied
+  into the repository or downloaded by the page. Its counts come from reading the downloaded zip with `SIGMA.read`
+  and counting the Windows rules that compile; put the month in `measured` and keep the README's table the same.
 - Commands are read by the regular expressions above `EV_RULES`. `ev-proxy`
   (`PROXIES`) and `ev-blind-command` (`BLINDS`) take only what `fresh(e)` lets
   through: a command an older rule already has stays with it, so its `key` does not

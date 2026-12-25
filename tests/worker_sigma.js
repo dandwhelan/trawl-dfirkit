@@ -1,7 +1,7 @@
 // Runs docs/worker.js in Node on the made-up break-in with a few made-up Sigma rules, and prints what the page
-// would be given, as JSON. tests/test_sigma_page.py reads it. Usage: node worker_sigma.js <repo>
+// would be given, as JSON. tests/test_sigma_page.py reads it. Usage: node worker_sigma.js <repo> <zips>\n// <zips> is a folder of the made-up zips the test wrote.
 const path = require("path"), fs = require("fs"), vm = require("vm");
-const [root] = process.argv.slice(2);
+const [root, zips] = process.argv.slice(2);
 if (typeof File === "undefined") process.exit(3); // needs Node 20 or later
 global.window = {};
 global.self = global;
@@ -113,6 +113,12 @@ const own = (got) => ({ findings: got.findings.filter((f) => !f.mine), totals: O
     out.keysAgain = (await ask("findings", {})).findings.filter((f) => f.mine).map((f) => [f.rule, f.key]);
     out.with = await ask("restore", { text: out.review });
     out.messages = messages.length;
+    // Zips of rules, as the Add rules button gives them (said) and as a drop does.
+    out.zips = {};
+    for (const name of fs.readdirSync(zips)) for (const said of [true, false]) {
+      const got = await ask("sigmaZip", { file: new File([fs.readFileSync(path.join(zips, name))], name), path: name, said });
+      out.zips[name + (said ? " added" : " dropped")] = { rules: got.rules, evidence: got.evidence, files: (got.files || []).map((f) => f.name).sort() };
+    }
     out.seen = seen.join("\n");
     process.stdout.write(JSON.stringify(out), () => process.exit(0));
   } catch (e) { stop(String((e && e.stack) || e)); }

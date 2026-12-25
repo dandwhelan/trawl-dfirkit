@@ -10,18 +10,73 @@ import json
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NODE = shutil.which("node")
+
+A_RULE = "title: {0}\nlogsource:\n    product: windows\n    category: process_creation\ndetection:\n    s:\n        CommandLine|contains: {0}\n    condition: s\n"
+NOT_A_RULE = "Name: A made-up program\nCategory: RMM\nDetections:\n    - Sigma: none\n"
+RULES_IN_IT = {"repo-main/rules/one.yml": A_RULE.format("one"), "repo-main/rules/two.yaml": A_RULE.format("two")}
+# Made-up zips: a repository as GitHub gives it, a tidy one, and one with no rule.
+ZIPS = {
+    "repo.zip": {**RULES_IN_IT, "repo-main/README.md": "x", "repo-main/out/list.json": "[]", "repo-main/out/list.csv": "a,b", "repo-main/notes.txt": "x",
+                 "repo-main/regression/made.evtx": "x", "repo-main/yaml/program.yaml": NOT_A_RULE},
+    "tidy.zip": {**RULES_IN_IT, "repo-main/Kapeka.md": "x", "repo-main/ci.yml": "on: push\n"},
+    "none.zip": {"repo-main/yaml/program.yaml": NOT_A_RULE, "repo-main/list.json": "[]"},
+}
+
+
+@unittest.skipIf(NODE is None, "Node.js is not installed")
+class PackListTests(unittest.TestCase):
+    def test_each_pack_can_be_told_apart_and_says_its_licence_and_date(self):
+        script = "global.window={};require(process.argv[1]);process.stdout.write(JSON.stringify(window.TRAWL_PACKS))"
+        done = subprocess.run([NODE, "-e", script, str(ROOT / "docs" / "packs.js")], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        packs = json.loads(done.stdout)
+        for key in ("name", "url", "file"):
+            self.assertEqual(len({p[key].lower() for p in packs}), len(packs), key)
+        for p in packs:
+            self.assertTrue(p["url"].startswith("https://") and p["page"].startswith("https://"), p["name"])
+            self.assertTrue(p["licence"] and p["asks"] and p["what"] and p["sysmon"] and p["how"], p["name"])
+            self.assertRegex(p["measured"], r"^[A-Z][a-z]+ 20\d\d$")
+            self.assertTrue(0 < p["run"] <= p["of"], p["name"])
+        self.assertEqual([p["name"] for p in packs if p.get("start")], [packs[0]["name"]])
+
+    def test_the_list_is_the_kits_and_is_kept_with_the_website(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        try:
+            import build_static
+            import make_pii
+        finally:
+            sys.path.pop(0)
+        self.assertIn("docs/packs.js", make_pii.KIT_ONLY)
+        self.assertIn("packs.js", build_static.kept_files(ROOT / "docs"))
+
+    def test_a_folder_of_rules_may_have_notes_in_it(self):
+        page = (ROOT / "docs" / "app.js").read_text(encoding="utf-8")
+        lines = [line for line in page.splitlines() if line.startswith(("  const isYaml", "  const rulesOnly"))]
+        script = "\n".join(lines) + "\nprocess.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(f => rulesOnly(f.map(path => ({ path }))))))"
+        cases = [["r/a.yml", "r/x/Kapeka.md", "r/LICENSE"], ["r/a.yml", "r/$IAB12CD.md"], ["r/a.yml", "r/list.txt"], ["r/a.yml", "r/Security.evtx"], ["r/notes.md"]]
+        done = subprocess.run([NODE, "-e", script, json.dumps(cases)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), [True, False, False, False, False])
 
 
 @unittest.skipIf(NODE is None, "Node.js is not installed")
 class AddedRulesTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        done = subprocess.run([NODE, str(ROOT / "tests" / "worker_sigma.js"), str(ROOT)], capture_output=True, text=True, timeout=180)
+        with tempfile.TemporaryDirectory() as folder:
+            for name, files in ZIPS.items():
+                with zipfile.ZipFile(Path(folder) / name, "w") as z:
+                    for path, text in files.items():
+                        z.writestr(path, text)
+            done = subprocess.run([NODE, str(ROOT / "tests" / "worker_sigma.js"), str(ROOT), folder], capture_output=True, text=True, timeout=180)
         if done.returncode == 3:
             raise unittest.SkipTest("this Node.js is too old")
         if done.returncode:
@@ -34,6 +89,14 @@ class AddedRulesTests(unittest.TestCase):
     def find(self, title):
         rule = next(r["id"] for r in self.got["catalogue"] if title in r["title"])
         return next(f for f in self.got["mine"] if f["rule"] == rule)
+
+    def test_the_button_takes_the_rules_from_a_repositorys_zip_and_a_drop_does_not(self):
+        zips, rules = self.got["zips"], sorted(RULES_IN_IT)
+        self.assertEqual(zips["repo.zip added"], {"rules": True, "evidence": 1, "files": rules})
+        self.assertEqual(zips["repo.zip dropped"], {"rules": False, "files": []})
+        for how, evidence in (("added", 0), ("dropped", 0)):
+            self.assertEqual(zips["tidy.zip " + how], {"rules": True, "evidence": evidence, "files": rules})
+            self.assertEqual(zips["none.zip " + how], {"rules": False, "files": []})
 
     def test_every_rule_is_accounted_for(self):
         ran, groups = self.got["ran"], self.groups()

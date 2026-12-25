@@ -391,6 +391,17 @@ class Answers(unittest.TestCase):
         self.assertEqual(said["compare"]["status"], "cannot")
         self.assertEqual(said["never"]["status"], "cannot")
 
+    def test_a_logs_own_name_is_not_what_a_rule_waits_for(self):
+        # Converted rules name their log, which every event of it has. A rule that also asks for other text is only
+        # tried where that text is: one that is never tried cannot be stopped as slow, as one tried on all would be.
+        both = rule("  sel:\n    Channel: Security\n    Provider_Name: Microsoft-Windows-Security-Auditing\n    CommandLine|contains: zz", title="named")
+        only = sel("Channel: Security", title="only the name")
+        events = [event({"CommandLine": "abc"}, provider="Microsoft-Windows-Security-Auditing") for _ in range(20)]
+        events.append(event({"CommandLine": "a zz b"}, provider="Microsoft-Windows-Security-Auditing"))
+        named = node(run(both, events, tick=1000, budget=3000))[0]
+        self.assertEqual((named["stats"][0]["status"], named["stats"][0]["matched"]), ("matched", 1))
+        self.assertEqual(node(run(only, events))[0]["stats"][0]["matched"], 21)
+
     def test_only_some_events_record_it(self):
         process = sel("OriginalFileName: b.exe", logsource="{product: windows, category: process_creation}")
         out = node(run(process, [event({"Image": "a", "OriginalFileName": "a"}, channel=SYSMON), event({"NewProcessName": "a"}, id=4688)]))[0]["stats"][0]

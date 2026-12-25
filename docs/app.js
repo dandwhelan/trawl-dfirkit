@@ -347,7 +347,7 @@
   // ------------------------------------------------------------- rules somebody added
   // Sigma rules, kept in this tab, and in the browser only when that is ticked. Reading them and running them is
   // worker.js; here is what was added, the dialog, and the line that says they are running.
-  let batches = [], keepRules = false, rulesRun = 0, rulesBusy = null, rulesResult = null, rulesBox = null, rulesSaid = "";
+  let batches = [], keepRules = false, rulesRun = 0, rulesBusy = null, rulesResult = null, rulesBox = null, rulesSaid = "", packsShown = false;
   const rulesKept = Remember.rules.get().then((kept) => {
     if (batches.length || !Array.isArray(kept)) return;
     batches = kept.filter((b) => b && typeof b.label === "string" && Array.isArray(b.files) && b.files.every((f) => f && typeof f.name === "string" && typeof f.text === "string"));
@@ -361,11 +361,12 @@
 
   // Take the rules out of what was dropped or chosen: a .yml or .yaml file by itself, a folder with nothing else in it,
   // or a zip with rules in it and nothing Trawl reads. A .yml inside a collection is part of the evidence, and is left
-  // where it is.
-  const isYaml = (path) => /\.ya?ml$/i.test(path), besideRules = (path) => /(?:^|\/)(?:readme|licen[cs]e|version|changelog|notice|\.git[^/]*)(?:\.\w+)?$/i.test(path);
+  // where it is. ``said`` is the Add rules button: the person has said these are rules, so a zip gives up its rules
+  // whatever else it holds.
+  const isYaml = (path) => /\.ya?ml$/i.test(path), besideRules = (path) => /(?:^|\/)(?:readme|licen[cs]e|version|changelog|notice|\.git[^/]*)(?:\.\w+)?$|(?:^|\/)[^/$][^/]*\.md$/i.test(path);
   const rulesOnly = (real) => real.length <= 20000 && real.some((f) => isYaml(f.path)) && real.every((f) => isYaml(f.path) || besideRules(f.path));
-  async function splitRules(real) {
-    const out = { rest: [], added: [], not: [], why: "" }, loose = [], folders = rulesOnly(real), byFolder = new Map();
+  async function splitRules(real, said = false) {
+    const out = { rest: [], added: [], not: [], why: "", aside: [] }, loose = [], folders = rulesOnly(real), byFolder = new Map();
     for (const one of real) {
       if (folders && !isYaml(one.path)) continue; // the licence and the like, beside the rules
       if (folders && one.path.includes("/")) loose.push(one);
@@ -373,11 +374,14 @@
       else if (/\.ya?ml$/i.test(one.path)) loose.push(one);
       else if (/\.zip$/i.test(one.path) && one.file.size < 64 * 1024 ** 2) {
         say("Looking in " + one.path);
-        const got = await askAlone("sigmaZip", { file: one.file, path: one.path }).catch(() => ({ rules: false }));
+        const got = await askAlone("sigmaZip", { file: one.file, path: one.path, said }).catch(() => ({ rules: false }));
         say("");
         if (!got.rules) out.rest.push(one);
         else if (got.why) out.why = got.why;
-        else out.added.push({ label: one.path, files: got.files });
+        else {
+          out.added.push({ label: one.path, files: got.files });
+          if (got.evidence) out.aside.push(one.path);
+        }
       } else out.rest.push(one);
     }
     let total = 0;
@@ -451,7 +455,6 @@
     }
   }
 
-  const SIGMA_RELEASES = "https://github.com/SigmaHQ/sigma/releases";
   // A group's rows, drawn when it is first opened, a few hundred at a time.
   function ruleRows(rows) {
     const list = el("ul", { className: "rule-list" }), more = el("button", { type: "button", className: "link" });
@@ -490,13 +493,48 @@
     }
     return out;
   }
+  // The packs page: where to get rules. Trawl holds none and fetches none. It is in docs/packs.js.
+  const packLoaded = (p) => batches.some((b) => b.label.replace(/ ?\(\d+\)(?=\.zip$)/i, "").toLowerCase() === p.file.toLowerCase());
+  function showPacks(on) {
+    packsShown = on;
+    delete rulesBox.dataset.packs;
+    drawRules();
+    rulesBox.scrollTop = 0;
+    const heading = rulesBox.querySelector("h2");
+    heading.tabIndex = -1;
+    heading.focus();
+  }
+  function drawPacks() {
+    // Drawn again only when what is loaded changes, so that a run of the rules does not take the focus away.
+    const loaded = window.TRAWL_PACKS.map(packLoaded), now = loaded.join();
+    if (rulesBox.dataset.packs === now) return;
+    rulesBox.dataset.packs = now;
+    const link = (href, words, more = {}) => el("a", { href, target: "_blank", rel: "noopener noreferrer", ...more }, words);
+    const back = () => el("button", { type: "button", className: "rules-back", onclick: () => showPacks(false) }, "Back to your rules");
+    rulesBox.replaceChildren(el("h2", {}, "Rule packs"), back(),
+      el("p", {}, "Trawl comes with none of these. Download one from its own address, go back to your rules and add the file. This page makes no request."),
+      el("ul", { className: "rule-notes" },
+        el("li", {}, "These rules are other people's work. Trawl has not checked them for false alarms."),
+        el("li", {}, "A case answers only the rules it has the logs for."),
+        el("li", {}, "SigmaHQ's Core is inside Core++, so add one of them.")),
+      el("ul", { className: "rule-packs" }, ...window.TRAWL_PACKS.map((p, i) => el("li", {},
+        el("h3", {}, p.name, p.start ? el("em", {}, "Start here") : "", loaded[i] ? el("em", { className: "on" }, "Loaded") : ""),
+        el("p", {}, p.what),
+        el("dl", {}, ...[["Made by", p.by], ["Licence", `${p.licence}. ${p.asks}`],
+          ["Trawl can run", `${num(p.run)} of its ${num(p.of)} Windows rules, measured ${p.measured}`],
+          ["Without Sysmon", p.sysmon], ["To add it", p.how]].map(([term, words]) => el("div", {}, el("dt", {}, term), el("dd", {}, words)))),
+        el("p", { className: "pack-links" }, link(p.url, `Download ${p.file} (${p.size})`, { className: "pack-get" }), link(p.page, "Its page", { ariaLabel: "The page of " + p.name }))))),
+      el("div", { className: "review-buttons" }, back(), el("button", { type: "button", className: "main-button", onclick: () => rulesBox.close() }, "Close")));
+  }
   function drawRules() {
     if (!rulesBox) return;
+    if (packsShown) return drawPacks();
     const input = el("input", { type: "file", accept: ".yml,.yaml,.zip", multiple: true, className: "sr", onchange: async () => {
       const files = [...input.files].map((file) => ({ file, path: file.name }));
       input.value = "";
-      const got = await splitRules(files);
+      const got = await splitRules(files, true);
       if (got.added.length) addRules(got.added);
+      if (got.aside.length) rulesSaid = `Only the rules in ${got.aside.join(", ")} were taken. Other files in it, which look like evidence, were not opened. To open them as a case, drop the zip on the page.`;
       const odd = [...got.not, ...got.rest.map((f) => f.path)];
       if (got.why) rulesSaid = got.why;
       else if (odd.length) rulesSaid = `Nothing in ${odd.slice(0, 3).join(", ")}${odd.length > 3 ? " and " + num(odd.length - 3) + " more" : ""} is a Sigma rule.`;
@@ -507,7 +545,8 @@
     const opened = new Set([...rulesBox.querySelectorAll("details[open] > summary")].map((s) => s.textContent));
     rulesBox.replaceChildren(el("h2", {}, "Your rules"),
       el("p", {}, "Trawl can run your own Sigma rules over the Windows event logs of a case. They are read inside this tab and are sent nowhere. A match is marked as from your rules."),
-      el("p", {}, el("label", { className: "main-button rules-add" }, "Add rules", input), el("span", { className: "small" }, " .yml or .yaml files, or a zip of them. You can also drop them, or a folder of them, on the page.")),
+      el("p", {}, el("label", { className: "main-button rules-add" }, "Add rules", input), el("button", { type: "button", className: "rules-find", onclick: () => showPacks(true) }, "Find a rule pack")),
+      el("p", { className: "small" }, ".yml or .yaml files, or a zip of them. You can also drop them, or a folder of them, on the page."),
       rulesSaid ? el("p", { className: "notice", role: "status" }, rulesSaid) : "",
       batches.length ? el("ul", { className: "rule-batches" }, ...batches.map((b) => el("li", {}, el("span", {}, el("b", {}, b.label), el("small", {}, b.files.length === 1 ? "1 file" : num(b.files.length) + " files")),
         el("button", { type: "button", ariaLabel: "Take off " + b.label, onclick: () => { batches = batches.filter((x) => x !== b); rulesResult = null; rulesSaid = ""; saveRules(); runRules(); drawRules(); } }, "Take off")))) : el("p", { className: "small" }, "No rules are loaded."),
@@ -516,10 +555,6 @@
       batches.length && !live ? el("p", { className: "notice" }, "Open a case and they will be run over its event logs.") : "",
       rulesBusy ? el("p", { className: "notice", role: "status" }, `${rulesBusy.what}. ${Math.floor(rulesBusy.fraction * 100)}% of the logs. The case can be used meanwhile. `, el("button", { type: "button", onclick: stopRules }, "Stop")) : "",
       ...(rulesResult && batches.length ? ruleResults() : []),
-      el("details", { className: "rule-help" }, el("summary", {}, "Where to get rules"),
-        el("p", {}, "SigmaHQ publishes a large free set, as a zip that can be dropped here: ", el("a", { href: SIGMA_RELEASES, target: "_blank", rel: "noopener noreferrer" }, "SigmaHQ's releases"), ". Download it yourself: this page makes no request."),
-        el("p", {}, "Its rules are under the Detection Rule License 1.1, which asks that their authors are named. Trawl names a rule's author wherever its finding goes."),
-        el("p", {}, "Measured in December 2026, Trawl can run 2,862 of the 2,895 Windows rules in SigmaHQ's three rule folders. The other 33 need your own values filled in, or Windows' tracing of files, which no event log keeps. A case answers only those it has the logs for.")),
       el("details", { className: "rule-help" }, el("summary", {}, "What this cannot do"),
         el("ul", {},
           el("li", {}, "It reads Windows event logs only. Rules for Linux, macOS, cloud services, web servers and proxies are listed and not run."),
@@ -537,7 +572,7 @@
     if (rulesBox) return;
     document.querySelector("dialog.lists")?.close();
     rulesBox = el("dialog", { className: "story rules" });
-    rulesBox.addEventListener("close", () => { rulesBox.remove(); rulesBox = null; rulesSaid = ""; });
+    rulesBox.addEventListener("close", () => { rulesBox.remove(); rulesBox = null; rulesSaid = ""; packsShown = false; });
     document.body.append(rulesBox);
     drawRules();
     rulesBox.showModal();

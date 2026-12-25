@@ -397,6 +397,9 @@ a case. Press **Your rules** on Investigate or in Settings and add `.yml` files 
 of them, or drop them (or a folder of them) on the page. A `.yml` inside a collection is evidence and is never
 taken as a rule. Nothing is sent anywhere.
 
+**Add rules** takes every Sigma rule in a zip and leaves the other files, so a repository's zip can be added as it
+was downloaded. A zip dropped on the page is only taken as rules when it holds nothing that could be evidence.
+
 - Each rule that matches makes one finding, which says it is from your rules and names the
   rule's author. It shows in all three views, the report, the CSV files and the AI export.
   Trawl's own findings do not change.
@@ -407,11 +410,20 @@ taken as a rule. Nothing is sent anywhere.
 - Only Windows event logs. Rules that count events, watch a span of time, link rules together
   or need your own values are not run. An offline copy and the local app do not have this.
 
-[SigmaHQ's releases](https://github.com/SigmaHQ/sigma/releases) are a large free set, under
-the Detection Rule License 1.1, which asks that authors are named. Measured in December 2026,
-Trawl can run 2,862 of the 2,895 Windows rules in SigmaHQ's three rule folders. Running the
-2,426 of its main Windows folder over the made-up break-in took about five seconds and 13
-matched. Real logs are far larger and take longer.
+**Find a rule pack**, beside Add rules, lists these. Trawl comes with none of them and downloads none: you
+download a zip and add it. They are other people's work, and Trawl has not checked them for false alarms. A case
+answers only the rules it has the logs for. Measured in December 2026:
+
+| Pack | Licence | Download | Windows rules Trawl can run |
+| ---- | ------- | -------- | --------------------------- |
+| [SigmaHQ Core](https://github.com/SigmaHQ/sigma/releases) (start here) | DRL 1.1 | 1.4 MB | 1,138 of 1,138 |
+| [SigmaHQ Core++](https://github.com/SigmaHQ/sigma/releases), which holds Core | DRL 1.1 | 2.7 MB | 2,233 of 2,240 |
+| [SigmaHQ Emerging Threats add-on](https://github.com/SigmaHQ/sigma/releases) | DRL 1.1 | 0.4 MB | 314 of 314 |
+| [mdecrevoisier's rules](https://github.com/mdecrevoisier/SIGMA-detection-rules), good without Sysmon | CC0 1.0 | 0.4 MB | 216 of 349 |
+| [LOLRMM](https://github.com/magicsword-io/LOLRMM), remote access programs | Apache 2.0 | 5.5 MB | 702 of 702 |
+| [Hayabusa rules](https://github.com/Yamato-Security/hayabusa-rules), widest and noisiest, overlaps SigmaHQ | DRL 1.1 | 7.3 MB | 4,956 of 5,045 |
+
+The Detection Rule License (DRL) 1.1 asks that rule authors are named, which Trawl does.
 
 ## AI review
 

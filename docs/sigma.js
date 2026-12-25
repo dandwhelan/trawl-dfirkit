@@ -1235,11 +1235,15 @@
       const some = each.filter(Boolean);
       return some.length ? some.sort((a, b) => worth(b) - worth(a))[0] : null;
     }
-    // How well a list narrows things down: its shortest text, then how few there are.
+    // How well a list narrows things down: whether it does without the log's and the provider's name, which most
+    // events of a log share, then its shortest text, then how few there are.
     function worth(list) {
-      let least = 60;
-      for (const [field, s] of list) least = Math.min(least, field ? s.length : s.length / 2);
-      return Math.min(least, 12) * 1000 - list.length;
+      let least = 60, shared = false;
+      for (const [field, s] of list) {
+        least = Math.min(least, field ? s.length : s.length / 2);
+        if (field === "channel" || field === "provider_name") shared = true;
+      }
+      return (shared ? 0 : 1e9) + Math.min(least, 12) * 1000 - list.length;
     }
 
     // The fields a tree asks about. plus is the ones whose absence can hide a match, minus the ones whose
