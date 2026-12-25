@@ -1,0 +1,54 @@
+/* The AI review's page (docs/analyst.js). The colours are the shades at the top of explorer.css. */
+.ai-page { max-width:860px; padding-bottom:40px; line-height:1.5; overflow-wrap:anywhere; }
+.ai-page h3 { font-size:18px; margin:22px 0 8px; }
+.ai-page h4 { font-size:16px; margin:0 0 4px; }
+.ai-page p { margin:8px 0; }
+.ai-page ul { margin:6px 0; padding-left:22px; list-style:disc; }
+.ai-lead { max-width:68ch; }
+.ai-button, .ai-running .ai-button { padding:7px 16px; border:1px solid var(--line); border-radius:9px; background:var(--panel); color:var(--ink); font-weight:600; }
+.ai-button:hover { background:var(--hover); }
+.ai-sizes { border:0; margin:14px 0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:10px; }
+.ai-sizes legend { font-weight:650; margin-bottom:8px; }
+.ai-size { display:flex; gap:10px; align-items:flex-start; padding:12px 14px; border:1px solid var(--line); border-radius:12px; background:var(--panel); cursor:pointer; }
+.ai-size:has(input:checked) { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); background:var(--pick); }
+.ai-size input { margin-top:5px; flex:none; accent-color:var(--accent); }
+.ai-size span { display:grid; gap:4px; } .ai-size b { font-size:16px; } .ai-size small { color:var(--soft); } .ai-size em { font-style:normal; font-size:14px; font-variant-numeric:tabular-nums; }
+.ai-size:has(input:checked) small { color:var(--ink); }
+.ai-choices { display:grid; grid-template-columns:110px minmax(0,1fr); gap:12px 16px; align-items:start; margin:16px 0; }
+.ai-choices > label, .ai-choices > span { font-weight:600; padding-top:5px; }
+.ai-choices > label.check { font-weight:400; }
+.ai-choices select, .ai-choices input[type="number"] { padding:5px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); font:inherit; max-width:100%; }
+.ai-choices input[type="number"] { width:8em; margin-left:6px; }
+.ai-note, .ai-left { display:block; margin-top:4px; }
+.ai-sent { border:1px solid var(--line); border-left:5px solid var(--medium); border-radius:12px; background:var(--panel); padding:2px 18px 8px; }
+.ai-agree { align-items:flex-start; margin:16px 0 4px; } .ai-agree input { margin-top:4px; flex:none; } .ai-agree small { display:block; }
+.ai-go { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; } .ai-start:disabled { opacity:.5; cursor:default; }
+dialog.ai-first pre { white-space:pre-wrap; overflow-wrap:anywhere; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; font-size:12.5px; line-height:1.45; max-height:44vh; overflow:auto; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--side); color:var(--ink); margin:10px 0; }
+dialog.ai-first summary { cursor:pointer; font-weight:600; margin-top:8px; }
+.ai-running { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; padding:12px 16px; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
+.ai-running > div { flex:1; min-width:180px; } .ai-running p { margin:0; } .ai-doing { font-weight:600; }
+.ai-spin { width:18px; height:18px; flex:none; border-radius:50%; border:3px solid var(--line); border-top-color:var(--accent); animation:ai-turn 1s linear infinite; }
+@keyframes ai-turn { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ai-spin { animation:none; } }
+.ai-claim { border:1px solid var(--line); border-left:5px solid var(--none); border-radius:12px; background:var(--panel); padding:12px 16px; margin:10px 0; }
+.ai-claim.likely { border-left-color:var(--high); } .ai-claim.possible { border-left-color:var(--medium); }
+.ai-claim p, .ai-summary, .ai-facts p { white-space:pre-line; }
+.ai-sure { display:inline-block; font-size:12.5px; font-weight:600; border:1px solid var(--line); border-radius:20px; padding:0 9px; vertical-align:2px; }
+.ai-against { color:var(--soft); } .ai-against b { color:var(--ink); }
+.ai-unbacked { font-weight:650; }
+.ai-page ul.ai-refs { list-style:none; padding:0; display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 2px; }
+.ai-refs li { max-width:100%; }
+.ai-refs button { display:flex; gap:8px; align-items:baseline; text-align:left; max-width:100%; padding:4px 10px; border:1px solid var(--line); border-radius:8px; background:var(--side); color:var(--ink); font-size:13.5px; overflow-wrap:anywhere; }
+.ai-refs button:hover { border-color:var(--accent); background:var(--hover); }
+.ai-refs button span { color:var(--soft); font-variant-numeric:tabular-nums; flex:none; }
+.ai-ended { border:2px solid var(--medium); border-radius:12px; padding:2px 16px; margin:14px 0; font-weight:600; }
+.ai-keep { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:14px 0 0; }
+.ai-areas li.not { color:var(--soft); }
+.ai-facts { margin-top:22px; border-top:1px solid var(--line); padding-top:8px; }
+/* The line that says a review is running is not needed on its own page. It sits above the one for Your rules. */
+.ai-busy span { font-weight:600; }
+body:has(#browser:not([hidden]) .ai-page) .ai-busy { display:none; }
+.rules-busy:not([hidden]):not(.ai-busy) ~ .ai-busy { bottom:74px; }
+.results-top .ai-open { padding:5px 14px; border:1px solid var(--line); border-radius:9px; background:var(--panel); font-weight:600; }
+.results-top .ai-open + button, .results-top .rules-open + .ai-open { margin-left:0; }
+@media (max-width:560px) { .ai-choices { grid-template-columns:minmax(0,1fr); gap:4px; } .ai-choices > label, .ai-choices > span { padding-top:10px; } .ai-busy { width:calc(100vw - 24px); } }

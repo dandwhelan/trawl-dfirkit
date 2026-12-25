@@ -484,6 +484,14 @@ Frontend (`frontend/src/`):
   whatever names a rule's question needs them beside `EV_RULES`.
 - `placeOf` undoes percent signs in a path, but a log's "%4" stands for "/":
   `...Security%4Firewall.evtx` is not `...SecurityOirewall.evtx`.
+- The AI review is `docs/analyst.js` (the loop and the page), `docs/analyst.css` and "the AI review" in
+  `docs/worker.js`. It only runs when `analyst.py` serves the page, which adds `<meta name="trawl-ai">` and
+  `connect-src 'self'`: keep exactly one `connect-src 'none'` and one `<meta charset="utf-8">` in `docs/index.html`,
+  and keep `fetch` behind `on()`. Everything the model is shown is made in the worker through `standIns`; a new tool
+  or a new name anywhere in what they print has to go through it, and `tests/test_analyst_page.py` looks for leaks.
+  The conversation only grows: never change what was sent. The model gets references (`[F1]`, `[E1]`, `[T1]`,
+  `[S1]`) and a claim may only name ones it was given. What it writes is put on the page as text only, is never a
+  finding, and is in no report or saved review. Nothing about it is stored.
 - A test script that prints JSON ends with `process.stdout.write(text, () =>
   process.exit(0))`. A bare `process.exit` cuts a pipe off at 64 KB.
 - `docs/sigma.js` runs Sigma rules over events as the `evtx` reader gives them

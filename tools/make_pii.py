@@ -44,7 +44,7 @@ FILES = (
 # somebody's own, such as a collection left in collector/, and is never touched.
 KIT_ONLY = (
     "backend/artefacts.py", "backend/attack.*", "backend/threat_lists.py", "backend/remote.py", "tests/test_threat_lists.py", "tests/worker_lists.js", "frontend/src/components/ThreatLists.tsx", "tools/threat_data.py", "tests/test_attack*.py", "tests/worker_layer.js", "collector/**/*", "docs/evidence/*", "docs/targets.js", "docs/toolkit.*", "docs/learn.js", "docs/fieldnotes.js", "docs/hashes.js", "docs/licences/*", "tools/field_notes.py", "docs/preview.*",
-    "docs/sw.js", "docs/install.*", "docs/manifest.webmanifest", "docs/icons/*", "tests/test_install.py", "tests/worker_install.js",
+    "docs/sw.js", "docs/analyst.*", "tests/test_analyst_page.py", "tests/worker_analyst.js", "docs/install.*", "docs/manifest.webmanifest", "docs/icons/*", "tests/test_install.py", "tests/worker_install.js",
     "web/toolkit.*", "web/learn.js", "frontend/public/toolkit.*", "frontend/public/learn.js",
     "tests/data/**/*", "tests/evidence_*.js", "tests/test_evidence*.py", "tests/test_artefacts.py", "tests/test_choices.py", "tests/test_ordinary.py", "tests/test_open_archives.py",
     "analyst.py", "backend/analyst.py", "backend/ai_models.json", "tests/test_analyst.py",
