@@ -43,8 +43,8 @@ type listed struct {
 }
 
 type runningProc struct {
-	PID        string
-	Name, Path string
+	PID, Parent string
+	Name, Path  string
 }
 
 // facts is what is known about a file.
@@ -74,7 +74,8 @@ type probe struct {
 	tasks   func() ([]taskText, []string, error) // the tasks, and what could not be read
 	live    func(name string) []byte             // a file the script wrote under Live\, or nil
 	getenv  func(name string) string
-	joined  bool // in a domain, where settings from a policy are ordinary
+	joined  bool   // in a domain, where settings from a policy are ordinary
+	safe    string // which kind of Safe Mode the machine is in, or ""
 	admin   bool
 	now     time.Time
 }
@@ -1137,7 +1138,9 @@ func (g *gatherer) settings() {
 		if s["RealTimeProtectionEnabled"] == "False" {
 			e.Runs = "off"
 			mode := strings.ToLower(s["AMRunningMode"])
-			if mode == "" || mode == "normal" {
+			if g.safe != "" {
+				e.Extra = "This machine is in " + g.safe + ", where Defender does not watch files."
+			} else if mode == "" || mode == "normal" {
 				e.sign("defenderoff")
 			} else {
 				e.Extra = "Defender says it is in this mode: " + s["AMRunningMode"] + ". That is normal when another antivirus is installed."

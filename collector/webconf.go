@@ -203,9 +203,8 @@ func apacheLogPath(s string) string {
 	if !strings.HasPrefix(s, "|") {
 		return s
 	}
-	w := words(strings.TrimLeft(s, "|$"))
-	for _, p := range w[min(1, len(w)):] {
-		if !strings.HasPrefix(p, "-") && strings.ContainsAny(p, `/\.`) {
+	for i, p := range words(strings.TrimLeft(s, "|$")) {
+		if i > 0 && !strings.HasPrefix(p, "-") && strings.ContainsAny(p, `/\.`) {
 			return p
 		}
 	}

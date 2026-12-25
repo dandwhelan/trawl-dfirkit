@@ -10,7 +10,7 @@ network traffic: see "Side effects" and "Network traffic" below.
 
 | | `Collect-Trawl.ps1` | `trawl-collect.exe` |
 | --- | --- | --- |
-| Needs | Windows PowerShell 5.1 or PowerShell 7, no modules | nothing (one file, Go standard library only) |
+| Needs | PowerShell 2.0 or later, no modules | nothing (one file, Go standard library only) |
 | Live data (`Live\`) | yes | yes, by running the script, which is built into it |
 | File listing | `Live\files.csv` | `$MFT`, which holds every file, and deleted ones |
 | Change journal `$J` | no | yes |
@@ -20,6 +20,62 @@ network traffic: see "Side effects" and "Network traffic" below.
 Use the exe when you can. Use the script where you cannot run a program you
 brought with you, or when you are not an administrator and still want a file
 listing.
+
+## Which file for which Windows
+
+| Windows | Program | Script |
+| --- | --- | --- |
+| Server 2016, 2019, 2022, 2025, Windows 10 and 11 | `trawl-collect.exe` | yes |
+| Server 2012 and 2012 R2 | `trawl-collect-old-servers.exe` | yes (PowerShell 3.0 and 4.0) |
+| Server 2008 R2 | `trawl-collect-old-servers.exe` | yes (PowerShell 2.0). Server Core may not have PowerShell |
+| Server 2008 | `trawl-collect-old-servers.exe`, or `-old-servers-386.exe` where it is 32-bit | only if PowerShell 2.0 was added |
+| Windows 10 and 11 on ARM, and 32-bit Windows 10 | `trawl-collect-arm64.exe`, `trawl-collect-386.exe` | yes |
+| Server 2003 and older | no | no |
+
+The programs do the same. The `old-servers` ones are built with Go 1.20, the last
+one that made programs for Windows older than Server 2016. Go itself supports it
+from Server 2008 R2 on: that it also starts on Server 2008 is likely, and nobody
+has tried. See "What was tested, and what was not".
+
+Both tools ask the machine what it has and take another way when something is not
+there. On an older Windows this is different:
+
+- **Connections** come from `netstat.exe`, with no start times. `Live\netstat.txt`
+  has what it printed.
+- **Scheduled tasks** come from the Task Scheduler itself, **background downloads**
+  from `bitsadmin.exe` where there is no module for them, **open files and
+  sessions** from the older interfaces, and the **DNS cache** is text.
+- **Defender** has no commands before Server 2016, so its state is not in the
+  live data, and the list at the end says that it could not be read.
+- **Firewall rules** can have the number of a name (`@FirewallAPI.dll,-32757`) and
+  not the name.
+- **Paths over 259 characters** cannot be read by the script without .NET Framework
+  4.6.2. They are missing from its listing, and are counted. The program reads them.
+- **The zip** is written by the script itself before .NET Framework 4.5. One file of
+  4 GB or more cannot go in it: the collection then stays a folder.
+- **Signatures** made in recent years count as missing on a Server 2008 or 2008 R2
+  that never got the updates for SHA-2. More entries then stand out.
+- **No PowerShell, or 1.0**: the program gets the running programs, the
+  connections, who is signed in and the DNS cache by itself, and notes that the
+  rest of the live data is missing. The files are collected as always.
+
+Use the 64-bit PowerShell on 64-bit Windows. A 32-bit PowerShell 2.0 is only shown
+half of the registry, so the script stops there and says why.
+
+### Safe Mode
+
+Both tools work in Safe Mode and say that the machine is in it: at the start, in
+`collection.json` and under the list of what is still set to run. Use the program:
+it reads locked files from the raw volume, while the script's shadow copies need a
+service that Safe Mode does not start.
+
+Few services and drivers run there, so what is running, connected or signed in is
+not what it is in normal use. The files, the registry and what is set to start are
+the same. The Task Scheduler is off, so the tasks come from their files, without
+when they last ran. A table with nothing in it is noted as a problem, because the
+service that knows may not be running. Defender not watching files is normal there
+and is not called a sign. For a network share, start Safe Mode with Networking;
+otherwise write to a drive.
 
 ## How to run
 
@@ -67,15 +123,17 @@ click, the window waits for Enter at the end so that the list can be read.
 The program exits with 0 when it wrote a collection, even if some files were
 missing, 2 when it could collect nothing, and 1 when the zip could not be
 written (the unfinished zip is then left, and the program says so). The script
-exits with 0 when it wrote a collection, 2 when `-Drive` is not a drive letter,
-and 1 when the output folder could not be used or the zip could not be written.
+exits with 0 when it wrote a collection, 2 when `-Drive` is not a drive letter or
+a 32-bit PowerShell 2.0 runs it on 64-bit Windows, and 1 when the output folder
+could not be used or the zip could not be written.
 In that last case it removes the unfinished zip and leaves the collection as a
 folder.
 
 The script works in a folder next to the zip and removes it once the
 zip is written, so allow about twice the size of the collection in free space.
 
-To build the program (Go 1.21 or later, no downloads):
+To build the program (Go 1.20 or later, no downloads). For anything older than
+Server 2016 it has to be Go 1.20, and the code uses nothing newer:
 
 ```
 go build -trimpath -o trawl-collect.exe .
@@ -630,7 +688,8 @@ Tested with made-up files:
 - Holding the script open: it cannot be changed, removed or renamed, and
   PowerShell can still run it. On a local NTFS drive only.
 - The script's listing, copying, manifest and zip code (`tests\Test-Collect.ps1`),
-  in Windows PowerShell 5.1 and PowerShell 7. That includes a zip that fails part
+  in Windows PowerShell 5.1 and PowerShell 7, and in 5.1 once more the way an older
+  Windows makes it (`-Old`). That includes a zip that fails part
   way. A junction stands in for a cloud folder, and a made-up function for
   `esentutl`.
 - In both tools: browsers, remote access tools, web server logs found through the
@@ -651,8 +710,24 @@ Tested with made-up files:
   Wine on Linux, as wide as the window and in colour. No real service, task, Run key or shortcut was made
   to test it.
 
+- What an older Windows needs: what `netstat.exe`, `bitsadmin.exe`, WMI and a task's
+  file say is made up, and the zip written without .NET 4.5 is read back by .NET and
+  by Python. The .NET types and calls the script uses were looked up in a real .NET 2.0 and
+  3.5. On one Windows 11 machine the live data was collected the newer and the older
+  way at the same moment, without administrator rights: services, tasks, accounts,
+  programs, software and connections were the same but for the times and the few
+  things named under "Which file for which Windows".
+- Safe Mode: from made-up answers of Windows.
+
+Set up in `release.yml`, for every pull request: the tests with Go 1.20, and on
+Windows Server 2022 the script, its tests and both `old-servers` programs from start
+to end, with a real PowerShell 2.0 on .NET 2.0 for the script.
+
 Not tested:
 
+- **On a real Server 2008, 2008 R2, 2012, 2012 R2, 2016 or 2019.** The parts were
+  tested as said above, never the whole on one of these.
+- **On a machine that was really in Safe Mode**, or in Directory Services Restore Mode.
 - How the 0.3.0 list looks in a real `cmd.exe` or Windows PowerShell window (the run
   above had no window), and how long it gets on a machine that has been used for years.
 - Versions 0.3.0 and 0.4.0 on Windows 11, on a real domain controller, or on a DHCP, DNS, SQL,
@@ -667,9 +742,8 @@ Not tested:
 - Web servers and Windows Servers that have been in use, and the files of nearly all
   the remote access tools. Their places come from public write-ups.
 - The listing of a real cloud folder, and an output folder on a network share.
-- Any Windows other than Windows 11 and Server 2025: no Windows 10, no older Server,
-  no other language.
-  The arm64 and 386 builds are only built, not run.
+- Windows 10, and Windows in another language.
+  The arm64 build and the newer 386 build are only built, not run.
 - Drives with 4K sectors, BitLocker, very large `$MFT`s, zips over 4 GB.
 
 Try it on a test machine before you rely on it in an incident.

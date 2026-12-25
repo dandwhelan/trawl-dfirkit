@@ -65,6 +65,9 @@ jobs:
       - name: The script's tests, PowerShell 7
         shell: cmd
         run: pwsh.exe -NoProfile -ExecutionPolicy Bypass -File tests\Test-Collect.ps1 -Work "%RUNNER_TEMP%\t7"
+      - name: The script's tests, the ways of an older Windows
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Test-Collect.ps1 -Work "%RUNNER_TEMP%\t5old" -Old
       # The machine is GitHub's and is thrown away, and what is collected from it
       # stays there.
       - name: The program, from start to end
@@ -86,10 +89,71 @@ jobs:
           foreach ($need in 'collection.json', 'Live/persistence.csv') { if ($names -notcontains $need) { throw "$need is not in the zip." } }
           "{0} files in the zip, {1} lines in the list" -f $names.Count, @(Get-Content $list[0]).Count
 
+  # Server 2008 to 2012 R2 cannot be had here. This is as near as it gets: the
+  # last Go that made programs for them, and the PowerShell 2.0 and the .NET 2.0
+  # that Server 2008 R2 comes with. Server 2025 no longer has that PowerShell.
+  older:
+    name: Collectors for older Windows
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: collector
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.20.14'
+          cache: false
+      - name: Go tests, Go 1.20
+        run: go test -count=1 ./...
+      - name: Get PowerShell 2.0
+        shell: powershell
+        run: |
+          $got = Install-WindowsFeature -Name NET-Framework-Core, PowerShell-V2
+          if (-not $got.Success) { throw 'It could not be installed.' }
+          $is = @(powershell.exe -Version 2 -NoProfile -Command '$PSVersionTable.PSVersion.Major; $PSVersionTable.CLRVersion.Major')
+          if ("$is" -ne '2 2') { throw "This is not PowerShell 2.0 on .NET 2.0, but $is." }
+      - name: The script's tests, PowerShell 2.0
+        shell: cmd
+        run: powershell.exe -Version 2 -NoProfile -ExecutionPolicy Bypass -File tests\Test-Collect.ps1 -Work "%RUNNER_TEMP%\t2"
+      - name: The script, from start to end, PowerShell 2.0
+        shell: cmd
+        run: powershell.exe -Version 2 -NoProfile -ExecutionPolicy Bypass -File Collect-Trawl.ps1 -NoListing -Quiet -Out "%RUNNER_TEMP%\script"
+      - name: The programs, from start to end
+        shell: cmd
+        run: |
+          go build -trimpath -o "%RUNNER_TEMP%\old64.exe" . || exit /b 1
+          set GOARCH=386
+          go build -trimpath -o "%RUNNER_TEMP%\old32.exe" . || exit /b 1
+          "%RUNNER_TEMP%\old64.exe" -quiet -out "%RUNNER_TEMP%\old64" || exit /b 1
+          "%RUNNER_TEMP%\old32.exe" -quiet -out "%RUNNER_TEMP%\old32" || exit /b 1
+      # Only numbers and the names of the steps are printed, nothing that was collected.
+      - name: What they collected is there
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $least = @{ 'processes.csv' = 20; 'services.csv' = 100; 'scheduled_tasks.csv' = 50; 'tcp_connections.csv' = 5; 'local_users.csv' = 2; 'persistence.csv' = 100 }
+          foreach ($run in 'script', 'old64', 'old32') {
+            $zip = [System.IO.Compression.ZipFile]::OpenRead(@(Get-ChildItem "$env:RUNNER_TEMP\$run\*.zip")[0].FullName)
+            try {
+              $read = { param($name) $r = [System.IO.StreamReader]::new($zip.GetEntry($name).Open()); try { $r.ReadToEnd() } finally { $r.Dispose() } }
+              foreach ($file in $least.Keys) {
+                if (-not $zip.GetEntry("Live/$file")) { throw "${run}: $file is not in the zip." }
+                $n = @(& $read "Live/$file" | ConvertFrom-Csv).Count
+                if ($n -lt $least[$file]) { throw "${run}: $file has only $n rows." }
+              }
+              $said = & $read 'collection.json' | ConvertFrom-Json
+              "{0}: {1} files, problems in: {2}" -f $run, $zip.Entries.Count, ((@($said.errors) | ForEach-Object { $_.step } | Sort-Object -Unique) -join ', ')
+            } finally { $zip.Dispose() }
+          }
+
   publish:
     name: Publish
     if: github.event_name != 'pull_request'
-    needs: [linux, windows]
+    needs: [linux, windows, older]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -128,6 +192,21 @@ jobs:
           GOARCH=arm64 go build -trimpath -o "$out"/trawl-collect-arm64.exe .
           GOARCH=386 go build -trimpath -o "$out"/trawl-collect-386.exe .
           cp Collect-Trawl.ps1 "$out"/
+      # Newer versions of Go make programs that do not start before Server 2016.
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.20.14'
+          cache: false
+      - name: Build for Server 2008 to 2012 R2
+        working-directory: collector
+        env:
+          GOOS: windows
+          CGO_ENABLED: "0"
+        run: |
+          out="$RUNNER_TEMP/release"
+          go version | grep -q 'go1\.20\.'
+          GOARCH=amd64 go build -trimpath -o "$out"/trawl-collect-old-servers.exe .
+          GOARCH=386 go build -trimpath -o "$out"/trawl-collect-old-servers-386.exe .
           cd "$out"
           for f in *.exe; do go version -m "$f" | grep -q 'vcs.modified=false'; done
           sha256sum *.exe *.ps1 | tee SHA256SUMS.txt

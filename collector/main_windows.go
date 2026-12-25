@@ -123,6 +123,10 @@ func run() int {
 	if !elevated {
 		logf("Not elevated. Run this from an administrator prompt to collect $MFT, $J and locked files.")
 	}
+	safe := safeMode()
+	if safe != "" {
+		logf("%s", safeModeNote(safe))
+	}
 	if isWow64() {
 		logf("This is the 32-bit build on 64-bit Windows. It works, but the 64-bit build is the one to use.")
 	}
@@ -153,6 +157,9 @@ func run() int {
 	if !*secrets {
 		man.Notes = append(man.Notes, "SAM and SECURITY were not collected (they hold password hashes; use -secrets to include them).")
 	}
+	if safe != "" {
+		man.Notes = append(man.Notes, safeModeNote(safe))
+	}
 	arch := NewArchive(zf, man, start)
 
 	seen := map[string]*Looked{}
@@ -161,7 +168,7 @@ func run() int {
 	// Last, so that whatever happens here every record is already in the zip.
 	var still answer
 	if err == nil && opt.Persist {
-		still, err = checkStill(arch, drive, liveFiles)
+		still, err = checkStill(arch, drive, safe, liveFiles)
 	}
 	fillLooked(man, opt, seen)
 	if err == nil {
@@ -410,6 +417,28 @@ func powershellPath() string {
 	return ""
 }
 
+// powershellVersion is the version in one of the two places PowerShell notes it, or "".
+func powershellVersion(engine string) string {
+	k, err := readRegKey(`HKLM\SOFTWARE\Microsoft\PowerShell\` + engine + `\PowerShellEngine`)
+	if err != nil {
+		return ""
+	}
+	return k.Text["powershellversion"]
+}
+
+// runSystem runs one of Windows' own programs from System32. What it says when
+// it fails is worth keeping too: quser.exe says that nobody is signed in that way.
+func runSystem(exe string, args ...string) (string, error) {
+	path := redirectPath(filepath.Join(os.Getenv("SystemRoot"), "System32", exe))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Dir = filepath.Dir(path)
+	cmd.WaitDelay = 5 * time.Second
+	out, err := cmd.CombinedOutput()
+	return oemText(out), err
+}
+
 // scriptManifest is the part of the script's own collection.json used here.
 type scriptManifest struct {
 	Files  []FileEntry  `json:"files"`
@@ -427,9 +456,23 @@ func collectLive(arch *Archive, outDir, drive string, keep map[string][]byte) er
 		man.AddError("live", target, msg)
 		return nil
 	}
+	// Without the script, this program gets the most fleeting part by itself.
+	instead := func(target, msg string) error {
+		n, err := collectPlain(arch, runningPrograms(), runSystem)
+		if n == 0 {
+			fail(target, msg)
+			return err
+		}
+		logf("%-44s %d files, without PowerShell (%s)", label, n, msg)
+		man.AddError("live", target, msg+". This program got what it can by itself: the running programs and, where Windows answered, the connections, who is signed in and the names looked up. The rest of the live data is missing.")
+		return err
+	}
 	ps := powershellPath()
 	if ps == "" {
-		return fail("powershell.exe", "Windows PowerShell was not found")
+		return instead("powershell.exe", "Windows PowerShell was not found")
+	}
+	if tooOld(powershellVersion("1"), powershellVersion("3")) {
+		return instead(ps, "this Windows has PowerShell 1.0, and the script needs 2.0")
 	}
 	tmp, err := os.MkdirTemp(outDir, "trawl-live-")
 	if err != nil {
@@ -489,7 +532,7 @@ func collectLive(arch *Archive, outDir, drive string, keep map[string][]byte) er
 		if tail := lastLines(output.String(), 3); tail != "" {
 			msg += ": " + tail
 		}
-		return fail(ps, msg)
+		return instead(ps, msg)
 	}
 	if runErr != nil {
 		man.AddError("live", ps, "the script ended early: "+runErr.Error())
@@ -566,7 +609,7 @@ var checkReads = map[string]bool{"wmi_subscriptions.csv": true, "bits_jobs.csv":
 
 // checkStill looks at what is still set to run, adds all of it to the zip and
 // returns the lists to show and to keep. Only an error writing the zip is returned.
-func checkStill(arch *Archive, drive string, live map[string][]byte) (answer, error) {
+func checkStill(arch *Archive, drive, safe string, live map[string][]byte) (answer, error) {
 	const label = "Still set to run:"
 	now := time.Now().UTC()
 	a, err := askCheck(question{Live: live, Width: consoleWidth()}, checkTimeout)
@@ -590,6 +633,9 @@ func checkStill(arch *Archive, drive string, live map[string][]byte) (answer, er
 	if !strings.EqualFold(drive+":", os.Getenv("SystemDrive")) {
 		note := "This is about the machine the tool ran on, not about what is on drive " + drive + ":."
 		a.Screen, a.File = append(a.Screen, Line{note, toneLook}), append(a.File, note)
+	}
+	if safe != "" {
+		a.Screen, a.File = append(a.Screen, Line{safeModeNote(safe), toneLook}), append(a.File, safeModeNote(safe))
 	}
 	return a, nil
 }

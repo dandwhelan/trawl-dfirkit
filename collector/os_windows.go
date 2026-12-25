@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"io/fs"
@@ -32,6 +33,9 @@ var (
 	kernel32           = syscall.NewLazyDLL("kernel32.dll")
 	procIsWow64Process = kernel32.NewProc("IsWow64Process")
 	procGetDriveType   = kernel32.NewProc("GetDriveTypeW")
+	procMultiByte      = kernel32.NewProc("MultiByteToWideChar")
+	user32             = syscall.NewLazyDLL("user32.dll")
+	procSystemMetrics  = user32.NewProc("GetSystemMetrics")
 
 	wow64Once sync.Once
 	wow64     bool
@@ -54,6 +58,36 @@ func isWow64() bool {
 		wow64 = r != 0 && flag != 0
 	})
 	return wow64
+}
+
+// safeMode is which kind of Safe Mode Windows is in, or "".
+func safeMode() string {
+	var metric, option uint32
+	if procSystemMetrics.Find() == nil {
+		r, _, _ := procSystemMetrics.Call(67) // SM_CLEANBOOT
+		metric = uint32(r)
+	}
+	if k, err := readRegKey(`HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot\Option`); err == nil {
+		if b := k.Data["optionvalue"]; len(b) >= 4 {
+			option = binary.LittleEndian.Uint32(b)
+		}
+	}
+	return safeModeName(metric, option)
+}
+
+// oemText turns what a console program printed into UTF-8. Such programs write
+// in the code page of the old DOS prompt.
+func oemText(b []byte) string {
+	const oemCodePage = 1
+	if len(b) == 0 {
+		return ""
+	}
+	out := make([]uint16, len(b)+1)
+	n, _, _ := procMultiByte.Call(oemCodePage, 0, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(unsafe.Pointer(&out[0])), uintptr(len(out)))
+	if n == 0 || int(n) > len(out) {
+		return string(b)
+	}
+	return syscall.UTF16ToString(out[:n])
 }
 
 // redirectPath undoes the System32 redirection for a 32-bit build: the
