@@ -341,6 +341,8 @@ RULES = {
     "ev-clickfix": ("T1204.004",),
     "ev-sql-shell": ("T1505.001",),
     "ev-server-command": ("T1190", "T1505.003", "T1059"),
+    "ev-served-linux": ("T1190", "T1505.003", "T1059.004"),
+    "ev-sent-command": ("T1048", "T1567"),
     "ev-mail-command": ("T1114.002", "T1098.002"),
     "ev-dns-plugin": ("T1505",),
     "ev-com": ("T1546.015",),

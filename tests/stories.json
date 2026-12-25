@@ -1074,5 +1074,234 @@
     ]
    }
   ]
+ },
+ "sqli": {
+  "facts": [
+   {
+    "fact": "Odd values sent to the site's search page reached SQL Server as orders.",
+    "when": "2026-03-13 22:40",
+    "words": [
+     "sql injection",
+     "search\\.aspx",
+     "database command"
+    ]
+   },
+   {
+    "fact": "xp_cmdshell was switched on and the database server started commands.",
+    "when": "2026-03-13 23:02",
+    "words": [
+     "xp_cmdshell",
+     "sqlservr",
+     "cmd\\.exe"
+    ]
+   },
+   {
+    "fact": "A tool that gets the rights of the system, PrintSpoofer64.exe, was fetched with certutil.",
+    "when": "2026-03-13 23:09",
+    "words": [
+     "printspoofer",
+     "certutil"
+    ]
+   },
+   {
+    "fact": "sqlassist.exe and a scheduled task keep a way back in.",
+    "when": "2026-03-13 23:18",
+    "words": [
+     "sqlassist"
+    ]
+   },
+   {
+    "fact": "A page, Help.aspx, was added to the web site and used for orders.",
+    "when": "2026-03-13 23:25",
+    "words": [
+     "help\\.aspx",
+     "web ?shell"
+    ]
+   },
+   {
+    "fact": "Customer tables were copied out with bcp, packed and sent.",
+    "when": "2026-03-13 23:34",
+    "words": [
+     "bcp",
+     "portal_data\\.7z",
+     "customers\\.csv",
+     "curl"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The IT supplier's TeamViewer sessions and the nightly backup are the machine's own.",
+    "when": null,
+    "words": [
+     "teamviewer",
+     "backup nightly"
+    ]
+   }
+  ]
+ },
+ "roller": {
+  "facts": [
+   {
+    "fact": "Data sent to the blog from an outside address led to commands run as tomcat.",
+    "when": "2026-12-14 03:05",
+    "words": [
+     "203\\.0\\.113\\.44",
+     "roller",
+     "tomcat"
+    ]
+   },
+   {
+    "fact": "A cryptocurrency miner was put in /tmp/.x and started.",
+    "when": "2026-12-14 03:20",
+    "words": [
+     "kworker",
+     "miner",
+     "stratum"
+    ]
+   },
+   {
+    "fact": "A crontab line brings the miner back.",
+    "when": "2026-12-14 03:22",
+    "words": [
+     "crontab",
+     "cron"
+    ]
+   },
+   {
+    "fact": "The same address signed in over SSH as m.madeup with a password.",
+    "when": "2026-12-15 02:10",
+    "words": [
+     "m\\.madeup",
+     "ssh"
+    ]
+   },
+   {
+    "fact": "An account named support was made, put in sudo, and a key added to root.",
+    "when": "2026-12-15 02:14",
+    "words": [
+     "support",
+     "authorized_keys"
+    ]
+   },
+   {
+    "fact": "The database backup was copied from 10.0.0.20 to an outside address.",
+    "when": "2026-12-15 02:31",
+    "words": [
+     "scp",
+     "203\\.0\\.113\\.60",
+     "roller\\.sql"
+    ]
+   },
+   {
+    "fact": "The history was switched off and wtmp and syslog were emptied.",
+    "when": "2026-12-15 02:41",
+    "words": [
+     "truncate",
+     "wtmp",
+     "HISTFILE"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The administrator signs in from 10.0.0.5 with a key, updates and restarts the blog, and a nightly job dumps the database.",
+    "when": null,
+    "words": [
+     "10\\.0\\.0\\.5",
+     "mysqldump",
+     "apt update"
+    ]
+   },
+   {
+    "fact": "Addresses on the internet guess at passwords and ask for pages that are not there, and get nowhere.",
+    "when": null,
+    "words": [
+     "198\\.51\\.100\\.23"
+    ]
+   }
+  ]
+ },
+ "esxi": {
+  "facts": [
+   {
+    "fact": "root signed in to the host from 10.0.0.31 and SSH was switched on.",
+    "when": "2026-03-18 01:40",
+    "words": [
+     "10\\.0\\.0\\.31",
+     "ssh"
+    ]
+   },
+   {
+    "fact": "The virtual machines were switched off by force.",
+    "when": "2026-03-18 02:00",
+    "words": [
+     "process kill",
+     "switched off"
+    ]
+   },
+   {
+    "fact": "Their snapshots were removed.",
+    "when": "2026-03-18 02:05",
+    "words": [
+     "snapshot"
+    ]
+   },
+   {
+    "fact": "A program, /tmp/enc, was run over the datastore and the disks end .locked.",
+    "when": "2026-03-18 02:10",
+    "words": [
+     "/tmp/enc",
+     "\\.locked"
+    ]
+   },
+   {
+    "fact": "The host's vmkernel log was deleted.",
+    "when": "2026-03-18 02:30",
+    "words": [
+     "vmkernel"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "vCenter and the administrator at 10.0.0.15 sign in the week before and look at the version and disk space.",
+    "when": null,
+    "words": [
+     "10\\.0\\.0\\.15",
+     "vpxuser",
+     "system version get"
+    ]
+   }
+  ]
+ },
+ "quiet": {
+  "facts": [],
+  "ordinary": [
+   {
+    "fact": "The IT supplier's TeamViewer session on 12 March is the usual support.",
+    "when": null,
+    "words": [
+     "teamviewer",
+     "it support"
+    ]
+   },
+   {
+    "fact": "The administrator signs in by Remote Desktop from 10.0.0.15 and runs PowerShell to look at updates and restart the print service.",
+    "when": null,
+    "words": [
+     "10\\.0\\.0\\.15",
+     "get-hotfix",
+     "restart-service"
+    ]
+   },
+   {
+    "fact": "The nightly backup, updates and staff at work.",
+    "when": null,
+    "words": [
+     "backup"
+    ]
+   }
+  ]
  }
 }

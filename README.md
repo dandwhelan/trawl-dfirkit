@@ -376,7 +376,8 @@ In Triage, a file behind one of the stronger findings carries a badge, and
 **Signs to investigate** in the side list counts them.
 
 To see it without a listing of your own, open the browser-only version and
-click **Open this break-in**, or **Pick another**. There are twelve: a pasted command (ClickFix),
+click **Open this break-in**, or **Pick another**. There are fifteen. On a
+made-up Windows drive there are a pasted command (ClickFix),
 an ASPX web shell on an IIS web site, Remote Desktop open to the internet, a
 stolen VPN password, TeamViewer with a weak password, a fake invoice that
 installs ScreenConnect, and a two-week one with everything in it. Five more are
@@ -384,14 +385,18 @@ modelled on intrusions reported in 2025 and 2026: a flaw in ASP.NET on IIS
 (NemesIIS) followed by ransomware, an admin tool taken from a lookalike site,
 "IT support" calling on Teams and taking control with Quick Assist, a poisoned
 npm package on a developer's machine, and a VPN sign-in that ends with the
-backups deleted and files encrypted. They are all made up: no real names,
-addresses or indicators. Each loads
+backups deleted and files encrypted. A thirteenth is SQL injection that gets
+SQL Server to run programs. Two are not Windows: a Linux blog server that is
+made to run commands (Apache Roller), and an ESXi host whose virtual machines
+are switched off and encrypted. They are all made up: no real names,
+addresses or indicators. Each on the Windows drive loads
 5,000 made-up business files and the files that break-in left, with made-up
-evidence of every kind Trawl reads beside them (a change journal, Prefetch,
+evidence of the kinds Trawl reads beside them (a change journal, Prefetch,
 Recycle Bin records, registry hives, event logs, SRUM, server access logs,
 shortcuts, tasks, PowerShell and browser history, remote tool logs, and web
-server logs for the web shell one), all telling the same story, and opens on the
-time line. **The story** at the top says what happened, to check against
+server logs for the web sites), all telling the same story, and opens on the
+time line. The Linux one loads a bodyfile with its sign-in, audit and web logs
+and a shell history, and the ESXi one a bodyfile and the host's logs. **The story** at the top says what happened, to check against
 what was found.
 
 Investigate reads names, sizes and times only. A name is not proof, because
