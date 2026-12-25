@@ -358,12 +358,17 @@
     if (!(await Remember.rules.put(batches))) { keepRules = false; rulesSaid = "The browser would not keep them. They stay in this tab."; drawRules(); }
   }
 
-  // Take the rules out of what was dropped or chosen: a .yml or .yaml file by itself, or a zip with rules in it and
-  // nothing Trawl reads. A .yml inside a collection is part of the evidence, and is left where it is.
+  // Take the rules out of what was dropped or chosen: a .yml or .yaml file by itself, a folder with nothing else in it,
+  // or a zip with rules in it and nothing Trawl reads. A .yml inside a collection is part of the evidence, and is left
+  // where it is.
+  const isYaml = (path) => /\.ya?ml$/i.test(path), besideRules = (path) => /(?:^|\/)(?:readme|licen[cs]e|version|changelog|notice|\.git[^/]*)(?:\.\w+)?$/i.test(path);
+  const rulesOnly = (real) => real.length <= 20000 && real.some((f) => isYaml(f.path)) && real.every((f) => isYaml(f.path) || besideRules(f.path));
   async function splitRules(real) {
-    const out = { rest: [], added: [], not: [], why: "" }, loose = [];
+    const out = { rest: [], added: [], not: [], why: "" }, loose = [], folders = rulesOnly(real), byFolder = new Map();
     for (const one of real) {
-      if (one.path.includes("/")) out.rest.push(one);
+      if (folders && !isYaml(one.path)) continue; // the licence and the like, beside the rules
+      if (folders && one.path.includes("/")) loose.push(one);
+      else if (one.path.includes("/")) out.rest.push(one);
       else if (/\.ya?ml$/i.test(one.path)) loose.push(one);
       else if (/\.zip$/i.test(one.path) && one.file.size < 64 * 1024 ** 2) {
         say("Looking in " + one.path);
@@ -379,8 +384,11 @@
       let text = "";
       // One too large to be a rule is passed on as too large, so that it is listed with that reason.
       try { if (file.size <= 2e6 && (total += file.size) <= 40 * 1024 ** 2) text = await file.text(); else if (file.size > 2e6) text = "detection:\n" + " ".repeat(2000001); } catch { /* said below */ }
-      if (/^["']?(?:detection|correlation|filter|logsource)["']?[ \t]*:/m.test(text)) out.added.push({ label: path, files: [{ name: path, text }] });
-      else out.not.push(path);
+      if (!/^["']?(?:detection|correlation|filter|logsource)["']?[ \t]*:/m.test(text)) { out.not.push(path); continue; }
+      // A folder is one line in the list, whatever is in it.
+      const label = path.includes("/") ? path.slice(0, path.indexOf("/")) : path;
+      if (!byFolder.has(label)) { byFolder.set(label, { label, files: [] }); out.added.push(byFolder.get(label)); }
+      byFolder.get(label).files.push({ name: path, text });
     }
     return out;
   }
@@ -396,9 +404,10 @@
   }
   // Everything that was chosen or dropped that is rules is taken here. Gives what is left, and says what happened.
   async function takeRules(real, handles) {
-    if (!real.some((f) => !f.path.includes("/") && /\.(?:ya?ml|zip)$/i.test(f.path))) return { real, handles };
+    if (!rulesOnly(real) && !real.some((f) => !f.path.includes("/") && /\.(?:ya?ml|zip)$/i.test(f.path))) return { real, handles };
     await rulesKept;
     const got = await splitRules(real);
+    say("");
     if (got.not.length) say(`Nothing in ${got.not.slice(0, 3).join(", ")}${got.not.length > 3 ? " and " + num(got.not.length - 3) + " more" : ""} is a Sigma rule, so ${got.not.length === 1 ? "it was" : "they were"} left out.`, true);
     if (got.why) say(got.why, true);
     if (got.added.length) addRules(got.added);
@@ -497,7 +506,7 @@
     const opened = new Set([...rulesBox.querySelectorAll("details[open] > summary")].map((s) => s.textContent));
     rulesBox.replaceChildren(el("h2", {}, "Your rules"),
       el("p", {}, "Trawl can run your own Sigma rules over the Windows event logs of a case. They are read inside this tab and are sent nowhere. A match is marked as from your rules."),
-      el("p", {}, el("label", { className: "main-button rules-add" }, "Add rules", input), el("span", { className: "small" }, " .yml or .yaml files, or a zip of them. You can also drop them on the page.")),
+      el("p", {}, el("label", { className: "main-button rules-add" }, "Add rules", input), el("span", { className: "small" }, " .yml or .yaml files, or a zip of them. You can also drop them, or a folder of them, on the page.")),
       rulesSaid ? el("p", { className: "notice", role: "status" }, rulesSaid) : "",
       batches.length ? el("ul", { className: "rule-batches" }, ...batches.map((b) => el("li", {}, el("span", {}, el("b", {}, b.label), el("small", {}, b.files.length === 1 ? "1 file" : num(b.files.length) + " files")),
         el("button", { type: "button", ariaLabel: "Take off " + b.label, onclick: () => { batches = batches.filter((x) => x !== b); rulesResult = null; rulesSaid = ""; saveRules(); runRules(); drawRules(); } }, "Take off")))) : el("p", { className: "small" }, "No rules are loaded."),

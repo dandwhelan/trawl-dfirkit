@@ -277,6 +277,8 @@ class Sources(unittest.TestCase):
             sel("Data|contains: x", logsource="{product: windows, category: ps_classic_provider_start}", title="provider"),
             sel("Data|contains: x", logsource="{product: windows, service: powershell-classic}", title="classic"),
             rule("  sel: [x]", logsource="{product: windows}", title="any"),
+            # The kernel's name for a drive is taken to be C:, so that a rule's own paths and exceptions can fit.
+            sel("Image: 'C:\\a.exe'", logsource="{product: windows, category: network_connection}", title="drive"),
         ]
         net = event({"Application": "\\device\\harddiskvolume2\\a.exe", "Direction": "%%14593", "DestAddress": "203.0.113.9", "DestPort": "443", "Protocol": "6"}, id=5156)
         script = event({"ScriptBlockText": "x"}, id=4104, channel="Microsoft-Windows-PowerShell/Operational")
@@ -285,7 +287,7 @@ class Sources(unittest.TestCase):
         start = event([(None, "x")], id=400, channel="Windows PowerShell")
         provider = event([(None, "x")], id=600, channel="Windows PowerShell")
         out = node(run(rules, [net, script, core, module, start, provider], wants=[["Security", 5156], ["Nothing", 1]]))[0]
-        self.assertEqual(out["seen"], [["net", "any"], ["script", "any"], ["script", "any"], ["module", "any"], ["start", "classic", "any"], ["provider", "classic", "any"]])
+        self.assertEqual(out["seen"], [["net", "any", "drive"], ["script", "any"], ["script", "any"], ["module", "any"], ["start", "classic", "any"], ["provider", "classic", "any"]])
         self.assertEqual(out["wants"], [True, True])
 
 

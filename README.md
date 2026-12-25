@@ -392,7 +392,7 @@ holds the triage results only.
 
 The website can run [Sigma](https://sigmahq.io) rules over the Windows event logs of
 a case. Press **Your rules** on Investigate or in Settings and add `.yml` files or a zip
-of them, or drop them on the page. A `.yml` inside a collection is evidence and is never
+of them, or drop them (or a folder of them) on the page. A `.yml` inside a collection is evidence and is never
 taken as a rule. Nothing is sent anywhere.
 
 - Each rule that matches makes one finding, which says it is from your rules and names the

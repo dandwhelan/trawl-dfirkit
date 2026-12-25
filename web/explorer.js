@@ -896,7 +896,7 @@ window.Explorer = (() => {
             el("dt", {}, "Analyst"), el("dd", {}, "The time line, the filters, the checklist and every record. This is how Trawl starts."),
             el("dt", {}, "Expert"), el("dd", {}, "A table of every finding with its rule, record and ATT&CK numbers, which you can sort and filter. The time line is folded above it."))] : []),
         ...(source.rules ? [el("h3", {}, "Your rules"),
-          el("p", {}, "Trawl can run your own Sigma rules over the Windows event logs of a case. Add them with Your rules, on Investigate or in Settings, or drop .yml files or a zip of them on the page. They stay in this tab unless you tick \u201CKeep these rules in this browser\u201D. A finding from one says it is from your rules and names the rule\u2019s author. Your rules also lists every rule that could not run or could not see everything: no match from one of those does not mean nothing happened."),
+          el("p", {}, "Trawl can run your own Sigma rules over the Windows event logs of a case. Add them with Your rules, on Investigate or in Settings, or drop .yml files, or a folder or zip of them, on the page. They stay in this tab unless you tick \u201CKeep these rules in this browser\u201D. A finding from one says it is from your rules and names the rule\u2019s author. Your rules also lists every rule that could not run or could not see everything: no match from one of those does not mean nothing happened."),
           el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.rules.open() }, "Your rules"))] : []),
         // kit]
         el("h3", {}, "What the labels mean"),
@@ -1472,7 +1472,7 @@ window.Explorer = (() => {
             m.tags.length ? row("Tags", m.tags.join(", ")) : "")),
           m.unfiltered.length ? el("p", { className: "notice" }, `A false alarm is likelier: the rule's exceptions about ${m.unfiltered.join(", ")} could not be tested, as the log does not record ${m.unfiltered.length === 1 ? "it" : "them"}.`) : "",
           m.gaps ? el("p", { className: "small" }, m.gaps) : "",
-          m.from5156 ? el("p", { className: "small" }, "Some of these are event 5156, which gives a program's drive as a number. It is shown and matched as C:, which is a guess.") : "");
+          m.from5156 ? el("p", { className: "small" }, "Some of these are event 5156, which gives a program's drive as a number. The rule was given it as C:, which is a guess.") : "");
       }
       // Simple keeps what a finding shows, what it cannot and what to do, and folds everything else into one. The
       // card is the same one: its parts are only moved, so nothing on it is lost.

@@ -25,6 +25,7 @@ const extraSecurity = maker.log({ channel: "Security", computer: "HIDDENHOST.exa
   started(T + 1, `tool.exe --password=${PASSWORD} trawl-marker`),
   started(T + 2, `powershell.exe -enc ${base64}`),
   { id: 4688, t: T + 3, provider: SEC, data: { SubjectUserName: "s.secretive", NewProcessName: "C:\\x.exe", CommandLine: "x trawl-marker", Password: PASSWORD } },
+  { id: 5156, t: T + 4, provider: SEC, data: { ProcessID: 4242, Application: "\\device\\harddiskvolume3\\temp\\sender.exe", Direction: "%%14593", SourceAddress: "192.0.2.10", SourcePort: 50000, DestAddress: "203.0.113.99", DestPort: 4444, Protocol: 6 } },
 ] });
 const part = (n, total, text) => ({ id: 4104, t: T + 10 + n, provider: PS, level: 5, data: { MessageNumber: n, MessageTotal: total, ScriptBlockText: text, ScriptBlockId: "{11111111-2222-3333-4444-555555555555}", Path: "" } });
 const extraScript = maker.log({ channel: "Microsoft-Windows-PowerShell/Operational", computer: "HIDDENHOST.example.test",
@@ -41,6 +42,7 @@ const files = [
   { name: "secret.yml", text: rule("Looks for the password itself", "", process_(PASSWORD), "level: low\n") },
   { name: "whole.yml", text: rule("A word cut in two", "aaaaaaaa-0000-4000-8000-000000000003", script("'Invoke-SplitWord'")) },
   { name: "part.yml", text: rule("A word in one part", "aaaaaaaa-0000-4000-8000-000000000004", script("'end-of-script'")) },
+  { name: "net.yml", text: rule("A program on the drive that is taken to be C", "aaaaaaaa-0000-4000-8000-000000000005", "category: network_connection\ndetection:\n    s:\n        Image|startswith: 'C:\\Temp\\'\n    condition: s\n") },
   { name: "none.yml", text: rule("Nothing like it", "__proto__", process_("no-such-words-anywhere")) },
   { name: "linux.yml", text: "title: A Linux rule\nlogsource:\n    product: linux\ndetection:\n    k:\n        - x\n    condition: k\n" },
   { name: "readme.yml", text: "name: not a rule\n" },

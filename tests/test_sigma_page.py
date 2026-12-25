@@ -38,15 +38,15 @@ class AddedRulesTests(unittest.TestCase):
     def test_every_rule_is_accounted_for(self):
         ran, groups = self.got["ran"], self.groups()
         self.assertEqual(ran["read"], sum(len(v) for v in groups.values()))
-        self.assertEqual((ran["read"], ran["matched"], ran["notRules"]), (7, 5, ["readme.yml"]))
+        self.assertEqual((ran["read"], ran["matched"], ran["notRules"]), (8, 6, ["readme.yml"]))
         self.assertEqual(groups["none"], ["Nothing like it"])
         self.assertEqual(groups["unrun"], ["A Linux rule"])
         self.assertTrue(self.got["sigmaFlag"])
-        self.assertEqual(self.got["said"]["said"], "5 of 7 matched. 1 could not run on this case, so no match from it says little.")
+        self.assertEqual(self.got["said"]["said"], "6 of 8 matched. 1 could not run on this case, so no match from it says little.")
 
     def test_one_finding_for_each_rule_that_matched(self):
-        self.assertEqual(len(self.got["mine"]), 5)
-        self.assertEqual(len({f["rule"] for f in self.got["mine"]}), 5)
+        self.assertEqual(len(self.got["mine"]), 6)
+        self.assertEqual(len({f["rule"] for f in self.got["mine"]}), 6)
         marker = self.find("HYPERLINK")
         self.assertEqual(marker["event"]["n"], 3)
         self.assertEqual(len(marker["names"]), 3)
@@ -56,6 +56,12 @@ class AddedRulesTests(unittest.TestCase):
     def test_a_script_in_parts_is_matched_whole_and_counted_once(self):
         self.assertEqual(self.find("A word cut in two")["event"]["n"], 1)
         self.assertEqual(self.find("A word in one part")["event"]["n"], 1)
+
+    def test_a_guess_at_the_drive_is_said(self):
+        guessed = self.find("taken to be C")
+        rules = {r["id"]: r["mine"]["from5156"] for r in self.got["catalogue"]}
+        self.assertEqual([rule for rule, said in rules.items() if said], [guessed["rule"]])
+        self.assertIn("A guess", self.got["report"])
 
     def test_no_password_is_in_anything_that_comes_out(self):
         word = self.got["password"]

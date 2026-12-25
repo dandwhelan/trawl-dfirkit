@@ -5244,7 +5244,7 @@ window.JEB_WORKER = function jebWorker() {
           put("<li><b>From your rules.</b><dl>", dd("Author", esc(m.author || "Not named")), dd("Level", esc(m.level)), dd("The rule's own description", esc(m.description)),
             dd("Known false alarms, as the rule gives them", m.falsepositives.map(esc).join("<br>")), dd("References", [...web.map((x) => "<a href=\"" + esc(x) + "\" rel=\"noopener noreferrer\">" + esc(x) + "</a>"), ...rest.map(esc)].join("<br>")),
             dd("Rule file", esc(m.file)), dd("Exceptions not tested", m.unfiltered.length ? "The log does not record " + esc(m.unfiltered.join(", ")) + ", so a false alarm is likelier." : ""),
-            dd("Not seen", esc(m.gaps)), dd("A guess", m.from5156 ? "The path's drive is shown as C: for event 5156, which only gives the drive's number." : ""), "</dl></li>\n");
+            dd("Not seen", esc(m.gaps)), dd("A guess", m.from5156 ? "Event 5156 only gives the drive's number. The rule was given it as C:." : ""), "</dl></li>\n");
           for (const f of rows) for (const [t, words] of L.mine.lines.get(f.id).slice(0, 10)) put("<li>", t ? "<b>" + esc(stampOf(t)) + "</b> " : "", "<span class=\"p\">", esc(words), "</span></li>\n");
         }
         for (const f of rows.slice(0, 25)) {
