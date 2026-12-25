@@ -20,6 +20,7 @@ Only looking for personal data on a drive or share? [Trawl PII Check](https://gi
 - **Evidence**: reads the change journal, Prefetch, registry, event logs, SRUM, shortcuts, browser history, web server logs, remote tool logs and more; see [Evidence](#evidence-reading-a-collection)
 - **Triage**: a file browser that marks where personal data is likely to be, for when you need to know what somebody could have taken; see [Whole-drive listings](#whole-drive-listings)
 - **Investigate**: signs of an intrusion on one time line, with a checklist, dates, and marks for what is relevant and what is not; see [Investigate](#investigate)
+- **Your rules**: run your own Sigma rules over a case's Windows event logs, in the browser; see [Your own Sigma rules](#your-own-sigma-rules)
 - **Toolkit**: each kind of record as a tool of its own, on a shared line of days, with the [JWDFIR field notes](https://jwdfir.com/field-notes/) and an event code look-up beside them
 - **Report**: a case report, a time line and the findings, to save from the browser
 - **AI export**: the case as plain text, to copy or save and give to an AI assistant, with names swapped for stand-ins; see [AI export](#ai-export)
@@ -94,6 +95,9 @@ file again there and your place comes back. Made-up data comes back by itself.
 opened, in any tab, for seven days. Press one to go back to where you left it.
 What you ticked and marked comes back too. What you typed, into a search or as a
 note, is not kept on the list: Save review keeps your notes.
+
+Your own Sigma rules are the one thing kept with what is in it, and only when you tick
+"Keep these rules in this browser".
 
 **Clear what Trawl keeps**, in the Help menu and on the start page, shows what is
 on this computer and deletes it. In the browser-only version that is the list
@@ -383,6 +387,29 @@ Investigate reads names, sizes and times only. A name is not proof, because
 tools are renamed, and a missing name does not prove a tool was never there. A
 listing imported before this version has to be imported again. An offline copy
 holds the triage results only.
+
+### Your own Sigma rules
+
+The website can run [Sigma](https://sigmahq.io) rules over the Windows event logs of
+a case. Press **Your rules** on Investigate or in Settings and add `.yml` files or a zip
+of them, or drop them (or a folder of them) on the page. A `.yml` inside a collection is evidence and is never
+taken as a rule. Nothing is sent anywhere.
+
+- Each rule that matches makes one finding, which says it is from your rules and names the
+  rule's author. It shows in all three views, the report, the CSV files and the AI export.
+  Trawl's own findings do not change.
+- Every rule is accounted for: matched, found nothing, could not see everything (some events
+  lack a field it asks about), no log that could answer, or could not be read or run. No match
+  from the last three does not mean nothing happened.
+- Rules are kept in the tab, unless you tick "Keep these rules in this browser".
+- Only Windows event logs. Rules that count events, watch a span of time, link rules together
+  or need your own values are not run. An offline copy and the local app do not have this.
+
+[SigmaHQ's releases](https://github.com/SigmaHQ/sigma/releases) are a large free set, under
+the Detection Rule License 1.1, which asks that authors are named. Measured in December 2026,
+Trawl can run 2,862 of the 2,895 Windows rules in SigmaHQ's three rule folders. Running the
+2,426 of its main Windows folder over the made-up break-in took about five seconds and 13
+matched. Real logs are far larger and take longer.
 
 ## Browser-only version
 

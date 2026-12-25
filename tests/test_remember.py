@@ -85,8 +85,13 @@ class PageTest(unittest.TestCase):
 
     def test_only_pointers_go_into_the_database(self):
         script = (DOCS / "remember.js").read_text(encoding="utf-8")
+        # ``batches`` is rules somebody added: the one thing kept with its contents, in a database of its own, and only
+        # when the box for it is ticked.
         self.assertEqual(re.findall(r"s\.(?:put|add)\((.*?)\);", script),
-                         ["{ tab: tab(), when: Date.now(), handles: list }", "entry"])
+                         ["{ tab: tab(), when: Date.now(), handles: list }", "entry", 'batches, "added"'])
+        app = (DOCS / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(app.count("Remember.rules.put("), 1)
+        self.assertIn("if (!keepRules || !batches.length) return Remember.rules.drop();", app)
         # What the list on the start page keeps of each listing, and nothing else.
         entry = re.search(r"Remember\.recent\.put\(\{(.*?)\}\)", (DOCS / "app.js").read_text(encoding="utf-8"), re.S)[1]
         self.assertEqual(re.findall(r"(\w+): ", re.sub(r"\? .*", "", entry)), ["id", "when", "label", "made", "real", "used", "place", "handles"])

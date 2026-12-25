@@ -455,6 +455,18 @@ Frontend (`frontend/src/`):
 - The Navigator layer is `layer` in the worker. It and the report's table both read
   `byTechnique`, so change what counts there. Nothing from the case goes in it:
   `tests/test_attack_layer.py` allows only the shapes of text Trawl writes itself.
+- Rules somebody added (website only) are Sigma rules. `docs/sigma.js` (`TRAWL_SIGMA`)
+  reads and runs them; `docs/app.js` hands it to the worker. "rules somebody added" in the
+  worker reads the case's `.evtx` files again a piece at a time (`sigmaRun`, with Stop),
+  and `sigmaFindings` makes one finding for each rule that matched, after all of Trawl's
+  own, whose numbers and keys must not move. Its rule is `sigma-<number>` from the rule's
+  id (or title and detection), so marks and saved reviews fit again. Anything shown from an
+  event comes from the evtx reader's `tell`, which hides passwords. Everything in a rule
+  file is a stranger's text: `el()` or `esc()`, links only for http, quoted in the AI
+  export, and no title in the ATT&CK layer. A new output that names a finding's rule uses
+  `titled(r)`. What could not run is always said (`sigmaSummary`, its groups). The dialog
+  and what is kept (`Remember.rules`, cleared by "Clear what Trawl keeps") are in
+  `docs/app.js`. `tests/test_sigma.py`, `tests/test_sigma_page.py`.
 - Commands are read by the regular expressions above `EV_RULES`. `ev-proxy`
   (`PROXIES`) and `ev-blind-command` (`BLINDS`) take only what `fresh(e)` lets
   through: a command an older rule already has stays with it, so its `key` does not
@@ -474,6 +486,14 @@ Frontend (`frontend/src/`):
   `...Security%4Firewall.evtx` is not `...SecurityOirewall.evtx`.
 - A test script that prints JSON ends with `process.stdout.write(text, () =>
   process.exit(0))`. A bare `process.exit` cuts a pipe off at 64 KB.
+- `docs/sigma.js` runs Sigma rules over events as the `evtx` reader gives them
+  (`TRAWL_SIGMA`: `read`, `compile`; not yet on any page). "No match" must never
+  stand for "could not look": a rule is run whole or `read` says why not, and
+  `stats()` says `no log`, `cannot`, `partly` or `stopped`. Rules are untrusted:
+  regular expressions go to its own linear-time engine, never to `RegExp`. A new
+  log source goes in `SERVICES` or `CATEGORIES`, a Security record that stands
+  in for a Sysmon one in `VIEWS`. SigmaHQ's rules are not ours to copy in (DRL
+  1.1), so `tests/test_sigma.py` makes its own.
 - Which record a finding came from is `chipOf` in the worker and `seenBy` in
   `web/explorer.js`; the Investigate filters are drawn from it (`paintPicker`).
 - `calm` on a finding is why it looks ordinary: `CALM` in

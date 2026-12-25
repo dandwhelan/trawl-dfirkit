@@ -25,14 +25,28 @@
   };
 
   // A blob: worker takes on this page's security policy. See worker.js.
-  function startWorker(job) {
+  function workerUrl() {
     // [kit
     // The readers in docs/evidence go in as text, ahead of the worker: each is one function with all it needs.
     const readers = Object.entries(window.TRAWL_READERS || {}).map(([kind, reader]) => `try { self.TRAWL_READ[${JSON.stringify(kind)}] = (${reader.toString()})(); } catch (e) { /* that kind is left unread */ }\n`);
-    const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_READ = {};\nself.TRAWL_NOTES = ', JSON.stringify(window.TRAWL_NOTES || null), ';\nself.TRAWL_HASHES = ', JSON.stringify(window.TRAWL_HASHES || null), ';\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n", ...readers, "(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
+    const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_READ = {};\nself.TRAWL_NOTES = ', JSON.stringify(window.TRAWL_NOTES || null), ';\nself.TRAWL_HASHES = ', JSON.stringify(window.TRAWL_HASHES || null), ';\nself.TRAWL_SIGMA = (', (window.TRAWL_SIGMA || null) + "", ');\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n", ...readers, "(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
     // kit]
     // pii: const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
-    const w = new Worker(url);
+    return url;
+  }
+  // [kit
+  // One question for a worker with no listing in it, such as whether a zip is rules.
+  function askAlone(type, args) {
+    return new Promise((resolve, reject) => {
+      const url = workerUrl(), w = new Worker(url), done = () => { w.terminate(); URL.revokeObjectURL(url); };
+      w.onmessage = ({ data }) => { if (data.type !== "reply") return; done(); if (data.error) reject(new Error(data.error)); else resolve(data.result); };
+      w.onerror = () => { done(); reject(new Error("The reader stopped.")); };
+      w.postMessage({ type, id: 1, ...args });
+    });
+  }
+  // kit]
+  function startWorker(job) {
+    const url = workerUrl(), w = new Worker(url);
     let started = false;
     w.onmessage = ({ data }) => {
       if (!started) { started = true; URL.revokeObjectURL(url); }  // some browsers load it late
@@ -264,6 +278,11 @@
     pending = null;
     if (live) dispose(live);
     live = null;
+    // [kit
+    rulesRun++;
+    rulesBusy = rulesResult = null;
+    paintBusy();
+    // kit]
     noCard();
     guardLeaving();
     toHome();
@@ -275,6 +294,13 @@
     if (live) live.listed = false;
     recents = [];
     forgetIt();
+    // [kit
+    batches = [];
+    keepRules = false;
+    rulesRun++;
+    rulesBusy = rulesResult = null;
+    paintBusy();
+    // kit]
     const gone = await Remember.wipe(settings);
     if (settings) {
       countries = RULES.defaultRegions;
@@ -298,6 +324,7 @@
       el("ol", {},
         // [kit
         open ? el("li", {}, el("span", {}, el("b", {}, open), el("small", {}, "Open now. It will be closed, with its ticks, marks and notes. Save review keeps those."))) : "",
+        batches.length ? el("li", {}, el("span", {}, el("b", {}, "Your rules"), el("small", {}, keepRules ? "Kept in this browser. They will be removed." : "In this tab. They will be taken off."))) : "",
         // kit]
         // pii: open ? el("li", {}, el("span", {}, el("b", {}, open), el("small", {}, "Open now. It will be closed, with the folders you ticked. Save review keeps those."))) : "",
         el("li", {}, el("span", {}, el("b", {}, "Opened before"), el("small", {}, listed ? `${num(listed)} on the list, with where you were in each` : "Nothing on the list"))),
@@ -314,6 +341,207 @@
     document.body.append(box);
     box.showModal();
   }
+
+  // [kit
+  // ------------------------------------------------------------- rules somebody added
+  // Sigma rules, kept in this tab, and in the browser only when that is ticked. Reading them and running them is
+  // worker.js; here is what was added, the dialog, and the line that says they are running.
+  let batches = [], keepRules = false, rulesRun = 0, rulesBusy = null, rulesResult = null, rulesBox = null, rulesSaid = "";
+  const rulesKept = Remember.rules.get().then((kept) => {
+    if (batches.length || !Array.isArray(kept)) return;
+    batches = kept.filter((b) => b && typeof b.label === "string" && Array.isArray(b.files) && b.files.every((f) => f && typeof f.name === "string" && typeof f.text === "string"));
+    keepRules = batches.length > 0;
+  });
+  const ruleFiles = () => batches.flatMap((b) => b.files);
+  async function saveRules() {
+    if (!keepRules || !batches.length) return Remember.rules.drop();
+    if (!(await Remember.rules.put(batches))) { keepRules = false; rulesSaid = "The browser would not keep them. They stay in this tab."; drawRules(); }
+  }
+
+  // Take the rules out of what was dropped or chosen: a .yml or .yaml file by itself, a folder with nothing else in it,
+  // or a zip with rules in it and nothing Trawl reads. A .yml inside a collection is part of the evidence, and is left
+  // where it is.
+  const isYaml = (path) => /\.ya?ml$/i.test(path), besideRules = (path) => /(?:^|\/)(?:readme|licen[cs]e|version|changelog|notice|\.git[^/]*)(?:\.\w+)?$/i.test(path);
+  const rulesOnly = (real) => real.length <= 20000 && real.some((f) => isYaml(f.path)) && real.every((f) => isYaml(f.path) || besideRules(f.path));
+  async function splitRules(real) {
+    const out = { rest: [], added: [], not: [], why: "" }, loose = [], folders = rulesOnly(real), byFolder = new Map();
+    for (const one of real) {
+      if (folders && !isYaml(one.path)) continue; // the licence and the like, beside the rules
+      if (folders && one.path.includes("/")) loose.push(one);
+      else if (one.path.includes("/")) out.rest.push(one);
+      else if (/\.ya?ml$/i.test(one.path)) loose.push(one);
+      else if (/\.zip$/i.test(one.path) && one.file.size < 64 * 1024 ** 2) {
+        say("Looking in " + one.path);
+        const got = await askAlone("sigmaZip", { file: one.file, path: one.path }).catch(() => ({ rules: false }));
+        say("");
+        if (!got.rules) out.rest.push(one);
+        else if (got.why) out.why = got.why;
+        else out.added.push({ label: one.path, files: got.files });
+      } else out.rest.push(one);
+    }
+    let total = 0;
+    for (const { file, path } of loose) {
+      let text = "";
+      // One too large to be a rule is passed on as too large, so that it is listed with that reason.
+      try { if (file.size <= 2e6 && (total += file.size) <= 40 * 1024 ** 2) text = await file.text(); else if (file.size > 2e6) text = "detection:\n" + " ".repeat(2000001); } catch { /* said below */ }
+      if (!/^["']?(?:detection|correlation|filter|logsource)["']?[ \t]*:/m.test(text)) { out.not.push(path); continue; }
+      // A folder is one line in the list, whatever is in it.
+      const label = path.includes("/") ? path.slice(0, path.indexOf("/")) : path;
+      if (!byFolder.has(label)) { byFolder.set(label, { label, files: [] }); out.added.push(byFolder.get(label)); }
+      byFolder.get(label).files.push({ name: path, text });
+    }
+    return out;
+  }
+  function addRules(added) {
+    const have = new Set(ruleFiles().map((f) => f.text));
+    let fresh = 0;
+    for (const b of added) {
+      const files = b.files.filter((f) => !have.has(f.text) && have.add(f.text));
+      if (files.length) { batches = [...batches, { label: b.label, files }]; fresh += files.length; }
+    }
+    rulesSaid = fresh ? "" : "Those rules are here already.";
+    if (fresh) { rulesResult = null; saveRules(); runRules(); }
+  }
+  // Everything that was chosen or dropped that is rules is taken here. Gives what is left, and says what happened.
+  async function takeRules(real, handles) {
+    if (!rulesOnly(real) && !real.some((f) => !f.path.includes("/") && /\.(?:ya?ml|zip)$/i.test(f.path))) return { real, handles };
+    await rulesKept;
+    const got = await splitRules(real);
+    say("");
+    if (got.not.length) say(`Nothing in ${got.not.slice(0, 3).join(", ")}${got.not.length > 3 ? " and " + num(got.not.length - 3) + " more" : ""} is a Sigma rule, so ${got.not.length === 1 ? "it was" : "they were"} left out.`, true);
+    if (got.why) say(got.why, true);
+    if (got.added.length) addRules(got.added);
+    const used = new Set(real.filter((f) => !got.rest.includes(f)).map((f) => f.path));
+    if (got.added.length && !got.rest.length) rulesDialog();
+    return { real: got.rest, handles: handles && handles.filter((h) => !used.has(h.name)) };
+  }
+
+  const busyLine = el("div", { className: "rules-busy", hidden: true }), busyWords = el("span", { role: "status" }), busyBar = el("progress", { max: 1, value: 0, ariaLabel: "Running your rules" });
+  busyLine.append(busyWords, busyBar, el("button", { type: "button", onclick: stopRules }, "Stop"), el("button", { type: "button", onclick: () => rulesDialog() }, "Your rules"));
+  document.body.append(busyLine);
+  function paintBusy() {
+    busyLine.hidden = !rulesBusy;
+    if (rulesBusy) { busyWords.textContent = `${rulesBusy.what}. ${Math.floor(rulesBusy.fraction * 100)}% of the logs${rulesBusy.matched ? ", " + num(rulesBusy.matched) + (rulesBusy.matched === 1 ? " rule has matched" : " rules have matched") : ""}.`; busyBar.value = rulesBusy.fraction; }
+    drawRules();
+  }
+  function stopRules() {
+    if (rulesBusy && live) ask("sigmaStop", {}).catch(() => {});
+  }
+  // Run what is loaded over the case that is open. A newer run takes the place of one that is under way.
+  async function runRules() {
+    const job = live, mine = ++rulesRun;
+    if (!job) return;
+    rulesBusy = { what: "Reading your rules", fraction: 0, matched: 0 };
+    rulesResult = null;
+    paintBusy();
+    try {
+      const got = batches.length ? await ask("sigmaRun", { files: ruleFiles() }) : await ask("sigmaClear", {});
+      if (mine !== rulesRun || job !== live || got.replaced) return;
+      rulesResult = batches.length ? got : null;
+      rulesBusy = null;
+      paintBusy();
+      await job.explorer.rulesChanged();
+    } catch (e) {
+      if (mine !== rulesRun || job !== live) return;
+      rulesBusy = null;
+      rulesSaid = e.message === "Stopped" ? "" : "The rules could not be run. " + e.message;
+      paintBusy();
+      if (rulesSaid) say(rulesSaid, true);
+    }
+  }
+
+  const SIGMA_RELEASES = "https://github.com/SigmaHQ/sigma/releases";
+  // A group's rows, drawn when it is first opened, a few hundred at a time.
+  function ruleRows(rows) {
+    const list = el("ul", { className: "rule-list" }), more = el("button", { type: "button", className: "link" });
+    let shown = 0;
+    const next = () => {
+      list.append(...rows.slice(shown, shown + 200).map((r) => el("li", {}, el("b", {}, r.title), r.n ? el("span", {}, ` ${num(r.n)} ${r.n === 1 ? "event" : "events"}`) : "", r.why ? el("small", {}, r.why) : "", el("small", { className: "rule-file" }, r.file))));
+      shown = Math.min(rows.length, shown + 200);
+      more.hidden = shown >= rows.length;
+      more.textContent = `Show more of the ${num(rows.length - shown)}`;
+    };
+    more.onclick = next;
+    next();
+    return [list, more];
+  }
+  const fold = (title, count, inside) => {
+    const box = el("details", {}, el("summary", {}, title, el("i", {}, num(count))));
+    box.addEventListener("toggle", () => { if (box.open && box.children.length === 1) box.append(...inside()); });
+    return box;
+  };
+  function ruleResults() {
+    const r = rulesResult, out = [];
+    out.push(el("h3", {}, "What happened on this case"), el("p", {}, el("b", {}, num(r.read)), r.read === 1 ? " rule read, " : " rules read, ", el("b", {}, num(r.couldRun)), " could run on this case, ", el("b", {}, num(r.matched)), " matched."
+      + (r.twice ? ` ${num(r.twice)} were there twice, and run once.` : "")));
+    if (r.stopped) out.push(el("p", { className: "notice" }, "Stopped part-way. What was found is listed, but not all the logs were read, so it is not finished. ", el("button", { type: "button", onclick: runRules }, "Run them again")));
+    if (!r.logs) out.push(el("p", { className: "notice" }, "This case has no Windows event logs (.evtx), so no rule could look at anything."));
+    if (r.unread.length) out.push(el("p", { className: "notice" }, `${num(r.unread.length)} ${r.unread.length === 1 ? "log" : "logs"} could not be read, or not all of it, so a match can be missing:`), el("ul", { className: "rule-list" }, ...r.unread.map((x) => el("li", {}, el("b", {}, x.path), el("small", {}, x.why)))));
+    for (const g of r.groups) {
+      if (!g.count) continue;
+      // Those that did not run are put together by why.
+      out.push(fold(g.name, g.count, () => {
+        if (g.id !== "unrun") return ruleRows(g.rows);
+        const why = new Map();
+        for (const row of g.rows) (why.get(row.why) || why.set(row.why, []).get(row.why)).push(row);
+        return [...why].sort((a, b) => b[1].length - a[1].length).map(([reason, rows]) => fold(reason, rows.length, () => ruleRows(rows.map((x) => ({ ...x, why: "" })))));
+      }));
+    }
+    return out;
+  }
+  function drawRules() {
+    if (!rulesBox) return;
+    const input = el("input", { type: "file", accept: ".yml,.yaml,.zip", multiple: true, className: "sr", onchange: async () => {
+      const files = [...input.files].map((file) => ({ file, path: file.name }));
+      input.value = "";
+      const got = await splitRules(files);
+      if (got.added.length) addRules(got.added);
+      const odd = [...got.not, ...got.rest.map((f) => f.path)];
+      if (got.why) rulesSaid = got.why;
+      else if (odd.length) rulesSaid = `Nothing in ${odd.slice(0, 3).join(", ")}${odd.length > 3 ? " and " + num(odd.length - 3) + " more" : ""} is a Sigma rule.`;
+      drawRules();
+    } });
+    const keep = el("input", { type: "checkbox", checked: keepRules, onchange: () => { keepRules = keep.checked; saveRules(); drawRules(); } });
+    const open = rulesBox.querySelector("details.rule-help[open]");
+    const opened = new Set([...rulesBox.querySelectorAll("details[open] > summary")].map((s) => s.textContent));
+    rulesBox.replaceChildren(el("h2", {}, "Your rules"),
+      el("p", {}, "Trawl can run your own Sigma rules over the Windows event logs of a case. They are read inside this tab and are sent nowhere. A match is marked as from your rules."),
+      el("p", {}, el("label", { className: "main-button rules-add" }, "Add rules", input), el("span", { className: "small" }, " .yml or .yaml files, or a zip of them. You can also drop them, or a folder of them, on the page.")),
+      rulesSaid ? el("p", { className: "notice", role: "status" }, rulesSaid) : "",
+      batches.length ? el("ul", { className: "rule-batches" }, ...batches.map((b) => el("li", {}, el("span", {}, el("b", {}, b.label), el("small", {}, b.files.length === 1 ? "1 file" : num(b.files.length) + " files")),
+        el("button", { type: "button", ariaLabel: "Take off " + b.label, onclick: () => { batches = batches.filter((x) => x !== b); rulesResult = null; rulesSaid = ""; saveRules(); runRules(); drawRules(); } }, "Take off")))) : el("p", { className: "small" }, "No rules are loaded."),
+      batches.length ? el("label", { className: "check" }, keep, el("span", {}, el("b", {}, "Keep these rules in this browser"),
+        el("small", {}, keepRules ? "They are here the next time too, until you take them off or press Clear what Trawl keeps." : "They are kept in this tab only. After a refresh, or when the tab is closed, they are gone."))) : "",
+      batches.length && !live ? el("p", { className: "notice" }, "Open a case and they will be run over its event logs.") : "",
+      rulesBusy ? el("p", { className: "notice", role: "status" }, `${rulesBusy.what}. ${Math.floor(rulesBusy.fraction * 100)}% of the logs. The case can be used meanwhile. `, el("button", { type: "button", onclick: stopRules }, "Stop")) : "",
+      ...(rulesResult && batches.length ? ruleResults() : []),
+      el("details", { className: "rule-help" }, el("summary", {}, "Where to get rules"),
+        el("p", {}, "SigmaHQ publishes a large free set, as a zip that can be dropped here: ", el("a", { href: SIGMA_RELEASES, target: "_blank", rel: "noopener noreferrer" }, "SigmaHQ's releases"), ". Download it yourself: this page makes no request."),
+        el("p", {}, "Its rules are under the Detection Rule License 1.1, which asks that their authors are named. Trawl names a rule's author wherever its finding goes."),
+        el("p", {}, "Measured in December 2026, Trawl can run 2,862 of the 2,895 Windows rules in SigmaHQ's three rule folders. The other 33 need your own values filled in, or Windows' tracing of files, which no event log keeps. A case answers only those it has the logs for.")),
+      el("details", { className: "rule-help" }, el("summary", {}, "What this cannot do"),
+        el("ul", {},
+          el("li", {}, "It reads Windows event logs only. Rules for Linux, macOS, cloud services, web servers and proxies are listed and not run."),
+          el("li", {}, "Rules that count events, watch a span of time, link rules together or need your own values filled in are not run."),
+          el("li", {}, "Without Sysmon, a program's start is event 4688, which has no hash and no original file name, and a command line only if Windows was set to record it. A rule that needs those says it could not look."),
+          el("li", {}, "A long PowerShell script is written as several events. Each is matched, and so is the whole, put together."),
+          el("li", {}, "Event 5156 gives a drive as a number, which is taken to be C:. A match from one says so."),
+          el("li", {}, "A rule that takes too long is stopped, and said to be."),
+          el("li", {}, "An offline copy does not have them. Finding nothing is not proof that nothing happened: logs roll over, and much is never logged."))),
+      el("div", { className: "review-buttons" }, el("button", { type: "button", className: "main-button", onclick: () => rulesBox.close() }, "Close")));
+    for (const s of rulesBox.querySelectorAll("details > summary")) if (opened.has(s.textContent)) s.parentElement.open = true;
+  }
+  async function rulesDialog() {
+    await rulesKept;
+    if (rulesBox) return;
+    document.querySelector("dialog.lists")?.close();
+    rulesBox = el("dialog", { className: "story rules" });
+    rulesBox.addEventListener("close", () => { rulesBox.remove(); rulesBox = null; rulesSaid = ""; });
+    document.body.append(rulesBox);
+    drawRules();
+    rulesBox.showModal();
+  }
+  // kit]
 
   // How it works, in three steps: shown the first time somebody comes here, and from the link at the top after that.
   // [kit
@@ -412,6 +640,9 @@
 
   // Files someone has just chosen or dropped. After a refresh they may be the ones from before.
   async function chosenFiles(real, handles) {
+    // [kit
+    ({ real, handles } = await takeRules(real, handles));
+    // kit]
     if (!real.length) return;
     if (real.length === 1 && await isReview(real[0]).catch(() => false)) {
       if (live && !$("browser").hidden) return putReview(real[0].file);
@@ -543,6 +774,7 @@
   try { listsOff = cleanOff(JSON.parse(localStorage.getItem("trawl-dfir-lists-off"))); } catch { /* storage is off, or holds something else */ }
   const listRows = () => RULES.lists.names.map(([id, name, what]) => ({ id, name, what, on: !listsOff.includes(id) }));
   const lists = {
+    rules: () => rulesDialog(),
     get: async () => listRows(),
     async set(off) {
       listsOff = cleanOff(off);
@@ -567,6 +799,10 @@
       if (data.needs) $("progress-needs").textContent = roomFor(data.needs);
       $("progress-text").textContent = data.sorting ? "Sorting " + num(data.files) + " files into folders"
         : (data.what ? data.what + ". " : "") + Math.floor(data.fraction * 100) + "% done" + (data.files ? ", " + num(data.files) + " files" : "");
+    // [kit
+    } else if (data.type === "sigma") {
+      if (job === live && rulesBusy) { rulesBusy = data; paintBusy(); }
+    // kit]
     } else if (data.type === "error") {
       failed(job, data.message);
     } else if (data.type === "done") {
@@ -622,6 +858,7 @@
     choices: async (o) => { const job = live, got = await ask("choices", o); job.custom = got.custom; return got; },
     // [kit
     named: (o) => ask("named", o),
+    rules: { open: () => rulesDialog() },
     // kit]
   };
 
@@ -690,6 +927,12 @@
     });
     keep();
     keepHandles(job);
+    // [kit
+    rulesRun++;
+    rulesBusy = rulesResult = null;
+    paintBusy();
+    rulesKept.then(() => { if (live === job && batches.length) runRules(); });
+    // kit]
     say([job.note, ...(s.warnings.length ? [`Read as ${s.format}.`, ...s.warnings] : [])].filter(Boolean).join(" "), true);
   }
 
@@ -881,7 +1124,8 @@
   const chosen = (input) => [...input.files].map((file) => ({ file, path: file.webkitRelativePath || file.name }));
   // [kit
   // More files for what is open: everything is read again together.
-  function addFiles(files, handles) {
+  async function addFiles(files, handles) {
+    ({ real: files, handles } = await takeRules(files, handles));
     if (!live || !files.length) return;
     const before = live.files.slice(live.files.length - (live.real?.count || 0));
     const both = !handles || (live.real && !live.handles) ? null : [...(live.handles || []), ...handles];

@@ -13,6 +13,9 @@
 // kit]
 // pii: // Trawl DFIR Kit is served from the same address, so the names here are this site's own: neither sees what the
 // pii: // other keeps. The colours and countries are shared on purpose.
+// [kit
+//  - IndexedDB, a database of their own: Sigma rules somebody added and ticked "Keep these rules in this browser".
+// kit]
 // Storage can be off or full. Every call here then answers "nothing" or "no".
 window.Remember = (() => {
   const TAB = "trawl-dfir-tab", PLACE = "trawl-dfir-place", DB = "trawl-dfir", STORE = "handles", LIST = "recent", DAY = 864e5, WEEK = 7 * DAY, MOST = 10, MOST_FILES = 200000;
@@ -106,6 +109,35 @@ window.Remember = (() => {
     drop: (id) => store("readwrite", (s) => { s.delete(id); }, false, LIST),
     clear: () => store("readwrite", (s) => { s.clear(); }, false, LIST),
   };
+  // [kit
+  // Rules somebody added and asked to have kept, in a database of their own.
+  const RULES_DB = "trawl-dfir-rules", RULES_STORE = "rules";
+  function ruleStore(mode, work, otherwise) {
+    return new Promise((resolve) => {
+      const give = (value) => { clearTimeout(stuck); resolve(value); };
+      const stuck = setTimeout(() => give(otherwise), 5000);
+      try {
+        const opening = indexedDB.open(RULES_DB, 1);
+        opening.onupgradeneeded = () => { opening.result.createObjectStore(RULES_STORE); };
+        opening.onerror = opening.onblocked = () => give(otherwise);
+        opening.onsuccess = () => {
+          const db = opening.result;
+          try {
+            const going = db.transaction(RULES_STORE, mode), request = work(going.objectStore(RULES_STORE));
+            going.oncomplete = () => { db.close(); give(request ? request.result : true); };
+            going.onerror = going.onabort = () => { db.close(); give(otherwise); };
+          } catch { db.close(); give(otherwise); }
+        };
+      } catch { give(otherwise); }
+    });
+  }
+  const rules = {
+    put: (batches) => ruleStore("readwrite", (s) => { s.put(batches, "added"); }, false),
+    get: () => ruleStore("readonly", (s) => s.get("added"), null),
+    drop: () => ruleStore("readwrite", (s) => { s.clear(); }, false),
+  };
+  // kit]
+
   // A place as the list keeps it: the last step only, and nothing that was typed, which may be somebody's name.
   function trim(place) {
     if (!place || !Array.isArray(place.stack)) return null;
@@ -137,6 +169,9 @@ window.Remember = (() => {
   // Everything kept in this browser, by any tab. ``settings`` takes the countries, the colours and whether the tour
   // was offered as well. Answers whether it is gone.
   function wipe(settings) {
+    // [kit
+    const added = rules.drop();
+    // kit]
     try { for (const key of [TAB, PLACE]) sessionStorage.removeItem(key); } catch { /* storage is off */ }
     id = "";
     try { if (settings) for (const key of SETTINGS) localStorage.removeItem(key); } catch { /* storage is off */ }
@@ -191,5 +226,5 @@ window.Remember = (() => {
     return true;
   }
 
-  return { read, write, forget, wipe, handles, recent, trim, filesFrom, print, byPath, allowed };
+  return { read, write, forget, wipe, handles, recent, trim, filesFrom, print, byPath, allowed/*[kit*/, rules/*kit]*/ };
 })();
