@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-25", collector: ["0.4.0", "0.5.0", "0.6.0"], items: [
+    { kind: "new", name: "Learn", words: "Choose Learn in the View menu for what to look for in each kind of break-in, a walk through a made-up one and a few questions." },
     { kind: "new", name: "Three more break-ins", words: "Pick another now has SQL injection on SQL Server, a Linux blog server that runs commands and an attack on an ESXi host." },
     { kind: "new", name: "Linux web servers that run commands", words: "Commands typed by a web server's own account on Linux are a finding, with every one of them listed in order." },
     { kind: "new", name: "Files sent by a command", words: "A Windows command that uploads a file with curl, PowerShell, scp or FTP is a finding, with the whole command." },

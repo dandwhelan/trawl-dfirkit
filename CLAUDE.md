@@ -644,6 +644,18 @@ Frontend (`frontend/src/`):
   says how many it leaves out. A new warning on Investigate has to show in all
   three. Simple's card is Analyst's with parts folded (`foldUp`), so a new part
   of the card needs no second copy. `tests/test_views.py`.
+- The fourth view, Learn (website only), is `docs/lessons.js` (the words,
+  `TRAWL_LESSONS`) and `docs/learnview.js` with its CSS. It is drawn where
+  Investigate is, and only there: elsewhere it is Analyst. A finding opened from
+  anywhere goes to a history entry with `peek`, which shows Analyst with "Back to
+  the lesson", so the choice of view never changes. The walk is the tour's ring
+  and card (`startTour` with its steps `given`, `walkThrough` and `walkTo`), on the
+  lesson's made-up case. `LearnView.pick` is how a step or question finds its
+  finding; `tests/test_lessons.py` runs it on every made-up case a lesson names,
+  so a change to a story or a rule that loses a step fails there.
+  A step's `part` says where it starts (`stage` is the time line, `finding`,
+  `list`); one with a finding has a button to the other of the two. Something new
+  in the news is a line in `lately` with a link to who said it, never copied text.
 - "Looks ordinary" (`calm`) has to be earned by a whole path, a program's own
   name and what it was told to do, never by one folder's or file's name: an
   intruder can call anything `teams.exe` or `node_modules`. When in doubt leave

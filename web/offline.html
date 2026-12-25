@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-NXTedBE9o1IY6hGjcAdwOmxKlLw6E7nYjoLX7tKJ/lM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-whIey5neZut/UOrxZWdg+YeC150k+jd6DEDFR4zjkcs=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-whIey5neZut/UOrxZWdg+YeC150k+jd6DEDFR4zjkcs=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1806,10 +1806,11 @@ window.Explorer = (() => {
   const WEIGHTS = { 3: "Look at first", 2: "Worth a look", 1: "Collect" };
   // How much detail the page shows. The findings, their numbers and every download are the same in all three: only
   // what is drawn changes, and the worker is never told which is chosen.
-  const DEPTHS = [["simple", "Simple", "What happened, in plain words"], ["analyst", "Analyst", "The time line and every record. This is how Trawl starts"], ["expert", "Expert", "Every finding in one table, with its rule and record"]];
-  const depthFrom = (value) => (DEPTHS.some(([id]) => id === value) ? value : "analyst");
-  function keptDepth() {
-    try { return depthFrom(localStorage.getItem("trawl-dfir-view")); } catch { return "analyst"; }
+  const DEPTHS = [["simple", "Simple", "What happened, in plain words"], ["analyst", "Analyst", "The time line and every record. This is how Trawl starts"], ["expert", "Expert", "Every finding in one table, with its rule and record"], ["learn", "Learn", "What to look for in each kind of break-in, step by step"]];
+  // Learn is only there for a page with lessons, so a kept "learn" without them is Analyst.
+  const depthFrom = (value, lessons = true) => (DEPTHS.some(([id]) => id === value) && (lessons || value !== "learn") ? value : "analyst");
+  function keptDepth(lessons) {
+    try { return depthFrom(localStorage.getItem("trawl-dfir-view"), lessons); } catch { return "analyst"; }
   }
   function keepDepth(value) {
     try { localStorage.setItem("trawl-dfir-view", value); } catch { /* storage is off: it holds until the page closes */ }
@@ -1899,7 +1900,7 @@ window.Explorer = (() => {
   }
   // kit]
 
-  function open(root, source, { left = [], right = [], say = () => {}, start = "", /*[kit*/report = null, review = null,/*kit]*/ clear = null, resume = null, changed = null } = {}) {
+  function open(root, source, { left = [], right = [], say = () => {}, start = "", /*[kit*/report = null, review = null, lessons = null,/*kit]*/ clear = null, resume = null, changed = null } = {}) {
     // [kit
     // ``review`` saves what was done by hand to a file, and puts it back from one: { save, load }, where there is one.
     // kit]
@@ -2010,7 +2011,7 @@ window.Explorer = (() => {
     const APART = new Set(["investigate", "evidence", "toolkit", "report", "ai"]), hasKit = !!(source.toolkit && window.Toolkit);
     const mode = (name, ...inside) => {
       const b = el("button", { type: "button", onclick: () => {
-        if (name !== "triage") { if (at().place !== name) go({ place: name, folder: at().folder }); }
+        if (name !== "triage") { if (at().place !== name || (name === "investigate" && at().peek && depth === "learn")) go({ place: name, folder: at().folder }); }
         else if (APART.has(at().place)) openFolder(at().folder);
       } }, ...inside);
       b.dataset.mode = name;
@@ -2019,9 +2020,18 @@ window.Explorer = (() => {
     const modes = source.findings ? el("div", { className: "choice mode" + (source.evidence ? " numbered" : ""), role: "group", ariaLabel: "What to do with this listing" },
       ...(source.evidence ? [mode("evidence", "Evidence")] : []), mode("triage", "Triage"), mode("investigate", icon("pulse"), "Investigate"), ...(hasKit ? [mode("toolkit", "Toolkit")] : []), ...(report ? [mode("report", "Report")] : [])) : "";
     // kit]
+    // [kit
+    // Learn: lessons on each kind of break-in, for a page that has them and has findings to hold against them.
+    const school = source.findings && window.LearnView && lessons && lessons.list.length ? lessons : null;
+    // The lesson that is open, and how far its questions are.
+    const learning = { id: (past && past.learn && past.learn.id) || (school && school.begin && school.begin.id) || "", quiz: null };
+    // From Help, the view is Learn until another is chosen. Only the View menu keeps a choice for next time.
+    const study = () => { const there = at().place === "investigate"; depth = chosenDepth = "learn"; inv.quick = true; return go({ place: "investigate", folder: at().folder }, there && !at().peek); };
+    // kit]
     const help = menu("Help", "help", [
       // [kit
       source.evidence ? ["Tutorial", () => startTour("steps"), "The five steps, from what was collected to the report"] : null,
+      school ? ["Learn to spot a break-in", study, "What to look for in each kind of break-in"] : null,
       // kit]
       // [kit
       ["Take the tour", () => startTour("page"), source.evidence ? "A click-through of each part of Triage" : "A click-through of each part of this page"],
@@ -2044,8 +2054,10 @@ window.Explorer = (() => {
     });
     const tune = source.lists ? el("button", { type: "button", title: "Settings", ariaLabel: "Settings", onclick: () => settings(source.lists, relist) }, icon("sliders"), el("span", {}, "Settings")) : "";
     // The view: how much detail to show. ``chosenDepth`` is what was picked, which the tutorial leaves for a while.
-    let depth = source.findings ? keptDepth() : "analyst", chosenDepth = depth;
-    const depthMenu = source.findings ? menu("Analyst", "eye", DEPTHS.map(([id, name, about]) => [name, () => setDepth(id), about])) : "";
+    let depth = source.findings ? keptDepth(!!school) : "analyst";
+    if (school && past && past.learn && past.learn.on) depth = "learn";
+    let chosenDepth = depth;
+    const depthMenu = source.findings ? menu("Analyst", "eye", DEPTHS.filter(([id]) => school || id !== "learn").map(([id, name, about]) => [name, () => setDepth(id), about])) : "";
     if (depthMenu) depthMenu.classList.add("view-menu");
     function paintDepth() {
       app.classList.toggle("view-simple", depth === "simple");
@@ -2064,13 +2076,16 @@ window.Explorer = (() => {
       depthMenu.querySelector("summary").focus({ preventScroll: true });
       chosenDepth = next;
       keepDepth(next);
-      if (next === depth) return;
+      // Learn has a page of its own, where Investigate's is.
+      const away = next === "learn" && (at().place !== "investigate" || at().peek);
+      if (next === depth && !away) return;
       // Analyst and Expert always have a finding open, so Simple opens the same one.
       if (depth !== "simple") inv.open = true;
       depth = next;
       inv.quick = inv.switched = true;
       closeAbout();
-      paintViews();
+      if (away) return go({ place: "investigate", folder: at().folder });
+      if (here) paintBars();
       await repaint();
       note();
     })();
@@ -2136,7 +2151,7 @@ window.Explorer = (() => {
       const from = Math.max(0, pos - 40);
       // [kit
       return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11).map(plainly), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand,
-        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q, open: inv.open, sort: inv.sort } };
+        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q, open: inv.open, sort: inv.sort }, ...(school ? { learn: { id: learning.id, on: chosenDepth === "learn" } } : {}) };
       // kit]
       // pii: return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand };
     }
@@ -2224,7 +2239,7 @@ window.Explorer = (() => {
         if (last) b.setAttribute("aria-current", "page");
         return el("span", {}, i ? icon("chevron") : "", b);
       });
-      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low"/*[kit*/, investigate: "Investigate", evidence: "Evidence", toolkit: "Toolkit", report: "Report", ai: "AI review"/*kit]*/ }[place])));
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low"/*[kit*/, investigate: depth === "learn" && !at().peek ? "Learn" : "Investigate", evidence: "Evidence", toolkit: "Toolkit", report: "Report", ai: "AI review"/*kit]*/ }[place])));
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
@@ -2243,7 +2258,7 @@ window.Explorer = (() => {
         quickItem("Medium sensitivity files", dot(2), only && only.severity === 2, () => find({ severity: 2 }, 0), all[1]),
         quickItem("Folders to check first", icon("flag"), place === "hot", () => go({ place: "hot", folder: 0, severity: 3 })),
         // [kit
-        ...(signs === null ? [] : [quickItem("Signs to investigate", icon("pulse"), false, () => go({ place: "investigate", folder: 0 }), signs)]),
+        ...(signs === null ? [] : [quickItem("Signs to investigate", icon("pulse"), false, () => go({ place: "investigate", folder: 0, peek: true }), signs)]),
         // kit]
         ...(source.log ? [quickItem("Review log", icon("clock"), place === "log", () => go({ place: "log", folder: 0 }))] : []));
       const total = sum(f.counts);
@@ -2380,7 +2395,7 @@ window.Explorer = (() => {
       if (now.place === "guide") return guide();
       if (now.place === "index") return labelIndex(mine);
       // [kit
-      if (now.place === "investigate") return investigate(mine);
+      if (now.place === "investigate") return depth === "learn" && !now.peek ? learnPage(mine) : investigate(mine);
       if (now.place === "evidence") return evidencePage(mine);
       if (now.place === "toolkit" && hasKit) return toolkitPage();
       if (now.place === "report" && report) return reportPage(mine);
@@ -2666,11 +2681,12 @@ window.Explorer = (() => {
         el("p", {}, "This page reads a list of file and folder names and marks the files whose names suggest personal data. No file is opened, so the results are a guide to what to check. They do not prove what a file holds."),
         el("p", {}, el("button", { type: "button", className: "main-button", onclick: () => startTour() }, /*[kit*/source.evidence ? "Start the tutorial" : /*kit]*/"Take the tour")),
         // [kit
-        ...(source.findings ? [el("h3", {}, "Three views"),
-          el("p", {}, "The button with the view\u2019s name, at the top, changes how much detail you see. The findings are the same in all three, and so are the report and every download. Trawl remembers the one you choose in this browser."),
+        ...(source.findings ? [el("h3", {}, school ? "Four views" : "Three views"),
+          el("p", {}, "The button with the view\u2019s name, at the top, changes how much detail you see. The findings are the same in all of them, and so are the report and every download. Trawl remembers the one you choose in this browser."),
           el("dl", {}, el("dt", {}, "Simple"), el("dd", {}, "What happened, day by day, in plain words. It lists what to look at first, what is worth a look and what you marked relevant. It says how many smaller signs it leaves out."),
             el("dt", {}, "Analyst"), el("dd", {}, "The time line, the filters, the checklist and every record. This is how Trawl starts."),
-            el("dt", {}, "Expert"), el("dd", {}, "A table of every finding with its rule, record and ATT&CK numbers, which you can sort and filter. The time line is folded above it."))] : []),
+            el("dt", {}, "Expert"), el("dd", {}, "A table of every finding with its rule, record and ATT&CK numbers, which you can sort and filter. The time line is folded above it."),
+            ...(school ? [el("dt", {}, "Learn"), el("dd", {}, "What to look for in each kind of break-in, with a walk through a made-up one and a few questions. It counts which signs the open case has.")] : []))] : []),
         ...(source.rules ? [el("h3", {}, "Your rules"),
           el("p", {}, "Trawl can run your own Sigma rules over the Windows event logs of a case. Add them with Your rules, on Investigate or in Settings, or drop .yml files, or a folder or zip of them, on the page. They stay in this tab unless you tick \u201CKeep these rules in this browser\u201D. A finding from one says it is from your rules and names the rule\u2019s author. Your rules also lists every rule that could not run or could not see everything: no match from one of those does not mean nothing happened."),
           el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.rules.open() }, "Your rules"))] : []),
@@ -2838,7 +2854,9 @@ window.Explorer = (() => {
     async function investigate(mine) {
       const data = await findings();
       if (mine !== turn) return;
-      const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"), source.rules ? el("button", { type: "button", className: "rules-open", onclick: () => source.rules.open() }, "Your rules") : "", source.ai ? el("button", { type: "button", className: "ai-open", onclick: openAi }, "AI review") : "", el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
+      const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"),
+        // Here from a lesson to look at one finding or one time.
+        depth === "learn" ? el("button", { type: "button", className: "learn-back", onclick: () => go({ place: "investigate", folder: at().folder }) }, icon("back"), "Back to the lesson") : "", source.rules ? el("button", { type: "button", className: "rules-open", onclick: () => source.rules.open() }, "Your rules") : "", source.ai ? el("button", { type: "button", className: "ai-open", onclick: openAi }, "AI review") : "", el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
       if (!data.ready) return main.replaceChildren(top, el("p", { className: "notice" }, data.why));
       const items = data.items, questions = data.catalogue.questions;
       const about = el("p", { className: "small" }, data.evidence ? "Trawl has read names, sizes and times, and the records this machine keeps about itself. It has not opened any document. Each finding says what it shows and what it cannot."
@@ -3111,6 +3129,14 @@ window.Explorer = (() => {
         note();
         if (scroll) (simple || expert ? finding : stageBox).scrollIntoView({ block: "nearest", behavior: "smooth" });
       }
+      // One step of a lesson's walk: opens its finding and goes to its time. Says whether the finding was there.
+      walkTo = (w) => {
+        const got = window.LearnView && window.LearnView.pick(data.findings, w), i = got ? items.findIndex((it) => it.f === got.f && !it.run) : -1;
+        if (i >= 0) choose(i);
+        const t = V.timeOf(w.at) ?? (got ? got.t : null);
+        if (t !== null && chart.hasDates) { const half = (w.span || 60) * 3e4; inv.zoom = "custom"; chart.zoom([t - half, t + half], false); }
+        return i >= 0;
+      };
       const setCheck = (rule, on) => guard(async () => {
         data.checked = (await source.check({ rule: rule.id, on })).checked;
         readChoices();
@@ -3532,6 +3558,7 @@ window.Explorer = (() => {
           const item = el("li", { className: (data.checked[g.rule.id] ? "done" : "") + (g.rule.id === now ? " now" : "") }, box,
             el("button", { type: "button", onclick: () => choose(g.at[g.at.length - 1], true) }, el("i", { className: "dot q" + g.q }), el("span", {}, g.rule.title),
               el("small", {}, (files > 1 ? plural(files, "file") + ". " : "") + (last.t === null ? "No date" : "Latest " + V.sayTime(last.t)))));
+          item.dataset.rule = g.rule.id;
           return item;
         };
         // What it looked for and did not find, for the systems this listing seems to hold.
@@ -3692,6 +3719,52 @@ window.Explorer = (() => {
       paintTable();
     }
 
+    // ------------------------------------------------------------- learn
+
+    // learnview.js draws the lessons. It is handed the findings, to say which signs the open case has.
+    async function learnPage(mine) {
+      const data = await findings();
+      if (mine !== turn) return;
+      main.replaceChildren(window.LearnView.page({ el, icon, lessons: school.list, story: school.story, state: learning, data, note,
+        show: openFound, time: (ms) => showTime(ms / 1000), walk: walkThrough, open: school.open, back: () => openFolder(at().folder) }));
+    }
+    // A lesson's walk is the tour's ring and card over its made-up case, in Analyst. Everything is on show while it
+    // runs, and the dates and filters are put back after.
+    let walkTo = null; // set by investigate()
+    async function walkThrough(lesson) {
+      const data = await findings();
+      if (!data.ready) return say(data.why);
+      const kept = { ...inv };
+      Object.assign(inv, { from: new Set(), dates: null, calm: false, relevant: false, aside: true, view: "time", zoom: "all", open: true, fresh: false });
+      arrange(data);
+      const narrow = matchMedia("(max-width:760px)").matches;
+      const steps = lesson.walk.map((w) => {
+        let part = ".inv-stage";
+        const step = { place: "investigate", title: w.title, text: w.text, part: () => main.querySelector(part) || main.querySelector(".inv-stage") };
+        step.before = async () => {
+          const there = !!walkTo && walkTo(w), lost = w.rule && !there;
+          part = w.part === "list" ? (w.rule && !lost ? `.inv-list li[data-rule="${w.rule}"]` : ".inv-list") : w.part === "finding" && there ? "section.finding" : ".inv-stage";
+          const aim = () => { step.low = narrow && part === ".inv-stage"; step.block = narrow && !step.low ? "start" : "nearest"; };
+          aim();
+          // Where a finding is on the time line, and what it says: the card has a button from the one to the other.
+          step.turn = there ? () => (part === ".inv-stage" ? ["Read this finding", "section.finding"] : ["See it on the time line", ".inv-stage"]) : null;
+          step.turned = (to) => { part = to; aim(); };
+          // On a phone the card lies on the time line: the mark this is about has to stay clear of it.
+          step.clear = (card) => {
+            const mark = step.low && there && main.querySelector(".inv-stage .inv-ring"), at = mark && mark.getBoundingClientRect(), on = card.getBoundingClientRect();
+            if (mark && at.bottom > on.top && at.top < on.bottom) main.scrollBy(0, at.bottom - on.top + 20);
+          };
+          step.text = w.text + (!lost ? "" : data.off && data.off.length ? " The finding for this step is switched off in Settings, so the time line is shown."
+            : " The finding for this step is not in this case, so the time line is shown.");
+        };
+        return step;
+      });
+      if (lesson.quiz && lesson.quiz.length) steps.push({ place: "investigate", title: "Now test yourself", text: "That is the walk. A few questions say whether it stuck.",
+        part: () => main.querySelector(".inv-list"), extra: ["Test yourself", () => { learning.quiz = { i: 0, right: 0 }; learning.go = "quiz"; }] });
+      learning.go = "walk"; // where the keyboard goes back to
+      startTour("walk", at(), { steps, done: () => { Object.assign(inv, kept, { quick: true }); arrange(data); } });
+    }
+
     // ------------------------------------------------------------- toolkit
 
     // toolkit.js draws the page. It is handed the same node back each time, so the search box keeps the keyboard.
@@ -3723,10 +3796,10 @@ window.Explorer = (() => {
       inv.picked = Math.max(0, data.items.findIndex((it) => it.f === f && !it.run));
       inv.open = true;
       inv.fresh = false;
-      await go({ place: "investigate", folder: at().folder });
-      main.querySelector(".finding")?.scrollIntoView({ block: "nearest" });
+      await go({ place: "investigate", folder: at().folder, peek: true });
+      main.querySelector("section.finding")?.scrollIntoView({ block: "nearest" });
     });
-    const showTime = (t) => { inv.view = "time"; inv.jump = t * 1000; if (depth === "simple") { depth = chosenDepth = "analyst"; keepDepth(depth); } inv.lineOpen = true; go({ place: "investigate", folder: at().folder }); };
+    const showTime = (t) => { inv.view = "time"; inv.jump = t * 1000; if (depth === "simple") { depth = chosenDepth = "analyst"; keepDepth(depth); } inv.lineOpen = true; go({ place: "investigate", folder: at().folder, peek: true }); };
     function aiPage() {
       const node = source.ai.page({ back: () => go({ place: "investigate", folder: at().folder }), finding: openFound, time: showTime, tool: openTool });
       if (main.firstChild !== node || main.childNodes.length > 1) main.replaceChildren(node);
@@ -4014,11 +4087,11 @@ window.Explorer = (() => {
       app.append(offer);
     }
     // [kit
-    async function startTour(which = source.evidence ? "steps" : "page", after = null) {
+    async function startTour(which = source.evidence ? "steps" : "page", after = null, given = null) {
     // kit]
     // pii: function startTour() {
       if (endTour) endTour();
-      markOffered();
+      /*[kit*/if (!given) /*kit]*/markOffered();
       if (offer) { offer.remove(); offer = null; }
       // [kit
       // The tour of the page is about the file browser, so it starts there.
@@ -4030,7 +4103,7 @@ window.Explorer = (() => {
       const showSide = (open) => { app.classList.toggle("side-open", open); paintPanes(); };
       // [kit
       // The five steps move about, so where someone was, or ``after``, is opened at the end.
-      const five = which === "steps", home = five ? after || at() : null;
+      const five = which === "steps" || !!given, home = five ? after || at() : null;
       // The five steps talk about the time line and the Toolkit, so they are shown in Analyst.
       if (five && depth !== "analyst") { depth = "analyst"; inv.quick = true; paintViews(); await guard(repaint)(); }
       // kit]
@@ -4047,12 +4120,12 @@ window.Explorer = (() => {
       const inside = (name) => () => main.querySelector(name);
       // kit]
       // [kit
-      const steps = five ? [
+      const steps = given ? given.steps : five ? [
         { place: "evidence", part: () => modes, title: "Five steps, left to right", text: "They go from what was collected to a finished report. Work through them in order, or jump to the one you need. Nothing here changes the files you opened." },
         { place: "evidence", part: inside(".ev.kinds"), title: "1. Evidence: what you have", text: "Each record the machine kept, the question it answers, and whether it was read. Press ? beside one for what it is and how to look at it yourself. Anything missing says where to find it." },
         { place: "folder", part: () => main, title: "2. Triage: what was on the machine", text: "The files, laid out like a normal file window, with the folders likely to hold personal data marked. Use it to see what somebody could have taken. For a closer look at this page, choose Take the tour in Help." },
         { place: "investigate", part: inside(".inv-stage"), title: "3. Investigate: what happened, in order", text: "Each mark is something that was found, on a row for the question it answers. Scroll to zoom in, drag to move along, and click a mark to open it." },
-        { place: "investigate", part: inside(".finding"), title: "Read one finding", text: "What every record says about it, what that shows and what it cannot. It is a lead, not proof, so it also says how to check it by hand. Then press Relevant or Not relevant." },
+        { place: "investigate", part: inside("section.finding"), title: "Read one finding", text: "What every record says about it, what that shows and what it cannot. It is a lead, not proof, so it also says how to check it by hand. Then press Relevant or Not relevant." },
         { place: "investigate", part: inside(".inv-list"), title: "Work down the checklist", text: "Start with Look at first, and tick each kind as you finish it. Save review keeps your ticks, marks and notes in one small file." },
         { place: "toolkit", off: !hasKit, part: () => main, title: "4. Toolkit: look at the records yourself", text: "Every record that was read, as a table to search, sort and filter. Use it to see what else happened around the same time." },
         { place: "report", off: !report, part: inside(".report-sheet"), title: "5. Report: take it away", text: "The case report, with what you marked relevant first. Download it here with the time line and the findings. It holds names from the machine, so check it before you send it." },
@@ -4074,7 +4147,7 @@ window.Explorer = (() => {
         // kit]
         { part: () => help, title: "That is the tour", text: "Run it again from Help at any time. \u201CHow it works\u201D there has the same in writing." },
       ].filter((s) => seen(s.part()));
-      const called = /*[kit*/five ? "Tutorial" : /*kit]*/"Tour of this page";
+      const called = /*[kit*/given ? "Walk-through" : five ? "Tutorial" : /*kit]*/"Tour of this page";
       if (!steps.length) return;
       // The part of a node that can be seen: a long folder tree is cut off by its pane.
       const onShow = (node) => {
@@ -4091,6 +4164,10 @@ window.Explorer = (() => {
       const nextButton = el("button", { type: "button", className: "main-button", onclick: () => move(1) });
       const skip = el("button", { type: "button", className: "link tour-skip", onclick: () => end() }, "Skip");
       const card = el("div", { className: "tour-card", role: "dialog", ariaLabel: called }, skip, count, title, text, el("div", { className: "tour-buttons" }, backButton, nextButton));
+      // [kit
+      const more = el("div", { className: "tour-more" });
+      text.after(more);
+      // kit]
       // Parts of the page are redrawn as it is used, so the ring is placed again and again.
       function place() {
         if (!app.isConnected) return end();
@@ -4112,10 +4189,25 @@ window.Explorer = (() => {
           c = card.getBoundingClientRect();
           x = left >= right ? r.left - gap - c.width : r.right + gap;
         }
-        else { x = r.right - c.width - 20; y = r.bottom - c.height - 20; }
+        else { x = r.right - c.width - 20; y = /*[kit*/steps[n].low ? innerHeight - c.height - 12 : /*kit]*/r.bottom - c.height - 20; }
         card.style.left = Math.max(8, Math.min(x, innerWidth - c.width - 8)) + "px";
         card.style.top = Math.max(8, Math.min(y, innerHeight - c.height - 8)) + "px";
       }
+      // [kit
+      // What else a step's card offers: something after the end, or the other place to look at.
+      function paintMore(step) {
+        const turn = step.turn && step.turn();
+        more.replaceChildren(...(step.extra ? [el("button", { type: "button", onclick: () => { end(); step.extra[1](); } }, step.extra[0])] : []),
+          ...(turn ? [el("button", { type: "button", onclick: () => {
+            step.turned(turn[1]);
+            paintMore(step);
+            step.part().scrollIntoView({ block: step.block || "nearest" });
+            place();
+            step.clear(card);
+            more.firstChild.focus({ preventScroll: true });
+          } }, turn[0])] : []));
+      }
+      // kit]
       async function move(by) {
         if (!steps[n + by]) return by > 0 ? end() : undefined;
         n += by;
@@ -4125,6 +4217,8 @@ window.Explorer = (() => {
         if (step.place && at().place !== step.place) await go({ place: step.place, folder: at().folder }, true);
         // One this listing has nothing for, such as a finding when there are none.
         if (step.place && endTour && !seen(step.part())) return move(by);
+        // A step of a walk first sets the page up for itself. One pressed past meanwhile is left alone.
+        if (step.before && endTour) { const mine = n; await step.before(); if (n !== mine) return; }
         // kit]
         if (step.list && at().place !== "folder") { view = "list"; await go({ place: "folder", folder: at().folder }); }
         else if (step.list && view !== "list") { view = "list"; paintViews(); await guard(paintMain)(); }
@@ -4137,10 +4231,16 @@ window.Explorer = (() => {
         count.textContent = `${n + 1} of ${steps.length}`;
         title.textContent = step.title;
         text.textContent = step.text;
+        // [kit
+        paintMore(step);
+        // kit]
         backButton.disabled = !n;
         nextButton.textContent = n === steps.length - 1 ? "Done" : "Next";
-        step.part().scrollIntoView({ block: "nearest" });
+        step.part().scrollIntoView({ block: /*[kit*/step.block || /*kit]*/"nearest" });
         place();
+        // [kit
+        if (step.clear) step.clear(card);
+        // kit]
         nextButton.focus({ preventScroll: true });
       }
       const onKey = (e) => {
@@ -4154,6 +4254,7 @@ window.Explorer = (() => {
         endTour = null;
         // [kit
         const stayed = steps[n] && at().place === steps[n].place;
+        if (given) given.done();
         // kit]
         clearInterval(timer);
         removeEventListener("resize", place);
@@ -4195,7 +4296,7 @@ window.Explorer = (() => {
           ...line("Last changed", day(f.modified)), ...line("Last opened", day(f.accessed)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
         // [kit
         sign ? el("div", { className: "sign-box" }, el("h3", {}, icon("pulse"), "Worth investigating"), el("p", {}, el("b", {}, sign.rule.title)), el("p", { className: "small" }, sign.rule.shows),
-          el("button", { type: "button", className: "link", onclick: () => { inv.picked = sign.index; go({ place: "investigate", folder: 0 }); } }, "See it in Investigate")) : "",
+          el("button", { type: "button", className: "link", onclick: () => { inv.picked = sign.index; go({ place: "investigate", folder: 0, peek: true }); } }, "See it in Investigate")) : "",
         // kit]
         at().place === "find" ? el("button", { type: "button", onclick: () => openFolder(f.folder_seq) }, "Go to its folder") : "",
         el("p", { className: "small" }, "Judged from the names, type and size only. The file has not been opened."));
@@ -4306,6 +4407,13 @@ window.Explorer = (() => {
       // A list of what is still set to run, opened by itself, is on the Evidence page.
       else if (start === "evidence" && modes) go({ place: "evidence", folder: at().folder });
       else if (start === "tour") startTour(undefined, modes ? { place: "investigate", folder: at().folder } : null);
+      // A made-up case opened for a lesson: on the lesson, and on its walk where that was asked for.
+      else if ((start === "learn" || start === "walk") && school) {
+        depth = chosenDepth = "learn";
+        await go({ place: "investigate", folder: at().folder });
+        const lesson = school.list.find((l) => l.id === learning.id);
+        if (start === "walk" && lesson) await walkThrough(lesson);
+      }
       // kit]
       // pii: if (start === "tour") startTour();
       else offerTour();

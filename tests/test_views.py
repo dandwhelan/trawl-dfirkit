@@ -1,4 +1,4 @@
-"""The three views, Simple, Analyst and Expert. They change what web/explorer.js draws and nothing else.
+"""The four views, Simple, Analyst, Expert and Learn. They change what web/explorer.js draws and nothing else.
 
 There is no browser in the tests, so what is checked here is the rule for what Simple leaves out, that neither the
 worker nor the server is told which view is chosen, how the choice is kept, and the words."""
@@ -45,8 +45,11 @@ class SimpleRuleTest(unittest.TestCase):
             self.assertEqual(listed, relevant or (not aside and not calm and weight >= 2), (weight, calm, relevant, aside))
 
     def test_a_value_that_is_not_a_view_is_analyst(self):
-        given = ["simple", "analyst", "expert", "", "Simple", "easy", None, 3]
-        self.assertEqual(run([["depthFrom", v] for v in given]), ["simple", "analyst", "expert"] + ["analyst"] * 5)
+        given = ["simple", "analyst", "expert", "learn", "", "Simple", "easy", None, 3]
+        self.assertEqual(run([["depthFrom", v] for v in given]), ["simple", "analyst", "expert", "learn"] + ["analyst"] * 5)
+
+    def test_learn_without_lessons_is_analyst(self):
+        self.assertEqual(run([["depthFrom", "learn", False], ["depthFrom", "simple", False]]), ["analyst", "simple"])
 
 
 class ViewsTest(unittest.TestCase):
@@ -66,18 +69,19 @@ class ViewsTest(unittest.TestCase):
         for words in ('["simple", "Simple", "What happened, in plain words"]',
                       '["analyst", "Analyst", "The time line and every record. This is how Trawl starts"]',
                       '["expert", "Expert", "Every finding in one table, with its rule and record"]',
+                      '["learn", "Learn", "What to look for in each kind of break-in, step by step"]',
                       '"Three views"', '"Technical details"', '"More downloads"', '"What happened, day by day"',
                       "No one of them is proof by itself.", "not shown. ", "in Analyst`", '"Show everything"'):
             self.assertIn(words, EXPLORER)
 
     def test_only_a_source_with_findings_has_the_switch(self):
-        self.assertIn("source.findings ? keptDepth()", EXPLORER)
+        self.assertIn("source.findings ? keptDepth(", EXPLORER)
         self.assertIn('source.findings ? menu("Analyst"', EXPLORER)
 
     def test_the_file_browser_alone_gets_none_of_it(self):
         shared = make_pii.shared()
         for name in ("web/explorer.js", "web/explorer.css", "docs/remember.js"):
-            for word in ("trawl-view", "trawl-dfir-view", "depthMenu", "view-simple", "view-expert", "inv-days", "inSimple"):
+            for word in ("trawl-view", "trawl-dfir-view", "depthMenu", "view-simple", "view-expert", "inv-days", "inSimple", "LearnView", "learnPage", "walkThrough"):
                 self.assertNotIn(word, shared[name], f"{word} in {name}")
 
 

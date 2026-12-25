@@ -305,7 +305,13 @@ The button beside Settings changes how much of this is shown. **Simple** says
 what happened day by day in plain words, and how many smaller signs it leaves
 out. **Analyst**, which is how Trawl starts, is the time line described here.
 **Expert** puts every finding in one table with its rule and record. The
-findings, the report and the downloads are the same in all three.
+findings, the report and the downloads are the same in all of them.
+
+**Learn**, the fourth view on the website, teaches what to look for in each kind
+of break-in: what it is, what it does, its signs (and how many the open case
+has), what only looks like it and what cannot be seen. "Walk me through it"
+goes through a made-up break-in on the time line, a step at a time, and "Test
+yourself" asks a few questions. It is also in Help and on the start page.
 
 | Question | Examples |
 | -------- | -------- |

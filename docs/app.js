@@ -701,7 +701,7 @@
   // ``real`` is the files that were chosen, as { file, path }, and ``handles`` points to all of them or is null.
   // ``made`` is the made-up listing they are on top of, if any. ``was`` is what to carry on from.
   // [kit
-  function load({ real = [], handles = null, made = null, was = null, note = "", more = false, tour = false }) {
+  function load({ real = [], handles = null, made = null, was = null, note = "", more = false, tour = false, lesson = null }) {
   // kit]
   // pii: function load({ real = [], handles = null, made = null, was = null, note = "", tour = false }) {
     const files = [...madeFiles(made), ...real];
@@ -729,8 +729,8 @@
       // pii: label: made ? "the made-up data" : folder ? top : name,
       real: real.length ? { count: real.length, print: Remember.print(real) } : null,
       // [kit
-      // A made-up break-in opens on Investigate, or on the tutorial.
-      start: tour ? "tour" : told && !was && !more ? "investigate" : "",
+      // A made-up break-in opens on Investigate, on the tutorial, or on a lesson.
+      lesson, start: tour ? "tour" : lesson ? (lesson.walk ? "walk" : "learn") : told && !was && !more ? "investigate" : "",
       // kit]
       // pii: start: tour ? "tour" : "",
       used: { countries: [...countries], deleted: $("deleted").checked },
@@ -940,6 +940,8 @@
         ["Findings", "CSV", "The checklist: what was found, what it shows, what it cannot show, ticked or not.", () => download("findings")],
         ["ATT&CK layer", "JSON", "Which techniques the findings point to, to open in MITRE's ATT&CK Navigator. It holds no names from the case, only the kinds of finding, how many and their days.", attackLayer],
         ["Offline copy", "one HTML file", "The file browser with this listing inside, to reopen later or hand to a colleague.", () => offline(name)]] },
+      // The Learn view. ``story`` is the made-up break-in that is open, and none where there are files of somebody's own.
+      lessons: window.TRAWL_LESSONS ? { list: window.TRAWL_LESSONS, story: job.real ? "" : job.made?.story || "", begin: job.lesson, open: openLesson } : null,
       // kit]
       left: [el("span", { className: "brand" }, el("button", { type: "button", className: "to-home", title: "Home", onclick: goHome }, Visuals.logo(), "Trawl"), el("small", { title: name }, name)),
         el("button", { type: "button", className: "home", title: "Home: the start page, to open something else. What is open now waits for you there.", onclick: goHome }, icon("home"), "Home")],
@@ -996,6 +998,26 @@
   }
 
   // [kit
+  // A lesson's walk is on a made-up break-in. With somebody's own case open, it asks first, and says what stays of it.
+  async function openLesson(lesson, walk) {
+    const open = () => load({ made: { story: lesson.story }, lesson: { id: lesson.id, walk } });
+    if (!live?.real) return open();
+    const job = live;
+    if (job.explorer?.snapshot && job.place) job.place = job.explorer.snapshot();
+    const kept = await enlist(job);
+    if (live !== job) return;
+    const box = el("dialog", { className: "story" }, el("h2", {}, "Open the practice case?"),
+      el("p", {}, "This lesson uses a made-up break-in. It opens in place of your case."),
+      el("p", {}, kept ? "Yours stays under \u201cOpened before\u201d on the start page for seven days, with your ticks and marks. You may have to choose the same files again there. Notes you typed are not kept in that list: press Save review first to keep them."
+        : "Yours is not on the \u201cOpened before\u201d list, so it closes. Press Save review first to keep your ticks, marks and notes."),
+      el("div", { className: "review-buttons" },
+        el("button", { type: "button", className: "main-button", onclick: () => { box.close(); open(); } }, "Open the practice case"),
+        el("button", { type: "button", onclick: () => saveReview(job.name) }, "Save review first"),
+        el("button", { type: "button", onclick: () => box.close() }, "Cancel")));
+    box.addEventListener("close", () => box.remove());
+    document.body.append(box);
+    box.showModal();
+  }
   // What happened in a made-up break-in, to check against what Investigate found.
   function tell(story) {
     const box = el("dialog", { className: "story" }, el("h2", {}, story.title),
@@ -1290,6 +1312,10 @@
   // [kit
   Preview.draw($("show"));
   $("demo-story").onclick = () => load({ made: { story: "paste" } });
+  // The first lesson with a made-up break-in, on its page and not on its walk.
+  const firstLesson = window.TRAWL_LESSONS?.find((l) => l.story);
+  $("demo-learn").hidden = !firstLesson;
+  $("demo-learn").onclick = () => load({ made: { story: firstLesson.story }, lesson: { id: firstLesson.id, walk: false } });
   $("collect-art").append(Visuals.logo());
   $("collect-copy").onclick = async () => {
     try { await navigator.clipboard.writeText($("collect-line").textContent); $("collect-copy").textContent = "Copied"; }
