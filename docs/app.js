@@ -548,7 +548,7 @@
   // [kit
   // It says where to go, and can start the tutorial on made-up data. Closing it in any way counts as an answer.
   const STEPS = [
-    ["Collect from the machine", "Run Trawl\u2019s collector on it. It only reads, and gives you one zip. A collection from KAPE, CyLR, Velociraptor or UAC works too, and so does a plain list of files. The start page has each one, under How to collect."],
+    ["Collect from the machine", "Run Trawl\u2019s collector on it. It only reads, and gives you one zip. A collection from KAPE, CyLR, Velociraptor or UAC works too, and so does a plain list of files. The start page has the collector."],
     ["Drop it on this page", "It is read inside this tab. Nothing is uploaded."],
     ["Work through five steps", "Evidence, Triage, Investigate, Toolkit and Report run left to right along the top. In a hurry, go straight to Investigate and its checklist."]];
   // kit]
@@ -1232,7 +1232,7 @@
   // The made-up break-ins: one button each, shown when asked for.
   $("stories").append(el("h3", {}, "Pick a made-up break-in"), el("p", {}, "The same made-up drive after seven different ways in, each as a collection: a file list with its change journal, Prefetch files and Recycle Bin records. Each opens on the time line, and The story at the top says what happened."),
     el("div", { className: "story-list" }, ...window.JEB_SAMPLE.stories.map((s) => el("button", { type: "button", onclick: () => load({ made: { story: s.id } }) },
-      el("b", {}, s.title), el("small", {}, s.days), el("span", {}, s.line)))));
+      el("b", {}, s.title), el("small", {}, s.days), el("span", {}, s.line)))), $("demo"));
   $("demo-investigate").onclick = () => {
     $("stories").hidden = !$("stories").hidden;
     $("demo-investigate").ariaExpanded = String(!$("stories").hidden);
@@ -1244,7 +1244,8 @@
   // Served by the program on this computer, the page can ask it and nothing else. The start page has to say so.
   if (window.TrawlAnalyst?.on()) {
     $("ai-note").textContent = "This is the copy on your own computer, so there is an optional AI review of a case. Nothing goes to Anthropic unless you open it, choose Claude, tick that you may send the evidence and press Start. A model on your own computer can do it too.";
-    $("stays").textContent = "Your file is read inside this browser tab, and stays there unless you start an AI review. A review by Claude sends findings and lines from the records, through the program on this computer, to Anthropic. It asks you first. A review by a model on this computer gives them to the program that runs the model.";
+    $("stays").textContent = "Your file stays in this browser tab unless you start an AI review. A review by Claude sends findings and lines from the records, through the program on this computer, to Anthropic. It asks you first. A review by a model on this computer gives them to the program that runs the model.";
+    document.querySelector(".dropzone").after($("ai-note")); // from the foot of the page to where a file is dropped
   }
   // kit]
   $("brand").prepend(Visuals.logo());
@@ -1252,7 +1253,14 @@
   $("working-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));
   Visuals.terminals($("ways"));
   // [kit
-  Preview.draw($("show"), () => load({ made: { story: "paste" } }));
+  Preview.draw($("show"));
+  $("demo-story").onclick = () => load({ made: { story: "paste" } });
+  $("collect-art").append(Visuals.logo());
+  $("collect-copy").onclick = async () => {
+    try { await navigator.clipboard.writeText($("collect-line").textContent); $("collect-copy").textContent = "Copied"; }
+    catch { getSelection().selectAllChildren($("collect-line")); $("collect-copy").textContent = "Press Ctrl+C"; }
+    setTimeout(() => { $("collect-copy").textContent = "Copy"; }, 2000);
+  };
   // kit]
   // pii: const show = Visuals.dots($("show"), window.JEB_SAMPLE.cells, null);
   // pii: $("show-choice").append(Visuals.choice("Group the dots by", [["severity", "Sensitivity"], ["rule", "Type"], ["year", "Year"]], "severity", show.group));

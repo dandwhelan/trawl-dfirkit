@@ -246,8 +246,9 @@ def kept_files(docs: Path) -> list[str]:
     """Every file the website needs, by its path from docs/."""
     page = (docs / "index.html").read_text(encoding="utf-8")
     names = ["index.html", *re.findall(r'<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"', page)]
-    # offline.js is only fetched when an offline copy is downloaded, and the icons by the browser.
-    names += ["offline.js"]
+    # privacy.html is the page behind Read more. offline.js is only fetched when an offline copy is downloaded,
+    # and the icons by the browser.
+    names += ["privacy.html", "offline.js"]
     names += sorted(p.relative_to(docs).as_posix() for pattern in ("icons/*.png", "licences/*") for p in docs.glob(pattern))
     return list(dict.fromkeys(names))
 
