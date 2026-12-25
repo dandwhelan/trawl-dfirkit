@@ -337,6 +337,9 @@ class LinuxCollections(unittest.TestCase):
 
     def test_local_times_are_never_called_utc(self):
         self.assertEqual((True, False), (self.server["loose"], self.host["loose"]))
+        # Simple and Expert say it beside the time, so each finding from an event says which clock it is on.
+        said = {(LOCAL.strip()[:40] in f["event"]["detail"], f["event"].get("loose", False)) for f in self.server["findings"] if f["source"] == "event"}
+        self.assertEqual({(True, True), (False, False)}, said)
         rows = list(csv.DictReader(io.StringIO("\n".join(self.server["timeline"]).lstrip("\ufeff"))))
         local = [r["datetime"] for r in rows if LOCAL.strip() in r["message"]]
         self.assertGreater(len(local), 100)

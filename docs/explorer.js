@@ -1802,7 +1802,7 @@ window.Explorer = (() => {
             const again = days.querySelector(`[data-row="${g.key}"]`);
             if (again) { main.scrollTop += again.getBoundingClientRect().top - top_; again.focus({ preventScroll: true }); }
           } },
-            el("span", { className: "when" }, it.t === null ? "" : clockAt(it.t), until ? el("small", {}, until) : ""),
+            el("span", { className: "when" }, it.t === null ? "" : clockAt(it.t), until ? el("small", {}, until) : "", it.f.event && it.f.event.loose ? el("small", {}, "local time") : ""),
             el("i", { className: "dot q" + it.q, title: questions[it.q].title }),
             el("span", { className: "what" }, el("span", { className: "sr" }, questions[it.q].title + ": "), el("b", {}, r.title),
               el("small", {}, [names.length ? names.slice(0, 2).join(", ") + (names.length > 2 ? ` and ${num(names.length - 2)} more` : "") : "", who || "", times, began].filter(Boolean).join(" \u00b7 "))),
@@ -1827,7 +1827,7 @@ window.Explorer = (() => {
         const rules = new Map(data.catalogue.rules.map((r) => [r.id, r]));
         const accounts = (f) => (f.event ? f.event.who || "" : [...new Set((f.said || []).map((x) => x.who).filter(Boolean))].join(", "));
         const markWords = (f) => [isRelevant(f) ? "Relevant" : "", isAside(f) ? "Not relevant" : "", f.calm ? "Ordinary" : ""].filter(Boolean).join(", ");
-        const COLUMNS = [["when", "Time", (it) => (it.f.when || "").slice(0, 19).replace("T", " ")], ["weight", "Strength", (it) => WEIGHTS[it.rule.weight]], ["title", "Title", (it) => it.rule.title],
+        const COLUMNS = [["when", "Time", (it) => (it.f.when || "").slice(0, 19).replace("T", " ") + (it.f.when && it.f.event && it.f.event.loose ? " local" : "")], ["weight", "Strength", (it) => WEIGHTS[it.rule.weight]], ["title", "Title", (it) => it.rule.title],
           ["what", "File or command", (it) => (it.f.event && it.f.event.command) || (it.f.name ? (it.f.folder ? it.f.folder + "\\" : "") + it.f.name : label(it))], ["who", "Account", (it) => accounts(it.f)],
           ["record", "Record", (it) => { const f = it.f, seen_ = [...seenBy(f)].map((k) => RECORDS[k] || k).join(", "); return f.event && f.event.by && f.event.by !== seen_ ? `${seen_}: ${f.event.by}` : seen_; }],
           ["attack", "ATT&CK", (it) => (rules.get(it.f.rule).attack || []).map(([number]) => number).join(" ")], ["rule", "Rule", (it) => it.f.rule], ["mark", "Mark", (it) => markWords(it.f)]];
@@ -1852,7 +1852,7 @@ window.Explorer = (() => {
           body.replaceChildren(...rows.slice(0, most).map(([it, cells_]) => {
             const tr = el("tr", { onclick: (e) => { if (!e.target.closest("button") && !String(getSelection())) choose(it.index, true); } }, ...COLUMNS.map(([key, words], n) => {
               const inside = key === "title" ? [el("button", { type: "button", onclick: () => choose(it.index, true) }, el("i", { className: "dot q" + it.q, title: questions[it.q].title }), el("span", { className: "sr" }, questions[it.q].title + ": "), cells_[n])]
-                : key === "weight" ? [el("span", { className: "weight w" + it.rule.weight }, cells_[n])] : key === "what" ? [el("span", { title: cells_[n] }, ...cells_[n].split(/(?<=\\)/).flatMap((part, i) => (i ? [el("wbr"), part] : [part])))] : [cells_[n] || (key === "when" ? "No date" : "")];
+                : key === "weight" ? [el("span", { className: "weight w" + it.rule.weight }, cells_[n])] : key === "what" || key === "who" ? [el("span", { title: cells_[n] }, ...cells_[n].split(/(?<=\\)/).flatMap((part, i) => (i ? [el("wbr"), part] : [part])))] : [cells_[n] || (key === "when" ? "No date" : "")];
               const td = el("td", { className: "c-" + key + (cells_[n] ? "" : " none") }, ...inside);
               td.dataset.label = words;
               return td;
@@ -1861,7 +1861,7 @@ window.Explorer = (() => {
             tr.querySelector("button").dataset.i = it.index;
             return tr;
           }));
-          count.textContent = `${num(rows.length)}${rows.length === all.length ? "" : " of " + num(all.length)} ${all.length === 1 ? "finding" : "findings"}${data.utc ? ". Times are UTC" : ""}`;
+          count.textContent = `${num(rows.length)}${rows.length === all.length ? "" : " of " + num(all.length)} ${all.length === 1 ? "finding" : "findings"}${data.utc ? ". Times are UTC" + own : ""}`;
           more.replaceChildren(...(rows.length > most ? [el("button", { type: "button", className: "link", onclick: () => { inv.rows = most + TABLE_ROWS; box.fill(); } }, `Show ${num(Math.min(TABLE_ROWS, rows.length - most))} more`), ` ${num(rows.length - most)} are not on show yet.`]
             : rows.length ? [] : ["No finding matches."]));
           paintNow();
