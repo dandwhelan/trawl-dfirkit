@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-q0u0mN/9k/PcOsliB/BPtbvvWl9zvG6TiuLooYgxRVI=' 'sha256-gdRjVtfs7lRZ1Bidh86ExckTXcot02pOOFyv+wxP0Wo=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-6x9IckNFHz7bXSwOXo/2nRMPQ+CTGruwYfh2ejzl6/A=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-iHurrIQdw4sFj8R8snyGLlhg1/TVTufPOTWgkLFhxxs='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-q0u0mN/9k/PcOsliB/BPtbvvWl9zvG6TiuLooYgxRVI=' 'sha256-gdRjVtfs7lRZ1Bidh86ExckTXcot02pOOFyv+wxP0Wo=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-AO6RwHAxasK06+5oOq2M3muow2SnfgQM6wB9lMkULkY=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-iHurrIQdw4sFj8R8snyGLlhg1/TVTufPOTWgkLFhxxs='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -6100,7 +6100,7 @@ window.JEB_WORKER = function jebWorker() {
   const nixIn = (e) => e.src === "linux" && e.kind === "logon", GUESSES = 10;
   const guesses = (e) => e.src === "linux" && e.kind === "logon-failed" && !e.won && outside(e); // from the internet, and that address never got in
   // Installers that tell people to run them like this. The whole command has to be the address and the shell, and nothing more.
-  const USUAL_INSTALL = /^(?:sudo\s+)?(?:curl|wget)(?:\s+(?:-[\w-]{1,20}|=?https?|'=https'))*\s+["']?https:\/\/(?:get\.docker\.com|sh\.rustup\.rs|get\.k3s\.io|tailscale\.com\/install\.sh|astral\.sh\/uv\/(?:[\d.]+\/)?install\.sh|deb\.nodesource\.com\/setup_[\w.]{1,8}|raw\.githubusercontent\.com\/(?:nvm-sh\/nvm\/v[\d.]+|Homebrew\/install\/HEAD)\/install\.sh)\/?["']?\s*\|\s*(?:sudo\s+(?:-E\s+)?)?(?:ba)?sh(?:\s+-)?$/i;
+  const USUAL_INSTALL = /^(?:sudo\s+)?(?:curl|wget)(?:\s+(?:-[\w.-]{1,20}|=?https?|'=https'))*\s+["']?https:\/\/(?:get\.docker\.com|sh\.rustup\.rs|get\.k3s\.io|tailscale\.com\/install\.sh|astral\.sh\/uv\/(?:[\d.]+\/)?install\.sh|deb\.nodesource\.com\/setup_[\w.]{1,8}|raw\.githubusercontent\.com\/(?:nvm-sh\/nvm\/v[\d.]+|Homebrew\/install\/HEAD)\/install\.sh)\/?["']?\s*\|\s*(?:sudo\s+(?:-E\s+)?)?(?:ba)?sh(?:\s+-)?$/i;
   const usualInstall = (e) => (USUAL_INSTALL.test((e.command || "").trim()) ? "This is how the makers of this program tell people to install it, from their own address. Check that somebody meant to." : "");
   const rdpIn = (e) => e.kind === "rdp-in" || (e.kind === "logon" && /remote desktop/i.test(e.what + " " + e.detail));
   const GB = 1e9;
@@ -6237,6 +6237,16 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Whether it worked, or was allowed. Paid testers use the same tools.",
       next: "Ask whether a test was planned for that day. Then look for what it wrote, often in /tmp.",
       pick: did("tool") },
+    { id: "ev-nix-wipe", question: "ran", weight: 3, needs: "linux", learn: "shellhistory", title: "A command set out to wipe the machine",
+      shows: "A command deleted everything from the top folder down, past the check that stops it, or wrote over the whole of the first disk. That is done to destroy a machine, or to hide what was done on it.",
+      cannot: "How far it got, or why. Somebody clearing a machine before it is thrown away does the same.",
+      next: "Turn the machine off and do not start it again before its disk has been copied. Ask whether it was meant to be cleared, and look for the same command on others.",
+      pick: did("wipe") },
+    { id: "ev-nix-spawn", question: "ran", weight: 2, needs: "linux", learn: "shellhistory", title: "A shell was opened from inside another program",
+      shows: "A command used Python, find, awk, vim or script to open a shell. Intruders do this to turn the bare connection they came in by into a proper terminal, or to get out of an account that is only allowed a few programs.",
+      cannot: "Who did it. Some administrators and testers use the same lines.",
+      next: "Look at what started it: a web server's account has no reason to. Then read what the same account ran after it.",
+      pick: did("spawn") },
     { id: "ev-nix-tmp-run", question: "ran", weight: 2, needs: "linux", learn: "shellhistory", title: "Something was run from a folder anyone can write to",
       shows: "A command started something in /tmp, /var/tmp, /dev/shm or the ESXi host's storage, or made a file there ready to run. Intruders use these folders because every account can write to them.",
       cannot: "What the file was. Installers and people testing a script do this too.",
@@ -6252,6 +6262,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What was typed. Some people do this out of habit, or because they typed a password.",
       next: "Look at the same account in the audit log and auth.log, which do not depend on the history.",
       pick: did("history") },
+    { id: "ev-nix-backdated", question: "traces", weight: 2, needs: "linux", learn: "shellhistory", title: "A command gave a file a time that is not its own",
+      shows: "A command used touch to set the time of a file in one of the system's folders, or to copy the time of a system file. It makes a new file look as if it had always been there.",
+      cannot: "Which time was the true one. Programs that build packages set times too.",
+      next: "Look at the file in the list. Its changed time (the one touch cannot set) says when this was done, where the list has it.",
+      pick: did("backdated") },
     { id: "ev-nix-guard-off", question: "traces", weight: 3, needs: "linux", learn: "nixlogs", title: "A firewall, a log or a security program was switched off on Linux",
       shows: "A command or the audit log says that a firewall, SELinux, AppArmor, the audit log or a security program was stopped or told to stop blocking.",
       cannot: "Why. People looking for a fault often switch SELinux or the firewall off for a while.",
@@ -6282,9 +6297,9 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it was used. A few programs, such as sudo and ping, need this.",
       next: "Look at which file it was. A shell, or anything in /tmp or a home folder, has no business with it.",
       pick: did("suid") },
-    { id: "ev-nix-locked", question: "persist", weight: 2, needs: "linux", learn: "shellhistory", title: "A file was locked so that it cannot be changed",
-      shows: "A command used chattr to make a file impossible to change or delete, even for root, until it is unlocked. Miners do this to their own cron files.",
-      cannot: "Why. Some administrators lock a settings file this way.",
+    { id: "ev-nix-locked", question: "persist", weight: 2, needs: "linux", learn: "shellhistory", title: "A file was locked against changes, or unlocked",
+      shows: "A command used chattr to make a file impossible to change or delete, even for root, or took that lock off a file that says who can sign in or what starts by itself. Miners lock their own cron files, and unlock those of others first.",
+      cannot: "Why. Some administrators lock a file this way, and unlock it to change it.",
       next: "Look at the file. chattr -i unlocks it, once it has been copied as evidence.",
       pick: did("locked") },
     { id: "ev-nix-creds", question: "creds", weight: 3, needs: "linux", learn: "shellhistory", title: "Passwords or keys were read by a command",
