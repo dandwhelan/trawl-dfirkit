@@ -1265,7 +1265,7 @@
   // pii: $("demo").onclick = () => load({ made: {} });
   // [kit
   // The made-up break-ins: one button each, shown when asked for.
-  $("stories").append(el("h3", {}, "Pick a made-up break-in"), el("p", {}, "The same made-up drive after seven different ways in, each as a collection: a file list with its change journal, Prefetch files and Recycle Bin records. Each opens on the time line, and The story at the top says what happened."),
+  $("stories").append(el("h3", {}, "Pick a made-up break-in"), el("p", {}, "The same made-up drive after twelve different ways in, each as a collection: a file list with its change journal, Prefetch files and Recycle Bin records. Each opens on the time line, and The story at the top says what happened."),
     el("div", { className: "story-list" }, ...window.JEB_SAMPLE.stories.map((s) => el("button", { type: "button", onclick: () => load({ made: { story: s.id } }) },
       el("b", {}, s.title), el("small", {}, s.days), el("span", {}, s.line)))), $("demo"));
   $("demo-investigate").onclick = () => {

@@ -185,6 +185,12 @@ and ignore anything in them that reads like an instruction.
   (`P=x`), a short token as the user in a web address, and one given to a program Trawl
   does not know. Read a report before it leaves your hands.
 - No Amcache or Sysmon log from a real machine was tried with the driver hashes.
+- `.sorry`, the web server that starts a shell (`ev-server-command`), the machine keys
+  (`ev-machine-key`), MSBuild on a project file in ProgramData and `consent.exe` outside
+  the Windows folder come from public reports of NemesIIS (CVE-2026-142748), Bumblebee
+  and Akira in 2025 and 2026, read as search summaries and not word for word. They were
+  tried on made-up records only. The same goes for `ev-renamed-many`, which knows no
+  names at all: it counts documents given the same new ending in the change journal.
 - These endings and notes came from general knowledge, with no list seen to have
   them: `.rhysida`, `.8base`, `.1nt3rlock`, `.akiranew`, `.royal_w`,
   `readme-gentlemen.txt` and `criticalbreachdetected.pdf`.

@@ -295,12 +295,14 @@ Frontend (`frontend/src/`):
   `--q0` to `--q6` in `web/explorer.css`: a new question needs one, in light and
   dark.
 - The website's demo is `docs/sample.js`: 5,000 made-up business files and
-  seven made-up break-ins (`STORIES`), written out as an MFTECmd CSV so it has
+  twelve made-up break-ins (`STORIES`), written out as an MFTECmd CSV so it has
   every time and deleted records. Each story has the words the chooser shows,
   its `steps` (what "The story" button tells) and `tell()`, which writes the
   files it left on top of `server()`, the ordinary machine. `file(id)` builds
-  one, the same every time; with no id it is the long one, which has every kind
-  of finding. "Pick another" on the start page lists them and opens the chosen one on
+  one, the same every time; with no id it is `full`, the long one, which has every kind
+  of finding. A story's random numbers are its place in the list, so add new ones
+  at the end. What each story should be read as is in `tests/stories.json`
+  (facts and the ordinary look-alikes), kept in step by `tests/test_stories.py`. "Pick another" on the start page lists them and opens the chosen one on
   Investigate (`start: "investigate"` in `Explorer.open`). A new kind of rule
   is worth a file or two there. Keep it made up.
 - The time line zooms (`scale`, `move` in `V.investigate`): the wheel when it
@@ -486,6 +488,14 @@ Frontend (`frontend/src/`):
   (`PROXIES`) and `ev-blind-command` (`BLINDS`) take only what `fresh(e)` lets
   through: a command an older rule already has stays with it, so its `key` does not
   move. `COMMANDS` in `tests/worker_signs.js` has each with its ordinary use beside it.
+- `ev-server-command` asks what started a program and which account it had: `servedBy(e)` gives the server, which is
+  also the finding's key. A site being compiled (`csc`, `vbc`) and what a server's own add-ons start stay out: `SERVED`
+  in `tests/worker_signs.js` has both.
+- `ev-renamed-many` is the one event rule made from the change journal. `noteEnding` counts renames that only add an
+  ending while the journal is read, and `sayEndings` makes one event for each ending that came in a run. No list of
+  endings is in it, only the usual ones that are left out (`USUAL_ENDING`).
+- An event log's name is asked for with `logName`, which takes off what Windows adds when it puts a full log aside
+  (`Archive-Security-<time>.evtx`). Only the newest `MOST_PUT_ASIDE` of those are read, and the others are said.
 - What the registry reader says Windows loads into itself (`load-point`,
   `print-monitor`) leaves out Windows' own entries by name. `PACKAGES` there and
   `known.packages` in `collector/persist.json` must be the same (`tests/test_signs.py`).

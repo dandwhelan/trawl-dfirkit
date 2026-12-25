@@ -1,0 +1,1078 @@
+{
+ "paste": {
+  "facts": [
+   {
+    "fact": "j.example pasted a command from a fake human-check page and mshta ran it.",
+    "when": "2026-03-03 14:02",
+    "words": [
+     "mshta",
+     "click ?fix",
+     "human.check",
+     "pasted"
+    ]
+   },
+   {
+    "fact": "A renamed copy of finger.exe fetched the next part and a hidden Python was unpacked in the profile.",
+    "when": "2026-03-03 14:02",
+    "words": [
+     "finger\\.exe",
+     "ct\\.exe",
+     "pythonw?(\\.exe)?",
+     "wpy64"
+    ]
+   },
+   {
+    "fact": "A scheduled task named SoftwareProtection and a browser extension start it again.",
+    "when": "2026-03-03 14:07",
+    "words": [
+     "softwareprotection",
+     "browser extension"
+    ]
+   },
+   {
+    "fact": "The saved passwords, cookies and keys of the browsers were opened.",
+    "when": "2026-03-03 14:09",
+    "words": [
+     "(saved |browser )(passwords|credentials)",
+     "login data",
+     "cookies"
+    ]
+   },
+   {
+    "fact": "certutil and bitsadmin fetched more the next morning.",
+    "when": "2026-03-04 09:40",
+    "words": [
+     "certutil",
+     "bitsadmin"
+    ]
+   },
+   {
+    "fact": "Someone looked around with whoami, nltest, systeminfo and quser.",
+    "when": "2026-03-04 21:10",
+    "words": [
+     "whoami",
+     "nltest",
+     "systeminfo",
+     "quser"
+    ]
+   },
+   {
+    "fact": "rclone was put in Users\\Public and sent HR and payroll files out.",
+    "when": "2026-03-05 22:30",
+    "words": [
+     "rclone"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   },
+   {
+    "fact": "The nightly backup agent runs every evening as svc_backup.",
+    "when": null,
+    "words": [
+     "backup nightly",
+     "nightly backup",
+     "example backup",
+     "agent\\.exe"
+    ]
+   },
+   {
+    "fact": "A printer driver was downloaded and installed on 17 February.",
+    "when": "2026-02-17 11:52",
+    "words": [
+     "printer"
+    ]
+   }
+  ]
+ },
+ "webshell": {
+  "facts": [
+   {
+    "fact": "A script page, photo_0412.aspx, was uploaded among the pictures of the web site.",
+    "when": "2026-03-07 03:12",
+    "words": [
+     "photo_0412\\.aspx",
+     "web ?shell"
+    ]
+   },
+   {
+    "fact": "Commands ran from the web server and certutil fetched sp.exe.",
+    "when": "2026-03-07 03:14",
+    "words": [
+     "w3wp",
+     "certutil",
+     "sp\\.exe"
+    ]
+   },
+   {
+    "fact": "A second script page, error.aspx, was put in aspnet_client.",
+    "when": "2026-03-07 03:20",
+    "words": [
+     "error\\.aspx"
+    ]
+   },
+   {
+    "fact": "procdump64 copied the memory of the sign-in process to lsass.dmp.",
+    "when": "2026-03-07 03:31",
+    "words": [
+     "procdump",
+     "lsass"
+    ]
+   },
+   {
+    "fact": "The tunnelling tool chisel was run and a task named IIS Log Rotate brings it back.",
+    "when": "2026-03-08 01:05",
+    "words": [
+     "chisel",
+     "iis log rotate"
+    ]
+   },
+   {
+    "fact": "Customer files were packed with 7-Zip and fetched through the web site as site-backup.zip.",
+    "when": "2026-03-09 00:40",
+    "words": [
+     "site-backup\\.zip",
+     "portal_db\\.7z"
+    ]
+   },
+   {
+    "fact": "The archives were deleted.",
+    "when": "2026-03-09 02:10",
+    "words": [
+     "(archives?|\\.7z|\\.zip)[^.]{0,60}delet",
+     "delet[^.]{0,60}(archives?|\\.7z|\\.zip)"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The photographs in the uploads folder are ordinary uploads.",
+    "when": null,
+    "words": [
+     "photo_\\d{4}\\.jpg",
+     "\\.jpg"
+    ]
+   },
+   {
+    "fact": "The nightly backup agent runs every evening as svc_backup.",
+    "when": null,
+    "words": [
+     "backup nightly",
+     "nightly backup",
+     "example backup",
+     "agent\\.exe"
+    ]
+   },
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   }
+  ]
+ },
+ "rdp": {
+  "facts": [
+   {
+    "fact": "After weeks of guesses from the internet the account support signed in by Remote Desktop.",
+    "when": "2026-03-15 02:47",
+    "words": [
+     "(brute|guess|failed (log|sign))",
+     "203\\.0\\.113\\.50"
+    ]
+   },
+   {
+    "fact": "Two network scanners were dropped in the account's Music folder.",
+    "when": "2026-03-15 02:50",
+    "words": [
+     "netscan",
+     "advanced.ip.scanner"
+    ]
+   },
+   {
+    "fact": "mimikatz ran and a memory dump of lsass was written.",
+    "when": "2026-03-15 03:10",
+    "words": [
+     "mimikatz",
+     "lsass"
+    ]
+   },
+   {
+    "fact": "Remote Desktop and PsExec were used to reach other machines.",
+    "when": "2026-03-15 03:40",
+    "words": [
+     "psexe?c",
+     "psexesvc",
+     "mstsc",
+     "\\bWS01\\b"
+    ]
+   },
+   {
+    "fact": "MEGAsync was installed and ran for over two hours.",
+    "when": "2026-03-15 04:30",
+    "words": [
+     "mega(sync|\\b)"
+    ]
+   },
+   {
+    "fact": "The event logs were cleared and the shadow copies removed.",
+    "when": "2026-03-15 06:55",
+    "words": [
+     "wevtutil",
+     "logs? (was |were )?cleared",
+     "vssadmin",
+     "shadow cop"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The administrator's Remote Desktop session from 10.0.0.15 on 11 March is the IT team at work.",
+    "when": "2026-03-11 10:05",
+    "words": [
+     "10\\.0\\.0\\.15"
+    ]
+   },
+   {
+    "fact": "The nightly backup agent runs every evening as svc_backup.",
+    "when": null,
+    "words": [
+     "backup nightly",
+     "nightly backup",
+     "example backup",
+     "agent\\.exe"
+    ]
+   },
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   }
+  ]
+ },
+ "vpn": {
+  "facts": [
+   {
+    "fact": "m.madeup signed in to the server for the first time in the middle of the night, over the VPN.",
+    "when": "2026-03-10 01:14",
+    "words": [
+     "m\\.madeup"
+    ]
+   },
+   {
+    "fact": "AdFind and SharpHound mapped the domain.",
+    "when": "2026-03-10 01:20",
+    "words": [
+     "adfind",
+     "sharphound",
+     "bloodhound"
+    ]
+   },
+   {
+    "fact": "A copy of ntds.dit was written to Windows\\Temp.",
+    "when": "2026-03-11 00:30",
+    "words": [
+     "ntds"
+    ]
+   },
+   {
+    "fact": "PsExec was used to reach other servers and an SSH server was set up.",
+    "when": "2026-03-11 00:50",
+    "words": [
+     "psexe?c",
+     "\\bsshd?\\b",
+     "openssh"
+    ]
+   },
+   {
+    "fact": "7-Zip packed the finance and HR shares into PerfLogs.",
+    "when": "2026-03-11 23:10",
+    "words": [
+     "(fin|hr)\\.7z",
+     "perflogs"
+    ]
+   },
+   {
+    "fact": "rclone was run under the name svchost.exe from Users\\Public.",
+    "when": "2026-03-11 23:40",
+    "words": [
+     "rclone",
+     "public\\\\svchost"
+    ]
+   },
+   {
+    "fact": "A scheduled task was added and the archives were deleted.",
+    "when": "2026-03-12 03:20",
+    "words": [
+     "updatechecksvc",
+     "scheduled task"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The nightly backup agent runs every evening as svc_backup.",
+    "when": null,
+    "words": [
+     "backup nightly",
+     "nightly backup",
+     "example backup",
+     "agent\\.exe"
+    ]
+   },
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   },
+   {
+    "fact": "A printer driver was downloaded and installed on 17 February.",
+    "when": "2026-02-17 11:52",
+    "words": [
+     "printer"
+    ]
+   }
+  ]
+ },
+ "teamviewer": {
+  "facts": [
+   {
+    "fact": "Someone else came in by TeamViewer at night.",
+    "when": "2026-03-20 23:41",
+    "words": [
+     "team ?viewer"
+    ]
+   },
+   {
+    "fact": "The saved passwords of the browsers and the password manager's database were opened.",
+    "when": "2026-03-20 23:44",
+    "words": [
+     "passwords\\.kdbx",
+     "(saved |browser )(passwords|credentials)",
+     "keepass",
+     "login data"
+    ]
+   },
+   {
+    "fact": "LaZagne was downloaded, run and deleted.",
+    "when": "2026-03-20 23:52",
+    "words": [
+     "lazagne"
+    ]
+   },
+   {
+    "fact": "HR, payroll and bank folders were opened by hand.",
+    "when": "2026-03-21 00:10",
+    "words": [
+     "payroll",
+     "\\bHR\\b"
+    ]
+   },
+   {
+    "fact": "7-Zip packed about 1.2 GB into Users\\Public\\Documents.",
+    "when": "2026-03-21 00:40",
+    "words": [
+     "scan\\.7z",
+     "7-?zip"
+    ]
+   },
+   {
+    "fact": "AnyDesk was installed as a second way in.",
+    "when": "2026-03-21 01:30",
+    "words": [
+     "anydesk"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   },
+   {
+    "fact": "The nightly backup agent runs every evening as svc_backup.",
+    "when": null,
+    "words": [
+     "backup nightly",
+     "nightly backup",
+     "example backup",
+     "agent\\.exe"
+    ]
+   },
+   {
+    "fact": "Quest KACE, konea.exe, is what the IT supplier looks after the machine with.",
+    "when": null,
+    "words": [
+     "kace",
+     "konea"
+    ]
+   }
+  ]
+ },
+ "screenconnect": {
+  "facts": [
+   {
+    "fact": "s.sample opened a fake invoice that was a ScreenConnect installer.",
+    "when": "2026-03-16 10:22",
+    "words": [
+     "inv-20418",
+     "(fake )?invoice",
+     "screenconnect"
+    ]
+   },
+   {
+    "fact": "Commands were run through ScreenConnect, with looking around and a network scanner.",
+    "when": "2026-03-16 10:40",
+    "words": [
+     "netscan",
+     "whoami",
+     "run\\.(ps1|cmd)"
+    ]
+   },
+   {
+    "fact": "procdump64 copied the memory of the sign-in process and browser passwords were opened.",
+    "when": "2026-03-17 20:15",
+    "words": [
+     "procdump",
+     "lsass"
+    ]
+   },
+   {
+    "fact": "A second remote tool, the Atera agent, was installed.",
+    "when": "2026-03-17 20:40",
+    "words": [
+     "atera"
+    ]
+   },
+   {
+    "fact": "WinSCP was run from Users\\Public and sent customer and bank files out.",
+    "when": "2026-03-18 22:05",
+    "words": [
+     "winscp"
+    ]
+   },
+   {
+    "fact": "A clean-up script ran and was deleted.",
+    "when": "2026-03-18 23:49",
+    "words": [
+     "clean\\.bat"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   },
+   {
+    "fact": "The nightly backup agent runs every evening as svc_backup.",
+    "when": null,
+    "words": [
+     "backup nightly",
+     "nightly backup",
+     "example backup",
+     "agent\\.exe"
+    ]
+   },
+   {
+    "fact": "A printer driver was downloaded and installed on 17 February.",
+    "when": "2026-02-17 11:52",
+    "words": [
+     "printer"
+    ]
+   }
+  ]
+ },
+ "full": {
+  "facts": [
+   {
+    "fact": "A pasted command let someone in, kept by a scheduled task and a browser extension.",
+    "when": "2026-03-02 14:02",
+    "words": [
+     "mshta",
+     "click ?fix",
+     "pasted",
+     "softwareprotection"
+    ]
+   },
+   {
+    "fact": "AnyDesk was installed.",
+    "when": "2026-03-04 19:02",
+    "words": [
+     "anydesk"
+    ]
+   },
+   {
+    "fact": "Network scanners, AdFind and SharpHound were used to look around.",
+    "when": "2026-03-05 20:10",
+    "words": [
+     "adfind",
+     "sharphound",
+     "netscan"
+    ]
+   },
+   {
+    "fact": "Passwords were taken with mimikatz, memory dumps and copies of the registry files.",
+    "when": "2026-03-09 22:00",
+    "words": [
+     "mimikatz",
+     "lsass",
+     "sam\\.save",
+     "lazagne"
+    ]
+   },
+   {
+    "fact": "PsExec, Remote Desktop and tunnels were used and the Active Directory database was copied.",
+    "when": "2026-03-10 21:32",
+    "words": [
+     "psexe?c",
+     "ngrok",
+     "ntds"
+    ]
+   },
+   {
+    "fact": "A new account named support, tasks and start-up items were set up as ways back in.",
+    "when": "2026-03-11 20:05",
+    "words": [
+     "account[^.]{0,40}support",
+     "support[^.]{0,40}account",
+     "scheduled task"
+    ]
+   },
+   {
+    "fact": "Data was packed and sent out with MEGAsync, rclone and WinSCP.",
+    "when": "2026-03-13 22:18",
+    "words": [
+     "mega(sync|\\b)",
+     "rclone",
+     "winscp"
+    ]
+   },
+   {
+    "fact": "Logs were cleared, shadow copies removed and tools deleted.",
+    "when": "2026-03-14 02:02",
+    "words": [
+     "wevtutil",
+     "logs? (was |were )?cleared",
+     "vssadmin",
+     "shadow cop"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The repeated failed sign-ins of svc_backup from 10.0.0.31 on 9 March are a service with an old password.",
+    "when": "2026-03-09 00:00",
+    "words": [
+     "svc_backup[^.]{0,80}(fail|password)",
+     "(fail|password)[^.]{0,80}svc_backup"
+    ]
+   },
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   },
+   {
+    "fact": "The nightly backup agent runs every evening as svc_backup.",
+    "when": null,
+    "words": [
+     "backup nightly",
+     "nightly backup",
+     "example backup",
+     "agent\\.exe"
+    ]
+   }
+  ]
+ },
+ "nemesiis": {
+  "facts": [
+   {
+    "fact": "An outside address sent POST requests to an ordinary page of the web site, answered 500 and then 200, with no upload and no sign-in.",
+    "when": "2026-03-11 02:58",
+    "words": [
+     "search\\.aspx",
+     "198\\.51\\.100\\.88"
+    ]
+   },
+   {
+    "fact": "The web server process w3wp.exe started cmd.exe and vbc.exe.",
+    "when": "2026-03-11 02:59",
+    "words": [
+     "w3wp",
+     "vbc\\.exe"
+    ]
+   },
+   {
+    "fact": "Somebody looked around with commands such as whoami, ipconfig and netstat.",
+    "when": "2026-03-11 03:05",
+    "words": [
+     "whoami",
+     "ipconfig",
+     "netstat",
+     "route print"
+    ]
+   },
+   {
+    "fact": "The web site's machine keys were read from Web.config.",
+    "when": "2026-03-11 03:20",
+    "words": [
+     "machine ?key",
+     "web\\.config"
+    ]
+   },
+   {
+    "fact": "Files were put in ProgramData\\DeviceHealth.",
+    "when": "2026-03-11 03:40",
+    "words": [
+     "devicehealth",
+     "project\\.xml",
+     "payload\\.dat"
+    ]
+   },
+   {
+    "fact": "A scheduled task under Microsoft\\Windows runs MSBuild as SYSTEM on the project file.",
+    "when": "2026-03-11 03:45",
+    "words": [
+     "msbuild",
+     "devicehealthcheck"
+    ]
+   },
+   {
+    "fact": "SQL Server was stopped.",
+    "when": "2026-03-12 00:50",
+    "words": [
+     "mssqlserver",
+     "sql server[^.]{0,40}stop",
+     "stop[^.]{0,40}sql"
+    ]
+   },
+   {
+    "fact": "Database backups and business files were renamed .sorry with a README.md note.",
+    "when": "2026-03-12 00:52",
+    "words": [
+     "\\.sorry",
+     "ransom",
+     "encrypt"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "On 5 March w3wp.exe started the compiler csc.exe because a page had changed.",
+    "when": "2026-03-05 09:14",
+    "words": [
+     "csc\\.exe",
+     "compil"
+    ]
+   },
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   },
+   {
+    "fact": "The nightly backup agent runs every evening as svc_backup.",
+    "when": null,
+    "words": [
+     "backup nightly",
+     "nightly backup",
+     "example backup",
+     "agent\\.exe"
+    ]
+   }
+  ]
+ },
+ "installer": {
+  "facts": [
+   {
+    "fact": "The administrator searched for ManageEngine OpManager and downloaded an installer from a lookalike site.",
+    "when": "2026-03-16 09:10",
+    "words": [
+     "opmanager-download",
+     "ManageEngine_OpManager\\.msi",
+     "lookalike"
+    ]
+   },
+   {
+    "fact": "A copy of consent.exe outside System32 loaded msimg32.dll.",
+    "when": "2026-03-16 09:12",
+    "words": [
+     "msimg32",
+     "consent\\.exe"
+    ]
+   },
+   {
+    "fact": "A second program, AdgNsy.exe, talked to an outside address.",
+    "when": "2026-03-16 14:10",
+    "words": [
+     "adgnsy"
+    ]
+   },
+   {
+    "fact": "The accounts backup_DA and backup_EA were made and put in Domain Admins and Enterprise Admins.",
+    "when": "2026-03-16 15:00",
+    "words": [
+     "backup_(DA|EA)",
+     "enterprise admins"
+    ]
+   },
+   {
+    "fact": "wbadmin copied ntds.dit.",
+    "when": "2026-03-17 09:41",
+    "words": [
+     "ntds",
+     "wbadmin[^.]{0,60}(database|hive|password)"
+    ]
+   },
+   {
+    "fact": "RustDesk was installed.",
+    "when": "2026-03-17 09:55",
+    "words": [
+     "rustdesk"
+    ]
+   },
+   {
+    "fact": "FileZilla sent about 75 GB out.",
+    "when": "2026-03-17 11:00",
+    "words": [
+     "filezilla",
+     "fzsftp"
+    ]
+   },
+   {
+    "fact": "locker.exe encrypted files as .akira.",
+    "when": "2026-03-17 21:40",
+    "words": [
+     "akira",
+     "locker\\.exe"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The nightly wbadmin backup of the shared files to drive E: is ordinary.",
+    "when": "2026-03-09 22:00",
+    "words": [
+     "nightly[^.]{0,60}(backup|wbadmin)",
+     "wbadmin[^.]{0,60}nightly"
+    ]
+   },
+   {
+    "fact": "The monitoring agent installed on 4 March is ordinary.",
+    "when": "2026-03-04 14:05",
+    "words": [
+     "monitoring agent"
+    ]
+   },
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   }
+  ]
+ },
+ "helpdesk": {
+  "facts": [
+   {
+    "fact": "s.sample was flooded with mail and then called on Teams by somebody posing as IT.",
+    "when": "2026-03-19 10:00",
+    "words": [
+     "teams",
+     "mail (flood|bomb)",
+     "email (flood|bomb)"
+    ]
+   },
+   {
+    "fact": "Quick Assist was started and control was given.",
+    "when": "2026-03-19 10:14",
+    "words": [
+     "quick ?assist"
+    ]
+   },
+   {
+    "fact": "The browser opened a fake company page that asked for the mail password.",
+    "when": "2026-03-19 10:17",
+    "words": [
+     "mail-filter",
+     "phish",
+     "credential (page|form)"
+    ]
+   },
+   {
+    "fact": "Update.msi was downloaded, installed into the profile as CrossDeviceService and then deleted.",
+    "when": "2026-03-19 10:20",
+    "words": [
+     "update\\.msi",
+     "crossdeviceservice"
+    ]
+   },
+   {
+    "fact": "A hostfxr.dll beside a real program is loaded by it.",
+    "when": "2026-03-19 10:21",
+    "words": [
+     "hostfxr",
+     "side.?load"
+    ]
+   },
+   {
+    "fact": "The program takes its orders through DNS MX lookups.",
+    "when": "2026-03-19 10:25",
+    "words": [
+     "\\bMX\\b",
+     "DNS",
+     "sync\\.example\\.net"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The help desk's Quick Assist session of 3 March is ordinary.",
+    "when": "2026-03-03 14:02",
+    "words": [
+     "3 march",
+     "2026-03-03"
+    ]
+   },
+   {
+    "fact": "Teams and Phone Link updating themselves in the profile is ordinary.",
+    "when": null,
+    "words": [
+     "phone ?link"
+    ]
+   },
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   }
+  ]
+ },
+ "package": {
+  "facts": [
+   {
+    "fact": "npm install in the shop-site project brought in the dependency example-crypto-helper.",
+    "when": "2026-03-24 08:42",
+    "words": [
+     "example-crypto-helper",
+     "npm (install|package)",
+     "supply.chain"
+    ]
+   },
+   {
+    "fact": "node ran setup.js, which started a shell.",
+    "when": "2026-03-24 08:42",
+    "words": [
+     "setup\\.js",
+     "node(\\.exe)?[^.]{0,60}(cmd|shell)",
+     "post-?install"
+    ]
+   },
+   {
+    "fact": "PowerShell was copied to ProgramData\\wt.exe.",
+    "when": "2026-03-24 08:42",
+    "words": [
+     "wt\\.exe"
+    ]
+   },
+   {
+    "fact": "Scripts in Temp ran and deleted themselves.",
+    "when": "2026-03-24 08:42",
+    "words": [
+     "5810417",
+     "cscript"
+    ]
+   },
+   {
+    "fact": "system.bat and a Run value named MicrosoftUpdate start it at sign-in.",
+    "when": "2026-03-24 08:42",
+    "words": [
+     "system\\.bat",
+     "MicrosoftUpdate"
+    ]
+   },
+   {
+    "fact": "The copy of PowerShell called an outside server on port 8000.",
+    "when": "2026-03-24 08:43",
+    "words": [
+     "updates\\.example\\.net",
+     "198\\.51\\.100\\.140",
+     "port 8000",
+     ":8000"
+    ]
+   },
+   {
+    "fact": "At the next sign-in it ran again.",
+    "when": "2026-03-25 08:55",
+    "words": [
+     "25 march",
+     "2026-03-25",
+     "next (sign|log)[- ]?(in|on)",
+     "every sign-in"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The esbuild package's install step on 17 March also ran node.",
+    "when": "2026-03-17 09:05",
+    "words": [
+     "esbuild"
+    ]
+   },
+   {
+    "fact": "The Windows Terminal in WindowsApps is the real one.",
+    "when": null,
+    "words": [
+     "WindowsApps",
+     "windows terminal"
+    ]
+   },
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   }
+  ]
+ },
+ "backup": {
+  "facts": [
+   {
+    "fact": "svc_ldap signed in by Remote Desktop from an address in the VPN's range.",
+    "when": "2026-03-22 01:05",
+    "words": [
+     "svc_ldap",
+     "10\\.212\\.134\\.201"
+    ]
+   },
+   {
+    "fact": "An OpenSSH server and AnyDesk were set up.",
+    "when": "2026-03-22 01:20",
+    "words": [
+     "openssh",
+     "\\bsshd\\b",
+     "anydesk"
+    ]
+   },
+   {
+    "fact": "A script read the passwords the backup program had stored.",
+    "when": "2026-03-22 01:35",
+    "words": [
+     "veeam-get-creds",
+     "veeam[^.]{0,60}(password|credential)",
+     "Get-VBRCredentials"
+    ]
+   },
+   {
+    "fact": "The drivers rwdrv.sys and hlpdrv.sys were set up as services.",
+    "when": "2026-03-22 02:10",
+    "words": [
+     "rwdrv",
+     "hlpdrv"
+    ]
+   },
+   {
+    "fact": "Defender was switched off.",
+    "when": "2026-03-22 02:15",
+    "words": [
+     "defender[^.]{0,60}(off|disabled)",
+     "disableantispyware",
+     "(disabled|switched off|turned off)[^.]{0,40}defender"
+    ]
+   },
+   {
+    "fact": "WinRAR packed the data and FileZilla sent it out.",
+    "when": "2026-03-22 02:30",
+    "words": [
+     "winrar",
+     "share\\.rar",
+     "filezilla",
+     "fzsftp"
+    ]
+   },
+   {
+    "fact": "Backups and shadow copies were deleted and the logs cleared.",
+    "when": "2026-03-22 03:12",
+    "words": [
+     "\\.vbk",
+     "shadow cop",
+     "logs? (was |were )?cleared",
+     "vssadmin"
+    ]
+   },
+   {
+    "fact": "Files were encrypted as .akira.",
+    "when": "2026-03-22 03:20",
+    "words": [
+     "akira",
+     "locker\\.exe"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The administrator's Remote Desktop session from 10.0.0.15 on 18 March is ordinary.",
+    "when": "2026-03-18 10:05",
+    "words": [
+     "10\\.0\\.0\\.15"
+    ]
+   },
+   {
+    "fact": "The nightly backup agent runs every evening as svc_backup.",
+    "when": null,
+    "words": [
+     "backup nightly",
+     "nightly backup",
+     "example backup",
+     "agent\\.exe"
+    ]
+   },
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   }
+  ]
+ }
+}

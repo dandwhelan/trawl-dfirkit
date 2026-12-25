@@ -124,6 +124,14 @@ class SignTests(unittest.TestCase):
             with self.subTest(line):
                 self.assertEqual([want] if want else [], rules)
 
+    def test_what_a_server_program_started(self):
+        """A shell started by a web server or a database is told, one finding for each server. Pages being compiled, and what
+        such servers start in ordinary life, are not."""
+        served = self.got["served"]
+        self.assertEqual(["2 commands started by a server program"] * 2 + ["3 commands started by a server program"], sorted(what for what, _ in served["told"]))
+        self.assertEqual(sorted(served["want"]), sorted(line for _, lines in served["told"] for line in lines))
+        self.assertGreater(len(served["not"]), 6)
+
     def test_the_collector_and_the_reader_know_the_same_password_packages(self):
         reader = (ROOT / "docs" / "evidence" / "registry.js").read_text(encoding="utf-8")
         listed = re.search(r"const PACKAGES = new Set\((\[.*?\])\)", reader).group(1)
