@@ -501,8 +501,11 @@ Frontend (`frontend/src/`):
   looks (`AI.first`, `AI.most`), and `aiEasy` takes its loosely written calls as they were meant. None of that may
   touch what Claude gets. The choice about names is kept apart for each (`hiding`), so that names switched on for a
   model here never go to Anthropic. The model gets references (`[F1]`, `[E1]`, `[T1]`, `[S1]`) and a claim may only
-  name ones it was given. What it writes is put on the page as text only, is never a finding, and is in no report or
-  saved review. Nothing about it is stored. What small models do wrong is met for them alone, never for Claude: a
+  name ones it was given. What it writes is put on the page as text only, is never a finding, and is in no CSV and no
+  saved review. Its claims (never its summary) go in the case report as `ai`, made by `forReport`: a part of their own
+  that says an AI wrote it, counted with nothing, without the ones somebody unticked or with no record behind them, and
+  with what became of each finding they name. Taken out, the rest of the report has to be the same, letter for letter
+  (tested). Nothing about it is stored. What small models do wrong is met for them alone, never for Claude: a
   table by its shown name (`AI.easy`), a call written as text, a `finish` with nothing opened (sent back once).
 - `analyst.py` (`backend/analyst.py`) serves `docs/` on 127.0.0.1 and is the only part of Trawl that sends anything
   anywhere. A tab may ask when it sends the start key back in a header (never a cookie: those go to every port on

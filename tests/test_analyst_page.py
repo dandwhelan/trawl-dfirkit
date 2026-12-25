@@ -393,6 +393,65 @@ class ReviewTests(unittest.TestCase):
             self.assertIn("The model was given names as they are.", text)
             self.assertNotIn("Cost:", text)
 
+    def test_the_report_has_the_claims_in_a_part_of_their_own(self):
+        got = self.got["report"]
+        heading = "<h2>What an AI said</h2>"
+        self.assertNotIn(heading, got["none"])
+        self.assertNotIn("by an AI", got["none"])
+        whole = got["whole"]
+        self.assertIn("<b>7 claims by an AI are in this report.</b>", whole)
+        self.assertIn("Written by an AI from the records of this case. It can be wrong.", whole)
+        self.assertEqual(whole.count("Said by an AI"), 7)
+        # Without its own part and the line at the top, the report is what it was: nothing else counts a claim.
+        before, _, rest = whole.partition(heading)
+        after = rest[re.search(r"<h2>", rest).start():]
+        without = re.sub(r"<p><b>7 claims by an AI.*?</p>\n", "", before) + after
+        written = re.compile(r"Written \d{4}-\d\d-\d\d \d\d:\d\d")
+        self.assertEqual(written.sub("", without), written.sub("", got["none"]))
+        part = rest[:len(rest) - len(after)]
+        # Strongest first, whatever order they came in.
+        self.assertLess(part.index("on-relevant"), part.index("unsure-one"))
+        self.assertIn("Or it was IT.", part)
+        self.assertNotIn("Cost", part)
+        self.assertNotIn("$", part)
+
+    def test_the_report_says_what_became_of_a_record_a_claim_names(self):
+        part = self.got["report"]["whole"].partition("<h2>What an AI said</h2>")[2]
+        said = {title: part[part.index("<h3>" + title):].partition("</div>")[0] for title in ("unsure-one", "on-relevant", "on-aside", "on-calm", "on-gone", "half")}
+        self.assertIn("(marked relevant by hand)", said["on-relevant"])
+        self.assertIn("(set aside by hand as not relevant)", said["on-aside"])
+        self.assertIn("label of an event</span></dd>", said["on-aside"])
+        self.assertIn("(looks ordinary)", said["on-calm"])
+        self.assertIn("(not among the findings now)", said["on-gone"])
+        self.assertIn("also named records it was never shown", said["half"])
+        self.assertNotIn("<small>(", said["unsure-one"])
+        dated = self.got["report"]["dated"].partition("<h2>What an AI said</h2>")[2]
+        self.assertIn("(outside the chosen dates)", dated[dated.index("<h3>unsure-one"):].partition("</div>")[0])
+
+    def test_a_claim_left_out_is_not_in_the_report(self):
+        got = self.got["report"]
+        # One with no record behind it starts left out, and the report says that there were others.
+        self.assertNotIn("nothing-behind", got["whole"])
+        self.assertIn("1 other claim it made is not in this report.", got["whole"])
+        self.assertNotIn("on-relevant", got["less"])
+        self.assertIn("2 other claims it made are not in this report.", got["less"])
+        self.assertIsNone(got["apart"])
+        self.assertEqual(got["empty"], [None, None, None])
+
+    def test_what_a_model_wrote_stays_text_in_the_report(self):
+        whole = self.got["report"]["whole"]
+        self.assertNotIn("<script", whole)
+        self.assertNotIn("<img", whole)
+        self.assertIn("&lt;script&gt;alert(1)", whole)
+        self.assertIn("&quot;&gt;&lt;b&gt;bold", whole)
+
+    def test_the_report_says_when_the_review_was_cut_short(self):
+        self.assertIn("This review is not finished.", self.got["report"]["unfinished"])
+        self.assertNotIn("not finished", self.got["report"]["whole"])
+        real = self.got["report"]["real"]
+        self.assertTrue(real["claims"] and all(c["refs"] for c in real["claims"]))
+        self.assertTrue(any("stand-ins" in x for x in real["about"]))
+
     def test_findings_marks_and_keys_are_as_they_were(self):
         self.assertTrue(self.got["same"])
 

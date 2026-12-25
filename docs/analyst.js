@@ -332,7 +332,7 @@ window.TrawlAnalyst = (() => {
     if (left.length) out.push((r.size === "full" ? "Areas not gone through: " : "Not opened with its tools: ") + left.map((a) => a.name).join(", ") + ".");
     return out;
   }
-  const facts = (r) => [`${SIZES[r.size].name}. Model: ${r.modelName}${r.where ? `, run by ${r.where} on this computer` : ""}. Started ${r.when}.${r.where ? "" : ` Cost: ${money(r.cost)}${r.ended === "stopped" ? ", without the question that was stopped" : ""}.`}`,
+  const facts = (r, cost = true) => [`${SIZES[r.size].name}. Model: ${r.modelName}${r.where ? `, run by ${r.where} on this computer` : ""}. Started ${r.when}.${r.where || !cost ? "" : ` Cost: ${money(r.cost)}${r.ended === "stopped" ? ", without the question that was stopped" : ""}.`}`,
     ...(r.shortened ? ["The model could not hold the whole review at once, so what it had looked at first was taken out as it went. It can have forgotten something it saw."] : []),
     ...(r.size === "quick" ? ["A quick look starts from Trawl\u2019s strongest findings and what is set to stay on the machine. It does not go through the other records."] : []),
     ...(r.other ? [`Part of it was answered by another model, ${r.other}, because the first declined.`] : []),
@@ -353,6 +353,16 @@ window.TrawlAnalyst = (() => {
     if (r.size === "full" && r.areas.length) out.push("Areas", ...r.areas.map((a) => `- ${a.name}: ${a.done ? AREA_FOUND[a.found] + ". " + flat(a.note) : "not gone through"}`), "");
     out.push(...facts(r), "");
     return out.join(NEWLINE);
+  }
+  // The claims as the case report takes them: strongest first, without the ones left out on the page, and without the
+  // summary, which can lean on a claim that was. Nothing when none is left. One with no record behind it starts left
+  // out (``settled``).
+  const settled = (r) => { for (const c of r.claims) c.out = !c.refs.length; r.apart = false; return r; };
+  const kept = (r) => (r.apart ? [] : ordered(r.claims).filter((c) => !c.out));
+  function forReport(r) {
+    const claims = r ? kept(r) : [];
+    return claims.length ? { banner: BANNER, ended: cutShort(r), about: facts(r, false), out: r.claims.length - claims.length,
+      claims: claims.map((c) => ({ title: c.title, sure: SURE[c.sure], when: c.when, text: c.text, against: c.against, unbacked: !!c.unbacked, refs: c.refs.map((x) => ({ label: x.label, key: x.go.type === "finding" ? x.go.key : "" })) })) } : null;
   }
   // One HTML page to keep, made like the report: every word escaped, and a policy that lets nothing run.
   function asPage(r, name) {
@@ -574,7 +584,7 @@ window.TrawlAnalyst = (() => {
     if (mine !== turn) return;
     here.ask("aiEnd", {}).catch(() => {});
     now = null;
-    done = result;
+    done = settled(result);
     draw();
     paintLine();
     if (node?.isConnected) node.querySelector("h2")?.focus({ preventScroll: true });
@@ -599,23 +609,35 @@ window.TrawlAnalyst = (() => {
   }
 
   const open = (go) => { if (go.type === "finding") nav.finding(go.key); else if (go.type === "time") nav.time(go.t); else nav.tool(go.tk); };
-  function claimCard(c) {
+  function claimCard(c, pick = "") {
     return el("article", { className: "ai-claim " + c.sure }, el("h4", {}, c.title, " ", el("span", { className: "ai-sure" }, SURE[c.sure])),
       c.when ? el("p", { className: "small" }, c.when) : "", el("p", {}, c.text), c.against ? el("p", { className: "ai-against" }, el("b", {}, "Against it: "), c.against) : "",
       c.unbacked ? el("p", { className: "ai-unbacked" }, c.refs.length ? "Some of what it named is not a record it was shown." : "No record behind this.") : "",
-      c.refs.length ? el("ul", { className: "ai-refs", ariaLabel: "The records behind it" }, ...c.refs.map((x) => el("li", {}, el("button", { type: "button", title: "Open this record", onclick: () => open(x.go) }, el("span", {}, x.ref), x.label)))) : "");
+      c.refs.length ? el("ul", { className: "ai-refs", ariaLabel: "The records behind it" }, ...c.refs.map((x) => el("li", {}, el("button", { type: "button", title: "Open this record", onclick: () => open(x.go) }, el("span", {}, x.ref), x.label)))) : "", pick);
+  }
+  // Which claims go in the case report: a tick for all of them, and one on each. Painted in place, so that the
+  // keyboard stays where it was.
+  function reportTicks(r) {
+    const words = el("small", {}), each = r.claims.map((c) => el("label", { className: "check ai-pick" }, el("input", { type: "checkbox", checked: !c.out, onchange: (e) => { c.out = !e.target.checked; paint(); } }), "In the case report"));
+    const paint = () => {
+      const n = kept(r).length;
+      words.textContent = r.apart ? "The report will not mention this review." : n ? `${n} of ${r.claims.length} will be in it, in a part of their own that says an AI wrote them. Untick any that do not hold up. The summary is never in it.` : "No claim is ticked, so the report will not mention this review.";
+      for (const x of each) x.hidden = r.apart;
+    };
+    paint();
+    return { all: el("label", { className: "check ai-all" }, el("input", { type: "checkbox", checked: !r.apart, onchange: (e) => { r.apart = !e.target.checked; paint(); } }), el("span", {}, el("b", {}, "Put these claims in the case report"), words)), of: (c) => each[r.claims.indexOf(c)] };
   }
   function finished(r) {
-    const name = here.name, ends = cutShort(r), told = el("span", { className: "small", role: "status" });
+    const name = here.name, ends = cutShort(r), ticks = reportTicks(r), told = el("span", { className: "small", role: "status" });
     const save = () => { const a = el("a", { href: URL.createObjectURL(new Blob([asPage(r, name)], { type: "text/html;charset=utf-8" })), download: "trawl-ai-review.html" }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
     const copy = async () => { try { await navigator.clipboard.writeText(asText(r, name)); told.textContent = "Copied."; } catch { told.textContent = "The browser did not allow it. Use Save as a page."; } };
     const bullets = (title, rows) => (rows.length ? el("section", {}, el("h3", {}, title), el("ul", {}, ...rows.map((x) => el("li", {}, x)))) : "");
     return [el("p", { className: "notice ai-banner" }, BANNER),
       ends.length ? el("div", { className: "ai-ended", role: "status" }, ...ends.map((x) => el("p", {}, x))) : "",
       el("div", { className: "ai-keep" }, el("button", { type: "button", className: "main-button", onclick: save }, "Save as a page"), el("button", { type: "button", className: "ai-button", onclick: copy }, "Copy"), told),
-      el("p", { className: "small" }, "Save it before you refresh or close this tab. It is not in the case report, the findings CSV or a saved review."),
+      el("p", { className: "small" }, "Save it before you refresh or close this tab. It is only kept here, and a refresh takes it out of the case report too. It is never in the findings CSV or a saved review."),
       r.finish ? el("section", {}, el("h3", {}, "Summary"), el("p", { className: "ai-summary" }, r.finish.summary)) : "",
-      r.claims.length ? el("section", {}, el("h3", {}, "Claims, strongest first"), el("div", { className: "ai-claims" }, ...ordered(r.claims).map(claimCard))) : "",
+      r.claims.length ? el("section", {}, el("h3", {}, "Claims, strongest first"), ticks.all, el("div", { className: "ai-claims" }, ...ordered(r.claims).map((c) => claimCard(c, ticks.of(c))))) : "",
       bullets("Not answered", r.finish ? r.finish.unanswered : []), bullets("Look at next", r.finish ? r.finish.next : []),
       r.size === "full" && r.areas.length ? el("section", {}, el("h3", {}, "Areas"), el("ul", { className: "ai-areas" }, ...r.areas.map((a) => el("li", { className: a.done ? "" : "not" }, el("b", {}, a.name), " ", a.done ? AREA_FOUND[a.found] + ". " + a.note : "not gone through")))) : "",
       el("section", { className: "ai-facts" }, ...facts(r).map((x) => el("p", { className: "small" }, x))),
@@ -632,5 +654,10 @@ window.TrawlAnalyst = (() => {
     }
   }
 
-  return { on, attach, forget, page, review, system, tools, estimate, post, asText, asPage, makeRoom, share, SIZES, NEEDS };
+  // For the case report and the page that shows it: what goes in, how much of it there is, and the switch.
+  const inReport = () => forReport(done);
+  const claims = () => ({ running: !!now, all: done ? done.claims.length : 0, in: done ? kept(done).length : 0, on: !!done && !done.apart });
+  function putIn(want) { if (done) { done.apart = !want; if (!now && !choice.again) draw(); } }
+
+  return { on, attach, forget, page, inReport, claims, putIn, settled, forReport, review, system, tools, estimate, post, asText, asPage, makeRoom, share, SIZES, NEEDS };
 })();

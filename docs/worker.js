@@ -5598,7 +5598,9 @@ window.JEB_WORKER = function jebWorker() {
   // ``scope`` is the dates chosen in Investigate, and the finding ids with a record in them, each with the time it is
   // put at. What was marked relevant by hand comes first, whatever its dates. What was set aside is left out of the
   // findings, and listed at the end.
-  function report({ name, learn = {}, scope = null }) {
+  // ``ai`` is what an AI review claimed, where there was one and somebody left it in (inReport in analyst.js). It has a
+  // part of its own and is counted with nothing: it is never a finding.
+  function report({ name, learn = {}, scope = null, ai = null }) {
     const whole = findings();
     if (!whole.ready) throw new ListingError(whole.why);
     const kept = whole.findings.filter((f) => whole.relevant[f.key]), away = whole.findings.filter((f) => whole.aside[f.key]), dated_ = whole.findings.filter((f) => !scope || scope.at[f.id] !== undefined);
@@ -5633,6 +5635,7 @@ window.JEB_WORKER = function jebWorker() {
       ".tl time{font-variant-numeric:tabular-nums;color:#506076;font-size:15px;padding-top:1px}.tl b{font-weight:600;font-size:16px}.tl .p{display:block;color:#506076;margin-top:2px}.tl .tag{margin-left:8px}",
       "dl{margin:6px 0 0}dt{font-size:13px;color:#506076;font-weight:600;margin-top:8px}dd{margin:0}.rule{break-inside:avoid;margin-top:18px;padding:16px 18px;border:1px solid #d8e1ed;border-radius:12px}.rule h3{margin:0}",
       "ul{margin:10px 0 0;padding-left:20px}li{margin:6px 0}small{color:#506076}.done{color:#087a5d;font-weight:600;font-size:14px}",
+      ".ai{border:2px solid #a35600;border-radius:12px;padding:10px 18px}.claim{border-left:5px solid #a35600}.claim p{margin:8px 0;white-space:pre-line}",
       "@media print{body{margin:0;max-width:none;font-size:11pt}h2{break-after:avoid}.day{break-after:avoid}}\n<", "/style>\n</head>\n<body>\n");
     put("<h1>Trawl case report</h1>\n<p class=\"sub\">", esc(name), "</p>\n<p class=\"sub\">Written ", esc(new Date().toISOString().slice(0, 16).replace("T", " ")), " UTC. ",
       got.utc ? "Every time below is UTC" + own + "." : "File times are as the listing gives them" + (E ? "; times from other records are UTC" + own + "." : "."), "</p>\n",
@@ -5642,6 +5645,7 @@ window.JEB_WORKER = function jebWorker() {
       " in this case ", dated_.length === 1 ? "has" : "have", " a record in those dates, or no date at all. The other ", n(whole.findings.length - dated_.length), " are not in this report", kept.some((f) => scope.at[f.id] === undefined) ? ", apart from those marked relevant" : "", ".</p>\n");
     if (whole.off.length) put("<p><b>Switched off in Settings: ", esc(whole.off.join(", ")), ".</b> Findings that come from these are not in this report, whether or not there were any.</p>\n");
     if (kept.length) put("<p><b>", many(kept.length, "finding"), kept.length === 1 ? " was" : " were", " marked relevant by hand.</b> ", kept.length === 1 ? "It comes" : "They come", " first, with any note given.</p>\n");
+    if (ai) put("<p><b>", many(ai.claims.length, "claim"), " by an AI ", ai.claims.length === 1 ? "is" : "are", " in this report.</b> ", ai.claims.length === 1 ? "It has" : "They have", " a part of ", ai.claims.length === 1 ? "its" : "their", " own, \u201cWhat an AI said\u201d, and ", ai.claims.length === 1 ? "is not one" : "are not", " of Trawl\u2019s findings.</p>\n");
     if (away.length) put("<p><b>", many(away.length, "finding"), away.length === 1 ? " was" : " were", " set aside by hand as not relevant.</b> ", away.length === 1 ? "It is" : "They are", " listed at the end, with any reason given.</p>\n");
 
     const byHand = (some, marks, none, did) => some.slice(0, 2000).map((f) => "<tr><td><b>" + esc(titled(rules.get(f.rule))) + "</b><br><span class=\"p\">" + esc(what(f)) + "</span></td><td>" + esc(f.when || "No date")
@@ -5750,6 +5754,23 @@ window.JEB_WORKER = function jebWorker() {
         }
         put("</ul>\n", total > Math.min(rows.length, 25) && !r.many ? "<p><small>" + n(total - Math.min(rows.length, 25)) + " more are in the findings download.</small></p>\n" : "", "</div>\n");
       }
+    }
+    if (ai) {
+      // Where a record it names is one of Trawl's findings, what became of that finding is said beside it: a claim that
+      // rests on something a person set aside is worth less.
+      const byKey = new Map(whole.findings.map((f) => [f.key, f]));
+      const now = (key) => {
+        const f = byKey.get(key);
+        return !f ? "not among the findings now" : whole.aside[key] ? "set aside by hand as not relevant" : [whole.relevant[key] && "marked relevant by hand", scope && scope.at[f.id] === undefined && "outside the chosen dates", f.calm && !whole.relevant[key] && "looks ordinary"].filter(Boolean).join(", ");
+      };
+      put("<h2>What an AI said</h2>\n<div class=\"ai\"><p><b>", esc(ai.banner), "</b> These are its claims and not Trawl\u2019s findings. They are counted nowhere else in this report.</p>\n", ai.ended.map((x) => "<p><b>" + esc(x) + "</b></p>\n").join(""),
+        ai.out ? "<p>" + many(ai.out, "other claim") + (ai.out === 1 ? " it made is" : " it made are") + " not in this report.</p>\n" : "", "</div>\n");
+      for (const c of ai.claims) {
+        put("<div class=\"rule claim\"><h3>", esc(c.title), "<span class=\"tag\">Said by an AI</span><span class=\"tag\">", esc(c.sure), "</span></h3>\n", c.when ? "<p><small>" + esc(c.when) + "</small></p>\n" : "", "<p>", esc(c.text), "</p>\n<dl>", c.against ? "<dt>Against it</dt><dd>" + esc(c.against) + "</dd>" : "",
+          "<dt>Records it named</dt><dd>", c.refs.length ? c.refs.map((x) => { const told = x.key ? now(x.key) : ""; return "<span class=\"p\">" + esc(x.label) + "</span>" + (told ? " <small>(" + told + ")</small>" : ""); }).join("<br>") : "<b>None. Nothing stands behind this claim.</b>",
+          c.unbacked && c.refs.length ? "<br><b>It also named records it was never shown.</b>" : "", "</dd></dl></div>\n");
+      }
+      put(ai.about.map((x) => "<p><small>" + esc(x) + "</small></p>\n").join(""));
     }
     // The same findings by MITRE ATT&CK technique, in the order of its stages, to set beside a published report.
     const seen = byTechnique(whole, scope);
