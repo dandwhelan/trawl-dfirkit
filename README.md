@@ -435,7 +435,7 @@ It can be either of these:
 
 | | Claude, made by Anthropic | A model on your own computer |
 | --- | --- | --- |
-| You need | Your own Anthropic key | [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or [llama.cpp](https://github.com/ggml-org/llama.cpp)'s server, with a model that can use tools |
+| You need | Your own Anthropic key | [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or [llama.cpp](https://github.com/ggml-org/llama.cpp)'s server, with a model |
 | What leaves the computer | Trawl's findings and lines from the records | Nothing that Trawl sends |
 | Cost | Paid by you to Anthropic, up to a limit you set | None |
 | How good it is | Better | Misses more and makes more up. Slow without a good graphics card |
@@ -473,19 +473,22 @@ file, `ANTHROPIC_API_KEY` is used. The page never gets the key, and only the pro
 open the AI review: the models it finds are in the list, under "On this computer". Only an address on this computer is
 ever asked, never through a proxy, and your key does not go with it.
 
-- *It has to be able to read enough at once.* That is the program's context length: at least 16,000 tokens for a quick
+- *It has to be able to read enough at once.* That is the program's context length: at least 8,000 tokens for a quick
   look and 32,000 for the others. Many programs start with less. In Ollama it is in the settings, or
   `OLLAMA_CONTEXT_LENGTH=32768`. In LM Studio you set it when you load the model, and for llama.cpp it is `-c 32768`.
   Trawl asks the program how much it is, and says so if it is too little. When a review grows too long for it, what it
   looked at first is taken out and the result says so.
+- *A quick look is made for small models.* Trawl picks the strongest findings and what is set to stay, sorts them into
+  up to six questions, and asks them one at a time. The answer is held to a form, so that it can always be read, and the
+  time of a claim comes from its records and not from the model. The result says how many findings it was shown. The
+  other two sizes leave the model to choose what to look at, which takes a larger one that can use tools.
 - *What Trawl cannot see to.* Trawl leaves out the models that Ollama runs in its cloud. It cannot see whether the
   program keeps a log, or whether LM Studio passes the work on to another of your computers (LM Link). Look at the
   program's own settings if the evidence has to stay on this computer.
-- *Size matters.* We tried two small ones on a made-up break-in, with no graphics card. One with 4 billion parameters
-  took 20 to 35 minutes for a quick look. Able to read 16,000 tokens at once, it found the task set to stay and the
-  files copied out, but missed how the intruder got in. With 32,000 it found all three, but never closed the review
-  properly, so the result says that it is not finished. One with 0.6 billion, asked for an in-depth review, opened no
-  records at all. Use the largest one your computer runs well.
+- *Size matters.* We tried two small ones on a made-up break-in, with no graphics card, before the quick look was made
+  this way. One with 4 billion parameters, choosing for itself what to look at, took 20 to 35 minutes, and either
+  missed how the intruder got in or never closed the review properly. One with 0.6 billion, asked for an in-depth
+  review, opened no records at all. Use the largest one your computer runs well.
 - *Names* are given to it as they are unless you tick "Swap names for stand-ins".
 
 **The money.** Before each question the program works out the most it could cost, and does not send one that could go
@@ -515,6 +518,9 @@ domains, email addresses, IP addresses and SIDs are swapped for stand-ins unless
 your screen. That includes names in web addresses, in Base64 and in Windows' short form (`PRIYA~1.NAI`). A name Trawl
 did not know to be one can still get through, and so can a password written in a file name, or either of them written
 in an unusual way. Anthropic keeps what is sent for up to 30 days. Ask first if the evidence is not yours to send.
+
+**Made-up names.** A file name, an address or a time in a claim that was in nothing the AI was shown is pointed out
+beside the claim: "Not in anything it was shown". Trawl looks for these itself. It does not find every mistake.
 
 **In the case report.** Its claims go in the report, in a part of their own called "What an AI said": how sure it was,
 what speaks against each, the records it named, and what you did with those findings, such as setting one aside. They
