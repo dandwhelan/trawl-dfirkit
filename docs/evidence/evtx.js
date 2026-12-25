@@ -1401,7 +1401,34 @@
       return { view };
     }
 
-    return { read, open, look };
+    // ---- one event for a rule somebody added
+    // One event as read() gives it, in the words the time line and look() use, with nothing in it that must not be
+    // shown. people and computers are the names in it, so that the AI export can swap them for stand-ins.
+    function tell(e) {
+      const values = e.values || [], d = named(values), provider = e.provider, id = e.id, words = wordsFor(provider, id);
+      const rows = BY_CHANNEL.get(String(e.channel).toLowerCase()), memory = { sessions: new Map(), blocks: new Map(), hosts: new Map(), ready: new Set(), late: [] };
+      let made = null, kind = "";
+      try {
+        if (id === 4104 && has(d.ScriptBlockText)) made = scriptRan({ path: has(d.Path) ? d.Path : "", text: d.ScriptBlockText.slice(0, 6000) }, "");
+        else for (const r of (rows && rows.get(id)) || []) if (!made && (!r.provider || r.provider === String(provider).toLowerCase())) { made = r.make(d, e, memory); kind = r.kind; }
+      } catch (x) { made = null; }
+      const who = flat(made && has(made.who) ? made.who : accountOf(d, e)).slice(0, 200);
+      const raw = (made && made.command) || [d.CommandLine, d.ScriptBlockText, d.HostApplication, d.ServiceFileName, d.ImagePath, d.TaskContent, d.TaskContentNew, d.Payload, d.Details].find(has) || "";
+      const said = plainly(String(raw).slice(0, 6000));
+      const safe = [], people = [], computers = [e.computer];
+      for (let i = 0; i < values.length; i += 2) {
+        const name = values[i], v = String(values[i + 1]);
+        safe.push(name, shown(name, plainly(v.slice(0, 4000)).text));
+        if (!has(v) || v.length > 80) continue;
+        if (/(?:user(?:name|context)?|accountname|requester)$/i.test(name || "")) people.push(v);
+        else if (/(?:workstation(?:name)?|computer(?:name)?|host(?:name)?|servername)$/i.test(name || "")) computers.push(v);
+      }
+      const path = String((made && made.path) || d.Image || d.NewProcessName || d.TargetFilename || "");
+      return { what: flat((made && TELLS.has(kind) ? made.what : words) || short(provider)).slice(0, 120), who, path: hide(path).slice(0, 1000),
+        command: said.text.slice(0, 1200), decoded: said.decoded.slice(0, 1200), detail: flat(summary(safe, who)).slice(0, 400), people, computers: computers.filter(has) };
+    }
+
+    return { read, open, look, tell };
   }
   (root.TRAWL_READERS || (root.TRAWL_READERS = {})).evtx = reader;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -71,7 +71,7 @@
     <h2>What happens to your file</h2>
     <ul class="steps">
       <li><h3>It stays in this tab</h3><p>Your file is read inside this browser tab. This page has no code that sends it anywhere, and its security policy tells the browser to refuse network requests from its scripts.</p></li>
-      <li><h3>Kept so you can carry on</h3><p>So that a refresh does not lose your place, this tab keeps the folder, filters, ticks, checked findings and marked findings, anything typed into a search or as a note, any collected file open in the Toolkit, and the name, size and date of what you opened. In Chrome and Edge the browser can also keep a pointer to the file, so it can read it again. The last ten things you opened are also listed on the start page for seven days, with their names, where you were, what you ticked and what you marked, but not what you typed. It never keeps a copy of a file or what is in it. To keep your ticks, marks and notes for longer, press Save review: that makes a file only you have.</p></li>
+      <li><h3>Kept so you can carry on</h3><p>So that a refresh does not lose your place, this tab keeps the folder, filters, ticks, checked findings and marked findings, anything typed into a search or as a note, any collected file open in the Toolkit, and the name, size and date of what you opened. In Chrome and Edge the browser can also keep a pointer to the file, so it can read it again. The last ten things you opened are also listed on the start page for seven days, with their names, where you were, what you ticked and what you marked, but not what you typed. It never keeps a copy of a file you open or what is in it.<!-- [kit --> The one exception is rules of your own, and only if you tick "Keep these rules in this browser".<!-- kit] --> To keep your ticks, marks and notes for longer, press Save review: that makes a file only you have.</p></li>
       <li><h3>How to clear it</h3><p>Press <button id="clear" type="button" class="link">Clear what Trawl keeps</button>, here or in the Help menu, before you leave a machine other people use. Forget this takes one listing off the list. Anything older than seven days is cleared the next time this page is opened. Unpacking a zip leaves no files behind, but the zip itself and anything you downloaded are yours to delete.</p></li>
       <li><h3>Mind the machine</h3><p>That policy cannot protect you from browser extensions, page translation, online spell checkers or a changed copy of this page. For client data, use a copy of the page and a machine you trust.</p></li>
       <li><h3>No upload limit</h3><p>Nothing is uploaded, so the limit is this computer's memory. The largest tested are a 1.3 GB raw $MFT and an 800 MB CSV of 1.3 million files. JSON stops at 250 MB.</p></li>
@@ -82,6 +82,9 @@
 <noscript><p>This page needs JavaScript.</p></noscript>
 <script src="patterns.js"></script>
 <script src="worker.js"></script>
+<!-- [kit -->
+<script src="sigma.js"></script>
+<!-- kit] -->
 <script src="unpack.js"></script>
 <script src="visuals.js"></script>
 <script src="targets.js"></script>

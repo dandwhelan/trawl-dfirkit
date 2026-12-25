@@ -895,6 +895,9 @@ window.Explorer = (() => {
           el("dl", {}, el("dt", {}, "Simple"), el("dd", {}, "What happened, day by day, in plain words. It lists what to look at first, what is worth a look and what you marked relevant. It says how many smaller signs it leaves out."),
             el("dt", {}, "Analyst"), el("dd", {}, "The time line, the filters, the checklist and every record. This is how Trawl starts."),
             el("dt", {}, "Expert"), el("dd", {}, "A table of every finding with its rule, record and ATT&CK numbers, which you can sort and filter. The time line is folded above it."))] : []),
+        ...(source.rules ? [el("h3", {}, "Your rules"),
+          el("p", {}, "Trawl can run your own Sigma rules over the Windows event logs of a case. Add them with Your rules, on Investigate or in Settings, or drop .yml files or a zip of them on the page. They stay in this tab unless you tick \u201CKeep these rules in this browser\u201D. A finding from one says it is from your rules and names the rule\u2019s author. Your rules also lists every rule that could not run or could not see everything: no match from one of those does not mean nothing happened."),
+          el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.rules.open() }, "Your rules"))] : []),
         // kit]
         el("h3", {}, "What the labels mean"),
         el("dl", {}, ...LABELS.flatMap(([s, about]) => [el("dt", {}, pill(s)), el("dd", {}, about)])),
@@ -925,7 +928,7 @@ window.Explorer = (() => {
     const LEARN = source.learn || {};
     const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", linux: "nixlogs", weblog: "weblog", live: "collection" };
     // What each kind of record is called on the filters of Investigate, in the order they are shown.
-    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", bin: "Recycle Bin", ual: "Server access" };
+    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", bin: "Recycle Bin", ual: "Server access", sigma: "Your rules" };
     const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^remote-other$/, "remote-tools"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
       [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"], [/^ticket-file$/, "kerberos"], [/^domain-map$/, "directory"],
@@ -982,7 +985,7 @@ window.Explorer = (() => {
     const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0, from: new Set(), calm: false, relevant: false, aside: false, dates: null, near: "all" };
     // The kinds of record a finding was seen in.
     function seenBy(f) {
-      if (f.event) return new Set([f.event.src]);
+      if (f.event) return new Set(f.mine ? [f.event.src, "sigma"] : [f.event.src]);
       const out = new Set((f.said || []).map((x) => x.src));
       if (!f.source) out.add("mft");
       if (f.log || f.source === "journal") out.add("journal");
@@ -1053,7 +1056,7 @@ window.Explorer = (() => {
     async function investigate(mine) {
       const data = await findings();
       if (mine !== turn) return;
-      const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
+      const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"), source.rules ? el("button", { type: "button", className: "rules-open", onclick: () => source.rules.open() }, "Your rules") : "", el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
       if (!data.ready) return main.replaceChildren(top, el("p", { className: "notice" }, data.why));
       const items = data.items, questions = data.catalogue.questions;
       const about = el("p", { className: "small" }, data.evidence ? "Trawl has read names, sizes and times, and the records this machine keeps about itself. It has not opened any document. Each finding says what it shows and what it cannot."
@@ -1176,7 +1179,7 @@ window.Explorer = (() => {
       const near = el("section", { className: "inv-near", ariaLabel: "Findings in view, in time order", hidden: true });
       let inView = null, nearTimer = 0, drawn = false;
       // Up close: the findings in view and, from a collection, everything else its evidence saw, in the order it happened.
-      const kinds = source.events ? records.filter((k) => k !== "mft") : [];
+      const kinds = source.events ? records.filter((k) => k !== "mft" && k !== "sigma") : [];
       inv.q = inv.q || "";
       // SRUM counts every program every hour, which buries the rest, so it is only listed when it is asked for.
       const wantedKinds = () => (inv.near === "findings" ? [] : inv.from.size ? kinds.filter((k) => inv.from.has(k)) : kinds.filter((k) => k !== "srum"));
@@ -1205,6 +1208,8 @@ window.Explorer = (() => {
       }
       const warnings = [
         data.off && data.off.length ? el("p", { className: "notice" }, `Switched off in Settings, so not shown: ${data.off.join(", ")}. `, el("button", { type: "button", onclick: () => settings(source.lists, relist) }, "Settings")) : "",
+        // What the rules somebody added could and could not do, so that no finding from them is not read as nothing there.
+        data.mine ? el("p", { className: "notice mine-said" }, `Your rules: ${data.mine.said}${data.mine.stopped ? " They were stopped part-way, so this is not finished." : ""}${data.mine.unread ? " A log could not be read for them." : ""} `, el("button", { type: "button", onclick: () => source.rules.open() }, "Your rules")) : "",
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "", ...missing];
       const layout = () => el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, ...(simple ? [days] : expert ? [finding] : [crumbs, el("p", { className: "inv-range small" }, range, openedButton, keepButton), stageBox, near, finding])), list);
       const head = el("div", { className: "plain-head" }), days = el("div", { className: "inv-days" });
@@ -1434,6 +1439,7 @@ window.Explorer = (() => {
           el("div", { className: "finding-body" },
             el("div", { className: "finding-main" },
               el("p", { className: "finding-shows" }, r.shows),
+              r.mine ? mineOf(r.mine) : "",
               tilesOf(all, steps),
               steps.length ? el("h4", {}, "What happened, in order") : "",
               steps.length ? storyList(steps, it) : "",
@@ -1450,9 +1456,23 @@ window.Explorer = (() => {
           el("div", { className: "finding-buttons" }, mark, onLine, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
         if (simple) foldUp();
         if (expert) {
-          finding.querySelector(".finding-q").append(el("span", { className: "rule-id" }, "Rule ", el("code", {}, r.id)));
+          finding.querySelector(".finding-q").append(el("span", { className: "rule-id" }, ...(r.mine ? ["From your rules"] : ["Rule ", el("code", {}, r.id)])));
           for (const fold of finding.querySelectorAll("details")) fold.open = true;
         }
+      }
+      // What a rule somebody added says about itself. All of it is text from the rule file: shown as text, and only a web
+      // address is made a link.
+      function mineOf(m) {
+        const row = (name, ...value) => el("tr", {}, el("th", { scope: "row" }, name), el("td", {}, ...value)), web = (x) => /^https?:\/\//i.test(x);
+        return el("section", { className: "mine" }, el("h4", {}, "From your rules"),
+          el("table", {}, el("tbody", {}, row("Rule", m.title), row("Author", m.author || "Not named"), m.level ? row("Level", m.level) : "", row("File", m.file),
+            m.description ? row("What its writer says", el("p", {}, m.description)) : "",
+            m.falsepositives.length ? row("False alarms it names", el("ul", {}, ...m.falsepositives.map((x) => el("li", {}, x)))) : "",
+            m.references.length ? row("References", el("ul", {}, ...m.references.map((x) => el("li", {}, web(x) ? el("a", { href: x, target: "_blank", rel: "noopener noreferrer" }, x) : x)))) : "",
+            m.tags.length ? row("Tags", m.tags.join(", ")) : "")),
+          m.unfiltered.length ? el("p", { className: "notice" }, `A false alarm is likelier: the rule's exceptions about ${m.unfiltered.join(", ")} could not be tested, as the log does not record ${m.unfiltered.length === 1 ? "it" : "them"}.`) : "",
+          m.gaps ? el("p", { className: "small" }, m.gaps) : "",
+          m.from5156 ? el("p", { className: "small" }, "Some of these are event 5156, which gives a program's drive as a number. It is shown and matched as C:, which is a guess.") : "");
       }
       // Simple keeps what a finding shows, what it cannot and what to do, and folds everything else into one. The
       // card is the same one: its parts are only moved, so nothing on it is lost.
@@ -1485,6 +1505,7 @@ window.Explorer = (() => {
       }
       function waysOf(f) {
         if (!hasKit) return [];
+        if (f.mine) return f.logs.map((path) => ["Open " + path.slice(path.lastIndexOf("/") + 1), { path }]);
         if (f.event) return f.event.open ? [["Read " + (f.event.n > 1 ? `all ${num(f.event.n)} records` : "the record"), f.event.open]] : [];
         const q = f.name, said = f.said || [], by = (test) => said.some(test), out = [];
         if (!q) return out;
@@ -1830,7 +1851,7 @@ window.Explorer = (() => {
         const COLUMNS = [["when", "Time", (it) => (it.f.when || "").slice(0, 19).replace("T", " ") + (it.f.when && it.f.event && it.f.event.loose ? " local" : "")], ["weight", "Strength", (it) => WEIGHTS[it.rule.weight]], ["title", "Title", (it) => it.rule.title],
           ["what", "File or command", (it) => (it.f.event && it.f.event.command) || (it.f.name ? (it.f.folder ? it.f.folder + "\\" : "") + it.f.name : label(it))], ["who", "Account", (it) => accounts(it.f)],
           ["record", "Record", (it) => { const f = it.f, seen_ = [...seenBy(f)].map((k) => RECORDS[k] || k).join(", "); return f.event && f.event.by && f.event.by !== seen_ ? `${seen_}: ${f.event.by}` : seen_; }],
-          ["attack", "ATT&CK", (it) => (rules.get(it.f.rule).attack || []).map(([number]) => number).join(" ")], ["rule", "Rule", (it) => it.f.rule], ["mark", "Mark", (it) => markWords(it.f)]];
+          ["attack", "ATT&CK", (it) => (rules.get(it.f.rule).attack || []).map(([number]) => number).join(" ")], ["rule", "Rule", (it) => (it.f.mine ? "Your rule" : it.f.rule)], ["mark", "Mark", (it) => markWords(it.f)]];
         if (!inv.sort || !COLUMNS.some(([k]) => k === inv.sort.by)) inv.sort = { by: "when", desc: false };
         const filter_ = el("input", { type: "search", placeholder: "Filter the table", ariaLabel: "Filter the table of findings", value: inv.tq || "", oninput: () => { inv.tq = filter_.value; inv.rows = TABLE_ROWS; box.fill(); } });
         const count = el("span", { className: "small", role: "status" }), headRow = el("tr", {}), body = el("tbody"), more = el("p", {});
@@ -2481,6 +2502,21 @@ window.Explorer = (() => {
       // The numbers have changed, such as the status filter: read them again and stay here.
       refresh,
       // [kit
+      // Rules somebody added have been run or taken off: the findings are read again, and the one that was open stays.
+      async rulesChanged() {
+        if (!source.findings) return;
+        const was = found && await found.catch(() => null), key = was && was.ready && was.items[inv.picked] ? was.items[inv.picked].f.key : null;
+        found = signs = null;
+        flagged.clear();
+        inv.kept = true;
+        const data = await findings();
+        if (data.ready) { const at_ = data.items.findIndex((it) => it.f.key === key); inv.picked = at_ >= 0 ? at_ : Math.max(0, data.items.findIndex((it) => it.rule.weight === 3 && !it.f.calm)); }
+        if (!app.isConnected || !here) return; // still opening: the first place painted reads them
+        paintBars();
+        if (["investigate", "report", "evidence", "folder", "find"].includes(at().place)) await guard(repaint)();
+      },
+      // kit]
+      // [kit
       // The lists that are on have changed, from the start page.
       relist,
       // For a saved review: the chosen dates, and drawing everything again once one is put back. Dates chosen here stay.
@@ -2529,7 +2565,7 @@ window.Explorer = (() => {
     for (const b of boxes.values()) b.onchange = save;
     all.onchange = () => { for (const r of others) boxes.get(r.id).checked = all.checked; save(); };
     const mitre = rows.find((r) => r.id === "attack");
-    box.append(el("h2", {}, "Settings"), el("p", {}, "Which public threat lists to use. They are built into Trawl, so nothing is fetched. A change counts at once, and switching a list on again brings everything back."),
+    box.append(el("h2", {}, "Settings"), lists.rules ? el("p", {}, el("button", { type: "button", onclick: () => { box.close(); lists.rules(); } }, "Your rules"), " Run your own Sigma rules over a case's event logs.") : "", el("p", {}, "Which public threat lists to use. They are built into Trawl, so nothing is fetched. A change counts at once, and switching a list on again brings everything back."),
       mitre ? row(boxes.get("attack"), mitre.name, mitre.what) : "",
       row(all, "The other lists", "All of the ones below at once."),
       el("div", { className: "lists-each" }, ...others.map((r) => row(boxes.get(r.id), r.name, r.what))), said,

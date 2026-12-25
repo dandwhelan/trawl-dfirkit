@@ -4,6 +4,15 @@
   // open it, as [label, address]. Every address was opened and checked when it was added, but for KAPE's, whose site
   // turns automated checks away.
   root.TRAWL_LEARN = {
+    sigma: {
+      name: "Your own rules",
+      what: "A Sigma rule is a small text file that says what an event of one kind has to hold. Trawl runs the ones you add over the case's Windows event logs.",
+      why: "Rules carry what other people have learnt to look for, far more than Trawl's own checks do.",
+      cannot: "A match only says the event fits the rule, which can be wrong or too wide. Finding nothing is not proof: a rule sees only what was logged and is still there, and some rules could not be run.",
+      where: "The event logs of the case, C:\\Windows\\System32\\winevt\\Logs\\*.evtx",
+      look: "Read the rule, its author's notes on false alarms, and the events it matched. Your rules lists the rules that could not look.",
+      more: [["The Sigma format", "https://sigmahq.io/docs/basics/rules.html"], ["SigmaHQ's rules", "https://github.com/SigmaHQ/sigma"]]
+    },
     collection: {
       name: "Triage collection",
       what: "A triage collection is a bundle of the most useful files copied from a Windows machine by a tool such as KAPE, CyLR or Velociraptor.",

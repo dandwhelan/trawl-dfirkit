@@ -25,6 +25,10 @@ Read on 25 December 2026. "Last change" is each list's own newest commit on that
 | [CISA KEV](https://github.com/cisagov/kev-data) | Weaknesses known to be used in attacks | CC0 | 2026-12-23 | Nothing yet (see "Not taken") |
 | [LOLC2](https://github.com/lolc2/lolc2.github.io) | Ordinary web services used to control malware | None given | 2026-07-22 | Nothing: with no licence it was only looked at |
 
+People can also bring their own Sigma rules to the website (**Your rules**; see the
+README). Those are not part of this list: Trawl ships none of them, and each finding from
+one names the rule's author, as DRL 1.1 asks.
+
 Reports read for what is new in 2026: CISA's advisories on
 [Medusa](https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-071a),
 [Rhysida](https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-319a) and

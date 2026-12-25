@@ -1287,12 +1287,22 @@
       const measure = (n) => { if (++size > 100000) throw new Skip("Its condition repeats its searches too many times over.", "limit"); if (n.kid) measure(n.kid); if (n.kids) n.kids.forEach(measure); };
       measure(tree);
       const level = short(doc.level, 20).toLowerCase();
+      const id = short(doc.id, 100);
       return {
-        id: short(doc.id, 100), title: short(doc.title, 500) || file, level, status: short(doc.status, 30), author: short(doc.author, 1000),
+        // What the rule is known by from one load to the next: its own id, or else what it is called and looks for.
+        print: print(JSON.stringify(detection, (k, v) => (v instanceof Scalar ? v.raw : v))), title_print: print(short(doc.title, 500)),
+        id, title: short(doc.title, 500) || file, level, status: short(doc.status, 30), author: short(doc.author, 1000),
         description: short(doc.description, 4000), falsepositives: many(doc.falsepositives, 50), references: many(doc.references, 50), tags: many(doc.tags, 100),
         logsource: { product: short(logsource.product, 60), category: short(logsource.category, 60), service: short(logsource.service, 60) },
         file, detect: { tree, from, values: count.values },
       };
+    }
+
+    // Two numbers from a text, the same every time.
+    function print(text) {
+      let a = 0x811c9dc5, b = 0xcbf29ce4;
+      for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); }
+      return (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
     }
 
     function read(name, text) {
@@ -1387,7 +1397,9 @@
         const out = new Map(f);
         const put = (name, v) => { if (v) out.set(name, v); else out.delete(name); };
         const way = one(f, "direction"), protocol = one(f, "protocol");
-        put("image", real(one(f, "application")) ? one(f, "application") : "");
+        // The path is the drive's number as the kernel has it. Rules and their exceptions name C:\, so it is taken to be
+        // that drive. It is a guess, and a match from such an event says so.
+        put("image", real(one(f, "application")) ? one(f, "application").replace(/^\\device\\harddiskvolume\d+\\/i, "C:\\") : "");
         put("processid", one(f, "processid"));
         put("sourceip", one(f, "sourceaddress"));
         put("destinationip", one(f, "destaddress"));
@@ -1640,14 +1652,15 @@
         }
       }
 
-      function inBucket(b, fields, event, found) {
+      function inBucket(b, fields, event, found, again) {
         const seen = VIEWS[b.view](fields);
         if (!seen) return;
         // Which fields this event records, for stats(): most events of a kind record the same ones.
         let key = event.id + "\n" + String(event.provider || "").toLowerCase();
         for (const name of seen.keys()) key += "\n" + name;
         const shape = b.shapes.get(key);
-        if (shape) shape.count++;
+        if (again) { /* put together from events that are counted already */ }
+        else if (shape) shape.count++;
         else {
           const names = new Set(seen.keys());
           if (b.shapes.size < 2000) b.shapes.set(key, { count: 1, names, id: String(event.id) });
@@ -1674,16 +1687,18 @@
         if (!b.careful && now() - started > 20) b.careful = true;
       }
 
-      function see(event) {
+      // again: this event was put together from others that were seen, such as a long script's parts, so it is
+      // matched but not counted a second time among the events looked at.
+      function see(event, again) {
         const found = [];
         try {
-          events++;
+          if (!again) events++;
           const channel = String(event.channel || "").toLowerCase(), id = Number(event.id);
           if (channels.size < 1000) channels.add(channel);
           const lists = [byId.get(channel + "|" + id), byChannel.get(channel), every.length ? every : undefined, byId.get("null|" + id)];
           if (!lists.some(Boolean)) return found;
           const fields = fieldsOf(event);
-          for (const at of lists) if (at) for (const b of at) inBucket(b, fields, event, found);
+          for (const at of lists) if (at) for (const b of at) inBucket(b, fields, event, found, again);
         } catch (e) { failed++; }
         return found.length > 1 ? [...new Set(found)].sort((a, b) => a - b) : found;
       }
