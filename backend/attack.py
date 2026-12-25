@@ -260,6 +260,8 @@ RULES = {
     "ev-records-off": ("T1685", "T1685.001"),
     "ev-blind-command": ("T1685", "T1688", "T1686.003"),
     "ev-driver": ("T1687", "T1068"),
+    "ev-driver-harmful": ("T1687", "T1068"),
+    "ev-driver-weak": ("T1687", "T1068"),
     "ev-clock": ("T1070.006",),
     "ev-firewall": ("T1686.003",),
     "ev-backdated-log": ("T1070.006",),

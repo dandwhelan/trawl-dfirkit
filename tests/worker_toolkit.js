@@ -5,8 +5,9 @@ const [root, story] = process.argv.slice(2);
 if (typeof File === "undefined") process.exit(3); // needs Node 20 or later
 global.window = {};
 global.self = global;
-for (const name of ["patterns.js", "fieldnotes.js", "worker.js", "sample.js"]) require(path.join(root, "docs", name));
+for (const name of ["patterns.js", "fieldnotes.js", "hashes.js", "worker.js", "sample.js"]) require(path.join(root, "docs", name));
 global.TRAWL_NOTES = window.TRAWL_NOTES;
+global.TRAWL_HASHES = window.TRAWL_HASHES;
 const evidence = path.join(root, "docs", "evidence");
 for (const f of fs.readdirSync(evidence).sort()) if (f.endsWith(".js")) require(path.join(evidence, f));
 global.TRAWL_READ = {};

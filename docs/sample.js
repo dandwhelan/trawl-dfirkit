@@ -536,7 +536,7 @@ window.JEB_SAMPLE = (() => {
         ["Wed 11 Mar", "Ways back in: a new account named support, scheduled tasks, start-up items, a sign-in script, and two programs with their created times set back."],
         ["Thu 12 Mar", "The shares are read, a USB drive is looked through, and archives are packed."],
         ["Fri 13 Mar", "Sending it out with MEGAsync, rclone and WinSCP."],
-        ["Sat 14 Mar", "Sign-ins no longer recorded, logs cleared, shadow copies removed, tools deleted. The backup agent's copy of two of the logs, from 02:00, was missed."],
+        ["Sat 14 Mar", "A driver with a known weakness is brought in under another name. Sign-ins no longer recorded, logs cleared, shadow copies removed, tools deleted. The backup agent's copy of two of the logs, from 02:00, was missed."],
         ["Fri 20 Mar", "Back again through AnyDesk."],
       ],
       tell() {
@@ -720,6 +720,9 @@ window.JEB_SAMPLE = (() => {
         x.shell(at(14, "02:01:48"), J, "wevtutil cl Security; wevtutil cl System");
         x.unrecorded(at(14, "01:59:20"), J);
         x.command(at(14, "01:59:50"), J, "C:\\Windows\\System32\\netsh.exe", "netsh advfirewall set allprofiles state off", CMD);
+        // Before the logs: a signed driver with a weakness, renamed and deleted again. Only Amcache still knows it, by its SHA-1. The file itself is nowhere
+        // in the demo: this is the hash of an old RTCore64.sys, as LOLDrivers lists it.
+        x.driver("C:\\Windows\\Temp\\nvhlp64.sys", at(14, "01:57:12"), "f6f11ad2cd2b0cf95ed42324876bee1d83e01775", { DriverInBox: "0", Service: "nvhlp64", DriverLastWriteTime: "03/14/2026 01:56:40" });
         x.cleared(J, at(14, "02:02:09"));
         x.command(at(14, "02:03:10"), J, "C:\\Windows\\System32\\vssadmin.exe", "vssadmin delete shadows /all /quiet", CMD);
         x.process(at(20, "09:11:40"), J, any, `"${any}"`, DESKTOP);
@@ -808,6 +811,9 @@ window.JEB_SAMPLE = (() => {
     const reg = maker("registry"), evtx = maker("evtx"), srum = maker("srum"), links = maker("links"), browser = maker("browser"), text = maker("text"), weblog = maker("weblog"), out = [];
     const put = (folder, name, content) => out.push({ file: new File([content], name), path: `C/${folder.replaceAll("\\", "/")}/${name}` });
     const byName = new Map(), built = seconds(BUILT);
+    // Drivers as Amcache lists them: path, when, SHA-1, and more of its values. The hashes are written out here, so they take no random numbers.
+    const drivers = [["storahci.sys", "3f9c1be07a52d8e6b4410c97de215fa86c3b7d10"], ["tcpip.sys", "a81e40d2c6f7359b0e1dd4825c93f7b6602ea9f4"], ["mrxsmb.sys", "0b6d27f95e8c14a37bd2c05f8196ea43d7fc3018"]]
+      .map(([name, sha1]) => [`C:\\${SYS}\\drivers\\${name}`, built, sha1, { DriverCompany: "Microsoft Corporation", Product: "Microsoft® Windows® Operating System", DriverInBox: "1", Service: name.slice(0, -4) }]);
     for (const r of all) { const low = r.name.toLowerCase(); if (!byName.has(low)) byName.set(low, []); byName.get(low).push(r); }
     const lineOf = (name, folder) => {
       const r = (byName.get(name.toLowerCase()) || []).find((o) => folder === undefined || o.folder === folder);
@@ -863,6 +869,7 @@ window.JEB_SAMPLE = (() => {
       opened: [],     // files on another drive: { path, t }
       viewer: [],     // TeamViewer sessions
       // What an account did by hand: ``hand`` is the programs it started, ``keys`` the rest of its registry.
+      driver: (path, t, sha1, values) => drivers.push([path, t, sha1, values]),
       user(who) { if (!users.has(who)) users.set(who, { hand: [], keys: {} }); return users.get(who); },
       // ---- signing in
       // A story says when an account used the shares from another address: reached(who, address, when, how many times).
@@ -1090,7 +1097,8 @@ window.JEB_SAMPLE = (() => {
         const run = runs.get(r.name.toLowerCase()), t = Math.max(run ? run.first : 0, seconds(r.created)) + 40;
         noted[`Root\\InventoryApplicationFile\\${r.name.toLowerCase()}|${hex(16).toLowerCase()}`] = { t, values: { LowerCaseLongPath: `c:\\${r.folder}\\${r.name}`.toLowerCase(), Name: r.name, FileId: "0000" + hex(40).toLowerCase(), Size: Math.round(r.bytes) } };
       }
-      put(W + "\\appcompat\\Programs", "Amcache.hve", reg.hive({ keys: { "Root\\InventoryApplicationFile": {}, ...noted }, name: "{11517B7C-E79D-4e20-961B-75A811715ADD}", t: built }));
+      for (const [path, t, sha1, values] of drivers) noted[`Root\\InventoryDriverBinary\\${path.toLowerCase().replaceAll("\\", "/")}`] = { t, values: { DriverName: path.slice(path.lastIndexOf("\\") + 1), DriverId: "0000" + sha1, DriverSigned: "1", DriverIsKernelMode: "1", ImageSize: 57344, ...values } };
+      put(W + "\\appcompat\\Programs", "Amcache.hve", reg.hive({ keys: { "Root\\InventoryApplicationFile": {}, "Root\\InventoryDriverBinary": {}, ...noted }, name: "{11517B7C-E79D-4e20-961B-75A811715ADD}", t: built }));
     }
 
     // ---- event logs. One that was emptied starts again there; the backup agent's copy stops when it was made.

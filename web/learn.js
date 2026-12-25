@@ -403,6 +403,15 @@
       look: "Look the file's hash up on loldrivers.io. Then look for the service that was made for it: System event 7045.",
       more: [["LOLDrivers", "https://www.loldrivers.io/"]]
     },
+    "driver-hash": {
+      name: "Drivers known by their hash",
+      what: "A SHA-1 is a fingerprint of a file's contents. Trawl compares the ones Windows wrote down for its drivers with the LOLDrivers list of drivers that attackers use.",
+      why: "Renaming a file does not change its fingerprint, and changing a signed driver would break its signature. So a weak driver is found whatever it is called.",
+      cannot: "That it was loaded, or misused: many on the list came with an honest program. One that is not on the list, or that no record has a fingerprint of, is not found.",
+      where: "Amcache.hve, Root\\InventoryDriverBinary, and Sysmon events 1, 6, 23, 26 and 29 if it takes SHA-1",
+      look: "AmcacheParser writes the drivers to a file of their own. Search for the SHA-1 on loldrivers.io, then look for the driver's service in System event 7045.",
+      more: [["LOLDrivers", "https://www.loldrivers.io/"], ["AmcacheParser", "https://github.com/EricZimmerman/AmcacheParser"]]
+    },
     "port-forward": {
       name: "Port forwards",
       what: "Windows can pass anything that arrives on one of its ports to another computer. The netsh command sets it up.",

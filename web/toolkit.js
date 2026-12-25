@@ -24,7 +24,7 @@ window.Toolkit = (() => {
   const HUES = { "What ran": 0, "In and out": 1, "Who was here": 2, "Set to start": 3, "What changed": 4, "What people did": 5, "The machine": 6, "To look things up": 6 };
   // What each tool is for, short enough for one line of the board. The tool's own page has the full sentence.
   const BRIEF = {
-    prefetch: "Programs that ran, how often, and their last runs", amcache: "Programs seen here, with maker and hash", remembered: "Which account started what, and when",
+    prefetch: "Programs that ran, how often, and their last runs", amcache: "Programs and drivers seen here, with maker and hash", remembered: "Which account started what, and when",
     commands: "Scripts and commands, the encoded ones decoded", journal: "Files made, renamed, changed or deleted", bin: "What was deleted, when, and from where",
     signins: "Who signed in, from where, and who failed to", logs: "What Windows wrote down as it happened", remote: "Sessions in AnyDesk, TeamViewer and the like",
     browser: "Pages visited, files downloaded, words searched for", network: "How much each program sent and received", drives: "Drives plugged in and shared folders used",
