@@ -411,6 +411,43 @@ Trawl can run 2,862 of the 2,895 Windows rules in SigmaHQ's three rule folders. 
 2,426 of its main Windows folder over the made-up break-in took about five seconds and 13
 matched. Real logs are far larger and take longer.
 
+## AI review
+
+An optional second pair of eyes on an open case. Claude, an AI made by Anthropic, reads the records through tools
+that only read, and writes what it thinks happened, with the records behind every claim. It is not a finding of
+Trawl's and it can be wrong. It cannot change a finding, a mark or a file.
+
+It needs the copy of Trawl on your own computer and your own Anthropic key. The public website has no way to do it:
+its security policy refuses every network request from its scripts, and it sends nothing.
+
+<!-- how to start it: written with analyst.py -->
+
+**Using it.** Open a case, then press "AI review" on Investigate or on the Report page. Choose how far to go:
+
+| Size | What it does |
+| ---- | ------------ |
+| Quick look | Is anything set to stay on the machine, and a first idea of what happened |
+| In depth | Follows leads: how somebody got in, what they ran and took, whether they can come back |
+| Everything | Goes through every kind of record the case has, and says which it did |
+
+Each shows an estimate of its cost, and you set the most it may spend. Claims appear as they are made. You can use
+the rest of Trawl meanwhile, and stop it at any time. A review that ended early says so at the top.
+
+**What is sent.** Nothing before you tick "I may send this" and press Start. Then: what the machine is, which records
+were read, Trawl's findings with your marks and notes, and the lines of the records it asks to see. "See exactly what
+is sent first" shows the first message. File names, folder names, commands and web addresses are not hidden. Accounts,
+computers, domains, email addresses, IP addresses and SIDs are swapped for stand-ins unless you switch that off, and
+put back on your screen. A name Trawl did not know to be one can still get through, and so can a password written
+in a file name or in an unusual way. Anthropic keeps what is sent for up to 30 days. Ask first if the evidence is not
+yours to send.
+
+**Keeping it.** The result is held in the tab and nowhere else, so use "Save as a page" or "Copy" before you refresh
+or close it. It is not put in the case report, the findings CSV or a saved review.
+
+**Records that talk back.** The evidence may have been written by an attacker, who may write instructions into it for
+an AI to read. The AI is told they are evidence, and all it can do is read and record claims. Its words can still be
+swayed, so open the records before you rely on a claim.
+
 ## Browser-only version
 
 `docs/` holds a version with no server at all, which is what

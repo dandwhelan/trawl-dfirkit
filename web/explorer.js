@@ -233,7 +233,7 @@ window.Explorer = (() => {
     // [kit
     // Triage is the file browser. Investigate is the same listing read for signs of an intrusion. Evidence, where
     // a version has it, is what else a collection held and what was read from it.
-    const APART = new Set(["investigate", "evidence", "toolkit", "report"]), hasKit = !!(source.toolkit && window.Toolkit);
+    const APART = new Set(["investigate", "evidence", "toolkit", "report", "ai"]), hasKit = !!(source.toolkit && window.Toolkit);
     const mode = (name, ...inside) => {
       const b = el("button", { type: "button", onclick: () => {
         if (name !== "triage") { if (at().place !== name) go({ place: name, folder: at().folder }); }
@@ -450,7 +450,7 @@ window.Explorer = (() => {
         if (last) b.setAttribute("aria-current", "page");
         return el("span", {}, i ? icon("chevron") : "", b);
       });
-      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low"/*[kit*/, investigate: "Investigate", evidence: "Evidence", toolkit: "Toolkit", report: "Report"/*kit]*/ }[place])));
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low"/*[kit*/, investigate: "Investigate", evidence: "Evidence", toolkit: "Toolkit", report: "Report", ai: "AI review"/*kit]*/ }[place])));
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
@@ -480,7 +480,8 @@ window.Explorer = (() => {
       // [kit
       const now = at().place, apart = APART.has(now);
       app.classList.toggle("investigating", apart);
-      if (modes) for (const b of modes.children) b.ariaPressed = String(b.dataset.mode === (apart ? now : "triage"));
+      // The AI review is a page of Investigate's.
+      if (modes) for (const b of modes.children) b.ariaPressed = String(b.dataset.mode === (now === "ai" ? "investigate" : apart ? now : "triage"));
       paintDepth();
       // kit]
     }
@@ -609,6 +610,7 @@ window.Explorer = (() => {
       if (now.place === "evidence") return evidencePage(mine);
       if (now.place === "toolkit" && hasKit) return toolkitPage();
       if (now.place === "report" && report) return reportPage(mine);
+      if (now.place === "ai" && source.ai) return aiPage();
       // kit]
       const box = el("div", { className: "view " + view }), parts = [box], f = here.folder;
       if (f.state === "off") parts.unshift(el("p", { className: "notice" }, "This folder is left out of the totals. ", el("button", { type: "button", onclick: guard(async () => { await source.tick(f, true); await ticksChanged(); }) }, "Put it back")));
@@ -898,6 +900,12 @@ window.Explorer = (() => {
         ...(source.rules ? [el("h3", {}, "Your rules"),
           el("p", {}, "Trawl can run your own Sigma rules over the Windows event logs of a case. Add them with Your rules, on Investigate or in Settings, or drop .yml files, or a folder or zip of them, on the page. They stay in this tab unless you tick \u201CKeep these rules in this browser\u201D. A finding from one says it is from your rules and names the rule\u2019s author. Your rules also lists every rule that could not run or could not see everything: no match from one of those does not mean nothing happened."),
           el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.rules.open() }, "Your rules"))] : []),
+        ...(source.ai ? [el("h3", {}, "AI review"),
+          el("p", {}, "Optional, and only on a copy on your own computer. Claude reads the records of the open case through tools that only read, and says what it thinks happened, with the records behind each claim. Quick look, In depth and Everything differ in how far it goes and what it costs. Nothing is sent until you have ticked that you may send it and pressed Start."),
+          el("p", {}, "File names, folder names, commands and web addresses are sent as they are. What it says is not one of Trawl\u2019s findings, can be wrong, and is not put in the report. It is kept in this tab only, so save it before you refresh or close the tab."),
+          el("p", {}, el("button", { type: "button", className: "link", onclick: openAi }, "AI review"))]
+          : source.evidence ? [el("h3", {}, "AI review"), el("p", {}, "There is an optional AI review of a case. It needs the copy of Trawl on your own computer, and this page sends nothing. See the README, under AI review."),
+            el("p", {}, el("a", { href: "https://github.com/dandwhelan/trawl-dfirkit#ai-review", target: "_blank", rel: "noopener noreferrer" }, "How to set it up"))] : []),
         // kit]
         el("h3", {}, "What the labels mean"),
         el("dl", {}, ...LABELS.flatMap(([s, about]) => [el("dt", {}, pill(s)), el("dd", {}, about)])),
@@ -1056,7 +1064,7 @@ window.Explorer = (() => {
     async function investigate(mine) {
       const data = await findings();
       if (mine !== turn) return;
-      const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"), source.rules ? el("button", { type: "button", className: "rules-open", onclick: () => source.rules.open() }, "Your rules") : "", el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
+      const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"), source.rules ? el("button", { type: "button", className: "rules-open", onclick: () => source.rules.open() }, "Your rules") : "", source.ai ? el("button", { type: "button", className: "ai-open", onclick: openAi }, "AI review") : "", el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
       if (!data.ready) return main.replaceChildren(top, el("p", { className: "notice" }, data.why));
       const items = data.items, questions = data.catalogue.questions;
       const about = el("p", { className: "small" }, data.evidence ? "Trawl has read names, sizes and times, and the records this machine keeps about itself. It has not opened any document. Each finding says what it shows and what it cannot."
@@ -1920,8 +1928,34 @@ window.Explorer = (() => {
       kit = window.Toolkit.page({ node: kit, V, source, state: at().tk || {}, explain, say,
         go: (tk, replace) => go({ place: "toolkit", folder: at().folder, tk }, replace),
         findFile: ({ name }) => find({ q: name }, 0),
-        showTime: (t) => { inv.view = "time"; inv.jump = t * 1000; if (depth === "simple") { depth = chosenDepth = "analyst"; keepDepth(depth); } inv.lineOpen = true; go({ place: "investigate", folder: at().folder }); } });
+        showTime });
       if (kit !== was || main.firstChild !== kit || main.childNodes.length > 1) main.replaceChildren(kit);
+    }
+
+    // ------------------------------------------------------------ AI review
+
+    // analyst.js draws the page, and is handed the ways back to the records.
+    const openAi = () => go({ place: "ai", folder: at().folder });
+    // One finding, opened on Investigate whatever was filtered out there.
+    const openFound = guard(async (key) => {
+      const data = await findings();
+      const f = data.ready && data.findings.find((x) => x.key === key);
+      if (!f) return say("That finding is not there now. A list switched off in Settings takes its findings away.");
+      if (f.calm) inv.calm = true;
+      if (data.aside[key]) inv.aside = true;
+      inv.relevant = false;
+      inv.from.clear();
+      if (!data.items.some((it) => it.f === f)) { inv.dates = null; arrange(data); }
+      inv.picked = Math.max(0, data.items.findIndex((it) => it.f === f && !it.run));
+      inv.open = true;
+      inv.fresh = false;
+      await go({ place: "investigate", folder: at().folder });
+      main.querySelector(".finding")?.scrollIntoView({ block: "nearest" });
+    });
+    const showTime = (t) => { inv.view = "time"; inv.jump = t * 1000; if (depth === "simple") { depth = chosenDepth = "analyst"; keepDepth(depth); } inv.lineOpen = true; go({ place: "investigate", folder: at().folder }); };
+    function aiPage() {
+      const node = source.ai.page({ back: () => go({ place: "investigate", folder: at().folder }), finding: openFound, time: showTime, tool: openTool });
+      if (main.firstChild !== node || main.childNodes.length > 1) main.replaceChildren(node);
     }
 
     // ------------------------------------------------------------ evidence
@@ -2091,6 +2125,7 @@ window.Explorer = (() => {
         el("aside", { className: "ev-side" },
           el("section", { className: "takeaway" }, el("h3", {}, "Download the case"), el("p", {}, "Made in this browser. Each file opens without Trawl."), el("ul", {}, ...rows.slice(0, out)),
             rows.length > out ? el("details", { className: "more-downloads" }, el("summary", {}, "More downloads"), el("ul", {}, ...rows.slice(out))) : ""),
+          source.ai ? el("section", { className: "takeaway" }, el("h3", {}, "AI review"), el("p", {}, "Ask Claude to read the records of this case. It has its own page, and what it says is not put in the report."), el("div", { className: "review-buttons" }, el("button", { type: "button", onclick: openAi }, "Open AI review"))) : "",
           review ? el("section", { className: "takeaway" }, el("h3", {}, "Save your review"), el("p", {}, "Your ticks, marks, notes and dates in one small file. Load it with the same collection to carry on, on this computer or another."),
             el("div", { className: "review-buttons" }, el("button", { type: "button", onclick: review.save }, "Save review"), el("button", { type: "button", onclick: review.load }, "Load review"))) : "",
           el("section", { className: "plain" }, el("h3", {}, "Treat these like the evidence"), el("p", {}, "All but the ATT&CK layer hold file names, account names and times from the machine. Nothing is sent anywhere unless you send it.")),
@@ -2519,6 +2554,8 @@ window.Explorer = (() => {
       // [kit
       // The lists that are on have changed, from the start page.
       relist,
+      // The line that says an AI review is running opens its page.
+      openAi,
       // For a saved review: the chosen dates, and drawing everything again once one is put back. Dates chosen here stay.
       dates: () => inv.dates,
       restored: (dates) => { if (dates && !inv.dates) { inv.dates = dates; inv.zoom = "all"; } readChoices(); return refresh(); },

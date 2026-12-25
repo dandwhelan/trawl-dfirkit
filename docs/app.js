@@ -279,6 +279,7 @@
     if (live) dispose(live);
     live = null;
     // [kit
+    window.TrawlAnalyst?.forget();
     rulesRun++;
     rulesBusy = rulesResult = null;
     paintBusy();
@@ -859,6 +860,8 @@
     // [kit
     named: (o) => ask("named", o),
     rules: { open: () => rulesDialog() },
+    // The AI review, only where the small program on this computer serves the page.
+    ...(window.TrawlAnalyst?.on() ? { ai: { page: (nav) => window.TrawlAnalyst.page(nav) } } : {}),
     // kit]
   };
 
@@ -870,6 +873,9 @@
     // Only now is the listing before this one let go.
     const old = live;
     live = null;
+    // [kit
+    window.TrawlAnalyst?.forget();
+    // kit]
     if (old) dispose(old);
     // The browser's entries from before a refresh still work if they belong to the place being put back.
     const sameEntries = !!job.place?.key && history.state?.key === job.place.key;
@@ -928,6 +934,9 @@
     keep();
     keepHandles(job);
     // [kit
+    if (window.TrawlAnalyst?.on()) window.TrawlAnalyst.attach({ ask, name, say, scope: () => job.explorer.scope(),
+      // From the start page, the listing is gone back into first.
+      show: () => { if (!$("browser").hidden) return job.explorer.openAi(); addEventListener("popstate", () => setTimeout(() => { if (live === job) job.explorer.openAi(); }, 50), { once: true }); goBackIn(); } });
     rulesRun++;
     rulesBusy = rulesResult = null;
     paintBusy();
@@ -1231,6 +1240,13 @@
   };
   // kit]
 
+  // [kit
+  // Served by the program on this computer, the page can ask it and nothing else. The start page has to say so.
+  if (window.TrawlAnalyst?.on()) {
+    $("ai-note").textContent = "This is the copy on your own computer, so there is an optional AI review of a case. Nothing goes to Anthropic unless you open it, tick that you may send the evidence and press Start.";
+    $("stays").textContent = "Your file is read inside this browser tab, and stays there unless you start an AI review. The review sends findings and lines from the records, through the program on this computer, to Anthropic. It asks you first.";
+  }
+  // kit]
   $("brand").prepend(Visuals.logo());
   $("drop-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));
   $("working-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));

@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="remember.css">
 <link rel="stylesheet" href="preview.css">
 <link rel="stylesheet" href="install.css">
+<link rel="stylesheet" href="analyst.css">
 <script src="look.js"></script>
 </head>
 <body>
@@ -52,6 +53,7 @@
         <label class="check"><input id="deleted" type="checkbox"> Include deleted records ($MFT only)</label>
       </div>
       <div id="stories" class="stories" hidden></div>
+      <p id="ai-note" class="small">There is also an optional AI review of a case. It needs the copy of Trawl on your own computer: <a href="https://github.com/dandwhelan/trawl-dfirkit#ai-review" target="_blank" rel="noopener noreferrer">how to set it up</a>.</p>
       <details class="countries">
         <summary>Countries to look for: <b id="countries-now"></b></summary>
         <p>General English terms are always on. Tick the countries whose records could be in the listing. Each adds its own terms and ID numbers.</p>
@@ -70,7 +72,7 @@
   <section>
     <h2>What happens to your file</h2>
     <ul class="steps">
-      <li><h3>It stays in this tab</h3><p>Your file is read inside this browser tab. This page has no code that sends it anywhere, and its security policy tells the browser to refuse network requests from its scripts.</p></li>
+      <li><h3>It stays in this tab</h3><p id="stays">Your file is read inside this browser tab. Nothing here sends it anywhere: the page's security policy tells the browser to refuse network requests from its scripts.</p></li>
       <li><h3>Kept so you can carry on</h3><p>So that a refresh does not lose your place, this tab keeps the folder, filters, ticks, checked findings and marked findings, anything typed into a search or as a note, any collected file open in the Toolkit, and the name, size and date of what you opened. In Chrome and Edge the browser can also keep a pointer to the file, so it can read it again. The last ten things you opened are also listed on the start page for seven days, with their names, where you were, what you ticked and what you marked, but not what you typed. It never keeps a copy of a file you open or what is in it.<!-- [kit --> The one exception is rules of your own, and only if you tick "Keep these rules in this browser".<!-- kit] --> To keep your ticks, marks and notes for longer, press Save review: that makes a file only you have.</p></li>
       <li><h3>How to clear it</h3><p>Press <button id="clear" type="button" class="link">Clear what Trawl keeps</button>, here or in the Help menu, before you leave a machine other people use. Forget this takes one listing off the list. Anything older than seven days is cleared the next time this page is opened. Unpacking a zip leaves no files behind, but the zip itself and anything you downloaded are yours to delete.</p></li>
       <li><h3>Mind the machine</h3><p>That policy cannot protect you from browser extensions, page translation, online spell checkers or a changed copy of this page. For client data, use a copy of the page and a machine you trust.</p></li>
@@ -113,6 +115,7 @@
 <script src="remember.js"></script>
 <script src="preview.js"></script>
 <script src="install.js"></script>
+<script src="analyst.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
