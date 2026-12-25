@@ -390,8 +390,9 @@ results. Its rules are generated from the Python ones:
 python3 tools/build_static.py
 ```
 
-It has no Settings page. The countries are chosen on the start page, under
-"Countries to look for", and remembered in that browser.
+It has no Settings page of its own. The countries are chosen on the start page, under
+"Countries to look for", and the public threat lists under **Settings** in the title
+bar. Both are remembered in that browser.
 
 ![The start page, with a made-up break-in to try](screenshots/start.jpg)
 
@@ -634,6 +635,7 @@ in.
 - **Compare two exports** — side-by-side diff showing added, removed, and resized paths, with a net-size-delta summary
 - **Settings** — edit, disable, or add PII patterns (label, category, severity, weighted score, keyword list) through the UI; "Rescan all" applies new rules to existing imports
 - **Countries** — tick the countries whose records could be in the data. Each adds its own terms and ID numbers (P45, Lohnabrechnung, CPF). Twelve countries are built in; see [Countries](#countries)
+- **Public threat lists** — switch MITRE ATT&CK and each of the other lists behind Investigate's findings on or off
 - **Tunable scoring** — change the weights behind the 0–100 score and the Medium and High thresholds in Settings; "Explain score" shows how likely each type of record (HR, payroll, health) is to be present, and the file browser shows the same for each folder
 - **Charts** — donut chart for file type distribution, horizontal bar chart for PII categories by weighted score
 - **Whole-drive listings** — import an `$MFT`, CSV, `dir` output or path list with millions of files at `/review.html`; filter the results by sensitivity, type of data, year and file type
@@ -951,8 +953,8 @@ cd frontend && npm run lint           # ESLint
 ## Sources
 
 The names and places Trawl looks for were drawn from public work, checked and
-rewritten for this. No list is copied in whole, but for the hashes of the drivers
-([its licence](docs/licences/apache-2.0.txt)). [THREAT-DATA.md](THREAT-DATA.md) says
+rewritten for this. No list is copied whole, except the driver hashes
+([their licence](docs/licences/apache-2.0.txt)). [THREAT-DATA.md](THREAT-DATA.md) says
 what was taken from the threat lists and how to go through them again.
 
 | Source | Licence | Used for |

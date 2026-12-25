@@ -136,8 +136,8 @@ Frontend (`frontend/src/`):
 - `pages/Dashboard.tsx` — grid, stats cards, search/sort, Compare + Print
   buttons, plus top-bar import actions ("Import JSON" and "All Local Folder").
 - `pages/ExportDetail.tsx` — tree + charts + PII table for one export.
-- `pages/Settings.tsx` — countries, scoring weights and the PII pattern editor
-  (CRUD + rescan-all).
+- `pages/Settings.tsx` — countries, the public threat lists, scoring weights and the
+  PII pattern editor (CRUD + rescan-all).
 - `pages/Diff.tsx` — side-by-side diff between two imports.
 - `pages/Trash.tsx` — list of soft-deleted exports with restore + purge.
 - `components/TreeView.tsx` — lazy-loaded tree (100 nodes/page).
@@ -353,8 +353,8 @@ Frontend (`frontend/src/`):
   is never read. `tests/evidence_stub.js` has stand-in readers for testing what
   the worker does with a result.
 - The readers are `registry`, `evtx`, `srum`, `links` (shortcuts, jump lists,
-  tasks, PowerShell history), `browser`, `weblog` and `text` (remote tool logs
-  and settings). The registry reader puts back what is in a hive's `.LOG` files
+  tasks, PowerShell history), `browser`, `weblog`, `linux` (Linux and ESXi logs,
+  shell histories) and `text` (remote tool logs and settings). The registry reader puts back what is in a hive's `.LOG` files
   (`where.logs`, given by `whereOf`). Each has a writer of made-up files beside it, `<kind>.make.js`
   (`window.TRAWL_MAKERS`), which the demo and the tests use, and
   `docs/index.html` loads both. A new file a reader should get goes in `LATER`

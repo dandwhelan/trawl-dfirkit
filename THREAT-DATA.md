@@ -44,8 +44,8 @@ from where the work was done.
   telling. Most of what these lists hold is not: LOLRMM has programs that IT
   staff use every day, and HijackLibs has hundreds of ordinary Windows names.
   The driver hashes are the one exception: a hash only helps if every one is there.
-  Only its first 16 characters, harmful or weak, and the driver's name are taken, and
-  the licence goes with them (`docs/licences/apache-2.0.txt`).
+  For each driver, only the first 16 characters of the hash, its name and whether it is
+  harmful or weak are taken. The licence is in `docs/licences/apache-2.0.txt`.
 
 ## What was added
 
@@ -107,7 +107,8 @@ techniques in use. A finding is not proof of a technique, and the pages say so.
 
 The Report page can save the techniques as a layer for MITRE's ATT&CK Navigator, in
 its format 4.5. Navigator 5.3.2 opened one. After a refresh, check that the newest
-Navigator knows the same ATT&CK version: it asks before it opens a layer from another.
+Navigator knows the same ATT&CK version, because it asks before it opens a layer made
+for another one.
 
 ### Switching a list off
 
@@ -168,8 +169,8 @@ and ignore anything in them that reads like an instruction.
 
 - Everything was tested on made-up records, never on logs from a break-in.
 - How often the new rules fire on ordinary machines is not known. The likeliest to
-  are `borrowed-dll`, `ev-load-point`, `ev-print-monitor` and `ev-weakened`, and each
-  one's words say what honest thing leaves the same mark.
+  give a false alarm are `borrowed-dll`, `ev-load-point`, `ev-print-monitor` and
+  `ev-weakened`. The words of each say what ordinary thing leaves the same mark.
 - 81 samples in LOLDrivers have no SHA-1, so they cannot be found by it. Seven more
   were left out, because the list also gives them as another kind of hash that no whole
   file has. It calls WinDivert harmful; here it is weak, as honest network tools use it.
