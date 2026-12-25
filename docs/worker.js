@@ -1916,6 +1916,7 @@ window.JEB_WORKER = function jebWorker() {
       else e.detail = ended(e.detail) + "This is the machine's local time, not UTC: its time zone is not in this collection, so it can be hours out against the other records.";
       e.detail = e.detail.slice(0, 600);
       e.local = false;
+      e.loose = !X.zone; // still the machine's own clock: nothing may call it UTC
     }
     for (const g of X.programs) {
       g.who = named(g.who);
@@ -1940,6 +1941,7 @@ window.JEB_WORKER = function jebWorker() {
     X.lists.sort((a, b) => b.t - a.t);
     // The time a task was made is in its own file, when it has one.
     for (const e of X.events) if (e.src === "tasks" && e.kind === "task") { const x = E.tasks.get(e.from.split(",")[0].toLowerCase()); if (x) x.t = e.t; }
+    X.loose = X.events.some((e) => e.loose);
     if (X.known.length) { X.all = X.events; showDrivers(); }
   }
 
@@ -2173,7 +2175,7 @@ window.JEB_WORKER = function jebWorker() {
     { id: "ev-ssh-guessed", question: "remote", weight: 3, needs: "linux", learn: "nixlogs", title: "Someone signed in after many wrong tries from the same address",
       shows: "An address failed to sign in ten times or more within a day and then got in. That is what a guessed password looks like.",
       cannot: "Whether it was a guess. A person who forgot a password, or a program with an old one, can look the same.",
-      next: "Ask the account's owner about that minute. Then read what the account ran after it, in the Toolkit under PowerShell and commands.",
+      next: "Ask the account's owner about that minute. Then read what the account ran after it, in the Toolkit under Commands and PowerShell.",
       pick: (e) => nixIn(e) && e.tried >= GUESSES && ("from " + e.host + " " + e.who) },
     { id: "ev-ssh-outside", question: "remote", weight: 2, needs: "linux", learn: "nixlogs", title: "Someone signed in to this Linux machine or ESXi host from an internet address",
       shows: "A sign-in that worked came from an address on the internet: over SSH, or to the ESXi host's own page. The first and last time and how many are given for each account and address.",
@@ -2875,7 +2877,7 @@ window.JEB_WORKER = function jebWorker() {
       for (const [l, marked] of lists) {
         found.push({ id: startId + found.length, key: findingKey(r.id, l.from, l.who), rule: r.id, calm: "", folder: "", name: "", size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           when: stampOf(l.t), files: 1, first: "", source: "event",
-          event: { by: SAID_BY[l.kind], src: l.kind, open: { tool: "lists", filters: r !== RUN_RULE ? { worth: ["Marked"], who: l.who ? [l.who] : [] } : { list: [l.title], who: l.who ? [l.who] : [] } }, what: `${marked.length.toLocaleString("en-GB")} of ${l.rows.length.toLocaleString("en-GB")} commands are marked`, who: l.who, detail: (marked[0].note ? marked[0].note + ": " : "") + marked[0].text.slice(0, 200),
+          event: { by: SAID_BY[l.kind], src: l.kind, open: { tool: "lists", filters: r !== RUN_RULE ? { worth: ["Marked"], who: l.who ? [l.who] : [] } : { list: [l.title], who: l.who ? [l.who] : [] } }, what: `${marked.length.toLocaleString("en-GB")} of ${l.rows.length.toLocaleString("en-GB")} commands ${marked.length === 1 ? "is" : "are"} marked`, who: l.who, detail: (marked[0].note ? marked[0].note + ": " : "") + marked[0].text.slice(0, 200),
             from: l.from, command: marked.slice(0, 8).map((row) => row.text).join("\n").slice(0, 1200), n: 1, sent: 0, received: 0 } });
       }
     }
@@ -3239,6 +3241,11 @@ window.JEB_WORKER = function jebWorker() {
   const windowsName = () => { const m = E.more.machine.find((x) => /^windows(?: version| edition)?$/i.test(x.label)); return m ? m.value.replace(/\s*\(.*$/, "") : ""; };
 
   // What the collection held, for the Evidence page.
+  // Whether this is a Linux or ESXi machine: it has their logs, and none of the records only Windows keeps.
+  const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history"];
+  const onNix = () => !!E && !!E.kinds.get("linux") && E.kinds.get("linux").read > 0 && !WINDOWS_KEEPS.some((k) => E.kinds.has(k) && E.kinds.get(k).files);
+  // The "?" cards about Windows' own records, and the one that says the same of Linux.
+  const NIX_LEARN = { accounts: "nixlogs", logon: "nixlogs", mft: "bodyfile" };
   function evidence() {
     if (!E) return { ready: false };
     const kind = (k) => E.kinds.get(k) || { files: 0, read: 0, bytes: 0 }, j = E.journal;
@@ -3249,7 +3256,7 @@ window.JEB_WORKER = function jebWorker() {
         lists: E.more.lists.map((l) => ({ ...l, t: stampOf(l.t) })), events: E.more.events.length, programs: E.more.programs.length },
       journal: j ? { seen: j.seen, kept: j.kept - j.dropped, dropped: j.dropped, first: stampOf(j.first || j.blocks.reduce((t, c) => Math.min(t, c.min), Infinity)), last: stampOf(j.last), paths: L.dirs.f.length > 6 || L.dirs.lost.size > 0, ...(j.cut ? { cut: true } : {}) } : null,
       prefetch: { programs: E.prefetch.length, runs: E.prefetch.reduce((n, pf) => n + pf.runs.length, 0) },
-      bin: { records: E.bin.length }, drive: onDrive(), windows: windowsName(), collector: E.collector, still: stillShort() };
+      bin: { records: E.bin.length }, drive: onDrive(), windows: windowsName(), nix: onNix(), collector: E.collector, still: stillShort() };
   }
 
   // Everything the evidence says happened between two times (Unix seconds), oldest first: journal changes,
@@ -3416,7 +3423,7 @@ window.JEB_WORKER = function jebWorker() {
     { id: "remembered", group: "What ran", name: "Programs Windows remembers", what: "UserAssist, BAM and ShimCache in the registry, Windows 11's list of programs started from the desktop, and Defender's own log.", unit: "records", learn: "userassist", made: "registry hives", kinds: ["registry"],
       n: () => count(E.more.programs, isRemembered), table: () => programTable(isRemembered, [programCells.last, programCells.name, programCells.by, programCells.who, programCells.count, programCells.folder],
         [["by", "Record", (g) => byName(g)], ["who", "Account", (g) => g.who], ["place", "Folder", (g) => placeName(g.folder + "\\")]]) },
-    { id: "commands", group: "What ran", name: "PowerShell and commands", what: "Scripts and commands from the PowerShell and process logs, and from Linux and ESXi shells. Encoded ones are shown decoded.", unit: "commands", learn: "powershell", made: "event logs or shell histories", kinds: ["history", "linux"],
+    { id: "commands", group: "What ran", name: "Commands and PowerShell", what: "Commands and scripts from the PowerShell and process logs, and from Linux and ESXi shells. Encoded ones are shown decoded.", unit: "commands", learn: "powershell", made: "event logs or shell histories", kinds: ["history", "linux"],
       n: () => count(E.more.events, isCommand), table: () => eventTable(isCommand, [eventCells.t, eventCells.what, eventCells.command, eventCells.who], [["worth", "Worth reading", (e) => ((e.src === "linux" ? e.sign : worth(e)) ? "Worth reading" : "Ordinary")], eventFacets.what, eventFacets.who]) },
     { id: "journal", group: "What changed", name: "Change journal", what: "Every file made, renamed, changed or deleted over the last days or weeks. It still names files that are gone.", unit: "changes", learn: "journal", made: "change journal ($J)",
       n: () => (E.journal ? E.journal.kept - E.journal.dropped : 0), view: journalView },
@@ -3454,10 +3461,10 @@ window.JEB_WORKER = function jebWorker() {
         more: (r) => [{ label: "Why it stands out", value: r.rank === "ordinary" ? "" : r.why }, { label: "Where", value: r.where }, { label: "Account", value: r.who }, { label: "Running", value: r.running }],
         way: (r) => ({ t: r.at, mark: r.rank === "first" ? "Look at this first" : r.rank === "look" ? "Worth a look" : "" }),
         notes: E.still && E.still.total > E.still.rows.length ? [`Only the first ${E.still.rows.length.toLocaleString("en-GB")} of ${E.still.total.toLocaleString("en-GB")} entries are held.`] : [] }) },
-    { id: "lists", group: "What people did", name: "Typed, searched and recent", what: "Lists Windows keeps for each account: the Run box, typed paths, recent files and typed commands. A Linux shell history with no times is here too.", unit: "lines", learn: "mru", made: "registry hives, or PowerShell or shell history", kinds: ["history", "linux"],
+    { id: "lists", group: "What people did", name: "Typed, searched and recent", what: "Lists the machine keeps for each account: the Run box, typed paths, recent files and typed commands. A Linux shell history with no times is here too.", unit: "lines", learn: "mru", made: "registry hives, or PowerShell or shell history", kinds: ["history", "linux"],
       n: () => E.more.lists.reduce((n, l) => n + l.rows.length, 0), table: () => ({ rows: E.more.lists.flatMap((l) => l.rows.map((r, i) => ({ l, r, i }))), sort: "t", time: (x) => x.l.t, text: (x) => x.l.title + "\n" + x.r.text + "\n" + x.l.who, cols: [["t", "List last changed", "time", (x) => x.l.t], ["list", "List", "text", (x) => x.l.title], ["text", "Entry", "code", (x) => x.r.text], ["who", "Account", "text", (x) => x.l.who], ["note", "Why it is marked", "text", (x) => x.r.note]],
         facets: [["list", "List", (x) => x.l.title], ["who", "Account", (x) => x.l.who], ["worth", "Worth reading", (x) => (x.r.note ? "Marked" : "Not marked")]], more: (x) => [{ label: "Place in the list, newest first", value: x.i + 1 }, { label: "Read in", value: x.l.from }], way: (x) => ({ mark: x.r.note || "" }) }) },
-    { id: "machine", group: "The machine", name: "About this machine", what: "Name, Windows version, time zone, networks and accounts, from the registry.", unit: "facts", learn: "registry", made: "registry hives", kinds: ["registry"],
+    { id: "machine", group: "The machine", name: "About this machine", what: "Name, Windows version, time zone, networks and accounts, from the registry. For Linux, the name in its logs.", unit: "facts", learn: "registry", made: "registry hives", kinds: ["registry"],
       n: () => E.more.machine.length, table: () => ({ rows: E.more.machine.map((m, i) => ({ ...m, i })), sort: "i", desc: false, text: (m) => m.label + "\n" + m.value, cols: [["i", "", "number", (m) => m.i + 1], ["label", "What", "text", (m) => m.label], ["value", "Value", "text", (m) => m.value], ["from", "Read in", "text", (m) => m.from]], facets: [["label", "What", (m) => m.label]] }) },
     { id: "live", group: "The machine", name: "Running when collected", what: "Programs, connections, services and more as they were at the moment of collection. Open a table to read it.", unit: "tables", learn: "collection", made: "Live folder, which Trawl's own collector writes", kinds: ["live"],
       n: () => E.sources.filter((s) => s.kind === "live").length, table: () => fileTable((s) => s.kind === "live") },
@@ -3517,7 +3524,7 @@ window.JEB_WORKER = function jebWorker() {
     return (E.starts = out);
   }
   // The files of the collection, each of which can be opened.
-  const KIND_NAMES = { index: "File list ($MFT)", journal: "Change journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcut or jump list", tasks: "Scheduled task", history: "PowerShell history", browser: "Browser history", tools: "Tool log or settings", linux: "Linux or ESXi log", weblog: "Web server log", live: "Running when collected", other: "Other" };
+  const KIND_NAMES = { index: "File list", journal: "Change journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcut or jump list", tasks: "Scheduled task", history: "PowerShell history", browser: "Browser history", tools: "Tool log or settings", linux: "Linux or ESXi log", weblog: "Web server log", live: "Running when collected", other: "Other" };
   const fileTable = (wanted) => ({ rows: E.sources.filter(wanted), sort: "path", desc: false, text: (s) => s.path, cols: [["name", "File", "text", (s) => s.name], ["kind", "Kind", "text", (s) => KIND_NAMES[s.kind] || s.kind], ["size", "Size", "size", (s) => s.size], ["path", "Where it was", "path", (s) => whole(s.folder, s.name)]],
     facets: [["kind", "Kind", (s) => s.kind, (k) => KIND_NAMES[k] || k], ["type", "Type", (s) => typeOf(s.name)]], more: (s) => [{ label: "In the collection", value: s.path }], way: (s) => ({ folder: s.folder, name: s.name, ...(opens(s) ? { open: s.path } : {}) }) });
 
@@ -3785,7 +3792,7 @@ window.JEB_WORKER = function jebWorker() {
     } else {
       for (const s of sources) addFile(s.folder, s.name, s.size, s.when, "", null);
       // [kit
-      if (!sources.every((s) => s.still)) L.warnings.push("There is no $MFT in this collection, so the file list is only the files that were collected.");
+      if (!sources.every((s) => s.still)) L.warnings.push("There is no $MFT or other list of the whole drive in this collection, so the file list is only the files that were collected.");
       // kit]
       // pii: L.warnings.push("There is no list of files in this archive, so these are the files in the archive itself.");
     }
@@ -4407,9 +4414,10 @@ window.JEB_WORKER = function jebWorker() {
       const has = E ? { journal: !!E.journal, prefetch: E.prefetch.length > 0, bin: E.bin.length > 0, paths: L.dirs.f.length > 6 || L.dirs.lost.size > 0,
         registry: read("registry"), logs: read("logs"), srum: read("srum"), amcache: E.more.programs.some((g) => g.by === "amcache"), links: read("links"), tasks: read("tasks"), weblog: read("weblog"), live: read("live"), history: read("history"), browser: read("browser"), tools: read("tools"), linux: read("linux"), ual: read("ual") } : null;
       const changes = E && E.journal ? [...E.journal.days].sort((a, b) => a[0] - b[0]).map(([day, n]) => [stampOf(day * 86400).slice(0, 10), n]) : [];
-      L.found = { findings: found, days: sorted(days), opened: sorted(opened), evidence: has, changes,
+      const nix = onNix();
+      L.found = { nix, loose: !!E && !!E.more.loose, findings: found, days: sorted(days), opened: sorted(opened), evidence: has, changes,
         totals: { ...Object.fromEntries([...byRule].sort((a, b) => a[0] - b[0]).map(([i, rows]) => [A.rules[i].id, rows.length])), ...extra.totals },
-        catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules.filter((r) => !isOff(r.id)), ...extra.rules].map((r) => ({ ...Object.fromEntries(shown.map((k) => [k, r[k]])), attack: attackOf(r.id) })) } };
+        catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules.filter((r) => !isOff(r.id)), ...extra.rules].map((r) => ({ ...Object.fromEntries(shown.map((k) => [k, r[k]])), ...(nix && NIX_LEARN[r.learn] ? { learn: NIX_LEARN[r.learn] } : {}), attack: attackOf(r.id) })) } };
     }
     return { ready: true, format: FORMATS[L.format], utc: ["raw", "mft", "chainsaw", "body"].includes(L.format), partial: L.format === "chainsaw",
       examined: L.examined, gone: L.goneSeen, ...L.found, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside),
@@ -4481,7 +4489,7 @@ window.JEB_WORKER = function jebWorker() {
       const told = (x) => [x.t, x.by + ":", x.what, x.who ? "(" + x.who + ")" : "", x.detail].filter(Boolean).join(" ");
       if (kind === "findings") {
         write(["Question", "Finding", "Strength", "Checked", "Marked", "Note", "In the chosen dates", "Folder", "File", "Program", "Size (bytes)", "When", "Created", "Last changed", "Last opened", "State", "Seen in",
-          "Times run", "Last runs", "In the change journal", "Other records", "Where to look", "Shows", "Cannot show", "Next", "ATT&CK"]);
+          "Times run", "Last runs", "In the change journal", "Other records", "Where to look", "Shows", "Cannot show", "Next", "ATT&CK", "Looks ordinary"]);
         for (const f of got.findings) {
           const r = rules.get(f.rule), kept = got.relevant[f.key], away = got.aside[f.key];
           write([questions.get(r.question), r.title, strength[r.weight], got.checked[r.id] ? "Yes" : "", kept ? "Relevant" : away ? "Not relevant" : "", (kept || away || ["", ""])[1], scope ? (scope.at[f.id] === undefined ? "No" : "Yes") : "", f.folder, f.name, f.tool || "", f.source === "journal" ? "" : f.size, f.when, f.created, f.modified, f.accessed,
@@ -4489,7 +4497,7 @@ window.JEB_WORKER = function jebWorker() {
             f.ran ? f.ran.count : "", f.ran ? f.ran.runs.join("; ") : "", f.log ? f.log.events.map(([t, what, other]) => t + " " + what + (other ? " (" + other + ")" : "")).join("; ") : "",
             f.event ? [f.event.what, f.event.who ? "(" + f.event.who + ")" : "", f.event.detail, f.event.n > 1 ? `${f.event.n} times, first ${f.first}` : ""].filter(Boolean).join(" ") : f.said ? f.said.map(told).join("; ") : "",
             f.event ? f.event.from : f.said ? [...new Set(f.said.map((x) => x.from).filter(Boolean))].slice(0, 6).join("; ") : "",
-            r.shows, r.cannot, r.next, attackOf(r.id).map((x) => x.join(" ")).join("; ")]);
+            r.shows, r.cannot, r.next, attackOf(r.id).map((x) => x.join(" ")).join("; "), f.calm || ""]);
         }
       } else {
         // One line for each time, oldest first, in the columns Timesketch reads.
@@ -4519,7 +4527,7 @@ window.JEB_WORKER = function jebWorker() {
           const single = EV_RULES.filter((r) => !r.keep);
           for (const e of E.more.events) {
             const r = single.find((x) => x.pick(e));
-            rest.push([e.t, [iso(stampOf(e.t), "Z"), e.what, [e.what + (e.name ? ": " + (e.folder ? e.folder + "\\" : "") + e.name : ""), e.who ? "(" + e.who + ")" : "", e.detail, e.from ? "[" + e.from + "]" : ""].filter(Boolean).join(" "),
+            rest.push([e.t, [iso(stampOf(e.t), e.loose ? "" : "Z"), e.what, [e.what + (e.name ? ": " + (e.folder ? e.folder + "\\" : "") + e.name : ""), e.who ? "(" + e.who + ")" : "", e.detail, e.from ? "[" + e.from + "]" : ""].filter(Boolean).join(" "),
               SAID_BY[e.src], e.folder, e.name, r ? r.title : "", r ? strength[r.weight] : ""]]);
           }
         }
@@ -4626,7 +4634,7 @@ window.JEB_WORKER = function jebWorker() {
     const whole = findings();
     if (!whole.ready) throw new ListingError(whole.why);
     const { key, clean } = standIns(hide), rules = new Map(whole.catalogue.rules.map((r) => [r.id, r])), strength = ["", "low", "medium", "high"];
-    const n = (v) => Number(v || 0).toLocaleString("en-GB"), many = (count, word) => `${n(count)} ${word}${count === 1 ? "" : "s"}`, zone = whole.utc || E ? "UTC" : "as the listing gives them";
+    const n = (v) => Number(v || 0).toLocaleString("en-GB"), many = (count, word) => `${n(count)} ${word}${count === 1 ? "" : "s"}`, zone = whole.utc || E ? "UTC" + (whole.loose ? ", apart from those that say they are the machine's local time" : "") : "as the listing gives them";
     // A value from the machine: one line, with nothing in it that could pass for a line of this export.
     const say = (v, most = 300) => {
       const s = clean(String(v === undefined || v === null ? "" : v).replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/={4,}/g, "===").replace(/ {2,}/g, " ").trim());
@@ -4812,7 +4820,7 @@ window.JEB_WORKER = function jebWorker() {
       layout: { layout: "side", showID: true, showName: true },
       gradient: { colors: LAYER_SCORES.map(([, colour]) => colour), minValue: 1, maxValue: LAYER_SCORES.length },
       legendItems: LAYER_SCORES.map(([words, color], i) => ({ label: `${i + 1}: ${words}`, color })),
-      metadata: [["Findings counted", counted.size.toLocaleString("en-GB")], ["Days", days([...counted]) + (whole.utc || E ? " (UTC)" : "")],
+      metadata: [["Findings counted", counted.size.toLocaleString("en-GB")], ["Days", days([...counted]) + ((whole.utc || E) && !whole.loose ? " (UTC)" : "")],
         ...(scope ? [["Dates chosen", `${scope.from || "the start"} to ${scope.to || "the end"}`]] : []), ["ATT&CK version", R.attack.version]].map(([name, value]) => ({ name, value })),
       techniques,
     }, null, 2)], { type: "application/json" });
@@ -4829,12 +4837,15 @@ window.JEB_WORKER = function jebWorker() {
     const whole = findings();
     if (!whole.ready) throw new ListingError(whole.why);
     const kept = whole.findings.filter((f) => whole.relevant[f.key]), away = whole.findings.filter((f) => whole.aside[f.key]), dated_ = whole.findings.filter((f) => !scope || scope.at[f.id] !== undefined);
-    const got = { ...whole, findings: dated_.filter((f) => !whole.aside[f.key]) }, part = got.findings.length < whole.findings.length;
+    // What looks ordinary is told apart, with its reason, as Investigate does: only a mark by hand puts it with the others.
+    const standing = dated_.filter((f) => !whole.aside[f.key]), plain = standing.filter((f) => f.calm && !whole.relevant[f.key]);
+    const got = { ...whole, findings: standing.filter((f) => !f.calm || whole.relevant[f.key]) }, part = got.findings.length < whole.findings.length;
     const atOf = (f) => (scope && scope.at[f.id]) || f.when;
     const esc = (v) => String(v === undefined || v === null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const n = (v) => Number(v || 0).toLocaleString("en-GB"), many = (count, word) => `${n(count)} ${word}${count === 1 ? "" : "s"}`;
     const bytes = sizeText;
-    const rules = new Map(got.catalogue.rules.map((r) => [r.id, r])), strength = ["", "Collect", "Worth a look", "Look at first"], zone = got.utc || E ? " UTC" : "";
+    const rules = new Map(got.catalogue.rules.map((r) => [r.id, r])), strength = ["", "Collect", "Worth a look", "Look at first"], zone = (got.utc || E) && !got.loose ? " UTC" : "";
+    const own = got.loose ? ", apart from those that say they are the machine's own local time" : ""; // see orderMore
     const ev = E ? evidence() : null, out = [], put = (...parts) => out.push(parts.join(""));
     const path = (f) => (f.folder ? f.folder + "\\" : "") + f.name;
     const state = (f) => (f.event ? f.event.by : f.source === "record" ? "Not in the file list" : f.source === "journal" ? "Only in the change journal" : f.source === "bin" ? "Recycle Bin record" : f.gone ? "Deleted record" : "");
@@ -4859,7 +4870,7 @@ window.JEB_WORKER = function jebWorker() {
       "ul{margin:10px 0 0;padding-left:20px}li{margin:6px 0}small{color:#506076}.done{color:#087a5d;font-weight:600;font-size:14px}",
       "@media print{body{margin:0;max-width:none;font-size:11pt}h2{break-after:avoid}.day{break-after:avoid}}\n<", "/style>\n</head>\n<body>\n");
     put("<h1>Trawl case report</h1>\n<p class=\"sub\">", esc(name), "</p>\n<p class=\"sub\">Written ", esc(new Date().toISOString().slice(0, 16).replace("T", " ")), " UTC. ",
-      got.utc ? "Every time below is UTC." : "File times are as the listing gives them" + (E ? "; times from other records are UTC." : "."), "</p>\n",
+      got.utc ? "Every time below is UTC" + own + "." : "File times are as the listing gives them" + (E ? "; times from other records are UTC" + own + "." : "."), "</p>\n",
       "<p>Trawl reads names, sizes and times, and the records a machine keeps about itself. It does not open any document. A name is not proof: each finding says what it shows and what it cannot.</p>\n");
     const dayWords = (day) => { const [y, m, d] = day.split("-"); return `${+d} ${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][m - 1]} ${y}`; };
     if (scope) put("<p><b>Dates chosen: ", scope.from && scope.to ? esc(dayWords(scope.from)) + " to " + esc(dayWords(scope.to)) : scope.from ? "from " + esc(dayWords(scope.from)) : "up to " + esc(dayWords(scope.to)), ".</b> ", n(dated_.length), " of the ", many(whole.findings.length, "finding"),
@@ -4911,7 +4922,7 @@ window.JEB_WORKER = function jebWorker() {
     const dated = got.findings.filter((f) => atOf(f) && rules.get(f.rule).weight >= 2).sort((a, b) => (atOf(a) < atOf(b) ? -1 : atOf(a) > atOf(b) ? 1 : 0));
     if (dated.length) {
       put("<h2>In the order it happened</h2>\n<p class=\"sub\">The findings marked \"Look at first\" and \"Worth a look\", oldest first", dated.length > 400 ? ". The first 400 of " + n(dated.length) + " are listed" : "",
-        ". Times are ", zone ? "UTC" : "as the listing gives them", ". The time line download has everything.</p>\n");
+        ". Times are ", got.utc || E ? "UTC" + own : "as the listing gives them", ". The time line download has everything.</p>\n");
       const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
       const dayOf = (stamp) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(stamp); if (!m) return stamp.slice(0, 10); const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return `${DAYS[d.getUTCDay()]} ${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}`; };
       let day = "";
@@ -4958,6 +4969,13 @@ window.JEB_WORKER = function jebWorker() {
       for (const [number, rows] of seen) put("<tr><td>", technique([number, T.techniques[number][0]]), "</td><td>", esc(T.techniques[number][1].map((s) => stages.get(s)).join(", ")), "</td><td>", rows.map(([r, some]) => esc(r.title) + " (" + n(some.length) + ")").join("<br>"), "</td></tr>\n");
       put("</table>\n<p><small>", esc(T.notice), "</small></p>\n");
     }
+    if (plain.length) {
+      const alike = new Map();
+      for (const f of plain) { const id = f.rule + "|" + f.calm; if (!alike.has(id)) alike.set(id, []); alike.get(id).push(f); }
+      put("<h2>Looks ordinary</h2>\n<p class=\"sub\">", many(plain.length, "finding"), " with an everyday explanation, so not counted above. The reason is a guess from the record itself: read it before leaving one out.</p>\n<table><tr><th>Finding</th><th>When</th><th>Why it looks ordinary</th></tr>\n");
+      for (const rows of [...alike.values()].slice(0, 200)) put("<tr><td><b>", esc(rules.get(rows[0].rule).title), "</b>", rows.length > 1 ? " (" + n(rows.length) + ")" : "", "<br><span class=\"p\">", rows.slice(0, 3).map((f) => esc(what(f))).join("<br>"), "</span></td><td>", esc(rows[0].when || "No date"), "</td><td>", esc(rows[0].calm), "</td></tr>\n");
+      put("</table>\n");
+    }
     if (away.length) {
       put("<h2>Set aside as not relevant</h2>\n<p class=\"sub\">Somebody looked at each of these and set it aside. Nothing was deleted.</p>\n<table><tr><th>Finding</th><th>When</th><th>Why</th></tr>\n");
       put(byHand(away, whole.aside, "No reason given", "Set aside"));
@@ -4969,12 +4987,12 @@ window.JEB_WORKER = function jebWorker() {
       for (const l of lists.slice(0, 20)) put("<h3>", esc(l.title), l.who ? ", " + esc(l.who) : "", "</h3>\n<ul>", l.rows.filter((row) => row.note).slice(0, 40).map((row) => "<li><code>" + esc(row.text) + "</code> <small>" + esc(row.note) + "</small></li>").join(""), "</ul>\n");
     }
     // How to check each kind of record by hand, with the tools that open it: the words of the "?" cards.
-    const kinds = ["mft"];
+    const kinds = [got.nix ? NIX_LEARN.mft : "mft"];
     if (ev) {
       if (ev.journal) kinds.push("journal");
       if (ev.prefetch.programs) kinds.push("prefetch");
       if (ev.bin.records) kinds.push("bin");
-      for (const f of ev.more.files) kinds.push({ registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", tools: "remote-tools" }[f.kind] || f.kind);
+      for (const f of ev.more.files) kinds.push({ registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", tools: "remote-tools", linux: "nixlogs" }[f.kind] || f.kind);
     }
     for (const id of byRule.keys()) if (rules.get(id).learn) kinds.push(rules.get(id).learn);
     const cards = [...new Set(kinds)].map((id) => learn[id]).filter((x) => x && typeof x.name === "string");

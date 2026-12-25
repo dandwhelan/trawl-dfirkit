@@ -6,6 +6,7 @@ command that must be noticed has ordinary ones beside it that must not be.
 """
 from __future__ import annotations
 
+import csv
 import gzip
 import io
 import json
@@ -282,6 +283,36 @@ class LinuxCollections(unittest.TestCase):
         commands = self.server["commands"]
         # "docker ps" and "apt update" are the two with nothing to say about them.
         self.assertEqual({"Worth reading": 9, "Ordinary": 2}, {o["value"]: o["n"] for f in commands["filters"] if f["id"] == "worth" for o in f["options"]})
+
+    def test_local_times_are_never_called_utc(self):
+        self.assertEqual((True, False), (self.server["loose"], self.host["loose"]))
+        rows = list(csv.DictReader(io.StringIO("\n".join(self.server["timeline"]).lstrip("\ufeff"))))
+        local = [r["datetime"] for r in rows if LOCAL.strip() in r["message"]]
+        self.assertGreater(len(local), 100)
+        self.assertEqual([], [t for t in local if t.endswith("Z")])
+        self.assertTrue(all(r["datetime"].endswith("Z") for r in rows if LOCAL.strip() not in r["message"]))
+        own = "UTC, apart from those that say they are the machine's own local time."
+        self.assertEqual((2, 0), (self.server["report"].count(own.replace("'", "&#39;")) + self.server["report"].count(own), self.host["report"].count("apart from those")))
+        self.assertIn("Times are UTC, apart from those that say they are the machine's local time.", self.server["ai"]["shown"]["text"])
+        self.assertIn("File times are as the listing gives them; times from other records are UTC.</p>", self.host["report"])
+
+    def test_the_report_keeps_what_looks_ordinary_apart(self):
+        above, _, rest = self.server["report"].partition("<h2>Looks ordinary</h2>")
+        self.assertNotIn("get.docker.com", above.partition("<h2>Typed commands")[0])
+        self.assertIn("get.docker.com", rest)
+        self.assertIn("tried like this all day", rest)
+        self.assertNotIn("dated from 2026-03-09", above)
+        rows = list(csv.DictReader(io.StringIO("\n".join(self.server["found"]).lstrip("\ufeff"))))
+        self.assertEqual(len([f for f in self.server["findings"] if f["calm"]]), len([r for r in rows if r["Looks ordinary"]]))
+
+    def test_nobody_is_sent_to_windows_records_on_linux(self):
+        for got in (self.server, self.host):
+            self.assertTrue(got["nix"])
+            self.assertEqual({"nixlogs"}, {got["learns"][rule] for rule in ("ev-account", "ev-logon-failed")})
+            how = got["report"].partition("<h2>Check it yourself</h2>")[2]
+            self.assertIn("bodyfile", how)
+            for windows in ("$MFT", "MFTECmd", "Security.evtx", "SAM", "Prefetch"):
+                self.assertNotIn(windows, how)
 
     def test_the_ai_export_hides_the_names(self):
         for got, names in ((self.server, ("deploy", "sysd", "web01", OUT, "198.51.100.23", "10.0.0.4")), (self.host, (OUT,))):

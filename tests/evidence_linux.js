@@ -192,7 +192,10 @@ if (what === "read") {
       for (const p of (ev.more.files || []).map((x) => x.path)) { const v = await ask("look", { path: p }); opened[p] = [v.title, v.total]; }
       const ai = {};
       for (const hide of [true, false]) ai[hide ? "hidden" : "shown"] = await ask("aiExport", { hide, size: "full" }).catch((e) => ({ refused: String(e.message) }));
-      print({ findings: f.findings.map((x) => ({ rule: x.rule, folder: x.folder, name: x.name, calm: x.calm, source: x.source, event: x.event || null, said: x.said || null, when: x.when, key: x.key, names: x.names || [] })), rules: f.catalogue.rules.map((r) => r.id), evidence: ev, tools: kit.tools.filter((t) => t.n && !t.ref).map((t) => [t.id, t.n, t.files.length]),
+      require(path.resolve(root, "web", "learn.js"));
+      const learn = global.window && window.TRAWL_LEARN || globalThis.TRAWL_LEARN, csv = async (kind) => (await (await ask("csv", { kind, filters: {} })).text()).split("\r\n").filter(Boolean);
+      print({ loose: f.loose, nix: f.nix, learns: Object.fromEntries(f.catalogue.rules.map((r) => [r.id, r.learn])), report: await (await ask("report", { name: "A case", learn })).text(), timeline: await csv("timeline"), found: await csv("findings"),
+        findings: f.findings.map((x) => ({ rule: x.rule, folder: x.folder, name: x.name, calm: x.calm, source: x.source, event: x.event || null, said: x.said || null, when: x.when, key: x.key, names: x.names || [] })), rules: f.catalogue.rules.map((r) => r.id), evidence: ev, tools: kit.tools.filter((t) => t.n && !t.ref).map((t) => [t.id, t.n, t.files.length]),
         signins: (await table("signins")).rows.map((r) => r.cells), commands: await table("commands"), lists: (await table("lists")).rows.map((r) => r.cells), opened, ai, leak: JSON.stringify([f, ev, opened, ai]).includes(S) });
     } catch (e) { stop(String(e && e.stack || e)); }
   };

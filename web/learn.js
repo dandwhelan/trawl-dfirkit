@@ -22,6 +22,15 @@
       look: "Parse it with Eric Zimmerman's MFTECmd and open the result in Timeline Explorer. First filter on the folder and time you care about.",
       more: [["MFTECmd", "https://github.com/EricZimmerman/MFTECmd"], ["Timeline Explorer (on the tools page)", "https://ericzimmerman.github.io/"], ["The NTFS format", "https://github.com/libyal/libfsntfs/blob/main/documentation/New%20Technologies%20File%20System%20(NTFS).asciidoc"]]
     },
+    bodyfile: {
+      name: "File list (bodyfile)",
+      what: "A bodyfile is a text list of every file on a Linux or ESXi machine, one on each line, with its size, owner and times. UAC writes one as it collects.",
+      why: "It shows what files exist and where, even when you do not have the files themselves.",
+      cannot: "Files that were already deleted are not in it. Anyone who controls the machine can change a file's times, all but the one called changed (ctime).",
+      where: "bodyfile/bodyfile.txt in a UAC collection",
+      look: "On the machine itself, stat shows the times of one file. From The Sleuth Kit, mactime -b bodyfile.txt -d puts the whole list in time order.",
+      more: [["UAC", "https://github.com/tclahr/uac"], ["mactime", "https://wiki.sleuthkit.org/index.php?title=Mactime"]]
+    },
     timestamps: {
       name: "File timestamps",
       what: "Each file has a created, modified, accessed and record changed time, and the $MFT usually holds two sets of them.",

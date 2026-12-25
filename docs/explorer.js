@@ -1118,8 +1118,9 @@ window.Explorer = (() => {
       const openedButton = el("button", { type: "button", className: "link", hidden: true }, "List the files last opened in this period");
       const keepButton = el("button", { type: "button", className: "link", hidden: true }, "Keep only findings from this period");
       const crumbs = el("nav", { className: "inv-crumbs", ariaLabel: "Where on the time line" });
+      const own = data.loose ? ", apart from those that say they are the machine's own local time" : "";
       main.replaceChildren(top,
-        el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons below choose which records to look at${data.utc ? "" : "; their times are UTC"}.` : ""}`, explain("timestamps")),
+        el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC" + own + "." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons below choose which records to look at${data.utc ? "" : "; their times are UTC" + own}.` : ""}`, explain("timestamps")),
         data.off && data.off.length ? el("p", { className: "notice" }, `Switched off in Settings, so not shown: ${data.off.join(", ")}. `, el("button", { type: "button", onclick: () => settings(source.lists, relist) }, "Settings")) : "",
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "",
         picker, dater, el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, crumbs, el("p", { className: "inv-range small" }, range, openedButton, keepButton), stageBox, near, finding), list), about);
@@ -1323,7 +1324,7 @@ window.Explorer = (() => {
               steps.length ? storyList(steps, it) : "",
               ...extrasOf(all),
               f.flags.includes("b") ? el("p", { className: "small" }, "The created time is earlier than the time the name was written to this folder. That happens when a file is copied or unpacked into place, and when times are changed on purpose.") : "",
-              f.accessed ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date.") : ""),
+              f.accessed ? el("p", { className: "small" }, `Last opened is the latest time only, and ${data.nix ? "Linux" : "Windows"} does not always keep it up to date.`) : ""),
             el("aside", { className: "finding-side" },
               ...nextOf(all, r),
               el("section", { className: "cannot" }, el("h4", {}, "What this cannot show"), el("p", {}, r.cannot)),
@@ -1476,7 +1477,7 @@ window.Explorer = (() => {
           ask("Where did it come from?", down ? `${down.by}: ${down.detail}.` : alike ? `browser history has a download with a matching name: ${alike.name}, ${clock(alike.when)}. ${alike.event.detail}.` : "",
             has.browser ? "The browser history that was read has no download of this name. It may have arrived another way." : "A browser's history keeps each download with the address it came from.", has.browser ? "" : "Add the browser history");
         }
-        ask("When did it arrive, and was it deleted?", f.log ? `the change journal: ${f.log.made ? "created " + clock(f.log.made) : "its name is there"}${f.log.gone ? ", deleted " + clock(f.log.gone) : ""}.` : "",
+        if (!data.nix) ask("When did it arrive, and was it deleted?", f.log ? `the change journal: ${f.log.made ? "created " + clock(f.log.made) : "its name is there"}${f.log.gone ? ", deleted " + clock(f.log.gone) : ""}.` : "",
           has.journal ? "The journal that was read does not go back far enough to have this name." : (data.unread || []).includes("journal") ? "This collection has a change journal, but Trawl could not read it. Evidence says why." : "The change journal has the minute a name was created, renamed and deleted.", has.journal || (data.unread || []).includes("journal") ? "" : "Add the change journal");
         return asks;
       }
@@ -1506,7 +1507,7 @@ window.Explorer = (() => {
         for (const x of f.said || []) add(x.learn && LEARN[x.learn] ? x.learn : SRC_LEARN[x.src]);
         if (f.event) add(SRC_LEARN[f.event.src]);
         if (f.source === "bin") add("bin");
-        if (!f.source) add("mft");
+        if (!f.source) add(data.nix ? "bodyfile" : "mft");
         if (!ids.length) return "";
         const read = [...new Set([f.event && f.event.from, ...(f.said || []).map((x) => x.from)].filter(Boolean))].slice(0, 6);
         return el("details", { className: "self" }, el("summary", {}, "Check this yourself"),
@@ -1728,8 +1729,7 @@ window.Explorer = (() => {
           tool && hasKit ? el("button", { type: "button", className: "link", onclick: () => openTool({ tool }) }, "Open") : ""));
       // Why a kind is not here, when that can be told: this Windows does not keep it, the collector looked and found
       // none, or the drive's own file list has none. Otherwise, how many the drive has that were not collected.
-      const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history"];
-      const NIX_ONLY = kind("linux").read > 0 && !WINDOWS_KEEPS.some((k) => kind(k).files);
+      const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history"], NIX_ONLY = data.nix;
       const whyNot = (k) => {
         if (!data.ready) return null;
         const windows = data.windows || "", own = data.collector, looked = own ? own.looked.filter((x) => (LOOKED[k] || []).includes(x.id)) : [], there = data.drive && data.drive[k];
@@ -1738,6 +1738,7 @@ window.Explorer = (() => {
         // history too, so one of Windows' own records is enough to say nothing here.
         if (k === "linux" && windows && !(there && there.n)) return { none: true, words: `Only Linux and ESXi keep these, and this machine has ${windows}.` };
         if (NIX_ONLY && !(there && there.n) && WINDOWS_KEEPS.includes(k)) return { none: true, words: "Only Windows keeps this, and this is a Linux or ESXi machine." };
+        if (NIX_ONLY && k === "live") return { none: true, words: "Only Trawl's own collector writes this, and it runs on Windows." };
         if (there && there.n) return { none: false, words: `The drive has ${plural(there.n, "file")} of this kind that ${there.n === 1 ? "was" : "were"} not collected, such as ${there.first}.` };
         if (looked.length && looked.every((x) => !x.found && !x.unreadable && !x.skipped)) return { none: true, words: k === "bin" ? "The collector looked, and the Recycle Bin was empty." : "The collector looked, and there were none on this machine." };
         if (looked.some((x) => x.unreadable)) return { none: false, words: "The collector could not look in every place this is kept. Run it as an administrator." };
@@ -1746,7 +1747,7 @@ window.Explorer = (() => {
         return null;
       };
       const read = [], waiting = [], absent = [], none = [];
-      if (data.ready) read.push(row(data.index ? "read" : "absent", "Every file on the drive", "File list ($MFT)", data.index ? `${data.index}. The files and folders in Triage come from this.` : "There is no $MFT in this collection, so Triage lists only the files that were collected.", "", "mft"));
+      if (data.ready) read.push(row(data.index ? "read" : "absent", "Every file on the drive", NIX_ONLY ? "File list (bodyfile)" : "File list ($MFT)", data.index ? `${data.index}. The files and folders in Triage come from this.` : `There is no ${NIX_ONLY ? "bodyfile" : "$MFT"} in this collection, so Triage lists only the files that were collected.`, "", NIX_ONLY ? "bodyfile" : "mft"));
       for (const [k, question, title, where, adds] of EVIDENCE) {
         const n = kind(k).files, got = kind(k).read;
         const learn = EVIDENCE_LEARN[k] || k;
@@ -1779,7 +1780,7 @@ window.Explorer = (() => {
         el("aside", { className: "ev-side" },
           now,
           add ? el("section", {}, el("h3", {}, "Add more"),
-            el("p", {}, `${absent.length || waiting.length ? 'Drop in whatever is marked "Not here" and it is read with what is open now.' : "Every kind Trawl reads is here. More of the same can still be added, such as another profile's files."} Loose files work: the change journal is a file called $J${readable.has("registry") ? ", Prefetch files end in .pf, and the registry hives are SYSTEM, SOFTWARE and NTUSER.DAT" : " and Prefetch files end in .pf"}.`), add) : "",
+            el("p", {}, `${absent.length || waiting.length ? 'Drop in whatever is marked "Not here" and it is read with what is open now.' : "Every kind Trawl reads is here. More of the same can still be added, such as another profile's files."} Loose files work: ${NIX_ONLY ? "auth.log or secure, audit.log, and the .bash_history or .zsh_history in a home folder" : `the change journal is a file called $J${readable.has("registry") ? ", Prefetch files end in .pf, and the registry hives are SYSTEM, SOFTWARE and NTUSER.DAT" : " and Prefetch files end in .pf"}`}.`), add) : "",
           el("section", {}, el("h3", {}, data.ready ? "Collecting another machine?" : "No collection yet?"),
             el("p", {}, "Run the Trawl collector on a Windows machine as an administrator. It copies these records into one zip and changes nothing else on purpose. Read its page first: it says what it leaves behind."),
             el("a", { className: "ev-link", href: COLLECTOR, target: "_blank", rel: "noopener noreferrer" }, "Get the collector"),
