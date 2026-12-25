@@ -28,6 +28,8 @@ LONGER = {
     "lmstudio": "In LM Studio, load the model again with a longer context length.",
     "llama": "Start llama-server with -c 32768.",
 }
+# LM Studio has no such word that all of its models know, so there it is up to the model.
+QUIET = {"ollama": {"reasoning_effort": "none"}, "llama": {"chat_template_kwargs": {"enable_thinking": False}}}
 MOST = 16 * 1024 * 1024  # bytes of any one answer that is not a stream
 MOST_LINE = 1024 * 1024  # and of one line of one that is
 MOST_MODELS = 60
@@ -50,6 +52,11 @@ class Place:
     def name(self) -> str:
         return NAMES[self.kind]
 
+    @property
+    def no_thinking(self) -> dict:
+        """What has it answer at once. A small model held to a form gains little from thinking aloud, and it is slow."""
+        return QUIET.get(self.kind, {})
+
 
 @dataclass(frozen=True)
 class Model:
@@ -57,6 +64,7 @@ class Model:
     asked: str  # what the program calls it
     name: str
     context: int = 0  # tokens it can read at once as it is loaded now, 0 when it is not loaded
+    tools: bool = True  # one that cannot use tools can still take a quick look, which asks one question at a time
 
     @property
     def id(self) -> str:
@@ -143,19 +151,19 @@ def _ollama(place: Place, until: float) -> tuple[list[Model], list[str]] | None:
     names = [name for name in names if name not in away][:MOST_MODELS]
     with ThreadPoolExecutor(8) as pool:
         shown = list(pool.map(lambda name: _json(place, "/api/show", {"model": name}, until - time.monotonic()), names))
-    out, no_tools, silent = [], 0, 0
+    out, no_words, silent = [], 0, 0
     for name, (status, more) in zip(names, shown):
         can = more.get("capabilities") if isinstance(more.get("capabilities"), list) else []
         if _away(name, more):
             away.append(name)
         elif status != 200:
             silent += 1
-        elif "tools" not in can:
-            no_tools += 1
+        elif "tools" not in can and "completion" not in can:
+            no_words += 1
         else:
             # How much it can read is not told here: another program can have loaded it with more or less than Trawl gets.
-            out.append(Model(place, name, _plain(name)))
-    return out, _left_out(place, no_tools, len(away), silent)
+            out.append(Model(place, name, _plain(name), tools="tools" in can))
+    return out, _left_out(place, no_words, len(away), silent)
 
 
 def _lmstudio(place: Place, until: float) -> tuple[list[Model], list[str]] | None:
@@ -165,18 +173,16 @@ def _lmstudio(place: Place, until: float) -> tuple[list[Model], list[str]] | Non
     rows = _rows(got, "models")
     if status != 200 or not isinstance(got.get("models"), list) or (rows and not any("key" in x for x in rows)):
         return None
-    out, no_tools = [], 0
+    out = []
     for x in rows:
         name, can = x.get("key"), x.get("capabilities")
         if x.get("type") != "llm" or not _plain(name):
             continue
-        if not (isinstance(can, dict) and can.get("trained_for_tool_use")):
-            no_tools += 1
-            continue
         loaded = next((i for i in _rows(x, "loaded_instances") if _plain(i.get("id"))), {})
         how = loaded.get("config") if isinstance(loaded.get("config"), dict) else {}
-        out.append(Model(place, loaded.get("id") or name, _plain(x.get("display_name")) or _plain(name), whole(how.get("context_length"))))
-    return out[:MOST_MODELS], _left_out(place, no_tools)
+        out.append(Model(place, loaded.get("id") or name, _plain(x.get("display_name")) or _plain(name), whole(how.get("context_length")),
+                         isinstance(can, dict) and can.get("trained_for_tool_use") is True))
+    return out[:MOST_MODELS], []
 
 
 def _llama(place: Place, until: float) -> tuple[list[Model], list[str]] | None:
@@ -185,21 +191,20 @@ def _llama(place: Place, until: float) -> tuple[list[Model], list[str]] | None:
     if status != 200 or not isinstance(how, dict) or not whole(how.get("n_ctx")):
         return None
     caps = got.get("chat_template_caps")
-    if isinstance(caps, dict) and caps.get("supports_tools") is False:
-        return [], _left_out(place, 1)  # it would leave the tools out and say nothing
+    tools = not (isinstance(caps, dict) and caps.get("supports_tools") is False)  # it would leave them out and say nothing
     name = _plain(got.get("model_alias")) or re.split(r"[\\/]", _plain(got.get("model_path")))[-1] or "the model it has loaded"
-    return [Model(place, name, name, whole(how.get("n_ctx")))], []
+    return [Model(place, name, name, whole(how.get("n_ctx")), tools)], []
 
 
 _LOOK = {"ollama": _ollama, "lmstudio": _lmstudio, "llama": _llama}
 
 
-def _left_out(place: Place, no_tools: int, away: int = 0, silent: int = 0) -> list[str]:
+def _left_out(place: Place, no_words: int, away: int = 0, silent: int = 0) -> list[str]:
     out = []
     if away:
         out.append(f"{place.name}: {away} left out, because {'it runs' if away == 1 else 'they run'} in Ollama's cloud and not on this computer.")
-    if no_tools:
-        out.append(f"{place.name}: {no_tools} left out, because {'it is' if no_tools == 1 else 'they are'} not made to use tools, which the review needs.")
+    if no_words:
+        out.append(f"{place.name}: {no_words} left out, because {'it is' if no_words == 1 else 'they are'} not made to answer questions.")
     if silent:
         out.append(f"{place.name}: {silent} left out, because it did not say in time what {'it' if silent == 1 else 'they'} can do. Look again.")
     return out
@@ -269,6 +274,8 @@ def ready(model: Model) -> int:
         got = _llama(place, time.monotonic() + PATIENT)
         if not got or not got[0] or got[0][0].asked != model.asked:
             raise gone
+        if model.tools and not got[0][0].tools:
+            raise Unfit(f"{model.name} can no longer use tools, the way {place.name} was started. Look for models again.")
         context = got[0][0].context
     if not context:
         raise Unfit(f"{place.name} did not say how much {model.name} can read at once, so Trawl cannot tell whether it would see everything it is given.")
@@ -281,8 +288,8 @@ class Line:
     """One question and the stream that answers it, read on a thread of its own. A program says nothing at all while its
     model reads, which can take minutes, and meanwhile Stop has to be noticed and passed on."""
 
-    def __init__(self, model: Model, body: dict) -> None:
-        self.name = model.place.name
+    def __init__(self, model: Model, body: dict, path: str = "/v1/messages") -> None:
+        self.name, self.path = model.place.name, path
         self.came: queue.Queue = queue.Queue(64)
         self.closed = threading.Event()
         self.line = http.client.HTTPConnection(model.place.host, model.place.port, timeout=10)
@@ -305,7 +312,7 @@ class Line:
 
     def _read(self, body: bytes) -> None:
         try:
-            self.line.request("POST", "/v1/messages", body, {"Content-Type": "application/json", "Accept": "text/event-stream", "User-Agent": "trawl"})
+            self.line.request("POST", self.path, body, {"Content-Type": "application/json", "Accept": "text/event-stream", "User-Agent": "trawl"})
             got = self.line.getresponse()
             if got.status != 200:
                 self._put(Unfit(self._why(got.status, got.read(65536))))

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-NXTedBE9o1IY6hGjcAdwOmxKlLw6E7nYjoLX7tKJ/lM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-rMmbiGYNcJD2pQRgJE//9h7w6oBwg12pijQUFcd15JY=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-tL04nJ7BoVf1srvdGP9V5jmuR++I1hYQEEu8HmbCE5w='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-NXTedBE9o1IY6hGjcAdwOmxKlLw6E7nYjoLX7tKJ/lM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-s7JypTTC0iD6771jVboXzMEzmVjh8mL+W75EIMg6mY0=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-tL04nJ7BoVf1srvdGP9V5jmuR++I1hYQEEu8HmbCE5w='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9634,7 +9634,7 @@ window.JEB_WORKER = function jebWorker() {
       const s = clean(String(v === undefined || v === null ? "" : v).replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/ {2,}/g, " ").trim()).replace(/\[(?=\s*[FETS]\d)/g, "(").replace(/\bTrawl\s*:/gi, "Trawl -");
       return s.length > most ? s.slice(0, most) + "\u2026" : s;
     };
-    AI = { hide, scope: scope && (scope.from || scope.to) ? scope : null, key, clean, real, say, refs: new Map(), of: new Map(), n: { F: 0, E: 0, T: 0, S: 0 }, ids: new Map(), refused: new Set(),
+    AI = { hide, scope: scope && (scope.from || scope.to) ? scope : null, key, clean, real, say, refs: new Map(), of: new Map(), n: { F: 0, E: 0, T: 0, S: 0 }, ids: new Map(), refused: new Set(), given: [],
       first: Math.min(AI_FIRST, (room && room.first) || AI_FIRST), most: Math.min(AI_MOST, (room && room.most) || AI_MOST), easy: !!room };
     AI.now = AI.most; // the longest that the look being taken now may be
     return whole;
@@ -9719,7 +9719,9 @@ window.JEB_WORKER = function jebWorker() {
 
   // Everything Trawl knows about one finding, with each record's words in the order of their times.
   function findingTool({ ref }) {
-    const target = AI.refs.get(String(ref).replace(/[[\]\s]/g, "").toUpperCase());
+    const id = String(ref).replace(/[[\]\s]/g, "").toUpperCase(), target = AI.refs.get(id);
+    // A small model asks for these again and again. What it has is all there is, and it can use it.
+    if (AI.easy && target && !target.f) return `[${id}] ${AI.say(target.label, 160)}\nThis is one line of a record and not a finding, so there is no more to open. You can name ${id} in a claim.`;
     if (!target || !target.f) throw new Misfit("That is not a finding's reference. Findings are [F1], [F2] and so on, as the findings tool gives them.");
     const whole = findings(), rules = aiRules(whole), f = whole.findings.find((x) => x.key === target.f), say = AI.say;
     if (!f) throw new Misfit("That finding is not there now.");
@@ -9940,8 +9942,133 @@ window.JEB_WORKER = function jebWorker() {
     out.push("", size === "quick" ? "Say whether anything is set to stay on or come back to this machine, and what the most likely story is, if there is one. Record each claim with record_claim, then call finish."
       : size === "full" ? "Go through every area, then answer how somebody got in, what they ran, which accounts they used, whether they can come back, what they took or destroyed, and what they did to hide. Record claims as you go, then call finish."
         : "Work out how somebody got in, what they ran, which accounts they used, whether they can come back, whether they moved to other machines, what they took or destroyed, and what they did to hide. Record claims as you go, then call finish.");
-    const first = out.join("\n");
+    const first = aiShown(out.join("\n"));
     return { first, areas, letters: first.length, zone: (E || whole.utc) && !whole.loose ? "UTC" : "" };
+  }
+
+  // ---- one short question at a time, for a quick look by a model on this computer
+  // A small model loses its way in a long conversation and picks the wrong records. So here Trawl picks them: first
+  // what is set to stay, then each burst of findings in the order they happened. Each step is asked about on its own,
+  // the answer is held to a form, and the model never sees more than one step at once.
+  const STEP_GAP = 3 * 3600, STEP_MOST = 6; // seconds without a finding that end a burst, and the most steps
+  // A finding in as few words as will do: its line, the records that say most, and what it cannot show.
+  // ``seen`` has the records given with another finding of the step, which are not given twice.
+  function stepFinding(f, whole, rules, most, seen) {
+    const r = rules.get(f.rule), say = AI.say, lines = [], day = f.when.slice(0, 10);
+    const add = (t, by, what, who, detail, command) => {
+      const words = [what, who ? "account " + who : "", detail, command ? "command: " + command : ""].filter(Boolean).join(" | "), same = t + words;
+      if (!words || seen.has(same)) return;
+      seen.add(same);
+      lines.push({ t: t || "", most: command ? 0 : who ? 1 : 2, text: `- ${t ? (t.slice(0, 10) === day ? t.slice(11) : t) : "no time"} ${words} (${by})` });
+    };
+    if (f.event) add(f.when, f.event.by, say(f.event.what, 100), say(f.event.who, 60), say(f.event.detail, 220), say(f.event.command, 400) + (f.event.decoded ? " | decoded: " + say(f.event.decoded, 400) : ""));
+    else if (!f.source) add(f.created, "file list", "file created");
+    if (f.log) for (const [t, what] of f.log.events.slice(0, 4)) add(t, "change journal", what.toLowerCase());
+    if (f.ran) for (const t of f.ran.runs.slice(0, 2)) add(t, "Prefetch", "ran");
+    for (const x of (f.said || []).slice(0, 40)) add(x.t, x.by, say(x.what, 80), say(x.who, 60), say(x.detail, 160), say(x.command, 400));
+    const best = [...lines].sort((a, b) => a.most - b.most).slice(0, 5), mark = whole.relevant[f.key];
+    const head = `[${findingRef(f, r)}] ${f.when || "no date"} | ${aiRuleTitle(r)}${f.name ? " | " + say(pathed(f.folder, f.name), 220) : ""}${f.event && f.event.n > 1 ? ` | ${aiNum(f.event.n)} times, first ${f.first}` : ""}${mark ? " | the person marked it relevant" + (mark[1] ? ": " + say(mark[1], 120) : "") : ""}`;
+    const text = [head, ...lines.filter((l) => best.includes(l)).map((l) => l.text), "It cannot show: " + say(r.cannot, 200)].join("\n");
+    return text.length > most ? text.slice(0, most - 1) + "\u2026" : text;
+  }
+  // What there is to ask about: [{ id, name, ask, found, extra }]. ``left`` counts the findings in none of them.
+  function aiSteps(whole, rules) {
+    const live = whole.findings.filter((f) => inScope(f, whole) && !whole.aside[f.key] && (!f.calm || whole.relevant[f.key]) && (rules.get(f.rule).weight >= 2 || whole.relevant[f.key]));
+    const strong = (f) => rules.get(f.rule).weight === 3 || !!whole.relevant[f.key], steps = [];
+    const stays = live.filter((f) => rules.get(f.rule).question === "persist"), extra = [];
+    if (E && E.still) for (const r of E.still.rows) if (r.rank === "first" || r.rank === "look") extra.push(() => stillLine(r));
+    const listed = new Set((E && E.still ? E.still.rows : []).filter((r) => r.rank === "first" || r.rank === "look").map((r) => r.name.toLowerCase()));
+    if (E) for (const r of startRows()) if (r.odd && !listed.has(r.name.replace(/^.*\\/, "").toLowerCase())) extra.push(() => startLine(r));
+    if (stays.length || extra.length) steps.push({ id: "staying", name: "What is set to stay or come back", found: stays, extra,
+      ask: "Is anything set to start again by itself on this machine, or to let somebody back in, that should not be there?" });
+    const rest = live.filter((f) => !stays.includes(f)), dated = rest.filter((f) => secondsOf(f.when)).sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), bursts = [];
+    let last = 0;
+    for (const f of dated) {
+      const t = secondsOf(f.when);
+      if (!bursts.length || t - last > STEP_GAP) bursts.push([]);
+      bursts[bursts.length - 1].push(f);
+      last = t;
+    }
+    // Those with the most strong findings are asked about, and then in the order they happened.
+    const undated = rest.filter((f) => !secondsOf(f.when)), weight = (b) => b.filter(strong).length;
+    const asked = new Set([...bursts].filter((b) => weight(b) || b.length > 1).sort((a, b) => weight(b) - weight(a) || b.length - a.length).slice(0, STEP_MOST - steps.length));
+    const words = (b) => { const from = b[0].when, to = b[b.length - 1].when; return from === to ? from : `${from} to ${to.slice(0, 10) === from.slice(0, 10) ? to.slice(11) : to}`; };
+    for (const b of bursts) if (asked.has(b)) steps.push({ id: "t" + steps.length, name: words(b), found: b, extra: [], ask: `What was done on this machine from ${words(b)}, by which account, and does it look like an intruder?` });
+    if (undated.some(strong) && steps.length < STEP_MOST) steps.push({ id: "undated", name: "Findings with no date", found: undated, extra: [], ask: "What do these findings, which have no date, show was done on this machine?" });
+    return { steps, left: live.length - steps.reduce((n, x) => n + x.found.length, 0) };
+  }
+  // Starts such a review: what the steps are, without their records.
+  function aiGuide({ hide = true, scope = null, room }) {
+    const whole = aiBegin(hide, scope, room), { steps, left } = aiSteps(whole, aiRules(whole));
+    AI.steps = steps;
+    AI.claims = [];
+    return { steps: steps.map((x) => ({ id: x.id, name: x.name, found: x.found.length })), left, zone: (E || whole.utc) && !whole.loose ? "UTC" : "" };
+  }
+  // One step's question and the references that an answer may name. The strongest finding of every kind comes first,
+  // then more of the same kind, until the room is used; what is given is in the order it happened.
+  function aiStep({ step: which }) {
+    aiHas();
+    const step = (AI.steps || []).find((x) => x.id === which);
+    if (!step) throw new ListingError("There is no such step.");
+    const whole = findings(), rules = aiRules(whole), order = aiOrder(whole, rules), kinds = new Set(), first = [], more = [];
+    // A letter outside plain English can be a token of its own, so it takes the room of two.
+    const room = (text) => text.length + (text.match(/[^\x00-\x7f]/g) || []).length + 1;
+    for (const f of [...step.found].sort(order)) { (kinds.has(f.rule) ? more : first).push(f); kinds.add(f.rule); }
+    const given = [], refs = [], lines = [], had = AI.claims.map((c) => c.title);
+    let used = 0, seen = new Set();
+    for (const f of [...first, ...more]) {
+      const with_ = new Set(seen), text = stepFinding(f, whole, rules, 1400, with_);
+      if (given.length && used + room(text) > AI.most) continue;
+      seen = with_;
+      given.push([f.when || "~", text]);
+      refs.push(findingRef(f, rules.get(f.rule)));
+      used += room(text);
+    }
+    for (const line of step.extra) {
+      const text = line();
+      if (used + room(text) > AI.most && (given.length || lines.length)) break;
+      lines.push(text);
+      refs.push(/^\[([FETS]\d+)\]/.exec(text)[1]);
+      used += room(text);
+    }
+    given.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    const text = [`The machine runs ${onNix() ? "Linux or VMware ESXi" : "Windows"}. Trawl, a forensic tool, picked these records. Each finding begins with its reference in square brackets.`, "", ...given.map((x) => x[1]), ...(lines.length ? ["", "Set to start by themselves:", ...lines] : []), "",
+      ...(had.length ? ["You already recorded these, so do not record them again: " + had.map((t) => "\u201c" + t + "\u201d").join(", ") + ".", ""] : []),
+      "The question: " + step.ask,
+      "Answer with claims, at most 3, in the order they happened. Put records of one act in one claim. If an ordinary explanation fits everything, answer with no claims.",
+      "For each claim: refs, the references of the records it rests on. title, a short headline. text, two or three plain sentences: what was done, with which file or command, by which account. against, one short sentence: the ordinary explanation that could also fit, or what the records leave open. sure, \"likely\" only when several records agree."].join("\n");
+    AI.asked = new Set(refs);
+    return { text: aiShown(text), refs, shown: given.length, of: step.found.length };
+  }
+  // The claims of one answer, looked over before they are kept. Their time comes from the records and not from the model.
+  function aiClaims({ claims }) {
+    aiHas();
+    const whole = findings(), byKey = new Map(whole.findings.map((f) => [f.key, f])), out = [], tidy = (v) => (typeof v === "string" ? v.trim() : "");
+    // The form ends an answer that is too long wherever it is, so what comes after the last full sentence goes.
+    const sentences = (v) => { const s = tidy(v), at = Math.max(s.lastIndexOf(". "), s.lastIndexOf("! "), s.lastIndexOf("? ")); return at < 0 || /[.!?)\u201d"']$/.test(s) ? s : s.slice(0, at + 1); };
+    for (const c of (Array.isArray(claims) ? claims : []).slice(0, 6)) {
+      if (!c || typeof c !== "object") continue;
+      const title = tidy(c.title), text = sentences(c.text), refs = [...new Set((Array.isArray(c.refs) ? c.refs : []).map((r) => String(r).replace(/[[\]\s]/g, "").toUpperCase()).filter((r) => AI.asked.has(r)))].sort(), same = refs.join();
+      if (!title || !text || !refs.length || AI.claims.some((x) => x.same === same || x.title.toLowerCase() === title.toLowerCase())) continue;
+      const times = refs.map((r) => AI.refs.get(r)).map((x) => (x.f && byKey.has(x.f) ? byKey.get(x.f).when : "")).filter(Boolean).sort(), from = times[0] || "", to = times[times.length - 1] || "";
+      const when = from === to ? from : `${from} to ${to.slice(0, 10) === from.slice(0, 10) ? to.slice(11) : to}`;
+      const { claim } = claimTool({ title, text, sure: ["likely", "possible", "unsure"].includes(c.sure) ? c.sure : "unsure", refs, when, against: sentences(c.against) || null });
+      AI.claims.push({ same, title, text, when, sure: claim.sure });
+      out.push(claim);
+    }
+    return out;
+  }
+  // The last question: the story, from the claims alone. ``answer`` is what came back, for the names to be put in.
+  function aiSum({ answer = null }) {
+    aiHas();
+    if (answer) {
+      const text = (v, most) => (typeof v === "string" ? realText(v).trim().slice(0, most) : ""), list = (v) => (Array.isArray(v) ? v : []).map((x) => text(x, 600)).filter(Boolean).slice(0, 6);
+      const summary = text(answer.summary, 4000), strange = madeUp(answer.summary);
+      return summary ? { summary, unanswered: list(answer.unanswered), next: list(answer.next), ...(strange.length ? { strange } : {}) } : null;
+    }
+    const rows = [...AI.claims].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0));
+    return { text: ["These claims were made from the records of one machine, in the order it happened:", "", ...rows.map((c, i) => `${i + 1}. ${c.when || "no date"} | ${c.title} (${c.sure}). ${c.text}`), "",
+      "From these claims alone, answer with: summary, what most likely happened from first to last, in three to six short sentences. unanswered, up to 4 things these claims leave open. next, up to 4 things the investigator should look at next. Add nothing that no claim says."].join("\n") };
   }
 
   // Smaller models write "3" for 3, "F1, F2" for a list and "null" for nothing, and leave out what is at its usual
@@ -9986,6 +10113,14 @@ window.JEB_WORKER = function jebWorker() {
 
   // A claim may only rest on records that were really given out. The first time it names others, or none, it is sent
   // back. The second time it is kept without them, and says that no record is behind it.
+  // What a claim names that stood in nothing the model was shown: files, addresses, times and stand-ins. A small model
+  // makes these up. It is told to the person and never to the model.
+  const AI_NAMED = /\b(?:(?:ACCOUNT|COMPUTER|DOMAIN|EMAIL|SID|ADDRESS|REMOTE)-\d+|\d{1,3}(?:\.\d{1,3}){3}|\d{4}-\d\d-\d\d|\d\d:\d\d(?::\d\d)?|[\w$~-][\w.$~-]*\.(?:exe|dll|sys|ps1|psm1|bat|cmd|vbs|jse?|hta|lnk|zip|7z|rar|iso|img|py|jar|msi|scr|aspx?|jspx?|php|docx?|xls[xm]?|pdf|txt|csv|dmp|sql|bak|sh|elf|vmdk|kdbx|pst|ost|ovpn|dat|evtx|xml|json|rdp))\b/gi;
+  const aiShown = (text) => { AI.given.push(text.toLowerCase()); return text; };
+  function madeUp(...texts) {
+    const named = new Set(texts.flatMap((t) => String(t || "").match(AI_NAMED) || []));
+    return [...named].filter((x) => !AI.given.some((g) => g.includes(x.toLowerCase()))).slice(0, 8).map((x) => realText(x));
+  }
   function claimTool({ title, text, sure, refs, when, against }) {
     if (!["likely", "possible", "unsure"].includes(sure)) throw new Misfit('sure is "likely", "possible" or "unsure".');
     if (!title.trim() || !text.trim()) throw new Misfit("A claim needs a title and a text.");
@@ -9999,6 +10134,8 @@ window.JEB_WORKER = function jebWorker() {
     }
     const claim = { title: realText(title).slice(0, 200), text: realText(text).slice(0, 3000), sure, when: when ? realText(when).slice(0, 60) : "", against: against ? realText(against).slice(0, 1500) : "",
       refs: good.slice(0, 40).map((r) => ({ ref: r, label: AI.refs.get(r).label, go: AI.refs.get(r).go })), ...(good.length ? {} : { unbacked: true }) };
+    const strange = madeUp(title, text, when);
+    if (strange.length) claim.strange = strange;
     return { text: bad.length || !good.length ? "Recorded, marked as having no record behind " + (good.length ? "some of it." : "it.") : "Recorded.", claim };
   }
 
@@ -10016,7 +10153,7 @@ window.JEB_WORKER = function jebWorker() {
       }
       if (name === "finish") return { error: false, text: "Done.", finish: { summary: realText(a.summary).slice(0, 8000), unanswered: a.unanswered.slice(0, 30).map((x) => realText(x).slice(0, 600)), next: a.next.slice(0, 30).map((x) => realText(x).slice(0, 600)) } };
       const run = { findings: findingsTool, finding: findingTool, events: eventsTool, staying: stayingTool, tables: tablesTool, table: tableTool, evidence: evidenceTool }[name];
-      return { error: false, text: run(a) };
+      return { error: false, text: aiShown(run(a)) };
     } catch (e) {
       if (!(e instanceof Misfit)) throw e;
       return { error: true, text: e.message };
@@ -10198,7 +10335,7 @@ window.JEB_WORKER = function jebWorker() {
       put("<h2>What an AI said</h2>\n<div class=\"ai\"><p><b>", esc(ai.banner), "</b> These are its claims and not Trawl\u2019s findings. They are counted nowhere else in this report.</p>\n", ai.ended.map((x) => "<p><b>" + esc(x) + "</b></p>\n").join(""),
         ai.out ? "<p>" + many(ai.out, "other claim") + (ai.out === 1 ? " it made is" : " it made are") + " not in this report.</p>\n" : "", "</div>\n");
       for (const c of ai.claims) {
-        put("<div class=\"rule claim\"><h3>", esc(c.title), "<span class=\"tag\">Said by an AI</span><span class=\"tag\">", esc(c.sure), "</span></h3>\n", c.when ? "<p><small>" + esc(c.when) + "</small></p>\n" : "", "<p>", esc(c.text), "</p>\n<dl>", c.against ? "<dt>Against it</dt><dd>" + esc(c.against) + "</dd>" : "",
+        put("<div class=\"rule claim\"><h3>", esc(c.title), "<span class=\"tag\">Said by an AI</span><span class=\"tag\">", esc(c.sure), "</span></h3>\n", c.when ? "<p><small>" + esc(c.when) + "</small></p>\n" : "", "<p>", esc(c.text), "</p>\n<dl>", c.against ? "<dt>Against it</dt><dd>" + esc(c.against) + "</dd>" : "", c.strange ? "<dt>To check</dt><dd><b>" + esc(c.strange) + "</b></dd>" : "",
           "<dt>Records it named</dt><dd>", c.refs.length ? c.refs.map((x) => { const told = x.key ? now(x.key) : ""; return "<span class=\"p\">" + esc(x.label) + "</span>" + (told ? " <small>(" + told + ")</small>" : ""); }).join("<br>") : "<b>None. Nothing stands behind this claim.</b>",
           c.unbacked && c.refs.length ? "<br><b>It also named records it was never shown.</b>" : "", "</dd></dl></div>\n");
       }
@@ -10255,7 +10392,7 @@ window.JEB_WORKER = function jebWorker() {
   // kit]
 
   // [kit
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiClaims, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
   // kit]
   // pii: const operations = { folders, map, cells, hot, files, csv, tick, pack, review, restore, bar, choices };
 
