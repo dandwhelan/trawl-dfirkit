@@ -10,6 +10,7 @@ window.TRAWL_NEWS = [
     { kind: "new", name: "What's new", words: "The button at the top right of the start page lists what has been added, improved and fixed." },
     { kind: "new", name: "Three views of Investigate", words: "Simple tells what happened in plain words, Analyst is the time line and Expert is one table." },
     { kind: "new", name: "AI review", words: "In the copy you run yourself with analyst.py, Claude can read a case and say what it thinks happened, naming its records." },
+    { kind: "new", name: "One script for the AI", words: "Install-TrawlAI.ps1 or install-trawl-ai.sh gets Trawl, Ollama and a model that fits your computer. It shows the plan and asks once." },
     { kind: "new", name: "AI on your own computer", words: "The AI review can use a model run by Ollama, LM Studio or llama.cpp, so that Trawl sends nothing out." },
     { kind: "better", name: "Small local models", words: "A quick look by a model on your computer is asked one short question at a time." },
     { kind: "new", name: "AI claims in the report", words: "The case report puts an AI's claims in a part of their own, and you can untick any of them." },

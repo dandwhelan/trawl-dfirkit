@@ -1,0 +1,131 @@
+# Runs the one-file AI install for real, on machines that GitHub throws away afterwards: Ollama from its own place,
+# and the smallest model there is, which is only good for showing that everything fits together.
+name: One-file AI install
+
+on:
+  pull_request:
+    paths:
+      - Install-TrawlAI.ps1
+      - install-trawl-ai.sh
+      - setup_ai.py
+      - backend/setup_ai.py
+      - backend/local_ai.py
+      - backend/local_models.json
+      - .github/workflows/ai-install.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unix:
+    name: ${{ matrix.on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Ollama has every model of the table, at the size it says
+        run: |
+          python3 - <<'PY'
+          import json, sys, urllib.request
+          wrong = 0
+          for m in json.load(open("backend/local_models.json"))["models"]:
+              name, tag = m["name"].split(":")
+              ask = urllib.request.Request(f"https://registry.ollama.ai/v2/library/{name}/manifests/{tag}", headers={"Accept": "application/vnd.docker.distribution.manifest.v2+json"})
+              try:
+                  with urllib.request.urlopen(ask, timeout=30) as got:
+                      size = sum(x["size"] for x in json.load(got)["layers"]) / 1e9
+              except OSError as e:
+                  size = 0
+                  print(m["name"], e)
+              bad = abs(size - m["download_gb"]) > 0.06 * m["download_gb"]
+              wrong += bad
+              print(f"{m['name']}: {size:.2f} GB, and the table says {m['download_gb']}{' (WRONG)' if bad else ''}")
+          sys.exit(1 if wrong else 0)
+          PY
+      - name: What it would do
+        run: |
+          sh install-trawl-ai.sh --check | tee /tmp/check.txt
+          grep -q "Nothing was changed" /tmp/check.txt
+      - name: Nobody to ask, so nothing is done
+        run: |
+          if sh install-trawl-ai.sh --no-start < /dev/null > /tmp/asked.txt; then exit 1; fi
+          grep -q "nothing was changed" /tmp/asked.txt
+          ! command -v ollama
+      - name: From nothing to ready
+        run: |
+          sh install-trawl-ai.sh --yes --no-start --model qwen3:0.6b | tee /tmp/ready.txt
+          grep -q "^Ready: " /tmp/ready.txt
+      - name: A second time asks and downloads nothing
+        run: |
+          sh install-trawl-ai.sh --no-start --model qwen3:0.6b < /dev/null | tee /tmp/again.txt
+          grep -q "^Ready: " /tmp/again.txt
+          ! grep -q "The plan:\|Downloading" /tmp/again.txt
+      - name: Trawl finds the model and answers
+        run: |
+          python3 setup_ai.py --model qwen3:0.6b --no-browser --port 8399 > /tmp/trawl.txt 2>&1 &
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:8399/ && break; sleep 2; done
+          curl -fsS http://127.0.0.1:8399/ | grep -q trawl-ai
+      - name: Taken off again
+        run: |
+          sh install-trawl-ai.sh --remove --yes
+          ollama list | tee /tmp/left.txt
+          ! grep -q "qwen3" /tmp/left.txt
+
+  windows:
+    name: windows-latest
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: What it would do, Windows PowerShell 5.1
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File Install-TrawlAI.ps1 --check
+      - name: What it would do, PowerShell 7
+        shell: cmd
+        run: pwsh.exe -NoProfile -ExecutionPolicy RemoteSigned -File Install-TrawlAI.ps1 --check
+      # The file by itself, as somebody would have it, with the archive of this branch in place of main's.
+      - name: The file by itself gets Trawl, and asks before the rest
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $t = Join-Path $env:RUNNER_TEMP 'alone'; New-Item -ItemType Directory $t | Out-Null
+          git archive --format=zip --prefix=trawl-dfirkit-main/ -o "$t\main.zip" HEAD
+          $serve = Start-Process python -ArgumentList '-m', 'http.server', '9123', '--bind', '127.0.0.1', '-d', $t -PassThru -WindowStyle Hidden
+          Start-Sleep 3
+          $text = (Get-Content Install-TrawlAI.ps1 -Raw).Replace('https://github.com/dandwhelan/trawl-dfirkit/archive/refs/heads/main.zip', 'http://127.0.0.1:9123/main.zip')
+          Set-Content "$t\Install-TrawlAI.ps1" $text -Encoding ascii
+          $env:LOCALAPPDATA = "$t\local"; New-Item -ItemType Directory $env:LOCALAPPDATA | Out-Null
+          foreach ($more in @(), @('-Update')) {
+            $said = $null | powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$t\Install-TrawlAI.ps1" --no-start @more | Out-String
+            $said
+            if ($said -notmatch 'nothing was changed|no package manager') { throw 'It did not stop where it had to ask.' }
+            if (-not (Test-Path "$env:LOCALAPPDATA\Trawl-DFIR-Kit\backend\setup_ai.py")) { throw 'Trawl is not where it should be.' }
+          }
+          if (@(Get-ChildItem $env:LOCALAPPDATA -Filter 'Trawl-DFIR-Kit.previous.*').Count -ne 1) { throw 'The copy from before was not kept.' }
+          if (@(Get-ChildItem $env:LOCALAPPDATA -Filter 'Trawl-DFIR-Kit.new.*').Count) { throw 'Something was left behind.' }
+          Stop-Process $serve.Id
+          exit 0
+      - name: From nothing to ready, a second time, and off again
+        shell: powershell
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Host '::warning::There is no winget on this machine, so Ollama was not installed for real on Windows.'; exit 0 }
+          winget list --accept-source-agreements | Out-Null # what somebody at a window is asked once by winget itself
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File Install-TrawlAI.ps1 --yes --no-start --model qwen3:0.6b | Tee-Object "$env:RUNNER_TEMP\ready.txt"
+          if (-not (Select-String '^Ready: ' "$env:RUNNER_TEMP\ready.txt")) { throw 'It did not get ready.' }
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File Install-TrawlAI.ps1 --yes --no-start --model qwen3:0.6b | Tee-Object "$env:RUNNER_TEMP\again.txt"
+          if (Select-String 'The plan:|Downloading' "$env:RUNNER_TEMP\again.txt") { throw 'The second time was not a plain start.' }
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File Install-TrawlAI.ps1 --remove --yes
+          exit $LASTEXITCODE
