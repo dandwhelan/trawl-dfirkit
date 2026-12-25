@@ -2882,7 +2882,7 @@ window.JEB_WORKER = function jebWorker() {
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
         found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
-          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who, detail: many ? `The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received,
+          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who, detail: many ? `The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
             ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
       }
     }

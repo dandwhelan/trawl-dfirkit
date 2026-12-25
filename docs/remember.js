@@ -16,7 +16,7 @@
 // Storage can be off or full. Every call here then answers "nothing" or "no".
 window.Remember = (() => {
   const TAB = "trawl-dfir-tab", PLACE = "trawl-dfir-place", DB = "trawl-dfir", STORE = "handles", LIST = "recent", DAY = 864e5, WEEK = 7 * DAY, MOST = 10, MOST_FILES = 200000;
-  const SETTINGS = ["jeb-countries", "trawl-dfir-tour-offered", "trawl-look", "trawl-shade"/*[kit*/, "trawl-dfir-lists-off", "trawl-dfir-app-offered"/*kit]*/];
+  const SETTINGS = ["jeb-countries", "trawl-dfir-tour-offered", "trawl-look", "trawl-shade"/*[kit*/, "trawl-dfir-lists-off", "trawl-dfir-app-offered", "trawl-dfir-view"/*kit]*/];
 
   let id = "";
   function tab() {

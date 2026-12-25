@@ -432,6 +432,47 @@ dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } 
 /* kit] */
 /* pii: @media (max-width:1560px) { .titlebar .brand small { max-width:clamp(0px, 100vw - 760px, 34ch); } } */
 /* pii: @media (max-width:920px) { .titlebar { gap:6px; } .titlebar .brand small { display:none; } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } } */
+/* [kit */
+/* The three views. The switch keeps its name where there is room for it. */
+.view-menu .menu-list [aria-pressed=true] { background:var(--pick); font-weight:600; } .view-menu .menu-list small { font-weight:400; }
+.titlebar > .view-menu > summary, .titlebar > .view-menu > summary > span { font-size:15px; } .titlebar > .view-menu > summary { gap:8px; padding:7px 11px; }
+@media (max-width:1660px) { .titlebar .brand small { max-width:clamp(0px, 100vw - 1170px, 34ch); } }
+@media (max-width:1180px) { .titlebar > .view-menu > summary, .titlebar > .view-menu > summary > span { font-size:0; gap:0; } .titlebar > .view-menu > summary { padding:9px 10px; } }
+/* Simple: a sentence or two, then what happened day by day. */
+.plain-head .notice { margin:10px 0 0; } .plain-sum { font-size:19px; line-height:1.45; margin:14px 0 6px; max-width:70ch; } .left-off { margin:0 0 4px; color:var(--soft); font-size:14px; max-width:80ch; }
+.inv-days > h3 { font-size:19px; margin-top:16px; } .inv-days h4 { margin:18px 0 6px; font-size:15px; color:var(--soft); } .inv-days ol { list-style:none; margin:0; padding:0; }
+.inv-days li.w3, .inv-days li.w2, .inv-days li.w1 { border:1px solid var(--line); border-radius:10px; margin-bottom:6px; background:var(--side); } .inv-days li.w3 { background:var(--raise); border-left:4px solid var(--ink); } .inv-days li.now { border-color:var(--accent); }
+.inv-days li > button { display:grid; grid-template-columns:4.6em auto minmax(0,1fr) auto; gap:0 12px; align-items:baseline; width:100%; padding:10px 14px; border-radius:9px; text-align:left; } .inv-days li > button:hover { background:var(--hover); }
+.inv-days .when { font-variant-numeric:tabular-nums; font-size:15px; } .inv-days .when small { display:block; } .inv-days .what { display:grid; overflow-wrap:anywhere; } .inv-days .what b { font-weight:500; } .inv-days li.w3 .what b { font-weight:700; font-size:17px; }
+.inv-days .tags { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 8px; } .inv-days .tags > * { margin:0; white-space:nowrap; }
+.inv-days .finding { margin:0 8px 8px; background:var(--side); }
+@container list (max-width:560px) { .inv-days li > button { grid-template-columns:auto auto minmax(0,1fr); padding:9px 10px; gap:0 8px; } .inv-days .tags { grid-column:3; justify-content:flex-start; margin-top:4px; } .inv-days .finding { margin:0 2px 4px; padding:10px 10px 14px; } }
+.plain-body { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; margin-top:12px; max-width:74ch; } .plain-body h4 { margin:0 0 6px; font-size:15px; } .plain-body .finding-shows { margin:0; }
+.plain-body section.cannot, .plain-body section.next { border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:12px 16px 14px; } .plain-body section p { margin:0; line-height:1.5; }
+.tech { margin-top:12px; border:1px solid var(--line); border-radius:10px; padding:0 14px; } .tech > summary { cursor:pointer; padding:10px 0; font-weight:650; color:var(--accent); } .tech[open] { padding-bottom:12px; }
+.tech .finding-body > div:empty, .tech .finding-body > aside:empty { display:none; }
+.more-downloads { margin-top:12px; border-top:1px solid var(--line); } .more-downloads summary { cursor:pointer; padding:10px 0 0; font-weight:650; color:var(--accent); } .takeaway .more-downloads li:first-child { border-top:0; }
+/* Expert: every finding in one table, and rows closer together. Nothing is smaller than 13px. */
+.view-expert .finding-q { flex-wrap:wrap; } .view-expert .finding-q .weight { white-space:nowrap; } .rule-id { margin-left:auto; } .rule-id code, .inv-table td.c-rule { font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; font-size:13px; }
+.inv-line { margin:12px 0 0; border:1px solid var(--line); border-radius:10px; padding:0 14px; } .inv-line > summary { cursor:pointer; padding:7px 0; font-weight:650; color:var(--accent); } .inv-line[open] { padding-bottom:10px; }
+.inv-table { margin-top:12px; } .table-top { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; margin-bottom:6px; } .table-top h3 { font-size:17px; } .table-top input { margin-left:auto; width:min(320px,100%); }
+.table-scroll { max-height:max(260px, 100vh - 520px); overflow:auto; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+.inv-table table { width:100%; border-collapse:collapse; font-size:13.5px; line-height:1.35; } .inv-table th { position:sticky; top:0; z-index:1; background:var(--side); text-align:left; font-size:13px; white-space:nowrap; border-bottom:1px solid var(--line); }
+.inv-table th button { padding:6px 8px; font-weight:650; width:100%; } .inv-table th[aria-sort=ascending] button::after { content:" \2191"; } .inv-table th[aria-sort=descending] button::after { content:" \2193"; }
+.inv-table td { padding:3px 8px; vertical-align:top; border-bottom:1px solid var(--line); overflow-wrap:anywhere; } .inv-table tbody tr { cursor:pointer; } .inv-table tbody tr:hover { background:var(--hover); } .inv-table tbody tr[aria-current=true] { background:var(--pick); }
+.inv-table td.c-when { white-space:nowrap; font-variant-numeric:tabular-nums; } .inv-table td.c-weight { white-space:nowrap; } .inv-table td.c-weight .weight { margin:0; font-size:13px; } .inv-table td.c-title { min-width:15em; } .inv-table td.c-title button { text-align:left; overflow-wrap:break-word; } .inv-table td.c-title .dot { display:inline-block; margin-right:6px; }
+.inv-table td.c-what { min-width:13em; max-width:28em; } .inv-table td.c-what span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; } .inv-table td.c-who { max-width:13em; overflow-wrap:break-word; } .inv-table td.c-record { min-width:10.5em; max-width:15em; } .inv-table td.c-mark { white-space:nowrap; } .inv-table td.c-attack { max-width:9em; overflow-wrap:break-word; } .inv-table td.c-rule { overflow-wrap:normal; white-space:nowrap; }
+@container list (max-width:760px) {
+  .table-scroll { max-height:60vh; } .inv-table table, .inv-table tbody, .inv-table tr, .inv-table td { display:block; }
+  .inv-table thead { display:block; position:sticky; top:0; z-index:1; background:var(--side); } .inv-table thead tr { display:flex; flex-wrap:wrap; } .inv-table th { position:static; border:0; }
+  .inv-table tbody tr { padding:8px 10px; border-bottom:1px solid var(--line); } .inv-table td, .inv-table td.c-what, .inv-table td.c-who, .inv-table td.c-record, .inv-table td.c-attack { border:0; padding:1px 0; max-width:none; min-width:0; white-space:normal; }
+  .inv-table td::before { content:attr(data-label) ": "; color:var(--soft); } .inv-table td.c-title::before, .inv-table td.c-weight::before, .inv-table td.none { display:none; } .inv-table td.c-what span { display:inline; } .table-top input { margin-left:0; width:100%; } .inv-table td.c-rule::before { font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; } .inv-table td.c-rule { white-space:normal; overflow-wrap:anywhere; }
+}
+/* One more button in the top bar: the others give it a little of their room, so the bar keeps its rows. */
+@media (min-width:761px) and (max-width:870px), (max-width:430px) { .titlebar > button:not(.home), .titlebar > .menu > summary, .titlebar > .view-menu > summary, .titlebar .look-flip { padding-left:5px; padding-right:5px; } .titlebar > .home { padding-left:6px; padding-right:6px; } .titlebar .look-more summary { padding-left:1px; padding-right:1px; } .titlebar .brand, .titlebar .to-home { gap:6px; } }
+.view-expert .inv-list li button { padding:2px 4px; font-size:14px; } .view-expert .inv-list li input { margin-top:5px; } .view-expert .finding { padding:10px 16px 14px; } .view-expert .story li { padding-top:2px; padding-bottom:2px; } .view-expert .finding-side section { padding:8px 12px 10px; margin-bottom:8px; } .view-expert .asks li { padding-top:5px; padding-bottom:5px; }
+.view-expert .weight, .view-expert .inv-from button i, .view-expert .finding-names, .view-expert .finding-names li, .view-expert .finding-main code { font-size:13px; }
+/* kit] */
 @media (max-width:1120px) { .explorer { --side-width:260px; } .pane-toggle span { display:none; } }
 @media (max-width:1020px) { .panes { grid-template-columns:var(--side-width) minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; } .details { grid-area:2/1/auto/-1; border-left:0; border-top:1px solid var(--line); max-height:34vh; } .big-art { display:none; } .landing { grid-template-columns:minmax(0,1fr); } .landing > :first-child { padding-top:0; } }
 @media (max-width:760px) {

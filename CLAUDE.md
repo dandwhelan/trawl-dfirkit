@@ -542,6 +542,14 @@ Frontend (`frontend/src/`):
   spreadsheet would run) and opens by itself: `isStill` knows it by its first
   line, `E.still` holds every row, the Toolkit's `still` lists them, and
   `setIn` works out the place. `tests/test_still.py`.
+- The three views (Simple, Analyst, Expert) are `depth` in `web/explorer.js`, kept
+  as `trawl-dfir-view`. They only change what is drawn: the worker is never told,
+  and findings, numbers, keys, the report and downloads are the same in all.
+  Simple must never leave out a finding of weight 2 or 3 that is not `calm`, nor
+  one marked relevant (`inSimple`; one set aside is left out and counted), and it
+  says how many it leaves out. A new warning on Investigate has to show in all
+  three. Simple's card is Analyst's with parts folded (`foldUp`), so a new part
+  of the card needs no second copy. `tests/test_views.py`.
 - "Looks ordinary" (`calm`) has to be earned by a whole path, a program's own
   name and what it was told to do, never by one folder's or file's name: an
   intruder can call anything `teams.exe` or `node_modules`. When in doubt leave
