@@ -292,6 +292,12 @@ The **Triage | Investigate** switch at the top reads the same listing for signs
 of an intrusion. It looks for 182 kinds of file that an investigator asks
 about, grouped by the question each one helps to answer:
 
+The button beside Settings changes how much of this is shown. **Simple** says
+what happened day by day in plain words, and how many smaller signs it leaves
+out. **Analyst**, which is how Trawl starts, is the time line described here.
+**Expert** puts every finding in one table with its rule and record. The
+findings, the report and the downloads are the same in all three.
+
 | Question | Examples |
 | -------- | -------- |
 | Tools that ran | Prefetch files for known attack tools, PowerShell history, programs and scripts in temporary folders, a renamed copy of `finger.exe` |
