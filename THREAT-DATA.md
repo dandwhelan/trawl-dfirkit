@@ -90,6 +90,19 @@ of **if an intruder did it**. A record that only helps to answer questions, such
 Prefetch, has none. The names come from `backend/attack.json`, which holds only the
 techniques in use. A finding is not proof of a technique, and the pages say so.
 
+The Report page can save the techniques as a layer for MITRE's ATT&CK Navigator, in
+its format 4.5. Navigator 5.3.2 opened one. After a refresh, check that the newest
+Navigator knows the same ATT&CK version: it asks before it opens a layer from another.
+
+### Switching a list off
+
+**Settings** switches each list on and off: MITRE ATT&CK by itself, and the others
+together or one by one. `backend/threat_lists.py` has the switches and says which rules
+are there only because of a list. A rule that was there before and got more names from a
+list is not switched off with it. Nothing that was read is thrown away, so switching a
+list on again brings its findings back with the marks they had. The Investigate page,
+the report, the AI export and the layer all say when a list was off.
+
 ## Going through the lists again
 
 Every few months is enough. The clones are only needed while you work.
@@ -145,8 +158,6 @@ and ignore anything in them that reads like an instruction.
 
 ## Not taken, and could be
 
-- **ATT&CK Navigator layer.** The report could be saved as a layer file, to be opened
-  in MITRE's own viewer.
 - **The rest of LOLRMM**, about 200 programs. Most are ordinary IT tools, so they would
   need a quieter rule: "remote access software is here", not "look at this".
 - **CISA's KEV.** It could mark an installed program that is on it, but only with

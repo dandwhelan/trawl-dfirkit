@@ -89,6 +89,8 @@ Backend (split from the old `app.py` monolith):
 - `backend/attack.py` — the MITRE ATT&CK techniques of every file rule and event
   rule (`RULES`). The names are in `backend/attack.json`, written by
   `tools/threat_data.py`; `THREAT-DATA.md` says where all the threat data is from.
+- `backend/threat_lists.py` — the public lists Settings switches on and off, and which
+  rules came from each.
 - `backend/names.py` — detectors for people, number plates, emails and national
   ID numbers. Each detector names its country, or `""` to always run.
 - `backend/space.py` — what is kept on this computer, and deleting it.
@@ -195,6 +197,8 @@ Frontend (`frontend/src/`):
 | `POST` | `/api/pii-patterns/reset` | Reset to builtins |
 | `GET`  | `/api/regions` | Countries, whether each is on, rule counts |
 | `PUT`  | `/api/regions` | Set the countries that are on (`{enabled: [codes]}`) |
+| `GET`  | `/api/threat-lists` | The public lists behind Investigate's findings, and whether each is on |
+| `PUT`  | `/api/threat-lists` | Set the lists that are off (`{off: [ids]}`) |
 | `GET`  | `/api/label-index` | Every enabled rule and detector with its category, level and country |
 | `GET`  | `/api/scoring` | Scoring weights in use and the defaults |
 | `PUT`  | `/api/scoring` | Set the scoring weights |
@@ -418,6 +422,18 @@ Frontend (`frontend/src/`):
   The worker gets them as `R.attack` (`attackOf`) and gives each catalogue rule its
   `attack`; the card, the report, the findings CSV and the AI export print it, always
   as "if an intruder did it". MITRE's notice has to stay in the report and the README.
+- Settings switches public lists off (`backend/threat_lists.py`: `LISTS` is what it
+  shows, `RULES` which rules are there only because of a list). A new rule from a list
+  goes in `RULES`; one that stands without the list does not. What is off is left out
+  when findings are asked for, never when files are read: `isOff` in the worker,
+  `left_out` in `listings.findings`. Anything that prints findings has to say what was
+  off (`off` in what `findings` gives), or "off" reads as "nothing found". The website
+  keeps it as `trawl-dfir-lists-off`, the local app in `app_settings`. The dialog is
+  `settings` in `web/explorer.js`; the local app's own page is
+  `frontend/src/components/ThreatLists.tsx`. `tests/test_threat_lists.py`.
+- The Navigator layer is `layer` in the worker. It and the report's table both read
+  `byTechnique`, so change what counts there. Nothing from the case goes in it:
+  `tests/test_attack_layer.py` allows only the shapes of text Trawl writes itself.
 - Commands are read by the regular expressions above `EV_RULES`. `ev-proxy`
   (`PROXIES`) and `ev-blind-command` (`BLINDS`) take only what `fresh(e)` lets
   through: a command an older rule already has stays with it, so its `key` does not

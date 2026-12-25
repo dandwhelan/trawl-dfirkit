@@ -264,6 +264,17 @@ HijackLibs and the Ransomware Tool Matrix in December 2026. It now also finds:
 did it. The case report has a table of them, and the findings CSV a column. A
 finding is not proof of a technique.
 
+The Report page also saves an **ATT&CK layer**, a small file that opens in MITRE's
+[ATT&CK Navigator](https://mitre-attack.github.io/attack-navigator/) and colours the
+techniques the findings point to. The colour is how strong the strongest finding is,
+not how likely it is that an intruder did it. It holds no names from the case, only the
+kinds of finding, how many and their days.
+
+**Settings** switches MITRE ATT&CK off and on, and the other public lists together or
+one by one. It is on the start page and at the top of an open case, and on the Settings
+page of the local app. A change counts at once. The page and the report say when a list
+was off, so that nobody reads it as "nothing found".
+
 [THREAT-DATA.md](THREAT-DATA.md) says what each list is, its licence, what was taken
 and left out, and how to go through them again. These signs too were only tested on
 made-up records.
@@ -766,6 +777,8 @@ Files that do not match this schema are rejected with a descriptive error messag
 | `PUT`    | `/api/pii-patterns/<id>` | Update (full) or toggle (`{enabled}`)     |
 | `DELETE` | `/api/pii-patterns/<id>` | Delete                                    |
 | `POST`   | `/api/pii-patterns/reset` | Reset patterns to builtin defaults       |
+| `GET`    | `/api/threat-lists`   | The public threat lists, and whether each is on |
+| `PUT`    | `/api/threat-lists`   | Set the lists that are off (`{"off": ["attack", "signs"]}`) |
 | `GET`    | `/api/regions`        | Countries, whether each is on, and its rule count |
 | `PUT`    | `/api/regions`        | Set the countries that are on (`{"enabled": ["GB", "DE"]}`) |
 | `GET`    | `/api/label-index`    | Every rule that is on, with its section, level and country |
