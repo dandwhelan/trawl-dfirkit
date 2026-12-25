@@ -1,0 +1,14 @@
+{
+ "about": "The models the AI review offers, the first being the one it suggests, and what each costs in dollars for a million tokens: read in, written out, read again from the cache, and put in the cache. 'others' are models that can answer when one of these declines. Prices as published in December 2026.",
+ "models": [
+  {"id": "claude-opus-5-6", "name": "Claude Opus 5.6", "input": 4, "output": 20, "again": 0.2, "kept": 5, "note": "The better judge of evidence."},
+  {"id": "claude-sonnet-5-6", "name": "Claude Sonnet 5.6", "input": 2, "output": 10, "again": 0.1, "kept": 2.5, "note": "Half the price, and quicker."}
+ ],
+ "others": [
+  {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "input": 4, "output": 20, "again": 0.2, "kept": 5},
+  {"id": "claude-opus-5", "name": "Claude Opus 5", "input": 5, "output": 25, "again": 0.5, "kept": 6.25},
+  {"id": "claude-opus-4-8", "name": "Claude Opus 4.8", "input": 5, "output": 25, "again": 0.5, "kept": 6.25},
+  {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "input": 2, "output": 10, "again": 0.1, "kept": 2.5},
+  {"id": "claude-sonnet-5", "name": "Claude Sonnet 5", "input": 2, "output": 10, "again": 0.2, "kept": 2.5}
+ ]
+}
