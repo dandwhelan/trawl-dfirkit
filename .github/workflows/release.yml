@@ -171,6 +171,7 @@ jobs:
                 $n = @(& $read "Live/$file" | ConvertFrom-Csv).Count
                 if ($n -lt $least[$file]) { throw "${run}: $file has only $n rows." }
               }
+              if (-not $zip.GetEntry('Live/sessions.txt')) { throw "${run}: who is signed in is not in the zip." }
               $said = & $read 'collection.json' | ConvertFrom-Json
               "{0}: {1} files, problems in: {2}" -f $run, $zip.Entries.Count, ((@($said.errors) | ForEach-Object { $_.step } | Sort-Object -Unique) -join ', ')
             } finally { $zip.Dispose() }

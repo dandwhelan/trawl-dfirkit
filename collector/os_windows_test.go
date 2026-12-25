@@ -99,9 +99,22 @@ func TestHeldScriptRuns(t *testing.T) {
 	}
 	defer f.Close()
 	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path)
-	cmd.Dir = filepath.Dir(ps)
+	cmd.Dir = startFolder()
 	out, err := cmd.CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "made-up" {
+		t.Errorf("got %q, %v", out, err)
+	}
+}
+
+// TestStartFolder: a program that a program of Windows starts has to run too, as
+// quser.exe does from the script. In the 32-bit build it did not (GOARCH=386 go test).
+func TestStartFolder(t *testing.T) {
+	if powershellPath() == "" {
+		t.Skip("no Windows PowerShell here")
+	}
+	out, err := runSystem(`WindowsPowerShell\v1.0\powershell.exe`, "-NoProfile", "-NonInteractive", "-Command",
+		"$p = New-Object System.Diagnostics.ProcessStartInfo 'cmd.exe', '/c cd'; $p.UseShellExecute = $false; [System.Diagnostics.Process]::Start($p).WaitForExit()")
+	if err != nil || !strings.EqualFold(strings.TrimSpace(out), os.Getenv("SystemRoot")) {
 		t.Errorf("got %q, %v", out, err)
 	}
 }

@@ -665,6 +665,13 @@ func powershellVersion(engine string) string {
 	return k.Text["powershellversion"]
 }
 
+// startFolder is where Windows' own programs are started. It is not the working
+// folder: others may be able to put files there, and Windows looks for some DLLs in
+// the current folder. Nor is it the folder of the program: the 32-bit build has that as
+// "Sysnative", a name a 64-bit program does not know, and then nothing that program
+// starts by itself will run.
+func startFolder() string { return os.Getenv("SystemRoot") }
+
 // runSystem runs one of Windows' own programs from System32. What it says when
 // it fails is worth keeping too: quser.exe says that nobody is signed in that way.
 func runSystem(exe string, args ...string) (string, error) {
@@ -672,7 +679,7 @@ func runSystem(exe string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.Dir = filepath.Dir(path)
+	cmd.Dir = startFolder()
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.CombinedOutput()
 	return oemText(out), err
@@ -738,9 +745,7 @@ func collectLive(arch *Archive, outDir, drive string, keep map[string][]byte) er
 	defer cancel()
 	cmd := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-File", script, "-LiveOnly", "-NoZip", "-NoPersist", "-Quiet", "-Out", liveOut, "-Drive", drive)
-	// Not the working folder: others may be able to put files there, and
-	// Windows looks for some DLLs in the current folder.
-	cmd.Dir = filepath.Dir(ps)
+	cmd.Dir = startFolder()
 	// After the time limit, do not wait for a program the script started that
 	// still holds the output open.
 	cmd.WaitDelay = 10 * time.Second
