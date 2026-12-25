@@ -7,6 +7,24 @@
 window.TrawlAnalyst = (() => {
   const on = () => typeof document !== "undefined" && !!document.querySelector('meta[name="trawl-ai"][content="1"]');
 
+  // The program prints an address that ends in #start= and a key of its own, new each time it starts, which says that
+  // this tab may ask it. The key is kept for this tab, so that a refresh does not lose it, and taken out of the address.
+  const START = "trawl-ai-start";
+  let startKey = "";
+  function takeStart() {
+    const given = /^#start=([\w-]{20,100})$/.exec(location.hash);
+    if (!given) return false;
+    startKey = given[1];
+    try { sessionStorage.setItem(START, startKey); } catch { /* storage is off */ }
+    history.replaceState(history.state, "", location.pathname);
+    return true;
+  }
+  if (on()) {
+    if (!takeStart()) try { startKey = sessionStorage.getItem(START) || ""; } catch { /* storage is off */ }
+    addEventListener("hashchange", () => { if (takeStart() && here && !now && (!done || choice.again)) { status = null; draw(); readStatus(); } });
+  }
+  const talk = (path, body, more = {}) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Trawl-Start": startKey }, credentials: "omit", cache: "no-store", body: JSON.stringify(body), ...more });
+
   // ---------------------------------------------------------------- what is asked of the model
   // ``usual`` is how many questions a review of that size tends to take and ``grow`` what each adds, in tokens. They
   // are only used to guess the cost.
@@ -73,7 +91,8 @@ window.TrawlAnalyst = (() => {
   // One question to the program. The answer is lines of JSON; ``heard`` is given those that come before the last.
   async function post(body, signal, heard) {
     if (!on()) throw new Error("The AI review is not here.");
-    const got = await fetch("ai/message", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", cache: "no-store", body: JSON.stringify(body), signal });
+    const got = await talk("ai/message", body, { signal });
+    if (got.status === 403) throw new Error("The program on this computer does not know this tab. Open the address it printed when it started.");
     if (!got.ok || !got.body) throw new Error(`The program on this computer did not answer (${got.status}). Is it still running?`);
     const reader = got.body.getReader(), decoder = new TextDecoder();
     let held = "";
@@ -233,7 +252,7 @@ window.TrawlAnalyst = (() => {
     if (left.length) out.push((r.size === "full" ? "Areas not gone through: " : "Not opened with its tools: ") + left.map((a) => a.name).join(", ") + ".");
     return out;
   }
-  const facts = (r) => [`${SIZES[r.size].name}. Model: ${r.modelName}. Started ${r.when}. Cost: ${money(r.cost)}${r.ended === "stopped" ? ", and whatever the question that was stopped came to" : ""}.`,
+  const facts = (r) => [`${SIZES[r.size].name}. Model: ${r.modelName}. Started ${r.when}. Cost: ${money(r.cost)}${r.ended === "stopped" ? ", without the question that was stopped" : ""}.`,
     ...(r.size === "quick" ? ["A quick look starts from Trawl\u2019s strongest findings and what is set to stay on the machine. It does not go through the other records."] : []),
     ...(r.other ? [`Part of it was answered by another model, ${r.other}, because the first declined.`] : []),
     ...(r.scope ? [`Limited to the dates ${r.scope.from || "the start"} to ${r.scope.to || "the end"}.`] : []),
@@ -241,14 +260,16 @@ window.TrawlAnalyst = (() => {
     ...(r.zone ? ["Times are UTC."] : [])];
 
   function asText(r, name) {
+    // One line each, so that nothing it wrote can pass for a line of Trawl's.
+    const flat = (v) => String(v).replace(/\s+/g, " ");
     const out = [`AI review of ${name}`, "", BANNER, "", ...cutShort(r), ""];
-    if (r.finish) out.push("Summary", r.finish.summary, "");
+    if (r.finish) out.push("Summary", flat(r.finish.summary), "");
     if (r.claims.length) out.push("Claims, strongest first", "");
-    for (const c of ordered(r.claims)) out.push(`- ${c.title} (${SURE[c.sure]})${c.when ? ", " + c.when : ""}`, "  " + c.text, ...(c.against ? ["  Against it: " + c.against] : []),
+    for (const c of ordered(r.claims)) out.push(`- ${flat(c.title)} (${SURE[c.sure]})${c.when ? ", " + flat(c.when) : ""}`, "  " + flat(c.text), ...(c.against ? ["  Against it: " + flat(c.against)] : []),
       c.unbacked && !c.refs.length ? "  No record behind this." : "  Records: " + c.refs.map((x) => `[${x.ref}] ${x.label}`).join("; "), "");
-    if (r.finish && r.finish.unanswered.length) out.push("Not answered", ...r.finish.unanswered.map((x) => "- " + x), "");
-    if (r.finish && r.finish.next.length) out.push("Look at next", ...r.finish.next.map((x) => "- " + x), "");
-    if (r.size === "full" && r.areas.length) out.push("Areas", ...r.areas.map((a) => `- ${a.name}: ${a.done ? AREA_FOUND[a.found] + ". " + a.note : "not gone through"}`), "");
+    if (r.finish && r.finish.unanswered.length) out.push("Not answered", ...r.finish.unanswered.map((x) => "- " + flat(x)), "");
+    if (r.finish && r.finish.next.length) out.push("Look at next", ...r.finish.next.map((x) => "- " + flat(x)), "");
+    if (r.size === "full" && r.areas.length) out.push("Areas", ...r.areas.map((a) => `- ${a.name}: ${a.done ? AREA_FOUND[a.found] + ". " + flat(a.note) : "not gone through"}`), "");
     out.push(...facts(r), "");
     return out.join(NEWLINE);
   }
@@ -294,9 +315,10 @@ window.TrawlAnalyst = (() => {
     const mine = turn;
     let got;
     try {
-      const reply = await fetch("ai/status", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", cache: "no-store", body: "{}" });
-      if (!reply.ok) throw new Error();
-      got = await reply.json();
+      const reply = await talk("ai/status", {});
+      if (reply.status === 403) got = { ready: false, why: "Open the address that the program printed when it started. It has a new one each time, and only the tab that opened it can ask for an AI review.", models: [] };
+      else if (!reply.ok) throw new Error();
+      if (!got) got = await reply.json();
       if (!Array.isArray(got.models)) throw new Error();
     } catch { got = { ready: false, why: "The program on this computer did not answer. Check that it is still running, and open the address it printed.", models: [] }; }
     asking = false;
@@ -366,7 +388,7 @@ window.TrawlAnalyst = (() => {
       el("ul", {}, el("li", {}, "What the machine is, and which records were read."),
         el("li", {}, "Trawl\u2019s findings, with their file names, folder names and dates, and your marks and notes on them."),
         el("li", {}, "Lines from the records it asks to see: commands, sign-ins, services, tasks, web addresses and pages, log lines and settings.")),
-      el("p", {}, el("b", {}, "File names, folder names, commands and web addresses are not hidden."), " With stand-ins on, accounts, computers, domains, email addresses, IP addresses and SIDs are swapped first. A name Trawl did not know for one can still get through. Passwords and keys that Trawl shows as (hidden) are not sent; one written in a file name, or in an unusual way, can be."),
+      el("p", {}, el("b", {}, "File names, folder names, commands and web addresses are not hidden."), " With stand-ins on, accounts, computers, domains, email addresses, IP addresses and SIDs are swapped first. A name Trawl did not know for one, or one written in an unusual way, can still get through. Passwords and keys that Trawl shows as (hidden) are not sent; one written in a file name, or in an unusual way, can be."),
       el("p", {}, "Anthropic keeps what is sent for up to 30 days. It goes under your own key and account. Ask first if this evidence is not yours to send."));
     const start = el("button", { type: "button", className: "main-button ai-start", onclick: begin }, "Start");
     return [optional(), cards,

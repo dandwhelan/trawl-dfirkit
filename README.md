@@ -427,8 +427,10 @@ python3 analyst.py        # on Windows: py analyst.py
 ```
 
 The first time, it asks for your Anthropic API key, which you make at <https://platform.claude.com>. Then it opens
-Trawl in your browser. The address has a new start key every time, so use the one it prints. Leave the window open
-while you work, and press Ctrl+C to close it.
+Trawl in your browser. The address ends in a start key, new each time, and only the tab that opened it can ask for a
+review. So use the address it prints. Leave the window open while you work, and press Ctrl+C to close it. If other
+people are signed in to the same computer, use `--no-browser` and paste the address yourself: they could read it in the
+list of running programs.
 
 | Option | What it does |
 | ------ | ------------ |
@@ -443,7 +445,8 @@ repository and from every setting you can share. On Linux and macOS only your ac
 file, `ANTHROPIC_API_KEY` is used. The page never gets the key, and only the program sends it, only to Anthropic.
 
 **The money.** Before each question the program works out the most it could cost, and does not send one that could go
-past what you allowed. Because of that a review can end a little before the amount is used up. The prices are in
+past what you allowed. Because of that a review can end a little before the amount is used up. An answer that you stop,
+or that is cut off, is counted as the most it can have cost, as nobody can see how far it had got. The prices are in
 `backend/ai_models.json` and can go out of date, so set a limit in your Anthropic account as well.
 
 **If Claude declines.** Its safety filter can refuse records of an attack. Another Claude model then takes over where
@@ -464,8 +467,9 @@ the rest of Trawl meanwhile, and stop it at any time. A review that ended early 
 were read, Trawl's findings with your marks and notes, and the lines of the records it asks to see. "See exactly what
 is sent first" shows the first message. File names, folder names, commands and web addresses are not hidden. Accounts,
 computers, domains, email addresses, IP addresses and SIDs are swapped for stand-ins unless you switch that off, and
-put back on your screen. A name Trawl did not know to be one can still get through, and so can a password written
-in a file name or in an unusual way. Anthropic keeps what is sent for up to 30 days. Ask first if the evidence is not
+put back on your screen. That includes names in web addresses, in Base64 and in Windows' short form (`PRIYA~1.NAI`). A
+name Trawl did not know to be one can still get through, and so can a password written in a file name, or either of them
+written in an unusual way. Anthropic keeps what is sent for up to 30 days. Ask first if the evidence is not
 yours to send.
 
 **Keeping it.** The result is held in the tab and nowhere else, so use "Save as a page" or "Copy" before you refresh

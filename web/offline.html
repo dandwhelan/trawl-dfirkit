@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-6Iuz8TNHxHlrmIfpOiB4oU3EYN4KXizpL7iIpQuHRAM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-NXhfUEpRYl4HeJ/YJqj7Sma1GOVnpk4v3E88YCpgZ30=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-tL04nJ7BoVf1srvdGP9V5jmuR++I1hYQEEu8HmbCE5w='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-6Iuz8TNHxHlrmIfpOiB4oU3EYN4KXizpL7iIpQuHRAM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-e+WZ78cmIJf1KqgUlqvMjCojfA+702vLcTNL8mCWmu4=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-tL04nJ7BoVf1srvdGP9V5jmuR++I1hYQEEu8HmbCE5w='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5862,7 +5862,7 @@ window.JEB_WORKER = function jebWorker() {
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
     bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null,
-    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), dropped: 0, zone: null } });
+    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), computers: new Set(), dropped: 0, zone: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
   // stored secrets, is left out on purpose and never read.
@@ -6285,6 +6285,7 @@ window.JEB_WORKER = function jebWorker() {
       E.tasks.set(at, { t: where.modified || 0, src: "tasks", kind: "task", what: "Scheduled task", who: text(x.author, 120), runsAs: text(x.runsAs, 120), task: text(x.name, 200), folder: p ? p.folder : "", name: p ? p.name : "", command: text(x.command, 4000), decoded: "", host: "", handler: !!x.handler,
         detail: [x.when, x.hidden && "hidden", x.off && "turned off"].filter(Boolean).join("; ").slice(0, 400), from: whole(where.folder, where.name), sent: 0, received: 0, path: s.path });
     }
+    for (const name of got.computers || []) if (X.computers.size < 500) X.computers.add(text(name, 255));
     for (const a of got.accounts || []) if (a && a.sid && (a.name || a.folder)) X.accounts.set(String(a.sid).toUpperCase(), text(a.name || a.folder, 80));
     if (got.zone && Number.isFinite(got.zone.bias) && Math.abs(got.zone.bias) <= 900) X.zone = { bias: Math.round(got.zone.bias), name: text(got.zone.name, 80) };
     for (const f of got.machine || []) {
@@ -7796,7 +7797,7 @@ window.JEB_WORKER = function jebWorker() {
     const keys = new Map(found.map((row) => { const v = (col[4] || col[3])(row); return [row, typeof v === "string" ? v.toLowerCase() : v || 0]; }));
     found.sort((a, b) => { const x = keys.get(a), y = keys.get(b); return x < y ? -dir : x > y ? dir : 0; });
     return { title: t.title || "", when: spread(times), columns: t.cols.map(([id, label, type]) => ({ id, label, type })), total: found.length, sort: col[0], desc,
-      rows: found.slice(offset, offset + limit).map((row) => ({ cells: t.cols.map((c) => { const v = c[3](row); return typeof v === "string" && v.length > 300 ? v.slice(0, 299) + "\u2026" : v; }), more: t.more ? t.more(row).filter((m) => m && m.value !== "" && m.value !== 0 && m.value !== undefined) : [], ...(t.way ? t.way(row) : {}) })),
+      rows: found.slice(offset, offset + limit).map((row) => ({ cells: t.cols.map((c) => { const v = c[3](row); return typeof v === "string" && v.length > 300 && !ask.uncut ? v.slice(0, 299) + "\u2026" : v; }), more: t.more ? t.more(row).filter((m) => m && m.value !== "" && m.value !== 0 && m.value !== undefined) : [], ...(t.way ? t.way(row) : {}) })),
       filters: facets.map((f) => ({ id: f.id, label: f.label, options: [...f.counts].filter(([v]) => v !== "" && v !== undefined).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, MOST_OPTIONS).map(([v, n]) => ({ value: v, label: f.words ? f.words(v) : v, n })) }))
         .filter((f) => f.options.length > 1 || facets.find((x) => x.id === f.id).want.size), notes: t.notes || [] };
   }
@@ -9259,10 +9260,28 @@ window.JEB_WORKER = function jebWorker() {
   const AI_SIZES = { short: 60000, long: 240000, all: Infinity }; // characters
   // Accounts and folders every Windows has. They name nobody, and saying which one it was matters.
   const NOBODY = /^(?:system|local ?system|local ?service|network ?service|administrators?|admin|guest|public|all users|default(?: user|user0|apppool|account)?|wdagutilityaccount|anonymous(?: logon)?|everyone|users?|root|nobody|www-data|daemon|nt authority|nt service|builtin|window manager|font driver host|iis apppool|workgroup|localhost|umfd-\d+|dwm-\d+|defaultuser\d*|-)$/i;
-  const V4 = /(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)/g, V6 = /(?<![0-9a-z:])(?=[0-9a-f:]*:[0-9a-f:]*:)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-z:])/gi, SID = /S-1-(?:5-21|12-1)(?:-\d+){3,5}/gi, MAIL = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+/g;
+  const V4 = /(?:(?<![\d.])|(?<=%[0-9a-f]{2}))(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)/gi, V6 = /(?:(?<![0-9a-z:])|(?<=%[0-9a-f]{2}))(?=[0-9a-f:]*:[0-9a-f:]*:)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-z:])/gi, SID = /S-1-(?:5-21|12-1)(?:-\d+){3,5}/gi, MAIL = /(?:(?<=%[0-9a-f]{2})|(?<!%[0-9a-f]?))[\w.+-]{1,64}(?:@|%40)[\w-]{1,63}(?:\.[\w-]{1,63})+/gi;
+  const CODED = /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/=])/g, SHORT = /([^\s\\/:"'~]{1,6})~\d{1,3}(\.[^\s\\/:"'~.]{1,3})?(?![\p{L}\p{N}])/gu;
+  // What Base64 stands for, when that is something a person could read: UTF-16 as PowerShell takes it, or UTF-8.
+  function decoded64(text) {
+    let raw;
+    const whole = text.replace(/=+$/, "");
+    try { raw = atob(whole.slice(0, whole.length % 4 === 1 ? -1 : undefined)); } catch { return ""; }
+    const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+    let wide = 0;
+    for (let i = 1; i < bytes.length; i += 2) if (!bytes[i]) wide++;
+    const out = new TextDecoder(wide > bytes.length / 4 ? "utf-16le" : "utf-8").decode(bytes);
+    // Cut short, it can end in half a letter.
+    return /[\p{Cc}\uFFFD]/u.test(out.slice(0, -1).replace(/[\t\r\n]/g, "")) ? "" : out;
+  }
+  // The short name Windows gives a long one, without its number: "priya.nair" is PRIYA~1.NAI.
+  function shortOf(name) {
+    const dot = name.lastIndexOf("."), base = dot > 0 ? name.slice(0, dot) : name, end = dot > 0 ? name.slice(dot + 1) : "", tight = base.replace(/[ .]/g, "").replace(/[+,;=[\]]/g, "_");
+    return tight === base && base.length <= 8 && end.length <= 3 ? "" : (tight.slice(0, 6) + "~" + (end ? "." + end.slice(0, 3) : "")).toLowerCase();
+  }
   // ``more`` is given ``account`` and ``add`` to name whoever else a caller is going to print.
   function standIns(hide, more = null) {
-    const key = [], of = new Map(), counts = {}, long = [];
+    const key = [], of = new Map(), counts = {}, long = [], shorts = new Map();
     const give = (kind, real, note = "") => {
       const low = real.toLowerCase();
       if (!of.has(low)) { counts[kind] = (counts[kind] || 0) + 1; of.set(low, `${kind}-${counts[kind]}${note}`); key.push([of.get(low), real]); }
@@ -9271,8 +9290,13 @@ window.JEB_WORKER = function jebWorker() {
     const add = (kind, name) => {
       const real = String(name || "").trim().replace(/\$$/, "");
       if (real.length < 2 || real.length > 80 || NOBODY.test(real) || /^[\d.:]+$|^S-1-/i.test(real) || of.has(real.toLowerCase())) return;
-      give(kind, real);
+      const stand = give(kind, real), short = shortOf(real);
       long.push(real);
+      if (short && !shorts.has(short)) shorts.set(short, stand);
+      // As a web address has it, where a space can be a plus as well.
+      let web = "";
+      try { web = encodeURIComponent(real); } catch { /* half a letter in it */ }
+      for (const form of new Set([web, web.replace(/%20/g, "+")])) if (form && form !== real && !of.has(form.toLowerCase())) { of.set(form.toLowerCase(), stand); long.push(form); }
     };
     // An account is written as "NAME", "DOMAIN\NAME" or "NAME@domain".
     const account = (who) => {
@@ -9301,6 +9325,12 @@ window.JEB_WORKER = function jebWorker() {
       }
       for (const g of E.more.programs) account(g.who);
       for (const l of E.more.lists) account(l.who);
+      // The name a machine writes in each of its events, which can be its full one. A last part that is a word by itself is left.
+      for (const full of E.more.computers) {
+        const [name, ...rest] = full.split("."), domain = rest.join(".");
+        add("COMPUTER", name);
+        if (domain && (rest.length > 1 || !/^(?:local|localdomain|lan|home|internal|corp|intra|test)$/i.test(domain))) add("DOMAIN", domain);
+      }
       if (L.mine) { for (const who of L.mine.people) account(who); for (const h of L.mine.computers) hosts.add(h); }
       // A web address stays: which site a page or a download came from is what the reader needs.
       const own = [...of.keys()].filter((x) => x.includes(".") && of.get(x).startsWith("DOMAIN"));
@@ -9310,10 +9340,12 @@ window.JEB_WORKER = function jebWorker() {
     // A name of two letters is only looked for where a name stands, or every "it" would go. The longest come first, so "ann.lee-admin" is not read as "ann.lee". Taken in parts, as a server can have thousands.
     long.sort((a, b) => b.length - a.length);
     const tests = [];
-    for (let i = 0; i < long.length; i += 500) tests.push(new RegExp("(?<![\\p{L}\\p{N}])(?:" + long.slice(i, i + 500).map((x) => (x.length < 3 ? "(?:(?<=[\\\\/])|^)" : "") + x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&") + (x.length < 3 ? "(?=[\\\\/]|$)" : "")).join("|") + ")(?![\\p{L}\\p{N}])", "giu"));
+    for (let i = 0; i < long.length; i += 500) tests.push(new RegExp("(?:(?<![\\p{L}\\p{N}])|(?<=%[0-9a-f]{2}))(?:" + long.slice(i, i + 500).map((x) => (x.length < 3 ? "(?:(?<=[\\\\/])|^)" : "") + x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&") + (x.length < 3 ? "(?=[\\\\/]|$)" : "")).join("|") + ")(?![\\p{L}\\p{N}])", "giu"));
     const clean = (v) => {
-      let out = String(v);
-      out = out.replace(MAIL, (x) => give("EMAIL", x)).replace(SID, (x) => give("SID", x));
+      // Base64 that names somebody would undo the rest, as the reader can decode it.
+      let out = String(v).replace(CODED, (x) => { const plain = decoded64(x); return plain && clean(plain) !== plain ? "(encoded)" : x; });
+      if (shorts.size) out = out.replace(SHORT, (x, base, end = "") => shorts.get((base + "~" + end).toLowerCase()) || x);
+      out = out.replace(MAIL, (x) => give("EMAIL", x.replace(/%40/, "@"))).replace(SID, (x) => give("SID", x));
       out = out.replace(V4, (x) => (x.split(".").some((n) => +n > 255) || /^(?:127\.|0\.0\.0\.0|255\.)/.test(x) ? x : give("ADDRESS", x, PRIVATE.test(x) ? "(inside)" : "(internet)")));
       out = out.replace(V6, (x) => (x.length < 6 || !/[0-9a-f]/i.test(x) || /^\d\d?:\d\d:\d\d$/.test(x) ? x : give("ADDRESS", x, PRIVATE.test(x) ? "(inside)" : "(internet)")));
       for (const rx of tests) out = out.replace(rx, (x) => of.get(x.toLowerCase()) || x);
@@ -9790,7 +9822,8 @@ window.JEB_WORKER = function jebWorker() {
   function tableTool({ id, contains, sort, down, skip }) {
     const known = aiTables();
     if (!known.some((t) => t.id === id)) throw new Misfit("There is no such table. Use one of: " + (known.map((t) => t.id).join(", ") || "none, this is a file list by itself") + ".");
-    const view = tool({ tool: id, q: aiFind(contains), sort: sort || undefined, desc: down, offset: skip, limit: AI_ROWS });
+    // Whole cells: one cut short could end in half a name, which is no longer known for one. "say" cuts afterwards.
+    const view = tool({ tool: id, q: aiFind(contains), sort: sort || undefined, desc: down, offset: skip, limit: AI_ROWS, uncut: true });
     if (sort && view.sort !== sort && view.columns.every((c) => c.id !== sort)) throw new Misfit("There is no such column. This table has: " + view.columns.map((c) => c.id).join(", ") + ".");
     const say = AI.say, type = (t, v) => (v === "" || v === undefined || v === null ? "" : t === "time" ? (typeof v === "number" ? (v > 0 ? stampOf(v) : "") : say(v, 40)) : t === "size" && typeof v === "number" ? sizeText(v) : say(v, t === "code" ? 500 : 260));
     const columns = view.columns.map((c, k) => ({ ...c, k }));

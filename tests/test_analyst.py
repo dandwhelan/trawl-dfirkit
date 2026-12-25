@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import socket
 import stat
 import tempfile
 import threading
@@ -54,6 +55,8 @@ class Fake(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.asked.append(("POST", dict(self.headers), body))
         code, headers, what = self.server.answers.pop(0) if self.server.answers else (200, {}, answer([{"type": "text", "text": "Hello"}]))
+        if code == "drop":
+            return self.connection.shutdown(socket.SHUT_RDWR)
         self.send_response(code)
         for name, value in headers.items():
             self.send_header(name, value)
@@ -97,12 +100,11 @@ class Program(unittest.TestCase):
             self.addCleanup(s.shutdown)
         self.addCleanup(self.fake.go.set)
         self.port = self.server.server_address[1]
-        self.cookie = f"{self.server.cookie}={self.server.secret}"
 
     def ask(self, path, body=None, method=None, **headers):
         line = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
         self.addCleanup(line.close)
-        given = {"Cookie": self.cookie}
+        given = {"X-Trawl-Start": self.server.secret}
         if body is not None:
             given.update({"Origin": f"http://127.0.0.1:{self.port}", "Content-Type": "application/json"})
         given.update({k.replace("_", "-"): v for k, v in headers.items()})
@@ -119,16 +121,10 @@ class Program(unittest.TestCase):
 
 
 class WhoMayAsk(Program):
-    def test_the_start_address_lets_one_browser_in(self):
-        got, _ = self.ask("/", Cookie=None)
-        self.assertEqual(got.status, 403)
-        got, _ = self.ask("/?start=" + "x" * 43, Cookie=None)
-        self.assertEqual(got.status, 403)
-        got, _ = self.ask(self.server.start.split(str(self.port))[1], Cookie=None)
-        self.assertEqual((got.status, got.getheader("Location")), (303, "/"))
-        self.assertRegex(got.getheader("Set-Cookie"), r"HttpOnly; SameSite=Strict")
-        got, body = self.ask("/", Cookie=got.getheader("Set-Cookie").split(";")[0])
-        self.assertEqual(got.status, 200)
+    def test_the_page_says_that_it_is_served_here_and_holds_no_key(self):
+        self.assertRegex(self.server.start, r"^http://127\.0\.0\.1:\d+/#start=[\w-]{43}$")  # after the #, a browser sends nothing of it
+        got, body = self.ask("/", X_Trawl_Start=None)
+        self.assertEqual((got.status, got.getheader("Set-Cookie")), (200, None))
         self.assertIn(b"connect-src 'self'", body)
         self.assertNotIn(b"connect-src 'none'", body)
         self.assertIn(b'<meta name="trawl-ai" content="1">', body)
@@ -142,7 +138,7 @@ class WhoMayAsk(Program):
 
     def test_no_other_website_can_ask(self):
         bad = [{"Origin": "https://example.com"}, {"Origin": "null"}, {"Origin": None}, {"Origin": f"http://127.0.0.1:{self.port + 1}"}, {"Host": "example.com"}, {"Host": f"example.com:{self.port}"},
-               {"Cookie": None}, {"Cookie": self.server.cookie + "="}, {"Cookie": self.server.cookie + "=wrong"}, {"Cookie": self.server.cookie + "=\u00e9"}]
+               {"X-Trawl-Start": None}, {"X-Trawl-Start": ""}, {"X-Trawl-Start": self.server.secret[:-1]}, {"X-Trawl-Start": "\u00e9"}, {"X-Trawl-Start": None, "Cookie": "start=" + self.server.secret}]
         for headers in bad:
             with self.subTest(headers):
                 for path in ("/ai/status", "/ai/message"):
@@ -156,10 +152,13 @@ class WhoMayAsk(Program):
         self.assertEqual(self.fake.asked, [])
 
     def test_only_the_websites_files_are_served(self):
-        for path in ("/../analyst.py", "/%2e%2e/analyst.py", "/..%2fbackend%2fanalyst.py", "/%2e%2e%2f.git%2fconfig", "//etc/passwd", "/C:/Windows/win.ini", "/a%00b", "/sw.js", "/nothing", "/evidence"):
+        for path in ("/../analyst.py", "/%2e%2e/analyst.py", "/..%2fbackend%2fanalyst.py", "/%2e%2e%2f.git%2fconfig", "//etc/passwd", "/C:/Windows/win.ini", "/a%00b", "/sw.js", "/nothing", "/evidence",
+                     "/%5C%5Cexample.com%5Cshare%5Cx", "/\\\\example.com\\share\\x", "//example.com/share/x", "/worker.js/", "/./worker.js", "/evidence/../worker.js", "/worker%2ejs", "/con", "/worker.js::$DATA"):
             with self.subTest(path):
-                self.assertEqual(self.ask(path)[0].status, 404)
-        got, body = self.ask("/worker.js", Cookie=None)
+                # On Windows a path can lead to another computer, so the disk is never asked about one that is not known.
+                with mock.patch.object(Path, "resolve", side_effect=AssertionError), mock.patch.object(Path, "stat", side_effect=AssertionError), mock.patch.object(Path, "read_bytes", side_effect=AssertionError):
+                    self.assertEqual(self.ask(path)[0].status, 404)
+        got, body = self.ask("/worker.js?v=1", X_Trawl_Start=None)
         self.assertEqual((got.status, got.getheader("Content-Type"), body), (200, "text/javascript; charset=utf-8", (analyst.DOCS / "worker.js").read_bytes()))
         self.assertEqual(got.getheader("X-Content-Type-Options"), "nosniff")
         self.assertEqual(self.ask("/worker.js", method="HEAD")[1], b"")
@@ -206,6 +205,13 @@ class TheKey(Program):
         status = json.loads(self.ask("/ai/status", {})[1])
         self.assertFalse(status["ready"])
         self.assertNotIn(KEY, json.dumps(status))
+        for odd in ("[" * 100000, "[]", '"x"', "null", json.dumps({"key": KEY, "limit": 1e400})):
+            self.settings.write_text(odd)
+            try:
+                self.assertIn(analyst.find_key(), ("", KEY))
+                self.assertEqual(analyst.find_limit(), analyst.LIMIT)
+            except analyst.Refused as e:
+                self.assertNotIn(KEY, str(e))
         self.settings.unlink()
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": KEY + "\n"}):
             self.assertEqual(analyst.find_key(), KEY)
@@ -232,7 +238,7 @@ class TheKey(Program):
         code, said, opened = run()
         self.assertEqual(code, 0)
         self.assertIn("up to $3 ", said)
-        self.assertRegex(opened.call_args[0][0], r"^http://127\.0\.0\.1:\d+/\?start=")
+        self.assertRegex(opened.call_args[0][0], r"^http://127\.0\.0\.1:\d+/#start=")
         if os.name == "posix":
             self.assertIn("Other accounts", said)
         self.assertEqual(run("--forget-key")[0], 0)
@@ -256,7 +262,8 @@ class WhatIsSent(Program):
         bad = [{"model": "another"}, {"model": None}, {"effort": "max"}, {"tools": [{"type": "web_search_20260318", "name": "web_search"}]}, {"tools": [{"type": "custom", **QUESTION["tools"][0]}]}, {"tools": "x"}, {"tools": [{"name": "x"}]},
                {"messages": []}, {"messages": "x"}, {"messages": [{"role": "system", "content": "x"}]}, {"messages": [{"role": "user", "content": "x", "more": 1}]}, {"messages": [None]}, {"messages": [{"role": "user", "content": 5}]},
                user({"type": "image", "source": {"type": "url", "url": "https://example.com"}}), user({"type": "document", "source": {"type": "url", "url": "https://example.com"}}), user({"type": "tool_result", "tool_use_id": "a", "content": [{"type": "image"}]}),
-               user({"type": "tool_result", "tool_use_id": "a", "content": 5}), user(None), user({"type": "thinking"}), {"messages": [{"role": "assistant", "content": [{"type": "server_tool_use"}]}]},
+               user({"type": "text", "text": "x", "cache_control": {"type": "ephemeral", "ttl": "1h"}}), user({"type": "text", "text": "x", "citations": []}), user({"type": ["text"]}),
+               {"messages": [{"role": "assistant", "content": [{"type": "text", "text": "x", "cache_control": {"type": "ephemeral", "ttl": "1h"}}]}]}, user({"type": "tool_result", "tool_use_id": "a", "content": 5}), user(None), user({"type": "thinking"}), {"messages": [{"role": "assistant", "content": [{"type": "server_tool_use"}]}]},
                {"max_tokens": 0}, {"max_tokens": True}, {"max_tokens": "9"}, {"max_tokens": 1.5}, {"system": None}, {"system": "x" * 60001}, {"most": 0}, {"most": True}, {"most": "5"}, {"most": -1}, {"most": 1e9}, {"run": ""}, {"run": 5}, {"run": "x" * 101}]
         for change in bad:
             with self.subTest(str(change)[:80]):
@@ -306,10 +313,38 @@ class TheAnswer(Program):
             self.fake.answers = [(200, {}, whole[:cut])]
             last, _ = self.question(run=f"cut{cut}")
             self.assertEqual((last["type"], last["kind"]), ("error", "network"))
-            self.assertEqual(last["cost"] > 0, cut > 0)  # what was read is paid for, though it is no use
+            # What it thought is paid for and nothing shows how much that was, so it is counted as the most it can be.
+            self.assertGreaterEqual(last["cost"], QUESTION["max_tokens"] * analyst.MODELS[MODEL]["output"] / 1e6)
         for odd in ([{"type": "content_block_delta", "index": 7, "delta": {"type": "text_delta", "text": "x"}}], [{"type": "message_start"}], [{"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}]):
             self.fake.answers = [(200, {}, odd)]
             self.assertEqual(self.question()[0]["type"], "error")
+
+    def test_a_question_that_was_sent_and_not_answered_is_counted_and_not_sent_again(self):
+        self.fake.answers = [("drop", {}, {}), (200, {}, answer([{"type": "text", "text": "x"}]))]
+        last, _ = self.question()
+        self.assertEqual((last["kind"], len(self.fake.asked)), ("network", 1))
+        self.assertGreater(last["cost"], 0)
+
+    def test_a_usage_that_makes_no_sense_is_counted_as_the_most(self):
+        most = QUESTION["max_tokens"] * analyst.MODELS[MODEL]["output"] / 1e6
+        for usage in ({"output_tokens": -5}, {"output_tokens": "many"}, {"output_tokens": True}, {"output_tokens": 1e300}, {"output_tokens": 5, "iterations": "x"}, {"output_tokens": 5, "iterations": [None]}, {"output_tokens": 5, "iterations": [{"model": MODEL}]}):
+            with self.subTest(usage):
+                self.server.purse = analyst.Purse(10)
+                events = answer([{"type": "text", "text": "x"}])
+                events[-2] = {**events[-2], "usage": {"iterations": None, **usage}}
+                self.fake.answers = [(200, {}, events)]
+                self.assertGreaterEqual(self.question()[0]["cost"], most)
+
+    def test_answers_cut_while_it_thinks_stay_within_the_limit(self):
+        self.server.purse = analyst.Purse(1.0)
+        paid = 0.0
+        self.fake.answers = [(200, {}, answer([{"type": "thinking", "thinking": "", "signature": "s"}])[:3]) for _ in range(40)]
+        for n in range(40):
+            if self.question(run=f"r{n}", max_tokens=22000)[0]["kind"] == "limit":
+                break
+            paid += self.fake.asked[-1][2]["max_tokens"] * analyst.MODELS[MODEL]["output"] / 1e6
+        self.assertEqual(self.question(run="more", max_tokens=22000)[0]["kind"], "limit")
+        self.assertLessEqual(paid, 1.0)
 
     def test_busy_is_tried_again_and_said(self):
         self.fake.answers = [(529, {}, {"error": {"message": "Overloaded"}}), (429, {"retry-after": "2"}, {})]
@@ -337,7 +372,7 @@ class TheAnswer(Program):
         events = answer([{"type": "text", "text": "word " * 50}])
         self.fake.answers = [(200, {}, [*events[:4], "wait", *([{"type": "ping"}] * 20000)])]
         line = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
-        line.request("POST", "/ai/message", json.dumps(QUESTION), {"Cookie": self.cookie, "Origin": f"http://127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        line.request("POST", "/ai/message", json.dumps(QUESTION), {"X-Trawl-Start": self.server.secret, "Origin": f"http://127.0.0.1:{self.port}", "Content-Type": "application/json"})
         got = line.getresponse()
         self.assertTrue(self.fake.waiting.wait(5))
         self.assertEqual(self.question(run="r2")[0]["kind"], "busy")  # one at a time
@@ -361,7 +396,7 @@ class TheMoney(Program):
         usage = {"input_tokens": 1e6, "output_tokens": 1e6, "cache_read_input_tokens": 1e6, "cache_creation_input_tokens": 1e6}
         self.assertAlmostEqual(analyst.cost_of({"model": MODEL, "usage": usage}), price["input"] + price["output"] + price["again"] + price["kept"])
         self.assertAlmostEqual(analyst.cost_of({"model": "never heard of", "usage": usage}), sum(analyst.DEAREST.values()))
-        self.assertEqual(analyst.cost_of({}), 0)
+        self.assertIsNone(analyst.cost_of({}))
 
     def test_an_answer_is_only_as_long_as_can_be_paid_for(self):
         self.question(most=0.1, max_tokens=30000)
@@ -399,9 +434,9 @@ class TheMoney(Program):
             self.assertLessEqual(analyst.cost_of({"model": OTHER, "usage": {"iterations": attempts}}), 1.0)
 
     def test_an_ordinary_quick_look_is_not_hurried(self):
-        purse, answer = analyst.Purse(10), analyst.Answer()
-        answer.letters = 4000
         body = {"model": MODEL, "system": "x" * 3000, "tools": [], "messages": ["x" * 60000]}  # the longest first message there is
+        purse, answer = analyst.Purse(10), analyst.Answer(body)
+        answer.letters = 4000
         self.assertFalse(purse.tight(body, answer, 0.85))
         self.assertTrue(purse.tight(body, answer, 0.5))
 

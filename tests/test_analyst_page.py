@@ -27,11 +27,14 @@ class PageTests(unittest.TestCase):
 
     def test_every_request_is_behind_the_mark(self):
         script = (DOCS / "analyst.js").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r'fetch\("([^"]*)"', script), ["ai/message", "ai/status"])
-        self.assertEqual(len(re.findall(r"\bfetch\(", script)), 2)
+        self.assertEqual(re.findall(r'\btalk\("([^"]*)"', script), ["ai/message", "ai/status"])
+        self.assertEqual(len(re.findall(r"\bfetch\(", script)), 1)
         for before in ('if (!on()) throw new Error("The AI review is not here.");', "if (asking || !on()) return;"):
             self.assertIn(before, script)
-        for never in ("localStorage", "sessionStorage", "indexedDB", "innerHTML", "insertAdjacentHTML", "XMLHttpRequest", "sendBeacon", "WebSocket"):
+        # The program's start key is the one thing kept, for this tab, and it goes with "Clear what Trawl keeps".
+        self.assertEqual(re.findall(r"sessionStorage\.(\w+)\((\w+)", script), [("setItem", "START"), ("getItem", "START")])
+        self.assertIn('"trawl-ai-start"', (DOCS / "remember.js").read_text(encoding="utf-8"))
+        for never in ("localStorage", "indexedDB", "innerHTML", "insertAdjacentHTML", "XMLHttpRequest", "sendBeacon", "WebSocket"):
             self.assertNotIn(never, script)
 
     def test_no_model_is_named_in_the_page(self):
@@ -81,6 +84,19 @@ class ReviewTests(unittest.TestCase):
             self.assertNotIn(name.lower(), text)
         self.assertRegex(self.everything_sent(), r"ADDRESS-\d+\(internet\)")
         self.assertIn("j.example", self.got["plain"], "with stand-ins off the names are there")
+
+    def test_a_name_written_another_way_is_not_sent_either(self):
+        text = self.everything_sent()
+        for mark in ("percent", "encoded", "mail", "base", "utf8", "short", "machine"):
+            self.assertIn("mark-" + mark, text, "the line was sent, without the name")
+        for name in ("priya", "nair", "rosa", "rosali", "lindqvist", "j\u00e9r", "J%C3%A9r", "marta", "partner-firm", "10.20.30.40", "nw-files07", "northwind-hq"):
+            self.assertNotIn(name.lower(), text.lower(), name)
+        self.assertIn("-enc (encoded)", text)
+        self.assertIn("net user ACCOUNT-", text, "what it said is there, with the stand-in")
+        for run in re.findall(r"[A-Za-z0-9+/]{16,}={0,2}", text):
+            raw = base64.b64decode(run[: len(run) // 4 * 4])
+            for how in ("utf-16-le", "utf-8"):
+                self.assertNotIn("priya", raw.decode(how, "replace"))
 
     def test_no_password_is_in_anything_that_would_be_sent(self):
         word, text = self.got["password"], self.everything_sent() + self.got["plain"]
@@ -196,7 +212,7 @@ class ReviewTests(unittest.TestCase):
         quick = self.got["quick"]
         self.assertIn("It does not go through the other records.", quick)
         self.assertNotIn("Not opened with its tools", quick, "it was never meant to")
-        self.assertIn("whatever the question that was stopped came to", quick)
+        self.assertIn("without the question that was stopped", quick)
 
     def test_a_declined_turn_and_one_thrown_away_are_never_sent_back(self):
         for name, marker in (("refusal", "declined-turn-marker"), ("schema", "thrown-away-marker")):

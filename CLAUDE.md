@@ -494,9 +494,11 @@ Frontend (`frontend/src/`):
   `[S1]`) and a claim may only name ones it was given. What it writes is put on the page as text only, is never a
   finding, and is in no report or saved review. Nothing about it is stored.
 - `analyst.py` (`backend/analyst.py`) serves `docs/` on 127.0.0.1 and is the only part of Trawl that sends anything
-  anywhere. Keep it so that the key is never printed, logged, put in an error or given to the page; that `request_for`
+  anywhere. A tab may ask when it sends the start key back in a header (never a cookie: those go to every port on
+  127.0.0.1), and a path from a request is only looked up in a list, never given to the disk. Keep it so that the key is never printed, logged, put in an error or given to the page; that `request_for`
   builds every request from the parts it allows (no tool with a `type`, no picture, document or address); and that
-  `worst` counts the most a question can cost, two models included. Models and prices are only in
+  `worst` counts the most a question can cost, two models included, and `spent` an answer that was cut off as the most
+  it can have cost. Models and prices are only in
   `backend/ai_models.json`. `tests/test_analyst.py` has a made-up Anthropic, and no test asks the real one.
 - A test script that prints JSON ends with `process.stdout.write(text, () =>
   process.exit(0))`. A bare `process.exit` cuts a pipe off at 64 KB.

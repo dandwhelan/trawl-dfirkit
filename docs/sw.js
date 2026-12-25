@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "dde73252788f06a066ced7d336b03ad7e1fa127dc7ecdbff9206c069a526c206";
+const VERSION = "6b3f33a9cb55f0ae6553cf9dc9966d203d465407c949a30499acbcef08e70f70";
 const FILES = [
   ["index.html", "dfcf80d4a3194687fe266708aa9afd5d1fa83ac290aa59650f738fc8d7e7ea3f"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -19,10 +19,10 @@ const FILES = [
   ["remember.css", "0bb6ffc2a95aa86f912870fb3473104235c18aa801a8a38a765aac324c124923"],
   ["preview.css", "0a934d0d04b2994b65fd1797a7be42ce115258e2d7bbc541f2533581bc8cd3f8"],
   ["install.css", "af9b620b934f6834892840b35e9759608c1f72a16bc33cb159f58cf2349b6501"],
-  ["analyst.css", "112428c8a6924b2ae42a3a08de2dc14ff8e3bdb1d4722b22b8e979589a8391ca"],
+  ["analyst.css", "2cf7c00839c0efbf461e289ae5fe556489004f47c22050c2b1fad3d13cc1f0a9"],
   ["look.js", "b6e58ce3c20b6df88fed809fe08299015c42b7fac9803d557ccaf783b9f08181"],
   ["patterns.js", "1b68479c0af216eeccc73e663baf3a550abd27494e22be957fc8de961039ff25"],
-  ["worker.js", "35785f504a51625e07789fd826a8fb4a66b518e567a64e2fdc4f3c602a60677d"],
+  ["worker.js", "7be599efc7262097f52aa81496abcc8c2a237c0fbbd36bcb71334bf260969aee"],
   ["sigma.js", "2487cad4739b78f08597c472e8592ccae409fac825ba0fbed10b6456ca88b771"],
   ["unpack.js", "8137fe928256ee4912e7d10441e2646151db3808d36ca23db01bfa82a28ed94e"],
   ["visuals.js", "6e58efca00cf9a209c6f6d8b9ef09e12245c9ba1f5871a3d86870f2c1718624b"],
@@ -34,7 +34,7 @@ const FILES = [
   ["hashes.js", "5831b49931deb190c084b31c19fac295f4de9dd54000c1caa576524be34924e4"],
   ["evidence/registry.js", "3a399bc6172230087be1ccd1307accf196b84fba003750556be31b523eb8815b"],
   ["evidence/registry.make.js", "42d9bcbc7442617b26aaa1efd143876fc3795095c664e4a6d92511e7b9120034"],
-  ["evidence/evtx.js", "3b31abeb9c33110307f7fec984eb3f959b50dc5a3233cf8cf449c0a401c8afdd"],
+  ["evidence/evtx.js", "4f08d2c3ea2c137d7662980c3c6784b897ba06e214b5b0522ac66eb9734ccf6e"],
   ["evidence/evtx.make.js", "cf7b13a1fe6d17533a455428e3fbac03196dfa1a9ce545eb202f8d6c5dc93a67"],
   ["evidence/srum.js", "81a6a326de1fb1131857639f5166089458ab88d1a4864de53293ac0bd814b6b5"],
   ["evidence/srum.make.js", "a2597c5a6407edbd6f5e9bb6286d6c12c2c1071eb7c56ebd2d133050f3a0e821"],
@@ -49,12 +49,12 @@ const FILES = [
   ["evidence/linux.js", "a5ef8bdc79cacbe61c899dfdabc2044b67a0370569c0a04410fb8b3fc3977ecc"],
   ["evidence/linux.make.js", "ac4f1f0eb8a25c33e9a960f69b2b1ff28e5fa2ac79e30b881bf421f60133820f"],
   ["sample.js", "49f322952a788ff01b5dde15451ee4b24e555f7cf2ca15205fc73a9b376f088e"],
-  ["remember.js", "ea19d71739c2c8cffc51dcbf9f7ec6c5ebd3293e48fb7a8549b29b3821f129ed"],
+  ["remember.js", "8886c5ba3d092f89d197d130abaca85730042d1aff099a222b7cbf457e62ac30"],
   ["preview.js", "f16e47ced754473d656b9ba6b4b89aaf6a7f5ce6a687e98fad7d077378c5c0ec"],
   ["install.js", "d1d0d172a76f936620e92c3e44b2e9827a9d79cbb8969f34ed2ea83d72a6e153"],
-  ["analyst.js", "39049e7ce70d8c00f538a38e1a08b921ce5ecebe9bb71137b9724ae6cfa962bc"],
+  ["analyst.js", "ec82217f230165cc55c65f99d97c8540edb0e86cfecc0cca323e116b763075e2"],
   ["app.js", "0071951a61565b06d20048e4117356d3831ec5d83b0170969c83897625ff403f"],
-  ["offline.js", "d619a82c4119167cc4895f9eff9954baf45bca4a609d4da0001a17f2cbc32f84"],
+  ["offline.js", "c10d5337b0228d1138444224766c9023940ada49b7b1ab5371eaf12e751b141c"],
   ["icons/icon-192.png", "998de2ce64fc87af470764f2e4b129766f45f3d02871ba5a28739098671945b3"],
   ["icons/icon-512.png", "19736dc3fe4ef9ff5f4ba3fca6b6f141470d82ec0d98e3bcf72d27a7b0a10a80"],
   ["licences/apache-2.0.txt", "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"]

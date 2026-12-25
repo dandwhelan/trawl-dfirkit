@@ -51,4 +51,4 @@ body:has(#browser:not([hidden]) .ai-page) .ai-busy { display:none; }
 .rules-busy:not([hidden]):not(.ai-busy) ~ .ai-busy { bottom:74px; }
 .results-top .ai-open { padding:5px 14px; border:1px solid var(--line); border-radius:9px; background:var(--panel); font-weight:600; }
 .results-top .ai-open + button, .results-top .rules-open + .ai-open { margin-left:0; }
-@media (max-width:560px) { .ai-choices { grid-template-columns:minmax(0,1fr); gap:4px; } .ai-choices > label, .ai-choices > span { padding-top:10px; } .ai-busy { width:calc(100vw - 24px); } }
+@media (max-width:560px) { .results-top:has(.ai-open) { row-gap:8px; margin-bottom:12px; } .ai-choices { grid-template-columns:minmax(0,1fr); gap:4px; } .ai-choices > label, .ai-choices > span { padding-top:10px; } .ai-busy { width:calc(100vw - 24px); } }

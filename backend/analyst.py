@@ -5,8 +5,9 @@ The public website sends nothing, and its policy stops it from trying. This serv
 place in Trawl that anything leaves the computer from, and it is kept small:
 
 - the key is read here and goes to one address only. The page never has it, and it is never printed;
-- only the browser that opened the address printed at the start can ask (a cookie), only from Trawl's own
-  page (Origin) and only under this computer's own name (Host), so no other website can;
+- only a tab that opened the address printed at the start can ask: its page sends the start key back in a
+  header. A cookie would go to every other program on 127.0.0.1 as well. And only from Trawl's own page
+  (Origin) and under this computer's own name (Host), so no other website can;
 - a request is put together here from the few parts that are allowed. Tools that Anthropic runs, such as web
   search, and anything that would fetch an address are refused;
 - it counts what is spent, and asks for nothing that could go past what was allowed.
@@ -33,7 +34,6 @@ import webbrowser
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -55,7 +55,7 @@ KNOWN = {**MODELS, **{m["id"]: m for m in _PRICES["others"]}}
 DEAREST = {k: max(m[k] for m in KNOWN.values()) for k in ("input", "output", "again", "kept")}
 # What a turn may be made of. Pictures and documents are left out, as those can be an address to fetch.
 SAID = {"text", "tool_use", "thinking", "redacted_thinking", "fallback"}
-GIVEN = {"text", "tool_result"}
+GIVEN = {"text": {"type", "text"}, "tool_result": {"type", "tool_use_id", "content", "is_error"}}
 
 
 class Refused(Exception):
@@ -82,7 +82,7 @@ def read_settings() -> dict:
         got = json.loads(settings_path().read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         # Never the text of the file, which can hold the key.
         raise Refused("key", f"The settings file could not be read ({type(e).__name__}): {settings_path()}") from None
     return got if isinstance(got, dict) else {}
@@ -125,14 +125,16 @@ def _text(value: object, most: int, what: str) -> str:
     return value
 
 
-def _block(block: object, allowed: set[str]) -> None:
+def _block(block: object, allowed) -> None:
     kind = block.get("type") if isinstance(block, dict) else None
-    if kind not in allowed:
+    # What the model said goes back as it was given. What the page says has only the parts it needs, and neither may
+    # ask for a dearer cache.
+    if not isinstance(kind, str) or kind not in allowed or "cache_control" in block or (allowed is not SAID and set(block) - GIVEN[kind]):
         raise Refused("bad", "The page asked for something that is not allowed: a part of a message.")
     inside = block.get("content")
     if kind == "tool_result" and not isinstance(inside, str):
         for one in inside if isinstance(inside, list) else [None]:
-            _block(one, {"text"})
+            _block(one, {"text": 1})
 
 
 def request_for(asked: dict, room: float) -> dict:
@@ -164,6 +166,11 @@ def request_for(asked: dict, room: float) -> dict:
     return body
 
 
+def size_of(body: dict) -> int:
+    """How many letters are sent."""
+    return len(json.dumps([body["system"], body["tools"], body["messages"]], ensure_ascii=False))
+
+
 def worst(letters: int, model: str) -> tuple[float, float]:
     """Dollars at the very most: for reading so many letters, and for each token of the answer.
 
@@ -175,32 +182,43 @@ def worst(letters: int, model: str) -> tuple[float, float]:
 
 def affordable(body: dict, room: float) -> int:
     """The longest answer that cannot go past ``room``, whatever happens."""
-    reading, writing = worst(len(json.dumps([body["system"], body["tools"], body["messages"]], ensure_ascii=False)), body["model"])
+    reading, writing = worst(size_of(body), body["model"])
     left = int((room - reading) / writing)
     if left < LEAST_ANSWER:
         raise Refused("limit", "What is left of the money allowed for this is not enough for another question.")
     return min(body["max_tokens"], left)
 
 
-def cost_of(message: dict) -> float:
-    """Dollars. When one model declined and another went on, each attempt is counted at its own price."""
+def cost_of(message: dict) -> float | None:
+    """Dollars, or None when the message does not say in a way that makes sense. When one model declined and another
+    went on, each attempt is counted at its own price."""
     usage = message.get("usage") or {}
-    attempts = [x for x in usage.get("iterations") or [] if isinstance(x, dict)] or [usage]
+    attempts = usage.get("iterations") or [usage]
+    if not isinstance(attempts, list) or not all(isinstance(x, dict) for x in attempts):
+        return None
     total = 0.0
     for x in attempts:
-        price = KNOWN.get(x.get("model") or (message.get("model") if len(attempts) == 1 else None), DEAREST)
-        amount = lambda name: x.get(name) if isinstance(x.get(name), (int, float)) else 0  # noqa: E731
-        total += (amount("input_tokens") * price["input"] + amount("output_tokens") * price["output"]
-                  + amount("cache_read_input_tokens") * price["again"] + amount("cache_creation_input_tokens") * price["kept"]) / 1e6
+        price = _price(x.get("model") or (message.get("model") if len(attempts) == 1 else None))
+        for name, of in (("input_tokens", "input"), ("output_tokens", "output"), ("cache_read_input_tokens", "again"), ("cache_creation_input_tokens", "kept")):
+            amount = x.get(name, None if of in ("input", "output") else 0)
+            amount = 0 if amount is None and of in ("again", "kept") else amount
+            if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not 0 <= amount < 1e12:
+                return None
+            total += amount * price[of] / 1e6
     return total
+
+
+def _price(model: object) -> dict:
+    return KNOWN.get(model, DEAREST) if isinstance(model, str) else DEAREST
 
 
 # ---------------------------------------------------------------- putting an answer together
 
 class Answer:
-    """The message a stream of events adds up to."""
+    """The message a stream of events adds up to. ``body`` is what was asked."""
 
-    def __init__(self) -> None:
+    def __init__(self, body: dict) -> None:
+        self.body = body
         self.message: dict = {}
         self.blocks: dict[int, dict] = {}
         self.inputs: dict[int, list[str]] = {}
@@ -253,12 +271,16 @@ class Answer:
         return [b for i, b in enumerate(blocks) if i >= last or b.get("type") in ("text", "fallback")]
 
     def spent(self) -> float:
-        """What it cost. For one that was cut off, the answer so far is counted by its length, and rather too much than too little."""
-        if self.whole or not self.message:
-            return cost_of(self.message)
-        usage = self.message.setdefault("usage", {})
-        usage["output_tokens"] = max(usage.get("output_tokens") or 0, self.letters // 2)
-        return cost_of(self.message)
+        """What it cost. One that was cut off, or that does not say, is counted as the most it can have cost: the model
+        thinks before it writes, that is paid for, and nothing shows how much of it there was."""
+        said = cost_of(self.message)
+        if self.whole and said is not None:
+            return said
+        prices = [_price(self.message.get("model"))]
+        if self.message.get("model") != self.body["model"] or any(b.get("type") == "fallback" for b in self.blocks.values()):
+            prices.append(MODELS[self.body["model"]])
+        tokens = size_of(self.body) / LETTERS
+        return max(said or 0.0, sum(tokens * p["kept"] + self.body["max_tokens"] * p["output"] for p in prices) / 1e6)
 
     def other(self) -> str:
         """The name of the model that answered when it was not the one that was asked, because that one declined."""
@@ -306,6 +328,13 @@ def _failed(e: urllib.error.HTTPError) -> Refused:
 
 def ask(body: dict, key: str, tell, wait=time.sleep) -> Answer:
     """Send one request and put the answer together. ``tell`` is given what is happening, and raises when the page has gone."""
+    def lost(kind: str, words: str) -> Refused:
+        """It was sent, so it is paid for, and it is not sent again without the person knowing."""
+        problem = Refused(kind, words)
+        problem.answer = answer
+        return problem
+
+    answer = Answer(body)
     for tries in range(1, TRIES + 1):
         try:
             stream = _open(body, key)
@@ -316,15 +345,16 @@ def ask(body: dict, key: str, tell, wait=time.sleep) -> Answer:
             if why.kind != "busy" or tries == TRIES:
                 raise why from None
             pause = min(60, float(after) if re.fullmatch(r"\d{1,6}(\.\d+)?", after) else 4 ** tries)
-        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+        except urllib.error.URLError as e:  # it was not sent
             if tries == TRIES:
-                reason = getattr(e, "reason", e)
-                raise Refused("network", f"Anthropic could not be reached ({type(reason).__name__}).") from None
+                raise Refused("network", f"Anthropic could not be reached ({type(e.reason).__name__}).") from None
             pause = 2 ** tries
+        except (http.client.HTTPException, OSError):
+            raise lost("network", "The connection to Anthropic was cut off before it answered.") from None
         for left in range(round(pause), 0, -1):  # a second at a time, so that Stop is noticed
             tell({"type": "wait", "text": f"Anthropic is busy or cannot be reached. Trying again in {left} s."})
             wait(1)
-    answer, told, began = Answer(), 0.0, time.monotonic()
+    told, began = 0.0, time.monotonic()
     try:
         with stream:
             for line in stream:
@@ -340,13 +370,11 @@ def ask(body: dict, key: str, tell, wait=time.sleep) -> Answer:
         if not answer.whole:
             raise Refused("network", "The connection to Anthropic was cut off part-way.")
     except Refused as e:
-        e.answer = answer
-        raise
-    except (ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException, OSError) as e:
-        gone = isinstance(e, Gone)
-        problem = Refused("gone" if gone else "network", "Stopped." if gone else "The connection to Anthropic was cut off part-way.")
-        problem.answer = answer
-        raise problem from None
+        raise lost(e.kind, str(e)) from None
+    except Gone:
+        raise lost("gone", "Stopped.") from None
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, http.client.HTTPException, OSError):
+        raise lost("network", "The connection to Anthropic was cut off part-way.") from None
     return answer
 
 
@@ -376,7 +404,7 @@ class Purse:
     def tight(self, body: dict, answer: Answer, room: float) -> bool:
         """Whether only two or three more questions would be allowed, so that the page can ask for the ending while it still can."""
         look, last = 16000, 3000  # letters that the next look can give, and tokens for the ending
-        letters = len(json.dumps([body["system"], body["tools"], body["messages"]], ensure_ascii=False)) + answer.letters + look
+        letters = size_of(body) + answer.letters + look
         reading, writing = worst(letters, body["model"])
         usual = (letters * DEAREST["again"] + look * DEAREST["kept"]) / LETTERS / 1e6 + last * DEAREST["output"] / 1e6
         return room < reading + last * writing + 2 * usual
@@ -407,16 +435,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host", "") in self.server.names
 
     def _known(self) -> bool:
-        for part in self.headers.get("Cookie", "").split(";"):
-            name, _, value = part.strip().partition("=")
-            if name == self.server.cookie and compare_digest(value.encode("utf-8", "replace"), self.server.secret.encode()):
-                return True
-        return False
+        return compare_digest(self.headers.get("X-Trawl-Start", "").encode("utf-8", "replace"), self.server.secret.encode())
 
-    def _send(self, code: int, body: bytes, kind: str, **more: str) -> None:
+    def _send(self, code: int, body: bytes, kind: str) -> None:
         self.send_response(code)
         for name, value in {"Content-Type": kind + ("; charset=utf-8" if kind.startswith(("text/", "application/")) else ""), "Content-Length": str(len(body)), "Cache-Control": "no-store",
-                            "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin", "X-Frame-Options": "DENY", **{k.replace("_", "-"): v for k, v in more.items()}}.items():
+                            "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin", "X-Frame-Options": "DENY"}.items():
             self.send_header(name, value)
         self.end_headers()
         if self.command != "HEAD":
@@ -433,31 +457,24 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if not self._here():
             return self._no(403, "This is only for the browser on this computer.")
-        asked = urlsplit(self.path)
-        given = parse_qs(asked.query).get("start", [""])[0]
-        if given and compare_digest(given.encode("utf-8", "replace"), self.server.secret.encode()):
-            return self._send(303, b"", "text/plain", Location="/", Set_Cookie=f"{self.server.cookie}={self.server.secret}; HttpOnly; SameSite=Strict; Path=/")
-        path = unquote(asked.path)
+        # These are the public website's own files, so anybody on this computer may have them. Asking is what needs the
+        # start key, which is after the # in the address and so is never sent here with it.
+        path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
-            if not self._known():
-                return self._no(403, "Open the address that was printed when this program was started. Each start has a new one.")
             return self._send(200, index_page(), "text/html")
-        # The rest is the public website's own files, which anybody may have.
-        if path == "/sw.js":  # Trawl is on this computer already, and a kept copy would hide what is changed here
-            return self._no(404, "Not here.")
+        file = self.server.files.get(path)
         try:
-            file = (DOCS / path.lstrip("/")).resolve()
-            if not file.is_relative_to(DOCS) or not file.is_file():
-                return self._no(404, "Not here.")
-            body = file.read_bytes()
-        except (OSError, ValueError):
+            body = file.read_bytes() if file else None
+        except OSError:
+            body = None
+        if body is None:
             return self._no(404, "Not here.")
         self._send(200, body, TYPES.get(file.suffix.lower()) or mimetypes.guess_type(file.name)[0] or "application/octet-stream")
 
     # ---- the AI review
     def do_POST(self) -> None:
         if not self._here() or not self._known() or self.headers.get("Origin") not in self.server.origins:
-            return self._no(403, "Only Trawl's own page, in the browser it was opened in, can ask.")
+            return self._no(403, "Only Trawl's own page, in the tab that opened the printed address, can ask.")
         if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json" or self.path not in ("/ai/status", "/ai/message"):
             return self._no(404, "Not here.")
         length = self.headers.get("Content-Length") or ""
@@ -543,7 +560,10 @@ class Server(ThreadingHTTPServer):
         port = self.server_address[1]
         self.names = {f"127.0.0.1:{port}", f"localhost:{port}"}
         self.origins = {"http://" + name for name in self.names}
-        self.secret, self.cookie = secrets.token_urlsafe(32), f"trawl_ai_{port}"
+        self.secret = secrets.token_urlsafe(32)
+        # Looked up by name. A path out of a request is never given to the disk: on Windows one can lead to another
+        # computer. The service worker is left out, as a kept copy would hide what is changed here.
+        self.files = {"/" + p.relative_to(DOCS).as_posix(): p for p in DOCS.rglob("*") if p.is_file() and p.name != "sw.js"}
         self.purse = Purse(limit)
 
     def handle_error(self, request, client_address) -> None:
@@ -551,7 +571,7 @@ class Server(ThreadingHTTPServer):
 
     @property
     def start(self) -> str:
-        return f"http://127.0.0.1:{self.server_address[1]}/?start={self.secret}"
+        return f"http://127.0.0.1:{self.server_address[1]}/#start={self.secret}"
 
 
 def ask_for_key() -> bool:
