@@ -1779,7 +1779,7 @@ window.Explorer = (() => {
           el("section", { className: "takeaway" }, el("h3", {}, "Download the case"), el("p", {}, "Made in this browser. Each file opens without Trawl."), el("ul", {}, ...items.map(item))),
           review ? el("section", { className: "takeaway" }, el("h3", {}, "Save your review"), el("p", {}, "Your ticks, marks, notes and dates in one small file. Load it with the same collection to carry on, on this computer or another."),
             el("div", { className: "review-buttons" }, el("button", { type: "button", onclick: review.save }, "Save review"), el("button", { type: "button", onclick: review.load }, "Load review"))) : "",
-          el("section", { className: "plain" }, el("h3", {}, "Treat these like the evidence"), el("p", {}, "They hold file names, account names and times from the machine. Nothing is sent anywhere unless you send it.")),
+          el("section", { className: "plain" }, el("h3", {}, "Treat these like the evidence"), el("p", {}, "All but the ATT&CK layer hold file names, account names and times from the machine. Nothing is sent anywhere unless you send it.")),
           el("p", { className: "small" }, "Tick findings as checked in Investigate and the report says so beside each one."))));
       try {
         const html = await (await report.preview()).text();
