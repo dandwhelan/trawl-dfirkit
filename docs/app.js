@@ -530,16 +530,15 @@
 
   // [kit
   // The public lists that are switched off, remembered in this browser only. An open case is told at once.
-  const LISTS_OFF = "trawl-dfir-lists-off";
   let listsOff = [];
   const cleanOff = (ids) => RULES.lists.names.map(([id]) => id).filter((id) => Array.isArray(ids) && ids.includes(id));
-  try { listsOff = cleanOff(JSON.parse(localStorage.getItem(LISTS_OFF))); } catch { /* storage is off, or holds something else */ }
+  try { listsOff = cleanOff(JSON.parse(localStorage.getItem("trawl-dfir-lists-off"))); } catch { /* storage is off, or holds something else */ }
   const listRows = () => RULES.lists.names.map(([id, name, what]) => ({ id, name, what, on: !listsOff.includes(id) }));
   const lists = {
     get: async () => listRows(),
     async set(off) {
       listsOff = cleanOff(off);
-      try { localStorage.setItem(LISTS_OFF, JSON.stringify(listsOff)); } catch { /* not remembered */ }
+      try { localStorage.setItem("trawl-dfir-lists-off", JSON.stringify(listsOff)); } catch { /* not remembered */ }
       if (live) await ask("lists", { off: listsOff });
       return listRows();
     },
