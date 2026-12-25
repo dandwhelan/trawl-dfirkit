@@ -313,6 +313,10 @@ const shape = (got) => JSON.stringify({ findings: got.findings, relevant: got.re
     out.report = await reported(out.done.result, out.ends.limit.result);
     out.tools = ["quick", "depth", "full"].map((size) => A.tools(size, questions));
     out.same = before === shape(await ask("findings", {})) && csvBefore === await (await ask("csv", { kind: "findings" })).text();
+    // Last, because it opens another case: one long night, and a year of ordinary remote support before it.
+    await new Promise((done) => { loaded = done; global.onmessage({ data: { type: "load", files: window.JEB_SAMPLE.collection("rdp"), rules, includeDeleted: false } }); });
+    out.guided.night = await ask("aiGuide", { hide: true, room: A.stepRoom(8192) });
+    out.guided.rest = (await ask("aiStep", { step: "others" })).text;
     process.stdout.write(JSON.stringify(out), () => process.exit(0));
   } catch (e) { stop(String((e && e.stack) || e)); }
 })();

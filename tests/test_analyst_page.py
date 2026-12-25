@@ -346,6 +346,9 @@ class ReviewTests(unittest.TestCase):
         self.assertTrue(3 <= len(steps) <= 6, steps)
         times = [s["name"] for s in steps if s["id"].startswith("t")]
         self.assertEqual(times, sorted(times), "in the order they happened")
+        self.assertTrue(times[0].startswith("2026-03-02 14:02"), "how it began is always asked about")
+        self.assertEqual([s["id"] for s in steps].index("others"), len(steps) - 1, "the rest shares the last question")
+        self.assertEqual(got["steps"]["left"], 0, "every finding is in a question")
         self.assertGreater(sum(s["found"] for s in steps), got["strong"] * 0.7, "most of what is strong is asked about")
         for part in parts:
             with self.subTest(step=part["id"]):
@@ -357,6 +360,14 @@ class ReviewTests(unittest.TestCase):
                 for ref in part["refs"]:
                     self.assertIn(f"[{ref}]", part["text"])
                 self.assertEqual(set(re.findall(r"^\[([FEST]\d+)\]", part["text"], re.M)), set(part["refs"]))
+
+    def test_a_long_night_is_cut_up_and_ordinary_support_is_not_a_question_of_its_own(self):
+        steps = self.got["guided"]["night"]["steps"]
+        night = [s for s in steps if s["id"].startswith("t")]
+        self.assertGreater(len(night), 2)
+        self.assertTrue(all(s["name"].startswith("2026-03-15") and s["found"] >= 3 for s in night), night)
+        self.assertEqual(self.got["guided"]["night"]["left"], 0)
+        self.assertIn("TeamViewer", self.got["guided"]["rest"])
 
     def test_each_question_stands_alone_and_its_answer_is_held_to_a_form(self):
         got = self.got["guided"]["good"]
