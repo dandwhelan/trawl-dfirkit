@@ -42,6 +42,7 @@ TAKEN = [
 # Not collected on purpose. The collector's README says why.
 LEFT = [
     ("psexec-key", "C:\\Windows\\PSEXEC-DESK01-1A2B3C4D.key"),
+    ("remote-other", "C:\\Program Files (x86)\\Quest\\KACE\\konea.exe"),
     ("exchange-shell", EXCHANGE + "FrontEnd\\HttpProxy\\owa\\auth\\one.aspx"),
     ("cert-request-page", "C:\\inetpub\\wwwroot\\one.aspx.req"),
     ("outlook-opened", SAM + "AppData\\Local\\Microsoft\\Windows\\INetCache\\Content.Outlook\\AB12CD34\\invoice.docx"),

@@ -1085,6 +1085,7 @@ def findings(conn: sqlite3.Connection, listing_id: int, params: dict) -> dict:
     found = [{**{("when" if k == "at" else k): r[k] for k in ("id", *_FINDING_COLUMNS)}, "names": names.get(str(n), []),
               "folder_seq": -1 if r["folder_seq"] is None else r["folder_seq"],
               "calm": artefacts.calm(r["rule"], r["folder"], r["files"], r["flags"]),
+              "tool": artefacts.tools(r["rule"], r["folder"], r["name"], names.get(str(n), [])),
               "key": _finding_key(r["rule"], r["folder"], r["name"], r["at"], r["gone"])} for n, r in enumerate(rows) if r["rule"] not in without]
     return {
         "ready": True, "format": FORMATS[kind], "utc": kind in ("mft", "chainsaw", "body"), "partial": kind == "chainsaw",

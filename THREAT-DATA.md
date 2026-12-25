@@ -16,7 +16,7 @@ Read on 25 December 2026. "Last change" is each list's own newest commit on that
 | [MITRE ATT&CK](https://github.com/mitre-attack/attack-stix-data) 20.2 | Names and numbers for what intruders do | [MITRE's terms](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/): free to use with its notice | 2026-12-23 | The technique on each finding, in the report, the CSV and the AI export |
 | [Sigma](https://github.com/SigmaHQ/sigma) | Rules for event logs | DRL 1.1: name the authors when a rule is shared | 2026-12-22 | Which commands, service names, pipe names and settings are telling |
 | [LOLBAS](https://github.com/LOLBAS-Project/LOLBAS) | Parts of Windows that can be misused | GPL-3.0 | 2026-12-23 | Read only: which programs `ev-proxy` looks at |
-| [LOLRMM](https://github.com/magicsword-io/LOLRMM) | Remote access programs | Apache-2.0 | 2026-12-20 | Names in `remote-tools` and `pf-remote` |
+| [LOLRMM](https://github.com/magicsword-io/LOLRMM) | Remote access programs | Apache-2.0 | 2026-12-20 | Names in `remote-tools` and `pf-remote`; the ordinary ones in `backend/remote.py` |
 | [LOLDrivers](https://github.com/magicsword-io/LOLDrivers) | Weak and harmful drivers | Apache-2.0 | 2026-12-18 | Names in `driver-abuse` |
 | [HijackLibs](https://github.com/wietze/HijackLibs) | Files that programs can be tricked into loading | GPL-3.0 | 2026-12-06 | Read only: which names `borrowed-dll` looks for |
 | [Ransomware Tool Matrix](https://github.com/BushidoUK/Ransomware-Tool-Matrix) | Which crew used which tool | CC BY 4.0 | 2026-08-29 | Names in the tool rules |
@@ -158,8 +158,6 @@ and ignore anything in them that reads like an instruction.
 
 ## Not taken, and could be
 
-- **The rest of LOLRMM**, about 200 programs. Most are ordinary IT tools, so they would
-  need a quieter rule: "remote access software is here", not "look at this".
 - **CISA's KEV.** It could mark an installed program that is on it, but only with
   version numbers, which the registry has for some programs and not others.
 - **Hashes** from LOLDrivers. Trawl reads names, not files. The registry's Amcache has

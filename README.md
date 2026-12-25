@@ -253,6 +253,8 @@ HijackLibs and the Ransomware Tool Matrix in December 2026. It now also finds:
 - **Ransomware**: its notes, and the endings it gives to files
 - **Attack tools**: about 200 more names, the services and pipes they make, saved
   Kerberos tickets and maps of the domain
+- **Ordinary remote access software**: 143 programs that IT teams use, named quietly so
+  that you can ask whether each belongs. Malware sold as such a tool is named loudly
 - **Parts of Windows put to work**: certutil, mshta, regsvr32 and others told to
   fetch or start something
 - **Ways back in**: files that Windows was told to load into its own programs,
@@ -282,7 +284,7 @@ made-up records.
 ## Investigate
 
 The **Triage | Investigate** switch at the top reads the same listing for signs
-of an intrusion. It looks for 150 kinds of file that an investigator asks
+of an intrusion. It looks for 152 kinds of file that an investigator asks
 about, grouped by the question each one helps to answer:
 
 | Question | Examples |

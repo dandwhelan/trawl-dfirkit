@@ -91,6 +91,9 @@ Backend (split from the old `app.py` monolith):
   `tools/threat_data.py`; `THREAT-DATA.md` says where all the threat data is from.
 - `backend/threat_lists.py` — the public lists Settings switches on and off, and which
   rules came from each.
+- `backend/remote.py` — the one list of ordinary remote access programs. `remote-other`,
+  `pf-remote-other` and `ev-remote-other` are made from it. Never add a name a louder
+  rule has, or rename a program: marks are kept by it.
 - `backend/names.py` — detectors for people, number plates, emails and national
   ID numbers. Each detector names its country, or `""` to always run.
 - `backend/space.py` — what is kept on this computer, and deleting it.

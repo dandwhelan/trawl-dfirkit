@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from . import pii
+from . import pii, remote
 
 LISTS = (
     ("attack", "MITRE ATT&CK",
@@ -18,6 +18,9 @@ LISTS = (
     ("signs", "Signs from public threat lists",
      "Findings that came from Sigma, Atomic Red Team and others, such as ransom notes, hidden accounts and commands "
      "that switch off protection. The tool names those lists added to older findings stay."),
+    ("remote", "Ordinary remote access software",
+     f"The quiet findings that name {len(remote.TOOLS)} programs IT teams use, from LOLRMM. The remote tools intruders "
+     "are known for are always looked for."),
     ("notes", "JWDFIR field notes",
      "The links to the notes under each \"?\", and the website's two look-up tools in the Toolkit. No finding depends on them."),
 )
@@ -30,6 +33,7 @@ RULES = {
         "ev-attack-service", "ev-attack-pipe", "ev-proxy", "ev-blind-command", "ev-defender-rule", "ev-driver",
         "ev-load-point", "ev-print-monitor", "ev-hidden-account", "ev-plain-passwords", "ev-weakened", "ev-records-off",
     ),
+    "remote": ("remote-other", "pf-remote-other", "ev-remote-other"),
 }
 _KEY = "threat_lists_off"
 
