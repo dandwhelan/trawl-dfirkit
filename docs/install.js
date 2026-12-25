@@ -11,7 +11,6 @@ window.TrawlInstall = (() => {
 
   const box = document.getElementById("keep");
   const scope = new URL("./", location.href).href;
-  const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   // ``reg`` is there when Trawl is kept here. ``kept`` is its version, ``loaded`` the version this page started with.
   let reg = null, kept = "", loaded = "", open = true, keeping = false, removed = false, sure = false, note = "", looked = 0, prompt = null;
   const watched = new WeakSet();
@@ -59,7 +58,7 @@ window.TrawlInstall = (() => {
       if (ready) parts.push(row(Object.assign(document.createElement("strong"), { textContent: "A new version is ready." }), button("Use it now", useNow, "main-button")));
       if (sure) parts.push(line("Remove it? You will need the internet to open Trawl again."), row(button("Remove it", removeIt), button("Keep it", () => { sure = false; draw(); }, "link")));
       else parts.push(row(button("Look for a new version", look, "link"), button("Remove it from this computer", () => { sure = true; note = ""; draw(); }, "link")));
-    } else if (!open && !standalone() && !removed) {
+    } else if (!open && !removed) { // in an app window too: one added from the browser's own menu has nothing kept yet
       if (offered()) {
         kind = "keep keep-quiet";
         parts.push(row(button("Keep Trawl on this computer, to use without the internet", keepIt, "link")));
@@ -107,7 +106,7 @@ window.TrawlInstall = (() => {
       const made = await navigator.serviceWorker.register("sw.js", { updateViaCache: "none" });
       await reached(made.installing || made.waiting || made.active, "activated");
       removed = false;
-      note = "Trawl works without the internet now." + (ask ? "" : " To open it again, bookmark this page. In Safari you can also choose File, then Add to Dock.");
+      note = "Trawl works without the internet now." + (ask || matchMedia("(display-mode: standalone)").matches ? "" : " To open it again, bookmark this page. In Safari you can also choose File, then Add to Dock.");
     } catch {
       const left = await mine().catch(() => null);
       if (left && !left.active) await left.unregister();
