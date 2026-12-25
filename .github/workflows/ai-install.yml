@@ -53,13 +53,17 @@ jobs:
               print(f"{m['name']}: {size:.2f} GB, and the table says {m['download_gb']}{' (WRONG)' if bad else ''}")
           sys.exit(1 if wrong else 0)
           PY
+      # The Mac here has 7 GB of memory, too little for the models of the table, and has to be told so.
       - name: What it would do
         run: |
-          sh install-trawl-ai.sh --check | tee /tmp/check.txt
+          sh install-trawl-ai.sh --check > /tmp/check.txt 2>&1 && said=0 || said=$?
+          cat /tmp/check.txt
+          if [ $said = 0 ]; then grep -q "Nothing was changed" /tmp/check.txt; else grep -q "GB of memory free, and the smallest model" /tmp/check.txt; fi
+          sh install-trawl-ai.sh --check --model qwen3:0.6b | tee /tmp/check.txt
           grep -q "Nothing was changed" /tmp/check.txt
       - name: Nobody to ask, so nothing is done
         run: |
-          if sh install-trawl-ai.sh --no-start < /dev/null > /tmp/asked.txt; then exit 1; fi
+          if sh install-trawl-ai.sh --no-start --model qwen3:0.6b < /dev/null > /tmp/asked.txt; then exit 1; fi
           grep -q "nothing was changed" /tmp/asked.txt
           ! command -v ollama
       - name: From nothing to ready

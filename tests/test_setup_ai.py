@@ -229,6 +229,14 @@ class Setting(unittest.TestCase):
         code, out = self.run_it("--yes")
         self.assertEqual((code, "is not worth it" in out, self.ran()), (1, True, []), out)
 
+    def test_a_named_model_is_only_warned_about(self):
+        """Too little memory for the models of the table says nothing about a small one somebody asked for."""
+        self.winget()
+        self.machine.update(disk_free=200.0, memory=(8.0, 4.0))
+        for name, words in (("qwen3:0.6b", "does not know how much memory qwen3:0.6b needs. 4.0 GB are free"), ("qwen3:4b-instruct", "qwen3:4b-instruct wants about 6 GB of memory and 4.0 GB are free")):
+            code, out = self.run_it("--check", "--model", name)
+            self.assertEqual((code, words in out, self.ran()), (0, True, []), out)
+
     def test_the_model_suits_the_computer(self):
         pick = lambda total, free, card=0: setup_ai.choose_row(setup_ai.Machine(total, free, card, False))
         self.assertEqual(pick(8, 6.5)["name"], "qwen3:4b-instruct")

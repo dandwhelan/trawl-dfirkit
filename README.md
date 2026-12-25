@@ -482,7 +482,7 @@ on Windows it offers to install it. From a copy of this repository, `python3 set
 | Option | What it does |
 | ------ | ------------ |
 | `--check` | Say what is there and what would be done, and change nothing |
-| `--model qwen3:8b` | Use this model of Ollama's library |
+| `--model qwen3:8b` | Use this model of Ollama's library. With too little memory for it you are warned and asked, not stopped |
 | `--yes` | Do not ask |
 | `--no-start` | Set up, and do not open Trawl |
 | `--remove` | Take off the models it downloaded or set up, and say how to take off Ollama |

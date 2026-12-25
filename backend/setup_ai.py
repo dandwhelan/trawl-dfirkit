@@ -435,7 +435,7 @@ def make_plan(machine: Machine, wanted: str, program: str, up: bool, short: loca
     disk = disk_free(models_dir(installing))
     need = (row["download_gb"] if row else 0) + (OLLAMA_DISK if installing else 0) + SPARE
     why = ""
-    if machine.total and machine.room < LEAST:
+    if machine.total and machine.room < LEAST and not wanted:  # one somebody named is theirs to try
         why = (f"There are only {machine.room:.1f} GB of memory free, and the smallest model worth having needs about {LEAST} GB. "
                "A model small enough for this computer is not worth it. Close other programs and try again, or use Claude (python3 analyst.py).")
     elif row and disk and disk < need:
@@ -446,7 +446,9 @@ def make_plan(machine: Machine, wanted: str, program: str, up: bool, short: loca
     if why:
         plan.note = why + " So nothing will be downloaded."
         return plan
-    if row and machine.total and row["memory_gb"] > machine.room:
+    if row and machine.total and wanted and not row_of(wanted):
+        plan.note = f"Careful: this file does not know how much memory {row['name']} needs. {machine.room:.1f} GB are free."
+    elif row and machine.total and row["memory_gb"] > machine.room:
         plan.note = f"Careful: {row['name']} wants about {row['memory_gb']} GB of memory and {machine.room:.1f} GB are free. It may be very slow or not load."
     plan.row = row
     return plan
