@@ -1440,7 +1440,7 @@ window.JEB_WORKER = function jebWorker() {
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
     bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null,
-    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), dropped: 0, zone: null } });
+    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), computers: new Set(), dropped: 0, zone: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
   // stored secrets, is left out on purpose and never read.
@@ -1863,6 +1863,7 @@ window.JEB_WORKER = function jebWorker() {
       E.tasks.set(at, { t: where.modified || 0, src: "tasks", kind: "task", what: "Scheduled task", who: text(x.author, 120), runsAs: text(x.runsAs, 120), task: text(x.name, 200), folder: p ? p.folder : "", name: p ? p.name : "", command: text(x.command, 4000), decoded: "", host: "", handler: !!x.handler,
         detail: [x.when, x.hidden && "hidden", x.off && "turned off"].filter(Boolean).join("; ").slice(0, 400), from: whole(where.folder, where.name), sent: 0, received: 0, path: s.path });
     }
+    for (const name of got.computers || []) if (X.computers.size < 500) X.computers.add(text(name, 255));
     for (const a of got.accounts || []) if (a && a.sid && (a.name || a.folder)) X.accounts.set(String(a.sid).toUpperCase(), text(a.name || a.folder, 80));
     if (got.zone && Number.isFinite(got.zone.bias) && Math.abs(got.zone.bias) <= 900) X.zone = { bias: Math.round(got.zone.bias), name: text(got.zone.name, 80) };
     for (const f of got.machine || []) {
@@ -3374,7 +3375,7 @@ window.JEB_WORKER = function jebWorker() {
     const keys = new Map(found.map((row) => { const v = (col[4] || col[3])(row); return [row, typeof v === "string" ? v.toLowerCase() : v || 0]; }));
     found.sort((a, b) => { const x = keys.get(a), y = keys.get(b); return x < y ? -dir : x > y ? dir : 0; });
     return { title: t.title || "", when: spread(times), columns: t.cols.map(([id, label, type]) => ({ id, label, type })), total: found.length, sort: col[0], desc,
-      rows: found.slice(offset, offset + limit).map((row) => ({ cells: t.cols.map((c) => { const v = c[3](row); return typeof v === "string" && v.length > 300 ? v.slice(0, 299) + "\u2026" : v; }), more: t.more ? t.more(row).filter((m) => m && m.value !== "" && m.value !== 0 && m.value !== undefined) : [], ...(t.way ? t.way(row) : {}) })),
+      rows: found.slice(offset, offset + limit).map((row) => ({ cells: t.cols.map((c) => { const v = c[3](row); return typeof v === "string" && v.length > 300 && !ask.uncut ? v.slice(0, 299) + "\u2026" : v; }), more: t.more ? t.more(row).filter((m) => m && m.value !== "" && m.value !== 0 && m.value !== undefined) : [], ...(t.way ? t.way(row) : {}) })),
       filters: facets.map((f) => ({ id: f.id, label: f.label, options: [...f.counts].filter(([v]) => v !== "" && v !== undefined).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, MOST_OPTIONS).map(([v, n]) => ({ value: v, label: f.words ? f.words(v) : v, n })) }))
         .filter((f) => f.options.length > 1 || facets.find((x) => x.id === f.id).want.size), notes: t.notes || [] };
   }
@@ -4837,9 +4838,28 @@ window.JEB_WORKER = function jebWorker() {
   const AI_SIZES = { short: 60000, long: 240000, all: Infinity }; // characters
   // Accounts and folders every Windows has. They name nobody, and saying which one it was matters.
   const NOBODY = /^(?:system|local ?system|local ?service|network ?service|administrators?|admin|guest|public|all users|default(?: user|user0|apppool|account)?|wdagutilityaccount|anonymous(?: logon)?|everyone|users?|root|nobody|www-data|daemon|nt authority|nt service|builtin|window manager|font driver host|iis apppool|workgroup|localhost|umfd-\d+|dwm-\d+|defaultuser\d*|-)$/i;
-  const V4 = /(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)/g, V6 = /(?<![0-9a-z:])(?=[0-9a-f:]*:[0-9a-f:]*:)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-z:])/gi, SID = /S-1-(?:5-21|12-1)(?:-\d+){3,5}/gi, MAIL = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+/g;
-  function standIns(hide) {
-    const key = [], of = new Map(), counts = {}, long = [];
+  const V4 = /(?:(?<![\d.])|(?<=%[0-9a-f]{2}))(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)/gi, V6 = /(?:(?<![0-9a-z:])|(?<=%[0-9a-f]{2}))(?=[0-9a-f:]*:[0-9a-f:]*:)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-z:])/gi, SID = /S-1-(?:5-21|12-1)(?:-\d+){3,5}/gi, MAIL = /(?:(?<=%[0-9a-f]{2})|(?<!%[0-9a-f]?))[\w.+-]{1,64}(?:@|%40)[\w-]{1,63}(?:\.[\w-]{1,63})+/gi;
+  const CODED = /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/=])/g, SHORT = /([^\s\\/:"'~]{1,6})~\d{1,3}(\.[^\s\\/:"'~.]{1,3})?(?![\p{L}\p{N}])/gu;
+  // What Base64 stands for, when that is something a person could read: UTF-16 as PowerShell takes it, or UTF-8.
+  function decoded64(text) {
+    let raw;
+    const whole = text.replace(/=+$/, "");
+    try { raw = atob(whole.slice(0, whole.length % 4 === 1 ? -1 : undefined)); } catch { return ""; }
+    const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+    let wide = 0;
+    for (let i = 1; i < bytes.length; i += 2) if (!bytes[i]) wide++;
+    const out = new TextDecoder(wide > bytes.length / 4 ? "utf-16le" : "utf-8").decode(bytes);
+    // Cut short, it can end in half a letter.
+    return /[\p{Cc}\uFFFD]/u.test(out.slice(0, -1).replace(/[\t\r\n]/g, "")) ? "" : out;
+  }
+  // The short name Windows gives a long one, without its number: "priya.nair" is PRIYA~1.NAI.
+  function shortOf(name) {
+    const dot = name.lastIndexOf("."), base = dot > 0 ? name.slice(0, dot) : name, end = dot > 0 ? name.slice(dot + 1) : "", tight = base.replace(/[ .]/g, "").replace(/[+,;=[\]]/g, "_");
+    return tight === base && base.length <= 8 && end.length <= 3 ? "" : (tight.slice(0, 6) + "~" + (end ? "." + end.slice(0, 3) : "")).toLowerCase();
+  }
+  // ``more`` is given ``account`` and ``add`` to name whoever else a caller is going to print.
+  function standIns(hide, more = null) {
+    const key = [], of = new Map(), counts = {}, long = [], shorts = new Map();
     const give = (kind, real, note = "") => {
       const low = real.toLowerCase();
       if (!of.has(low)) { counts[kind] = (counts[kind] || 0) + 1; of.set(low, `${kind}-${counts[kind]}${note}`); key.push([of.get(low), real]); }
@@ -4848,8 +4868,13 @@ window.JEB_WORKER = function jebWorker() {
     const add = (kind, name) => {
       const real = String(name || "").trim().replace(/\$$/, "");
       if (real.length < 2 || real.length > 80 || NOBODY.test(real) || /^[\d.:]+$|^S-1-/i.test(real) || of.has(real.toLowerCase())) return;
-      give(kind, real);
+      const stand = give(kind, real), short = shortOf(real);
       long.push(real);
+      if (short && !shorts.has(short)) shorts.set(short, stand);
+      // As a web address has it, where a space can be a plus as well.
+      let web = "";
+      try { web = encodeURIComponent(real); } catch { /* half a letter in it */ }
+      for (const form of new Set([web, web.replace(/%20/g, "+")])) if (form && form !== real && !of.has(form.toLowerCase())) { of.set(form.toLowerCase(), stand); long.push(form); }
     };
     // An account is written as "NAME", "DOMAIN\NAME" or "NAME@domain".
     const account = (who) => {
@@ -4878,24 +4903,51 @@ window.JEB_WORKER = function jebWorker() {
       }
       for (const g of E.more.programs) account(g.who);
       for (const l of E.more.lists) account(l.who);
+      // The name a machine writes in each of its events, which can be its full one. A last part that is a word by itself is left.
+      for (const full of E.more.computers) {
+        const [name, ...rest] = full.split("."), domain = rest.join(".");
+        add("COMPUTER", name);
+        if (domain && (rest.length > 1 || !/^(?:local|localdomain|lan|home|internal|corp|intra|test)$/i.test(domain))) add("DOMAIN", domain);
+      }
       if (L.mine) { for (const who of L.mine.people) account(who); for (const h of L.mine.computers) hosts.add(h); }
       // A web address stays: which site a page or a download came from is what the reader needs.
       const own = [...of.keys()].filter((x) => x.includes(".") && of.get(x).startsWith("DOMAIN"));
       for (const h of hosts) if (!/[/:\s]/.test(h) && (!h.includes(".") || /\.(?:local|lan|internal|corp|home|intra)$/i.test(h) || own.some((d) => h.toLowerCase().endsWith("." + d)))) add("COMPUTER", h.replace(/^\\+/, ""));
     }
+    if (more) more(account, add);
     // A name of two letters is only looked for where a name stands, or every "it" would go. The longest come first, so "ann.lee-admin" is not read as "ann.lee". Taken in parts, as a server can have thousands.
     long.sort((a, b) => b.length - a.length);
     const tests = [];
-    for (let i = 0; i < long.length; i += 500) tests.push(new RegExp("(?<![\\p{L}\\p{N}])(?:" + long.slice(i, i + 500).map((x) => (x.length < 3 ? "(?:(?<=[\\\\/])|^)" : "") + x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&") + (x.length < 3 ? "(?=[\\\\/]|$)" : "")).join("|") + ")(?![\\p{L}\\p{N}])", "giu"));
+    for (let i = 0; i < long.length; i += 500) tests.push(new RegExp("(?:(?<![\\p{L}\\p{N}])|(?<=%[0-9a-f]{2}))(?:" + long.slice(i, i + 500).map((x) => (x.length < 3 ? "(?:(?<=[\\\\/])|^)" : "") + x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&") + (x.length < 3 ? "(?=[\\\\/]|$)" : "")).join("|") + ")(?![\\p{L}\\p{N}])", "giu"));
     const clean = (v) => {
-      let out = String(v);
-      out = out.replace(MAIL, (x) => give("EMAIL", x)).replace(SID, (x) => give("SID", x));
+      // Base64 that names somebody would undo the rest, as the reader can decode it.
+      let out = String(v).replace(CODED, (x) => { const plain = decoded64(x); return plain && clean(plain) !== plain ? "(encoded)" : x; });
+      if (shorts.size) out = out.replace(SHORT, (x, base, end = "") => shorts.get((base + "~" + end).toLowerCase()) || x);
+      out = out.replace(MAIL, (x) => give("EMAIL", x.replace(/%40/, "@"))).replace(SID, (x) => give("SID", x));
       out = out.replace(V4, (x) => (x.split(".").some((n) => +n > 255) || /^(?:127\.|0\.0\.0\.0|255\.)/.test(x) ? x : give("ADDRESS", x, PRIVATE.test(x) ? "(inside)" : "(internet)")));
       out = out.replace(V6, (x) => (x.length < 6 || !/[0-9a-f]/i.test(x) || /^\d\d?:\d\d:\d\d$/.test(x) ? x : give("ADDRESS", x, PRIVATE.test(x) ? "(inside)" : "(internet)")));
       for (const rx of tests) out = out.replace(rx, (x) => of.get(x.toLowerCase()) || x);
       return out;
     };
     return { key, clean };
+  }
+
+  // What was read and what was not, as lines. ``say`` cleans a value from the machine.
+  function readLines(whole, say) {
+    const out = [], n = (v) => Number(v || 0).toLocaleString("en-GB"), many = (count, word) => `${n(count)} ${word}${count === 1 ? "" : "s"}`;
+    out.push(`- File list: ${many(whole.examined, "file")}${whole.gone ? `, ${n(whole.gone)} of them deleted records` : ""}.`);
+    if (E) {
+      const ev = evidence(), by = new Map();
+      if (ev.journal) out.push(`- Change journal: ${many(ev.journal.kept, "change")}, ${ev.journal.first} to ${ev.journal.last}.`);
+      if (ev.prefetch.programs) out.push(`- Prefetch: ${many(ev.prefetch.programs, "program")}.`);
+      if (ev.bin.records) out.push(`- Recycle Bin: ${many(ev.bin.records, "record")}.`);
+      for (const f of ev.more.files) { const g = by.get(f.kind) || { n: 0, r: 0, from: "", to: "" }; g.n++; g.r += f.records || 0; if (f.from && (!g.from || f.from < g.from)) g.from = f.from; if (f.to > g.to) g.to = f.to; by.set(f.kind, g); }
+      for (const [kind, g] of by) out.push(`- ${SAID_BY[kind]}: ${many(g.n, "file")}, ${many(g.r, "record")}${g.from && g.to ? `, ${g.from} to ${g.to}` : ""}.`);
+      const missing = Object.keys(ON_DRIVE).filter((k) => !by.has(k) && !(k === "prefetch" && ev.prefetch.programs) && !(k === "bin" && ev.bin.records)).map((k) => KIND_NAMES[k] || k);
+      if (missing.length) out.push(`- Not read, because the collection had none: ${missing.join(", ")}.`);
+      if (ev.failed.length) out.push(`- Could not be read: ${ev.failed.slice(0, 20).map((x) => say(x.path, 120)).join(", ")}.`);
+    } else out.push("- Nothing else. There are no event logs, registry or other records here, so what ran and who signed in cannot be seen.");
+    return out;
   }
 
   function aiExport({ hide = true, size = "short", scope = null }) {
@@ -4967,18 +5019,7 @@ window.JEB_WORKER = function jebWorker() {
     put("## The computer", "");
     if (E && E.more.machine.length) for (const m of E.more.machine.slice(0, 60)) put(`- ${m.label}: ${say(m.value)}`);
     else put("- No registry was read, so its name and version are not known.");
-    put("", "## What was read", "", `- File list: ${many(whole.examined, "file")}${whole.gone ? `, ${n(whole.gone)} of them deleted records` : ""}.`);
-    if (E) {
-      const ev = evidence(), by = new Map();
-      if (ev.journal) put(`- Change journal: ${many(ev.journal.kept, "change")}, ${ev.journal.first} to ${ev.journal.last}.`);
-      if (ev.prefetch.programs) put(`- Prefetch: ${many(ev.prefetch.programs, "program")}.`);
-      if (ev.bin.records) put(`- Recycle Bin: ${many(ev.bin.records, "record")}.`);
-      for (const f of ev.more.files) { const g = by.get(f.kind) || { n: 0, r: 0, from: "", to: "" }; g.n++; g.r += f.records || 0; if (f.from && (!g.from || f.from < g.from)) g.from = f.from; if (f.to > g.to) g.to = f.to; by.set(f.kind, g); }
-      for (const [kind, g] of by) put(`- ${SAID_BY[kind]}: ${many(g.n, "file")}, ${many(g.r, "record")}${g.from && g.to ? `, ${g.from} to ${g.to}` : ""}.`);
-      const missing = Object.keys(ON_DRIVE).filter((k) => !by.has(k) && !(k === "prefetch" && ev.prefetch.programs) && !(k === "bin" && ev.bin.records)).map((k) => KIND_NAMES[k] || k);
-      if (missing.length) put(`- Not read, because the collection had none: ${missing.join(", ")}.`);
-      if (ev.failed.length) put(`- Could not be read: ${ev.failed.slice(0, 20).map((x) => say(x.path, 120)).join(", ")}.`);
-    } else put("- Nothing else. There are no event logs, registry or other records here, so what ran and who signed in cannot be seen.");
+    put("", "## What was read", "", ...readLines(whole, say));
     if (whole.off.length) put(`- Switched off in Trawl's settings, so findings from these are not here even if there were any: ${whole.off.join(", ")}.`);
     const run = sigmaSummary();
     if (run) put(`- Rules the investigator added: ${n(run.read)}. ${sigmaCounts(run) || "none ran"}.${run.stopped ? " They were stopped part-way, so this is not all they would have found." : ""}${run.unread.length ? " A log could not be read for them." : ""}`);
@@ -5100,6 +5141,402 @@ window.JEB_WORKER = function jebWorker() {
         ...(scope ? [["Dates chosen", `${scope.from || "the start"} to ${scope.to || "the end"}`]] : []), ["ATT&CK version", R.attack.version]].map(([name, value]) => ({ name, value })),
       techniques,
     }, null, 2)], { type: "application/json" });
+  }
+
+  // ---------------------------------------------------------------- the AI review
+  // What the optional AI review is told. docs/analyst.js talks to the model, and everything it sends about the case is
+  // made here: one line a record, cleaned as the AI export is, with the same stand-ins from the first message to the
+  // last. Every record shown has a short reference, and a claim may only name one that was given out. The tools only
+  // read: nothing here changes a finding, a mark, a tick or a file.
+  const AI_MOST = 16000, AI_FIRST = 60000, AI_EVENTS = 150, AI_ROWS = 60;
+  const AI_KINDS = ["journal", "prefetch", "bin", "registry", "amcache", "logs", "srum", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "ual", "live"];
+  const AI_STRENGTH = ["", "collect", "worth a look", "look at first"];
+  // What each tool is given. "?" may be null; s a string, n a whole number, b true or false, a a list of strings.
+  const AI_ARGS = { findings: { question: "s?", strength: "s", contains: "s?", from: "s?", to: "s?", skip: "n" }, finding: { ref: "s" }, events: { from: "s", to: "s", contains: "s?", kinds: "a?", skip: "n" },
+    staying: { contains: "s?", skip: "n" }, tables: {}, table: { id: "s", contains: "s?", sort: "s?", down: "b", skip: "n" }, evidence: {},
+    record_claim: { title: "s", text: "s", sure: "s", refs: "a", when: "s?", against: "s?" }, area_done: { id: "s", found: "s", note: "s" }, finish: { summary: "s", unanswered: "a", next: "a" } };
+  let AI = null;
+  class Misfit extends Error {}
+
+  // Names that only a table or a list holds, which the AI review can print and the AI export does not.
+  function aiNames(account, add) {
+    if (!E) return;
+    const inPath = (text) => { for (const x of String(text || "").matchAll(/(?:^|[\\/:"' ])(?:users|documents and settings|home)[\\/]([^\\/"'|<>:*?]{1,64})(?=[\\/])/gi)) account(x[1]); };
+    const hostIn = (text) => { for (const x of String(text || "").matchAll(/(?<![\\\w])\\\\([a-z0-9][a-z0-9._-]{1,60})(?=\\)/gi)) if (!/^\d+(?:\.\d+){3}$/.test(x[1])) add("COMPUTER", x[1].split(".")[0]); };
+    const look = (text) => { inPath(text); hostIn(text); };
+    for (const e of E.more.events) { look(e.folder + "\\"); look(e.command); look(e.decoded); look(e.detail); }
+    for (const g of E.more.programs) look(g.folder + "\\");
+    for (const pf of E.prefetch) { inPath(pf.path); for (const p of pf.outside) inPath(p); }
+    for (const rec of E.bin) { inPath(rec.path); account(E.more.accounts.get(rec.sid.toUpperCase())); }
+    for (const s of E.sources) inPath(s.path);
+    for (const x of E.tasks.values()) { account(x.runsAs); look(x.command); }
+    for (const l of E.more.lists) for (const r of l.rows) look(r.text);
+    if (E.still) for (const r of E.still.rows) { account(r.who); look(r.runs); look(r.where); }
+  }
+
+  // Finds the person marked not relevant and those that look ordinary stay in, and say so.
+  function aiBegin(hide, scope) {
+    const whole = findings();
+    if (!whole.ready) throw new ListingError(whole.why);
+    const { key, clean } = standIns(hide, aiNames);
+    const real = new Map(key.map(([stand, name]) => [stand.replace(/\(.*$/, ""), name]));
+    const say = (v, most = 300) => {
+      // Nothing from the machine can pass for a new line, for a reference or for a word from Trawl.
+      const s = clean(String(v === undefined || v === null ? "" : v).replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/ {2,}/g, " ").trim()).replace(/\[(?=\s*[FETS]\d)/g, "(").replace(/\bTrawl\s*:/gi, "Trawl -");
+      return s.length > most ? s.slice(0, most) + "\u2026" : s;
+    };
+    AI = { hide, scope: scope && (scope.from || scope.to) ? scope : null, key, clean, real, say, refs: new Map(), of: new Map(), n: { F: 0, E: 0, T: 0, S: 0 }, ids: new Map(), refused: new Set() };
+    return whole;
+  }
+  const aiHas = () => { if (!AI) throw new ListingError("No AI review is running."); return AI; };
+  // Text the model wrote, with the real names put back, for the person. The key of names never leaves the page.
+  function realText(text) {
+    const s = String(text === undefined || text === null ? "" : text).replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === "\n" ? c : ""));
+    // The key can hold more stand-ins than when the review began: an email or an address is given one as it is first seen.
+    if (AI.real.size !== AI.key.length) for (const [stand, name] of AI.key) AI.real.set(stand.replace(/\(.*$/, ""), name);
+    return s.replace(/\b((?:ACCOUNT|COMPUTER|DOMAIN|EMAIL|SID|ADDRESS|REMOTE)-\d+)(?:\((?:inside|internet)\))?/g, (all, stand) => (AI.real.has(stand) ? AI.real.get(stand) : all));
+  }
+  function aiReal({ text }) { aiHas(); return realText(text); }
+  function aiEnd() { AI = null; return { ok: true }; }
+
+  // A record's reference, given once and kept. ``target`` is what the page does when the reference is pressed.
+  function aiRef(kind, same, target) {
+    const id = kind + "\n" + same;
+    let ref = AI.of.get(id);
+    if (!ref) { ref = kind + ++AI.n[kind]; AI.of.set(id, ref); AI.refs.set(ref, target()); }
+    return ref;
+  }
+  const aiPlain = (s) => String(s || "").replace(/[\p{Cc}\p{Cf}]+/gu, " ").slice(0, 160);
+  const aiNum = (v) => Number(v || 0).toLocaleString("en-GB");
+  const pathed = (folder, name) => (folder && name ? folder + "\\" + name : name || folder || "");
+  const inScope = (f, whole) => !AI.scope || !!whole.relevant[f.key] || AI.scope.at[f.id] !== undefined;
+  const aiRules = (whole) => new Map(whole.catalogue.rules.map((r) => [r.id, r]));
+  const aiRuleTitle = (r) => (r.mine ? `a rule the person added, titled "${AI.say(r.mine.title, 150)}"` : r.title);
+  const aiSeen = (f) => (f.event ? f.event.by : f.source === "journal" ? "change journal" : f.source === "bin" ? "Recycle Bin" : f.source === "record" ? [...new Set((f.said || []).map((x) => x.by))].join(", ") : "file list")
+    + (f.log && !f.source ? ", change journal" : "") + (f.ran ? ", Prefetch" : "");
+
+  const findingRef = (f, r) => aiRef("F", f.key, () => ({ go: { type: "finding", key: f.key }, label: aiPlain((r.mine ? r.mine.title : r.title) + ": " + (f.event ? f.event.what + (f.event.who ? ", " + f.event.who : "") : f.name)), f: f.key }));
+  function findingLine(f, whole, rules) {
+    const r = rules.get(f.rule), say = AI.say, e = f.event, mark = whole.relevant[f.key], away = whole.aside[f.key];
+    return [`[${findingRef(f, r)}] ${f.when || "no date"}`, AI_STRENGTH[r.weight], aiRuleTitle(r), say(e ? e.what + (f.name ? ": " + pathed(f.folder, f.name) : "") : pathed(f.folder, f.name) + (f.tool ? " (" + f.tool + ")" : ""), 260),
+      e && e.who ? "account " + say(e.who, 80) : "", e ? say(e.detail, 260) : "", e && e.n > 1 ? `${aiNum(e.n)} times, first ${f.first}` : f.files > 1 ? `the newest of ${aiNum(f.files)} files` : "", "seen in " + aiSeen(f), f.gone ? "deleted" : "",
+      f.calm ? "looks ordinary: " + say(f.calm, 200) : "", mark ? "the person marked it relevant" + (mark[1] ? ", with the note: " + say(mark[1], 200) : "") : "", away ? "the person marked it not relevant" + (away[1] ? ", because: " + say(away[1], 200) : "") : ""].filter(Boolean).join(" | ");
+  }
+  // Strongest first: what the person marked relevant, then by weight, those set aside or ordinary last, newest first.
+  const aiOrder = (whole, rules) => (a, b) => {
+    const rank = (f) => (whole.relevant[f.key] ? 0 : whole.aside[f.key] || f.calm ? 4 : 4 - rules.get(f.rule).weight);
+    return rank(a) - rank(b) || (a.when < b.when ? 1 : a.when > b.when ? -1 : 0);
+  };
+
+  // As many of ``rows`` as fit, from ``skip`` on. ``line`` gives a row's text, and so gives out its reference.
+  function aiList(head, rows, line, skip, most = Infinity, total = rows.length, from = skip) {
+    const out = [head];
+    let used = head.length, k = from;
+    for (; k < rows.length && k - from < most; k++) {
+      const text = line(rows[k]);
+      if (used + text.length + 1 > AI_MOST - 200 && k > from) break;
+      out.push(text);
+      used += text.length + 1;
+    }
+    const shown = k - from, left = total - skip - shown;
+    if (!shown) out.push(total ? `Nothing more: skip is ${aiNum(skip)} and there are ${aiNum(total)}.` : "Nothing matched.");
+    else if (left > 0) out.push(`${aiNum(left)} more left out. Call again with skip=${skip + shown}, or narrow the search.`);
+    return out.join("\n");
+  }
+
+  const aiTime = (text, end) => {
+    const t = secondsOf(String(text).trim());
+    if (!t) throw new Misfit(`"${String(text).slice(0, 40)}" is not a date. Write it as 2026-03-14 or 2026-03-14 09:30:00.`);
+    return end && String(text).trim().length <= 10 ? t + 86399 : end && String(text).trim().length <= 16 ? t + 59 : t;
+  };
+  const aiFind = (contains) => (contains ? realText(contains).trim().toLowerCase() : "");
+  const findingText = (f, rules) => [pathed(f.folder, f.name), f.tool, rules.get(f.rule).title, f.calm, ...(f.names || []), f.event ? [f.event.what, f.event.who, f.event.detail, f.event.command, f.event.decoded, f.event.host].join("\n") : "",
+    ...(f.said || []).map((x) => [x.what, x.who, x.detail, x.command].join("\n"))].join("\n").toLowerCase();
+
+  function findingsTool({ question, strength, contains, from, to, skip }) {
+    const whole = findings(), rules = aiRules(whole);
+    if (question && !R.artefacts.questions.some((q) => q.id === question)) throw new Misfit("There is no such question. Use one of: " + R.artefacts.questions.map((q) => q.id).join(", ") + ".");
+    if (!["first", "worth", "all"].includes(strength)) throw new Misfit('strength is "first", "worth" or "all".');
+    const low = aiFind(contains), a = from ? aiTime(from) : 0, b = to ? aiTime(to, true) : Infinity, least = strength === "first" ? 3 : strength === "worth" ? 2 : 1;
+    const rows = whole.findings.filter((f) => {
+      const r = rules.get(f.rule), t = secondsOf(f.when);
+      return inScope(f, whole) && (!question || r.question === question) && r.weight >= least && (!(from || to) || (t && t >= a && t <= b)) && (!low || findingText(f, rules).includes(low));
+    }).sort(aiOrder(whole, rules));
+    return aiList(`${aiNum(rows.length)} of Trawl's findings match, strongest first.`, rows, (f) => findingLine(f, whole, rules), skip);
+  }
+
+  // Everything Trawl knows about one finding, with each record's words in the order of their times.
+  function findingTool({ ref }) {
+    const target = AI.refs.get(String(ref).replace(/[[\]\s]/g, "").toUpperCase());
+    if (!target || !target.f) throw new Misfit("That is not a finding's reference. Findings are [F1], [F2] and so on, as the findings tool gives them.");
+    const whole = findings(), rules = aiRules(whole), f = whole.findings.find((x) => x.key === target.f), say = AI.say;
+    if (!f) throw new Misfit("That finding is not there now.");
+    const r = rules.get(f.rule), q = R.artefacts.questions.find((x) => x.id === r.question), steps = [];
+    const add = (t, ...words) => steps.push([t || "", words.filter(Boolean).join(" | ")]);
+    const times = r.times || ["Created", "Last changed"];
+    if (!f.event && !["record", "journal", "bin"].includes(f.source)) {
+      add(f.created, "file list", times[0]);
+      if (f.born && f.born !== f.created) add(f.born, "file list", "name written to this folder");
+      if (f.modified !== f.created) add(f.modified, "file list", times[1]);
+      if (f.accessed && f.accessed !== f.modified) add(f.accessed, "file list", "last opened");
+      if (f.changed && f.changed !== f.modified && f.changed !== f.created) add(f.changed, "file list", "record changed");
+    }
+    if (f.source === "journal") add(f.when, "change journal", f.gone ? "deleted or renamed away" : "last seen");
+    if (f.source === "bin") add(f.when, "Recycle Bin", "sent to the Recycle Bin");
+    if (f.log) for (const [t, what, other] of f.log.events) add(t, "change journal", what, other ? "other name " + say(other, 200) : "");
+    if (f.ran) for (const t of f.ran.runs) add(t, "Prefetch", `ran. ${aiNum(f.ran.count)} ${f.ran.count === 1 ? "time" : "times"} in all`);
+    for (const x of (f.said || []).slice(0, 80)) add(x.t, x.by, say(x.what, 160), x.who ? "account " + say(x.who, 80) : "", say(x.detail, 300), x.command ? "command: " + say(x.command, 700) : "");
+    if (f.event) {
+      const e = f.event;
+      if (f.first && f.first !== f.when) add(f.first, e.by, "the first of " + aiNum(e.n), say(e.what, 160));
+      add(f.when, e.by, say(e.what, 200), e.who ? "account " + say(e.who, 80) : "", say(e.detail, 600), e.command ? "command: " + say(e.command, 1200) : "", e.decoded ? "decoded: " + say(e.decoded, 1200) : "",
+        e.host ? "other end " + say(e.host, 100) : "", e.sent ? "sent " + sizeText(e.sent) : "", e.received ? "received " + sizeText(e.received) : "", e.from ? "read in " + say(e.from, 200) : "");
+    }
+    steps.sort((a, b) => (a[0] && b[0] ? (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0) : a[0] ? -1 : b[0] ? 1 : 0));
+    const attack = r.mine ? r.attack : attackOf(r.id);
+    return [findingLine(f, whole, rules), "Question: " + (q ? q.ask : r.question),
+      !f.event && f.name ? "Path: " + say(pathed(f.folder, f.name), 500) + (f.size ? `, ${sizeText(f.size)}` : "") : "",
+      f.names && f.names.length ? "Also: " + f.names.slice(0, 12).map((x) => say(x, 200)).join("; ") : "",
+      "What the records say, in time order:", ...(steps.length ? steps.map(([t, words]) => `- ${t || "no time"} | ${words}`) : ["- nothing with a time"]),
+      "What it shows: " + say(r.shows, 900), ...(r.mine && r.mine.description ? ["The rule writer's description, their words and not Trawl's: " + say(r.mine.description, 400)] : []), "What it cannot show: " + say(r.cannot, 900), "What to do next: " + say(r.next, 900),
+      attack.length ? "ATT&CK, if an intruder did it: " + attack.map((x) => x.join(" ")).join("; ") : ""].filter(Boolean).join("\n").slice(0, AI_MOST);
+  }
+
+  // One event as a line. ``by`` is the file it was read in.
+  const eventRef = (e) => {
+    let id = AI.ids.get(e);
+    if (id === undefined) AI.ids.set(e, id = AI.ids.size);
+    return aiRef("E", id, () => ({ go: { type: "time", t: e.t }, label: aiPlain(`${stampOf(e.t)} ${e.what}${e.name ? ": " + e.name : ""}`) }));
+  };
+  const eventLine = (e) => {
+    const say = AI.say;
+    return [`[${eventRef(e)}] ${stampOf(e.t)}${e.loose ? " (machine's local time)" : ""}`, say(e.what, 160), say(pathed(e.folder, e.name), 220), e.who ? "account " + say(e.who, 80) : "", say(e.detail, 300),
+      e.command ? "command: " + say(e.command, 500) : "", e.decoded ? "decoded: " + say(e.decoded, 500) : "", e.host ? "other end " + say(e.host, 80) : "", e.sent ? "sent " + sizeText(e.sent) : "", e.from ? "source " + say(e.from, 120) : SAID_BY[e.src] || ""].filter(Boolean).join(" | ");
+  };
+
+  function eventsTool({ from, to, contains, kinds, skip }) {
+    if (!E) return "There are no records with times besides the file list. Use the findings tool.";
+    const a = aiTime(from), b = aiTime(to, true), low = aiFind(contains);
+    if (b < a) throw new Misfit('"from" is after "to".');
+    const bad = (kinds || []).filter((k) => !AI_KINDS.includes(k));
+    if (bad.length) throw new Misfit("Unknown kinds: " + bad.join(", ").slice(0, 100) + ". Use any of: " + AI_KINDS.join(", ") + ".");
+    const want = (k) => !kinds || !kinds.length || kinds.includes(k), rows = [], most = skip + AI_EVENTS + 1;
+    let total = 0, upTo = Infinity;
+    const has = (...words) => !low || words.some((w) => w && String(w).toLowerCase().includes(low));
+    if (want("journal")) {
+      const counts = journalRows(a, b, low, most, (t, what, name, other, folder, known) => rows.push({ t, journal: [sayWhat(what) + (what & FOLDER ? " folder" : ""), name, other, known ? folder : "", known] }));
+      total += counts.total;
+      // When the journal's rows were cut short, the others stop at the same time.
+      if (counts.total > counts.shown && rows.length) upTo = rows[rows.length - 1].t;
+    }
+    const others = [];
+    if (want("prefetch")) for (const pf of E.prefetch) for (const t of pf.runs) if (t >= a && t <= b && has(pf.exe, pf.path)) others.push({ t, pf });
+    if (want("bin")) for (const rec of E.bin) if (rec.at >= a && rec.at <= b && has(rec.path)) others.push({ t: rec.at, bin: rec });
+    const ev = E.more.events;
+    for (let i = eventAt(a); i < ev.length && ev[i].t <= b; i++) {
+      const e = ev[i];
+      if (want(chipOf(e)) && has(e.name, e.folder, e.who, e.detail, e.what, e.command, e.decoded, e.host)) others.push({ t: e.t, e });
+    }
+    total += others.length;
+    for (const row of others) if (row.t <= upTo) rows.push(row);
+    rows.sort((x, y) => x.t - y.t);
+    const say = AI.say, ref = (same, label, t) => aiRef("E", same, () => ({ go: { type: "time", t }, label: aiPlain(label) }));
+    const line = (row) => {
+      if (row.e) return eventLine(row.e);
+      const t = stampOf(row.t);
+      if (row.journal) {
+        const [what, name, other, folder, known] = row.journal;
+        return `[${ref("j" + row.t + what + folder + name, `${t} ${what}: ${name}`, row.t)}] ${t} | ${what} | ${say(known ? pathed(folder, name) : "(folder not known)\\" + name, 260)}${other ? " | was " + say(other, 120) : ""} | source change journal`;
+      }
+      if (row.pf) return `[${ref("p" + row.t + row.pf.file, `${t} ran: ${row.pf.exe}`, row.t)}] ${t} | Program ran | ${say(row.pf.path || row.pf.exe, 260)} | ${aiNum(row.pf.count)} runs in all | source Prefetch ${say(row.pf.file, 120)}`;
+      return `[${ref("b" + row.t + row.bin.path, `${t} to the Recycle Bin: ${row.bin.path}`, row.t)}] ${t} | Sent to the Recycle Bin | ${say(row.bin.path, 260)} | ${sizeText(row.bin.size)} | source Recycle Bin ${say(row.bin.file, 80)}`;
+    };
+    return aiList(`${aiNum(total)} things happened between these times${low ? " that match" : ""}, oldest first.`, rows, line, skip, AI_EVENTS, total);
+  }
+
+  const stillLine = (r) => {
+    const say = AI.say, ref = aiRef("S", r.kind + "\n" + r.name + "\n" + r.where + "\n" + r.runs, () => ({ go: { type: "row", tk: { tool: "still", q: r.name } }, label: aiPlain(`Still set to run: ${r.kind}, ${r.name}`) }));
+    return [`[${ref}] ${r.rank === "first" ? "look at first" : r.rank === "look" ? "worth a look" : "ordinary"}`, say(r.kind, 60), say(r.name, 120), "runs " + say(r.runs, 400), "set in " + say(r.where, 260), r.who ? "account " + say(r.who, 80) : "", r.t ? "set up " + say(r.t, 30) : "", "signed " + say(r.signed, 60), r.rank === "ordinary" ? "" : say(r.why, 260)].filter(Boolean).join(" | ");
+  };
+  const startLine = (r) => {
+    const say = AI.say, ref = aiRef("T", "starts\n" + r.kind + "\n" + r.name + "\n" + r.command + "\n" + r.path + "\n" + r.t, () => ({ go: { type: "row", tk: { tool: "starts", q: r.name || r.path } }, label: aiPlain(`${r.kind}: ${r.name || r.path}`) }));
+    return [`[${ref}] ${r.t ? stampOf(r.t) : "no time"}`, r.kind, say(r.name, 120), "runs " + say(r.command || r.path, 400), r.who ? "as " + say(r.who, 80) : "", r.odd ? "a script, or an unusual folder" : "usual place", say(r.detail, 200), "source " + say(r.from, 120)].filter(Boolean).join(" | ");
+  };
+  // Everything about staying on the machine, from every source there is, and which sources there are not.
+  function stayingRows(low) {
+    const whole = findings(), rules = aiRules(whole), has = (text) => !low || text.toLowerCase().includes(low), rows = [];
+    for (const f of whole.findings.filter((x) => inScope(x, whole) && rules.get(x.rule).question === "persist" && has(findingText(x, rules))).sort(aiOrder(whole, rules))) rows.push(() => findingLine(f, whole, rules));
+    if (E && E.still) for (const r of E.still.rows) if (has([r.kind, r.name, r.runs, r.where, r.who, r.why].join("\n"))) rows.push(() => stillLine(r));
+    if (E) {
+      for (const r of startRows().filter((x) => has([x.kind, x.name, x.command, x.path, x.who, x.detail].join("\n"))).sort((a, b) => b.odd - a.odd || b.t - a.t)) rows.push(() => startLine(r));
+      for (const e of E.more.events) if ((e.kind === "load-point" || e.kind === "print-monitor") && has([e.what, e.folder, e.name, e.detail].join("\n"))) rows.push(() => eventLine(e));
+    }
+    const lacks = [];
+    if (!E) lacks.push("Only a file list was read: no registry, task files, event logs or list of what is running. What is set to stay mostly cannot be seen.");
+    else {
+      if (!E.still) lacks.push("The collector's list of what is still set to run is not in this case.");
+      if (onNix()) lacks.push("This is Linux or ESXi: cron, services and start-up files are only seen through the findings and the commands in the logs.");
+      else {
+        if (!E.more.files.some((f) => f.kind === "registry")) lacks.push("No registry hive was read, so services and Run keys are missing.");
+        if (!E.more.files.some((f) => f.kind === "tasks") && !E.tasks.size) lacks.push("No scheduled task file was read.");
+      }
+    }
+    return { rows, lacks };
+  }
+  function stayingTool({ contains, skip }) {
+    const { rows, lacks } = stayingRows(aiFind(contains));
+    return aiList([`${aiNum(rows.length)} entries about staying on the machine: findings first, then what was still set to run, then services, tasks, Run keys and load points from the records.`, ...lacks].join("\n"), rows, (row) => row(), skip);
+  }
+
+  // The Toolkit's tables, but not the ones that only look things up.
+  const aiTables = () => toolkit().tools.filter((t) => !t.ref && t.n);
+  function tablesTool() {
+    if (!E) return "There are no tables: only a file list was read. Use the findings tool.";
+    return aiTables().map((t) => {
+      const cols = tool({ tool: t.id, limit: 1 }).columns;
+      return `${t.id} | ${t.name} | ${aiNum(t.n)} ${t.unit} | columns: ${cols.map((c) => c.id).join(", ")} | ${t.what}`;
+    }).join("\n");
+  }
+  function tableTool({ id, contains, sort, down, skip }) {
+    const known = aiTables();
+    if (!known.some((t) => t.id === id)) throw new Misfit("There is no such table. Use one of: " + (known.map((t) => t.id).join(", ") || "none, this is a file list by itself") + ".");
+    // Whole cells: one cut short could end in half a name, which is no longer known for one. "say" cuts afterwards.
+    const view = tool({ tool: id, q: aiFind(contains), sort: sort || undefined, desc: down, offset: skip, limit: AI_ROWS, uncut: true });
+    if (sort && view.sort !== sort && view.columns.every((c) => c.id !== sort)) throw new Misfit("There is no such column. This table has: " + view.columns.map((c) => c.id).join(", ") + ".");
+    const say = AI.say, type = (t, v) => (v === "" || v === undefined || v === null ? "" : t === "time" ? (typeof v === "number" ? (v > 0 ? stampOf(v) : "") : say(v, 40)) : t === "size" && typeof v === "number" ? sizeText(v) : say(v, t === "code" ? 500 : 260));
+    const columns = view.columns.map((c, k) => ({ ...c, k }));
+    const line = (row) => {
+      const cells = columns.map((c) => [c.label, type(c.type, row.cells[c.k]), row.cells[c.k], c]).filter((x) => x[1]);
+      const extra = (row.more || []).map((m) => [m.label, type(m.type, m.value)]).filter((x) => x[1]).slice(0, 6);
+      const words = cells.map(([label, v]) => (label ? label + " " + v : v));
+      const plain = columns.filter((c) => ["text", "path", "code"].includes(c.type)).map((c) => String(row.cells[c.k] || "")).filter(Boolean);
+      const named = row.name || plain.find((v, i) => i || !columns[0] || v.length > 2) || "", at = row.t || (columns.find((c) => c.type === "time") ? row.cells[columns.find((c) => c.type === "time").k] : 0);
+      const ref = aiRef("T", id + "\n" + row.cells.join("\n") + "\n" + (at || ""), () => ({ go: { type: "row", tk: { tool: id, q: aiPlain(named), ...(typeof at === "number" && at > 0 ? { from: at, to: at } : {}) } }, label: aiPlain(`${view.title}: ${named || words[0] || ""}`) }));
+      return `[${ref}] ` + [...words, ...extra.map(([label, v]) => label + " " + v)].join(" | ").slice(0, 1400);
+    };
+    // The rows are one page already, so the list is told where it starts.
+    return aiList([`${view.title}: ${aiNum(view.total)} rows${contains ? " match" : ""}, sorted by ${view.sort}, ${view.desc ? "largest or newest first" : "smallest or oldest first"}.`, ...(view.notes || []).map((x) => say(x, 400))].join("\n"), view.rows, line, skip, AI_ROWS, view.total, 0);
+  }
+
+  function evidenceTool() {
+    const whole = findings(), out = ["What was read:", ...readLines(whole, AI.say)];
+    out.push(whole.off.length ? `- Switched off in Trawl's settings by the person, so findings from these are not there even if there were any: ${whole.off.join(", ")}.` : "- No public list is switched off.");
+    const run = sigmaSummary();
+    if (run) out.push(`- Rules the person added: ${aiNum(run.read)}. ${sigmaCounts(run) || "none ran"}.${run.stopped ? " They were stopped part-way." : ""}`);
+    out.push((E || whole.utc) && !whole.loose ? "- Times are UTC." : whole.loose ? "- Times are UTC, apart from lines that say they are the machine's local time." : "- Times are as the listing gives them.");
+    return out.join("\n").slice(0, AI_MOST);
+  }
+
+  // What there is to go through, for "Everything".
+  function aiAreas() {
+    const out = [{ id: "findings", name: "Trawl's findings" }, { id: "staying", name: "What is set to stay or come back" }];
+    if (E) for (const t of aiTables()) if (!["starts", "still", "collected", "live", "machine"].includes(t.id)) out.push({ id: t.id, name: t.name });
+    return out;
+  }
+
+  // With ``measure``, only how long the first message of each size is, for the estimate of what it costs. A review
+  // that is under way is left as it was.
+  function aiStart({ size = "quick", hide = true, scope = null, measure = false }) {
+    if (measure) {
+      const keep = AI, letters = {};
+      for (const one of ["quick", "depth", "full"]) letters[one] = aiStart({ size: one, hide, scope }).letters;
+      AI = keep;
+      return { letters };
+    }
+    const whole = aiBegin(hide, scope), rules = aiRules(whole), say = AI.say, out = [];
+    const machine = (label) => { const m = E && E.more.machine.find((x) => label.test(x.label)); return m ? say(m.value, 160) : ""; };
+    out.push("The machine:", `- ${onNix() ? "Linux or VMware ESXi" : E ? "Windows" : "Not known: only a file list was read"}${machine(/^(?:windows(?: version| edition)?|operating system|system|version)$/i) ? ", " + machine(/^(?:windows(?: version| edition)?|operating system|system|version)$/i) : ""}.`);
+    for (const [label, words] of [[/^computer name$/i, "Computer"], [/^domain$/i, "Domain"], [/^time zone$/i, "Time zone"]]) if (machine(label)) out.push(`- ${words}: ${machine(label)}`);
+    if (AI.scope) out.push("", `The person chose the dates ${AI.scope.from || "the start"} to ${AI.scope.to || "the end"} on the Investigate page. Findings outside them are not listed, apart from any marked relevant. Look at these dates.`);
+    out.push("", "What was read:", ...readLines(whole, say));
+    if (whole.off.length) out.push(`- Switched off in Trawl's settings by the person, so not shown even if there: ${whole.off.join(", ")}.`);
+    const all = whole.findings.filter((f) => inScope(f, whole)), live = all.filter((f) => !whole.aside[f.key] && (!f.calm || whole.relevant[f.key]));
+    out.push("", `Trawl has ${aiNum(all.length)} findings${AI.scope ? " in these dates" : ""}. ${aiNum(all.length - live.length)} of them look ordinary or were marked not relevant by the person.`);
+    let used = out.join("\n").length;
+    const add = (title, rows, line, room) => {
+      out.push("", title);
+      used += title.length + 2;
+      let k = 0;
+      for (; k < rows.length && used < room; k++) { const text = line(rows[k]); out.push(text); used += text.length + 1; }
+      if (!rows.length) out.push("None.");
+      if (k < rows.length) out.push(`${aiNum(rows.length - k)} more left out here, the weakest. The tools can list them.`);
+    };
+    const strong = live.filter((f) => rules.get(f.rule).weight === 3 || whole.relevant[f.key]).sort(aiOrder(whole, rules));
+    if (size === "quick") {
+      const { rows, lacks } = stayingRows("");
+      add(["Everything about staying on the machine:", ...lacks].join("\n"), rows, (row) => row(), AI_FIRST * 0.55);
+      add('Findings Trawl marks "look at first":', strong, (f) => findingLine(f, whole, rules), AI_FIRST - 1200);
+    } else {
+      add('Findings Trawl marks "look at first":', strong, (f) => findingLine(f, whole, rules), AI_FIRST - 3000);
+      const rest = R.artefacts.questions.map((q) => [q, live.filter((f) => rules.get(f.rule).question === q.id && !strong.includes(f)).length]).filter(([, n]) => n);
+      out.push("", "The other findings, by question (use the findings tool with the question's id):", ...(rest.length ? rest.map(([q, n]) => `- ${q.id} (${q.title}): ${aiNum(n)}`) : ["None."]));
+    }
+    const areas = aiAreas();
+    if (size === "full") out.push("", "Areas to go through, one after another. Call area_done for each with its id:", ...areas.map((a) => `- ${a.id}: ${a.name}`));
+    out.push("", size === "quick" ? "Say whether anything is set to stay on or come back to this machine, and what the most likely story is, if there is one. Record each claim with record_claim, then call finish."
+      : size === "full" ? "Go through every area, then answer how somebody got in, what they ran, which accounts they used, whether they can come back, what they took or destroyed, and what they did to hide. Record claims as you go, then call finish."
+        : "Work out how somebody got in, what they ran, which accounts they used, whether they can come back, whether they moved to other machines, what they took or destroyed, and what they did to hide. Record claims as you go, then call finish.");
+    const first = out.join("\n");
+    return { first, areas, letters: first.length, zone: (E || whole.utc) && !whole.loose ? "UTC" : "" };
+  }
+
+  // Does what was given fit what the tool takes?
+  function aiInput(name, input) {
+    const takes = Object.hasOwn(AI_ARGS, name) ? AI_ARGS[name] : null;
+    if (!takes) throw new Misfit("There is no tool of that name. The tools are: " + Object.keys(AI_ARGS).join(", ") + ".");
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Misfit("The input has to be an object.");
+    const odd = Object.keys(input).filter((k) => !Object.hasOwn(takes, k));
+    if (odd.length) throw new Misfit(`This tool has no "${odd[0].slice(0, 40)}". It takes: ${Object.keys(takes).join(", ") || "nothing"}.`);
+    const out = {};
+    for (const [key, spec] of Object.entries(takes)) {
+      const v = input[key], type = spec[0];
+      if (v === undefined || v === null) {
+        if (spec[1] !== "?") throw new Misfit(`"${key}" is missing.`);
+        out[key] = null;
+        continue;
+      }
+      const fits = type === "s" ? typeof v === "string" && v.length <= 8000 : type === "n" ? Number.isInteger(v) && v >= 0 && v < 1e9 : type === "b" ? typeof v === "boolean" : Array.isArray(v) && v.length <= 200 && v.every((x) => typeof x === "string" && x.length <= 2000);
+      if (!fits) throw new Misfit(`"${key}" should be ${{ s: "a string", n: "a whole number, 0 or more", b: "true or false", a: "a list of strings" }[type]}.`);
+      out[key] = v;
+    }
+    return out;
+  }
+
+  // A claim may only rest on records that were really given out. The first time it names others, or none, it is sent
+  // back. The second time it is kept without them, and says that no record is behind it.
+  function claimTool({ title, text, sure, refs, when, against }) {
+    if (!["likely", "possible", "unsure"].includes(sure)) throw new Misfit('sure is "likely", "possible" or "unsure".');
+    if (!title.trim() || !text.trim()) throw new Misfit("A claim needs a title and a text.");
+    const named = [...new Set(refs.map((r) => r.replace(/[[\]\s]/g, "").toUpperCase()).filter(Boolean))], good = named.filter((r) => AI.refs.has(r)), bad = named.filter((r) => !AI.refs.has(r));
+    if (bad.length || !good.length) {
+      const same = ["t " + title.trim().toLowerCase(), "x " + text.trim().toLowerCase()];
+      if (!same.some((k) => AI.refused.has(k))) {
+        for (const k of same) AI.refused.add(k);
+        throw new Misfit((bad.length ? `These references were never given to you: ${bad.join(", ").slice(0, 300)}.` : "The claim names no record.") + " Record it again with the references of records the tools have shown you.");
+      }
+    }
+    const claim = { title: realText(title).slice(0, 200), text: realText(text).slice(0, 3000), sure, when: when ? realText(when).slice(0, 60) : "", against: against ? realText(against).slice(0, 1500) : "",
+      refs: good.slice(0, 40).map((r) => ({ ref: r, label: AI.refs.get(r).label, go: AI.refs.get(r).go })), ...(good.length ? {} : { unbacked: true }) };
+    return { text: bad.length || !good.length ? "Recorded, marked as having no record behind " + (good.length ? "some of it." : "it.") : "Recorded.", claim };
+  }
+
+  function aiTool({ name, input }) {
+    aiHas();
+    try {
+      const a = aiInput(String(name), input);
+      if (name === "record_claim") return { error: false, ...claimTool(a) };
+      if (name === "area_done") {
+        if (!aiAreas().some((x) => x.id === a.id)) throw new Misfit("There is no such area. The areas are: " + aiAreas().map((x) => x.id).join(", ") + ".");
+        if (!["yes", "no", "unclear"].includes(a.found)) throw new Misfit('found is "yes", "no" or "unclear".');
+        return { error: false, text: "Noted.", area: { id: a.id, found: a.found, note: realText(a.note).slice(0, 1000) } };
+      }
+      if (name === "finish") return { error: false, text: "Done.", finish: { summary: realText(a.summary).slice(0, 8000), unanswered: a.unanswered.slice(0, 30).map((x) => realText(x).slice(0, 600)), next: a.next.slice(0, 30).map((x) => realText(x).slice(0, 600)) } };
+      const run = { findings: findingsTool, finding: findingTool, events: eventsTool, staying: stayingTool, tables: tablesTool, table: tableTool, evidence: evidenceTool }[name];
+      return { error: false, text: run(a) };
+    } catch (e) {
+      if (!(e instanceof Misfit)) throw e;
+      return { error: true, text: e.message };
+    }
   }
 
   // ---------------------------------------------------------------- the case report
@@ -5313,7 +5750,7 @@ window.JEB_WORKER = function jebWorker() {
   // kit]
 
   // [kit
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
   // kit]
   // pii: const operations = { folders, map, cells, hot, files, csv, tick, pack, review, restore, bar, choices };
 

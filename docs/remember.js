@@ -172,7 +172,7 @@ window.Remember = (() => {
     // [kit
     const added = rules.drop();
     // kit]
-    try { for (const key of [TAB, PLACE]) sessionStorage.removeItem(key); } catch { /* storage is off */ }
+    try { for (const key of [TAB, PLACE/*[kit*/, "trawl-ai-start"/*kit]*/]) sessionStorage.removeItem(key); } catch { /* storage is off */ }
     id = "";
     try { if (settings) for (const key of SETTINGS) localStorage.removeItem(key); } catch { /* storage is off */ }
     return new Promise((resolve) => {

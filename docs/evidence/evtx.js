@@ -611,7 +611,7 @@
       const names = new Map(), templates = new Map();              // of the block being read, by where they are in it
       const vAt = new Int32Array(VALUES), vLen = new Int32Array(VALUES), vType = new Uint8Array(VALUES); // the values an event gives its template
       const el = new Array(DEEP + 1), as = new Array(DEEP + 1), body = new Array(DEEP + 1), many = new Array(DEEP + 1), kids = new Uint8Array(DEEP + 1);
-      const ids = new Map(), channels = new Map(), origins = new Map(), events = [];
+      const ids = new Map(), channels = new Map(), origins = new Map(), machines = new Set(), events = [];
       const memory = { sessions: new Map(), blocks: new Map(), hosts: new Map(), ready: new Set(), late: [], hashes: new Map() }; // what one event needs to know of another
       let b = carry, size = 0;                                       // the block being read and how much of it there is
       let stage = 0, need = 44, have = 0, headSize = 4096;           // 0 the header, 1 the blocks, 2 not an event log
@@ -982,6 +982,7 @@
         ids.set(rId, (ids.get(rId) || 0) + 1);
         if (channels.size < 500 || channels.has(rChannel)) channels.set(rChannel, (channels.get(rChannel) || 0) + 1);
         if (rT) { if (!oldest || rT < oldest) oldest = rT; if (rT > newest) newest = rT; }
+        if (rComputer && machines.size < 100) machines.add(rComputer);
         if (note) { note({ at: blockAt + p, size: len, id: rId, t: rT, frac: rFrac, level: rLevel, provider: rProvider, channel: rChannel, computer: rComputer, record: number(p), values: pairs }); return; }
         const list = rows(rChannel, rId);
         if (!list && !each) return;
@@ -1079,7 +1080,7 @@
         if (memory.unhashed) notes.push("The log has the hashes of more than " + count(MOST_HASHED) + " files. The ones after that were not compared with the list of known drivers.");
         if (dropped) notes.push(count(dropped) + " older events were left out of the time line. The newest " + count(KEEP) + " are kept.");
         return { what: logName(channel || (records ? "" : String(fileName).replace(/\.evtx$/i, "").replace(/%4/g, "/").replace(/^the event log$/, ""))),
-          records, from: oldest, to: newest, notes, events,
+          records, from: oldest, to: newest, notes, events, computers: [...machines],
           counts: [...ids].sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, 40),
           ...(memory.hashes.size ? { hashes: [...memory.hashes.values()].map(({ id, ...one }) => ({ ...one, from: origin(id) })) } : {}) };
       }

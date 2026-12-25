@@ -56,7 +56,8 @@ Every part but `what` may be left out.
   records: 1234,                  // how many keys, events or rows were looked at
   from: 0, to: 0,                 // the oldest and newest time in it, Unix seconds, when it is a log
   notes: ["..."],                 // plain sentences for the Evidence page: what could not be read, what is missing
-  machine: [fact], events: [event], programs: [program], lists: [list] }
+  machine: [fact], events: [event], programs: [program], lists: [list],
+  computers: ["FS01.example.test"] }   // names of machines the records were written on, so that they can be hidden
 ```
 
 - **fact** about the machine: `{ label: "Computer name", value: "FS01", from: "SYSTEM, ControlSet001\\Control\\ComputerName\\ComputerName" }`.

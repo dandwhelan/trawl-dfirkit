@@ -368,7 +368,7 @@ class EvtxTests(unittest.TestCase):
         self.assertEqual((types["what"], types["records"], types["events"], types["notes"]), ("Application event log", 59, 0, []))
         self.assertEqual((types["from"], types["to"]), (T, T + 145))
         self.assertEqual(len(types["counts"]), 40)  # the commonest 40, and no more
-        empty = {"what": "Security event log", "records": 0, "from": 0, "to": 0, "notes": ["The log has no events in it."], "events": [], "counts": []}
+        empty = {"what": "Security event log", "records": 0, "from": 0, "to": 0, "notes": ["The log has no events in it."], "events": [], "computers": [], "counts": []}
         self.assertEqual(self.out["cut"]["empty"], empty)
         self.assertEqual(self.out["cut"]["headerOnly"], empty)
 
@@ -377,7 +377,7 @@ class EvtxTests(unittest.TestCase):
     def test_several_blocks(self):
         several = self.out["several"]
         self.assertEqual(several["size"], 4096 + 13 * 65536)
-        self.assertEqual(several["result"], {"what": "Security event log", "records": 1500, "from": T, "to": T + 1499, "notes": [], "events": 1500, "counts": [[4688, 1500]]})
+        self.assertEqual(several["result"], {"what": "Security event log", "records": 1500, "from": T, "to": T + 1499, "notes": [], "events": 1500, "computers": ["FS01.example.test"], "counts": [[4688, 1500]]})
         self.assertEqual(several["first"], {"t": T, "kind": "process", "what": "Program started", "who": "FS01\\user0", "path": "C:\\Windows\\System32\\prog0.exe",
                                             "detail": "Started by C:\\Windows\\explorer.exe", "from": "Security.evtx, event 4688", "command": "prog0.exe "})
         self.assertEqual(several["last"]["path"], "C:\\Windows\\System32\\prog1499.exe")

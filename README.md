@@ -411,6 +411,74 @@ Trawl can run 2,862 of the 2,895 Windows rules in SigmaHQ's three rule folders. 
 2,426 of its main Windows folder over the made-up break-in took about five seconds and 13
 matched. Real logs are far larger and take longer.
 
+## AI review
+
+An optional second pair of eyes on an open case. Claude, an AI made by Anthropic, reads the records through tools
+that only read, and writes what it thinks happened, with the records behind every claim. It is not a finding of
+Trawl's and it can be wrong. It cannot change a finding, a mark or a file.
+
+It needs the copy of Trawl on your own computer and your own Anthropic key. The public website has no way to do it:
+its security policy refuses every network request from its scripts, and it sends nothing.
+
+**Starting it.** You need Python 3.9 or later and this repository on your computer. In its folder:
+
+```bash
+python3 analyst.py        # on Windows: py analyst.py
+```
+
+The first time, it asks for your Anthropic API key, which you make at <https://platform.claude.com>. Then it opens
+Trawl in your browser. The address ends in a start key, new each time, and only the tab that opened it can ask for a
+review. So use the address it prints. Leave the window open while you work, and press Ctrl+C to close it. If other
+people are signed in to the same computer, use `--no-browser` and paste the address yourself: they could read it in the
+list of running programs.
+
+| Option | What it does |
+| ------ | ------------ |
+| `--set-key` | Put in a key, or another one |
+| `--forget-key` | Take the key out of the settings file |
+| `--limit 5` | The most it may spend, in dollars, until it is closed. It is $10 if you say nothing |
+| `--port 9000` | Another port than 8377 |
+| `--no-browser` | Print the address and do not open it |
+
+**Your key** is kept in `~/.config/trawl-dfir/ai.json` (on Windows `%APPDATA%\trawl-dfir\ai.json`), apart from this
+repository and from every setting you can share. On Linux and macOS only your account can read it. With no key in the
+file, `ANTHROPIC_API_KEY` is used. The page never gets the key, and only the program sends it, only to Anthropic.
+
+**The money.** Before each question the program works out the most it could cost, and does not send one that could go
+past what you allowed. Because of that a review can end a little before the amount is used up. An answer that you stop,
+or that is cut off, is counted as the most it can have cost, as nobody can see how far it had got. The prices are in
+`backend/ai_models.json` and can go out of date, so set a limit in your Anthropic account as well.
+
+**If Claude declines.** Its safety filter can refuse records of an attack. Another Claude model then takes over where
+Anthropic allows it, and the result says so. If none does, the review ends and keeps what it had.
+
+**Using it.** Open a case, then press "AI review" on Investigate or on the Report page. Choose how far to go:
+
+| Size | What it does |
+| ---- | ------------ |
+| Quick look | Is anything set to stay on the machine, and a first idea of what happened |
+| In depth | Follows leads: how somebody got in, what they ran and took, whether they can come back |
+| Everything | Goes through every kind of record the case has, and says which it did |
+
+Each shows an estimate of its cost, and you set the most it may spend. Claims appear as they are made. You can use
+the rest of Trawl meanwhile, and stop it at any time. A review that ended early says so at the top.
+
+**What is sent.** Nothing before you tick "I may send this" and press Start. Then: what the machine is, which records
+were read, Trawl's findings with your marks and notes, and the lines of the records it asks to see. "See exactly what
+is sent first" shows the first message. File names, folder names, commands and web addresses are not hidden. Accounts,
+computers, domains, email addresses, IP addresses and SIDs are swapped for stand-ins unless you switch that off, and
+put back on your screen. That includes names in web addresses, in Base64 and in Windows' short form (`PRIYA~1.NAI`). A
+name Trawl did not know to be one can still get through, and so can a password written in a file name, or either of them
+written in an unusual way. Anthropic keeps what is sent for up to 30 days. Ask first if the evidence is not
+yours to send.
+
+**Keeping it.** The result is held in the tab and nowhere else, so use "Save as a page" or "Copy" before you refresh
+or close it. It is not put in the case report, the findings CSV or a saved review.
+
+**Records that talk back.** The evidence may have been written by an attacker, who may write instructions into it for
+an AI to read. The AI is told they are evidence, and all it can do is read and record claims. Its words can still be
+swayed, so open the records before you rely on a claim.
+
 ## Browser-only version
 
 `docs/` holds a version with no server at all, which is what
