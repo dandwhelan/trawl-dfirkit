@@ -1,6 +1,6 @@
 # Evidence readers
 
-Each file here reads one kind of Windows evidence file inside the browser tab,
+Each file here reads one kind of evidence file inside the browser tab,
 for the website only. Nothing here is uploaded and nothing here may use the
 network.
 

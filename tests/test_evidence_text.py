@@ -366,6 +366,7 @@ class TextEvidence(unittest.TestCase):
             text = (ROOT / "docs" / "evidence" / name).read_text(encoding="utf-8")
             return re.search(r'    const HID = "\(hidden\)";\n.*?\n    function hide\(text\) \{.*?\n    \}\n', text, re.S).group(0)
         self.assertEqual(lines("evtx.js"), lines("text.js"))
+        self.assertEqual(lines("linux.js"), lines("text.js"))
 
     def test_damaged_files_never_hang(self):
         with ThreadPoolExecutor(6) as pool:

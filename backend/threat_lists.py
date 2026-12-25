@@ -16,8 +16,8 @@ LISTS = (
     ("attack", "MITRE ATT&CK",
      "The technique numbers on each finding, in the report and in the downloads. No finding depends on them."),
     ("signs", "Signs from public threat lists",
-     "Findings that came from Sigma, Atomic Red Team and others, such as ransom notes, hidden accounts and commands "
-     "that switch off protection. The tool names those lists added to older findings stay."),
+     "Findings that came from Sigma, Atomic Red Team and others, such as ransom notes, hidden accounts, commands that "
+     "switch off protection, and commands on Linux and ESXi. The tool names those lists added to older findings stay."),
     ("drivers", "Known bad drivers, by hash",
      "On the website, the drivers in Amcache and Sysmon's log are compared with the hashes LOLDrivers lists. Off, a bad "
      "driver is only found by its name."),
@@ -35,6 +35,13 @@ RULES = {
         "ransom-note", "encrypted-files", "domain-map", "ticket-file", "double-ending", "borrowed-dll", "mock-windows",
         "ev-attack-service", "ev-attack-pipe", "ev-proxy", "ev-blind-command", "ev-defender-rule", "ev-driver",
         "ev-load-point", "ev-print-monitor", "ev-hidden-account", "ev-plain-passwords", "ev-weakened", "ev-records-off",
+        # Linux and VMware ESXi. What docs/evidence/linux.js holds a command against (SIGNS) is from Sigma.
+        "nix-tool-attack", "nix-tool-scan", "nix-tunnel", "nix-miner", "nix-rootkit", "esxi-backdoor",
+        "ev-nix-reverse", "ev-nix-fetch-run", "ev-nix-coded", "ev-nix-miner", "ev-nix-tool", "ev-nix-tmp-run",
+        "ev-nix-logs", "ev-nix-history", "ev-nix-guard-off", "ev-nix-root", "ev-nix-account", "ev-nix-key",
+        "ev-nix-stay", "ev-nix-suid", "ev-nix-locked", "ev-nix-creds", "ev-nix-tunnel", "ev-nix-sent",
+        "ev-esxi-stop", "ev-esxi-encrypt", "ev-esxi-wipe", "ev-esxi-snapshots", "ev-esxi-package",
+        "ev-esxi-guard-off", "ev-esxi-open", "ev-esxi-list", "ev-nix-typed",
     ),
     "drivers": ("ev-driver-harmful", "ev-driver-weak"),
     "remote": ("remote-other", "pf-remote-other", "ev-remote-other"),

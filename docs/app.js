@@ -323,7 +323,7 @@
   function welcome() {
     const box = el("dialog", { className: "story welcome" });
     // [kit
-    box.append(el("h2", {}, "How Trawl works"), el("p", {}, "It works out what happened on a Windows machine from the records the machine kept."),
+    box.append(el("h2", {}, "How Trawl works"), el("p", {}, "It works out what happened on a machine, with Windows, Linux or VMware ESXi on it, from the records it kept."),
     // kit]
     // pii: box.append(el("h2", {}, "How Trawl works"), el("p", {}, "It shows where personal data is likely to be on a server or drive, from the names of the files alone."),
       el("ol", {}, ...STEPS.map(([title, words], i) => el("li", {}, el("b", { ariaHidden: "true" }, String(i + 1)), el("strong", {}, title), el("span", {}, words)))),

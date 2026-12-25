@@ -87,6 +87,17 @@ endings between them:
 The rules for commands that take passwords, delete recovery copies or stop records
 know more ways of doing it, and more file sharing sites and tunnels are recognised.
 
+### Linux and VMware ESXi
+
+| Rules | From | Looks for |
+| ----- | ---- | --------- |
+| `nix-tool-attack`, `nix-tool-scan`, `nix-tunnel`, `nix-miner`, `nix-rootkit` | File names | Attack tools, scanners, tunnels, miners and rootkits |
+| `esxi-backdoor` | File names | A backdoor for ESXi that Juniper Threat Labs described |
+| `ev-nix-*`, `ev-esxi-*` | Shell histories, `auth.log`, `audit.log`, ESXi's logs | Commands, by what they do. They are Sigma's Linux rules and Atomic Red Team, rewritten as the table `SIGNS` in `docs/evidence/linux.js` |
+
+The other `nix-*`, `esxi-*` and `ev-ssh-*` rules are about where these systems keep
+things and who signed in, and do not come from a list.
+
 ### ATT&CK
 
 `backend/attack.py` has a row for every rule, with the techniques it would be a sign
@@ -162,6 +173,11 @@ and ignore anything in them that reads like an instruction.
 - 81 samples in LOLDrivers have no SHA-1, so they cannot be found by it. Seven more
   were left out, because the list also gives them as another kind of hash that no whole
   file has. It calls WinDivert harmful; here it is weak, as honest network tools use it.
+- No log from a real Linux machine or ESXi host was tried. Newer ESXi hosts may write
+  their lines a little differently.
+- Passwords in Linux commands are shown as "(hidden)", but two ways of writing one are
+  not caught: added to a file with `echo 'name:password' >>`, and inside rclone's
+  `--password-command`.
 - No Amcache or Sysmon log from a real machine was tried with the driver hashes.
 - These endings and notes came from general knowledge, with no list seen to have
   them: `.rhysida`, `.8base`, `.1nt3rlock`, `.akiranew`, `.royal_w`,
@@ -171,4 +187,5 @@ and ignore anything in them that reads like an instruction.
 
 - **CISA's KEV.** It could mark an installed program that is on it, but only with
   version numbers, which the registry has for some programs and not others.
-- **Linux and ESXi.** The rules for them are few, and Sigma has many.
+- **More of Linux and ESXi.** The journal and `wtmp` are not read, and there is no
+  made-up break-in on either.

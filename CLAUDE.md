@@ -4,8 +4,8 @@ Guidance for Claude Code (and other AI agents) working in this repo.
 
 ## Project summary
 
-**Trawl DFIR Kit** — works out what happened on a Windows machine from a
-collection or a file list. Most of it is the website in `docs/`, which reads
+**Trawl DFIR Kit** — works out what happened on a Windows machine, a Linux server or
+an ESXi host from a collection or a file list. Most of it is the website in `docs/`, which reads
 everything inside the tab. It was split from **Trawl PII Check**
 (`dandwhelan/trawlpiicheck`), which is the file browser and the local web app
 without the forensic parts, and it still holds all of that code too: a
@@ -479,6 +479,13 @@ Frontend (`frontend/src/`):
   have `page` (a web address, so it is never run through the file rules),
   `level` and `sign`; the rules are `ev-web-*`. Ordinary scanning is one calm
   finding.
+- Linux and ESXi logs are the kind `linux` (`docs/evidence/linux.js`). `SIGNS` there
+  says what a command is a sign of, and each sign has one `ev-nix-*` or `ev-esxi-*`
+  rule (tested). A new sign needs telling and ordinary commands in
+  `tests/evidence_linux.js`. A log with no year gets it from the file's last change.
+  `joinLinux` in the worker drops an event two logs both have and counts failed tries
+  before a sign-in. The hiding patterns are the text reader's (tested), with
+  `MORE_HIDE` for Linux.
 - Refresh and Back: every place is a browser history entry (`{key, pos}`), and
   `Explorer.open` takes `resume` (a snapshot) and `changed` (told when there is
   a new one). `docs/remember.js` keeps the snapshot in this tab's
@@ -660,4 +667,4 @@ on GitHub's machine and must never be uploaded.
 - Local auth (password gate + session cookie) for shared LAN use.
 - "Explain this score" — per-import breakdown of score contributions.
 - Evidence still to read: `.7z` collections, what UAC writes besides its
-  bodyfile, and the server version reading evidence at all.
+  bodyfile, Linux's journal and `wtmp`, and the server version reading evidence at all.
