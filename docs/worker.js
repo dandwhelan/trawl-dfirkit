@@ -106,7 +106,7 @@ window.JEB_WORKER = function jebWorker() {
         for (const name of r.names) put(byName, name, i);
         for (const ext of new Set(r.ends.map((end) => end.slice(end.lastIndexOf("."))))) put(byEnd, ext, i);
       });
-      A = { rules, byName, byEnd, placed, nested: new RegExp(R.artefacts.nested), calm: R.artefacts.calm.map((c) => ({ ...c, rx: new RegExp(c.where) })), any: new RegExp(placed.map((i) => "(?:" + rules[i].where + ")").join("|")) };
+      A = { rules, byName, byEnd, placed, nested: new RegExp(R.artefacts.nested), afterDisk: new RegExp(R.artefacts.after_disk), calm: R.artefacts.calm.map((c) => ({ ...c, rx: new RegExp(c.where) })), any: new RegExp(placed.map((i) => "(?:" + rules[i].where + ")").join("|")) };
     }
     // kit]
     index = new Map();
@@ -453,6 +453,7 @@ window.JEB_WORKER = function jebWorker() {
       const r = A.rules[i];
       if (skips(r, low, size) || size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
       if (r.check === "backdated" && !(back && zero)) continue;
+      if (r.check === "after-disk" && !A.afterDisk.test(low)) continue;
       const at = clockOf(r, created, modified, changed, born, accessed);
       const key = i + "|" + path + "\\" + low + "|" + gone, old = L.spots.get(key);
       if (!old || at >= old.at) {

@@ -24,10 +24,52 @@ TELLING = {
     "double-ending": ["Users\\sam\\Downloads\\Invoice.pdf.exe"],
     "borrowed-dll": ["Users\\sam\\AppData\\Roaming\\Viewer\\version.dll", "ProgramData\\Updater\\WTSAPI32.dll"],
     "mock-windows": ["Windows \\System32\\printui.exe"],
+    # Linux
+    "nix-tool-attack": ["tmp\\linpeas.sh", "home\\sam\\pspy64", "opt\\x\\gs-netcat"],
+    "nix-tool-scan": ["usr\\local\\bin\\masscan"],
+    "nix-tunnel": ["usr\\local\\bin\\chisel", "root\\frpc.toml"],
+    "nix-miner": ["var\\tmp\\kinsing", "home\\sam\\miner\\xmrig"],
+    "nix-rootkit": ["root\\src\\diamorphine.ko", "usr\\lib\\libprocesshider.so", "run\\haldrund.pid"],
+    "nix-loose-module": ["tmp\\b\\hide.ko"],
+    "nix-hidden-tmp": ["tmp\\.x\\run", "var\\tmp\\.cache-1\\deep\\a"],
+    "nix-shadow-copy": ["tmp\\shadow", "home\\sam\\unshadowed.txt"],
+    "nix-upload-code": ["var\\www\\html\\wp-content\\uploads\\2024\\03\\a.php"],
+    "nix-ssh-rc": ["home\\sam\\.ssh\\rc", "etc\\ssh\\sshrc"],
+    "nix-all-shells": ["etc\\bash.bashrc"],
+    "nix-init": ["etc\\init.d\\updater"],
+    "nix-cron-daily": ["etc\\cron.hourly\\sync"],
+    "nix-generators": ["etc\\systemd\\system-generators\\early"],
+    "nix-drop-ins": ["etc\\systemd\\system\\ssh.service.d\\override.conf"],
+    "nix-package-hooks": ["etc\\apt\\apt.conf.d\\99update"],
+    "nix-network-hooks": ["etc\\NetworkManager\\dispatcher.d\\90-up"],
+    "nix-git-hooks": ["srv\\app\\.git\\hooks\\post-merge"],
+    # VMware ESXi. A disk with an ending that is known as well belongs to both rules, and has a test of its own.
+    "esxi-shell": ["var\\log\\shell.log", "vmfs\\volumes\\5f1\\log\\shell.0.gz"],
+    "esxi-logs": ["var\\log\\hostd.log", "scratch\\log\\vobd.log"],
+    "esxi-auth": ["scratch\\log\\auth.log"],
+    "esxi-startup": ["etc\\rc.local.d\\local.sh"],
+    "esxi-backdoor": ["store\\packages\\vmtools.py", "bin\\hostd-probe.sh.1"],
+    "esxi-config": ["etc\\vmware\\esx.conf", "etc\\vmware\\rhttpproxy\\endpoints.conf"],
+    "esxi-packages": ["var\\db\\esximg\\vibs\\net-tools-1.xml"],
+    "esxi-package-file": ["vmfs\\volumes\\ds1\\iso\\update.vib"],
+    "esxi-datastore-program": ["vmfs\\volumes\\ds1\\a.sh", "vmfs\\volumes\\ds1\\web01\\run.elf"],
+    "esxi-encryptor": ["tmp\\encrypt", "vmfs\\volumes\\ds1\\esxi_encryptor"],
+    "esxi-disk-renamed": ["vmfs\\volumes\\ds1\\web01\\web01.vmdk.k3x9q", "vmfs\\volumes\\ds1\\web01\\web01-flat.vmdk.args",
+                          "vmfs\\volumes\\ds1\\web01\\web01.vmx.[help@example.com].id-22"],
+    "esxi-welcome": ["etc\\vmware\\welcome", "usr\\lib\\vmware\\hostd\\docroot\\ui\\index.html"],
 }
 ORDINARY = ["Share\\HR\\readme.txt", "Share\\HR\\How to restore a backup.docx", "Share\\HR\\akira.docx", "Share\\HR\\lockbit notes.pdf", "Share\\IT\\computers.txt",
             "Share\\IT\\bloodhound guide.pdf", "Users\\sam\\Downloads\\setup.exe", "Users\\sam\\Downloads\\report.v2.pdf", "Program Files\\Viewer\\version.dll",
-            "Windows\\System32\\version.dll", "Windows\\WinSxS\\x\\wtsapi32.dll", "Windows\\System32\\printui.exe", "Share\\Windows notes\\a.txt"]
+            "Windows\\System32\\version.dll", "Windows\\WinSxS\\x\\wtsapi32.dll", "Windows\\System32\\printui.exe", "Share\\Windows notes\\a.txt",
+            # Linux
+            "usr\\share\\bash-completion\\completions\\nmap", "usr\\share\\bash-completion\\completions\\msfconsole", "tmp\\.X11-unix\\X0", "tmp\\.org.chromium.Chromium.a1\\x",
+            "home\\sam\\project\\tmp\\.cache\\a", "Users\\sam\\project\\tmp\\.cache\\a", "lib\\modules\\6.1\\kernel\\fs\\ext4.ko", "home\\sam\\notes\\passwd",
+            "var\\www\\html\\wp-content\\uploads\\2024\\03\\cat.jpg", "var\\www\\html\\wp-content\\uploads\\index.php", "home\\sam\\app\\environment",
+            "srv\\app\\.git\\hooks\\pre-commit.sample", "usr\\lib\\systemd\\system-generators\\systemd-fstab-generator", "usr\\share\\doc\\hydra",
+            # VMware ESXi
+            "vmfs\\volumes\\ds1\\web01\\web01.vmdk", "vmfs\\volumes\\ds1\\web01\\web01-000001-delta.vmdk", "vmfs\\volumes\\ds1\\web01\\web01.vmx.bak",
+            "vmfs\\volumes\\ds1\\web01\\web01.vmdk.2024-03-13", "vmfs\\volumes\\ds1\\web01\\web01.vmdk.old.gz", "vmfs\\volumes\\ds1\\web01\\vmware-1.log", "vmfs\\volumes\\ds1\\web01\\web01.vmx.lck",
+            "vmfs\\volumes\\5f1\\packages\\tool.py", "home\\sam\\encrypt", "home\\sam\\web01.vmdk.k3x9q", "bin\\hostd-probe.sh"]
 
 
 HEADER = ("EntryNumber,SequenceNumber,InUse,ParentEntryNumber,ParentSequenceNumber,ParentPath,FileName,Extension,FileSize,"
@@ -77,7 +119,7 @@ class CatalogueTests(unittest.TestCase):
                 self.assertIn(r["question"], questions)
                 self.assertIn(r["weight"], (1, 2, 3))
                 self.assertIn(r["clock"], ("created", "modified", "accessed", "born"))
-                self.assertIn(r["system"], ("", "windows", "linux"))
+                self.assertIn(r["system"], ("", "windows", "linux", "esxi"))
                 self.assertEqual(len(r["times"]), 2)
                 for field in ("title", "shows", "cannot", "next"):
                     self.assertTrue(r[field].strip(), field)
@@ -164,6 +206,16 @@ class CatalogueTests(unittest.TestCase):
             self.skipTest("needs Node 20 or later")
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(wanted, counted(json.loads(run.stdout)["findings"]))
+
+    def test_the_rules_for_every_system_work_on_a_unix_path(self):
+        """A note, a known ending and a key are looked for by name, so they are found on a Linux or an ESXi host too."""
+        rules_of = lambda *files: {rule for rule, _, _ in self.found(*files)}
+        self.assertEqual({"encrypted-files", "esxi-disk-renamed"}, rules_of(("vmfs\\volumes\\ds1\\web01", "web01-flat.vmdk.akira")))
+        self.assertEqual({"encrypted-files"}, rules_of(("vmfs\\volumes\\ds1\\web01", "web01.babyk")))
+        self.assertEqual({"ransom-note"}, rules_of(("vmfs\\volumes\\ds1", "akira_readme.txt")))
+        self.assertEqual({"ransom-note"}, rules_of(("vmfs\\volumes\\ds1\\web01", "How to Restore Your Files.html")))
+        self.assertEqual({"ssh-keys"}, rules_of(("etc\\ssh\\keys-root", "authorized_keys")))
+        self.assertEqual({"nix-startup"}, rules_of(("etc\\rc.d", "rc.local")))
 
     def test_what_looks_ordinary_is_kept_with_a_reason(self):
         self.assertIn("developer", artefacts.calm("portable-python", "Users\\sam\\code\\.venv\\Scripts", 1))
