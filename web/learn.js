@@ -499,6 +499,31 @@
       where: "NTUSER.DAT under Software\\Microsoft\\Windows\\CurrentVersion\\Lxss, and ext4.vhdx",
       look: "Collect the ext4.vhdx file and read the shell history in it."
     },
+    nixlogs: {
+      name: "Linux sign-in and audit logs",
+      what: "Linux writes each sign-in, each use of sudo and each new account to auth.log (secure on Red Hat and its relatives). Where the audit log is on, it also has the programs that were started.",
+      why: "They show who came in over SSH, from which address, how many tries it took, and what was then run as root.",
+      cannot: "Whoever is root can edit or delete them. Older lines leave out the year and use the machine's own clock, so they can be hours away from other records. What the audit log has depends on its rules.",
+      where: "/var/log/auth.log or /var/log/secure, /var/log/audit/audit.log, and older copies ending in .1 or .gz",
+      look: "Look for the words Accepted, Failed and COMMAND= in auth.log with grep. For the audit log, ausearch -i turns the coded parts into words.",
+      more: [["ausearch", "https://man7.org/linux/man-pages/man8/ausearch.8.html"]]
+    },
+    shellhistory: {
+      name: "Shell history",
+      what: "A shell keeps a list of the commands somebody typed: .bash_history, .zsh_history and others, one for each account.",
+      why: "It can be the plainest record there is of what a person did, in their own words and in order.",
+      cannot: "When each was typed, in most cases: bash keeps no times unless it is told to. It is only written when the shell closes, it can be switched off or edited, and what a program does is not in it.",
+      where: "~/.bash_history and ~/.zsh_history in each home folder, and in /root",
+      look: "Open the file in a text editor. A line such as #1773445260 is the time of the command below it: date -u -d @1773445260 turns it into words."
+    },
+    esxi: {
+      name: "VMware ESXi logs",
+      what: "An ESXi host keeps its own logs: shell.log has each command typed, auth.log each SSH sign-in, hostd.log what was asked of the host, and vobd.log events such as SSH being switched on.",
+      why: "Ransomware crews go straight for the host, because every virtual machine on it can be switched off and encrypted at once. These logs show how.",
+      cannot: "What happened before a restart, if the host was never told to keep its logs on a disk. A program put on the host writes nothing to them about what it does.",
+      where: "/var/log on the host, or /scratch/log on its storage. vm-support puts them all in one file",
+      look: "Read shell.log beside auth.log. Both have a number after the word shell, the same for one visit, so commands can be tied to a sign-in."
+    },
     timeline: {
       name: "Time line",
       what: "A time line puts events from many sources into one list in time order.",
@@ -560,7 +585,10 @@
     exchange: "exchange-server/#a-win-exch-cmdlet-audit",
     com: "persistence/#a-win-com-hijack",
     macros: "phishing/#a-win-office-trust",
-    wsl: "data-exfiltration/#a-win-wsl"
+    wsl: "data-exfiltration/#a-win-wsl",
+    nixlogs: "linux/ssh-access/#a-linux-auth-log",
+    shellhistory: "linux/user-activity/#a-linux-bash-history",
+    esxi: "esxi/ransomware/#a-esxi-shell-log"
   };
-  for (const [id, page] of Object.entries(NOTES)) root.TRAWL_LEARN[id].more = [...(root.TRAWL_LEARN[id].more || []), ["JWDFIR field notes", "https://jwdfir.com/field-notes/windows/" + page]];
+  for (const [id, page] of Object.entries(NOTES)) root.TRAWL_LEARN[id].more = [...(root.TRAWL_LEARN[id].more || []), ["JWDFIR field notes", "https://jwdfir.com/field-notes/" + (/^(?:linux|esxi)\//.test(page) ? "" : "windows/") + page]];
 })(typeof window !== "undefined" ? window : globalThis);
