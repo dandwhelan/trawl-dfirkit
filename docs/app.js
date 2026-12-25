@@ -653,6 +653,7 @@
         ["Report", "one HTML file", "What was read, the machine, every finding with what it shows, and how to check each one by hand. Prints to PDF.", () => report(name)],
         ["Time line", "CSV", "Every finding and everything the evidence saw, oldest first. Opens in Excel, Timeline Explorer and Timesketch.", () => download("timeline")],
         ["Findings", "CSV", "The checklist: what was found, what it shows, what it cannot show, ticked or not.", () => download("findings")],
+        ["ATT&CK layer", "JSON", "Which techniques the findings point to, to open in MITRE's ATT&CK Navigator. It holds no names from the case, only the kinds of finding, how many and their days.", attackLayer],
         ["Offline copy", "one HTML file", "The file browser with this listing inside, to reopen later or hand to a colleague.", () => offline(name)]] },
       // kit]
       left: [el("span", { className: "brand" }, el("button", { type: "button", className: "to-home", title: "Home", onclick: goHome }, Visuals.logo(), "Trawl"), el("small", { title: name }, name)),
@@ -667,6 +668,7 @@
           // [kit
           ["Time line", () => download("timeline"), "CSV of every finding and everything the evidence saw, oldest first. Timesketch and Timeline Explorer open it."],
           ["Findings", () => download("findings"), "CSV of what Investigate found, with the checklist and what each one shows"],
+          ["ATT&CK layer", attackLayer, "Which techniques the findings point to, for MITRE's ATT&CK Navigator. It holds no names from the case"],
           // kit]
           // [kit
           ["Save review", () => saveReview(name), "Your ticks, marks, notes and dates in one small file, to carry on from later or hand to a colleague"],
@@ -769,6 +771,15 @@
     say("");
     try { saveAs(await caseReport(name), "trawl-case-report.html"); }
     catch (e) { if (e.message !== "Stopped") say(e.message); }
+  }
+  // Which ATT&CK techniques the findings point to, as a file for MITRE's own viewer.
+  async function attackLayer() {
+    held = false;
+    say("");
+    try {
+      saveAs(await ask("layer", { scope: await live.explorer.scope() }), "trawl-attack-layer.json");
+      say("ATT&CK layer saved. It holds no names from the case. In MITRE's ATT&CK Navigator, choose Open Existing Layer, then Upload from local.", true);
+    } catch (e) { if (e.message !== "Stopped") say(e.message, true); }
   }
   // kit]
 

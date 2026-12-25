@@ -4374,6 +4374,68 @@ window.JEB_WORKER = function jebWorker() {
     return { text, moments: shown.length, all: all.length, findings: live.length, key: key.sort(([a], [b]) => { const [x, i] = a.split("-"), [y, j] = b.split("-"); return x < y ? -1 : x > y ? 1 : parseInt(i) - parseInt(j); }), cut };
   }
 
+  // ---------------------------------------------------------------- by ATT&CK technique
+  // The findings by MITRE ATT&CK technique, in the order of its stages. The report's table and the Navigator layer both
+  // read this, so they count the same ones: in the chosen dates, not set aside, not ordinary looking, and stronger than
+  // "Collect". Each technique comes with its rules, and each rule with its findings.
+  function byTechnique(whole, scope) {
+    const rules = new Map(whole.catalogue.rules.map((r) => [r.id, r])), byRule = new Map(), seen = new Map();
+    for (const f of whole.findings) {
+      if (f.calm || whole.aside[f.key] || (scope && scope.at[f.id] === undefined) || rules.get(f.rule).weight < 2) continue;
+      if (!byRule.has(f.rule)) byRule.set(f.rule, []);
+      byRule.get(f.rule).push(f);
+    }
+    for (const [id, some] of byRule) for (const [number] of rules.get(id).attack) { if (!seen.has(number)) seen.set(number, []); seen.get(number).push([rules.get(id), some]); }
+    const at = (number) => R.attack.stages.findIndex(([id]) => id === R.attack.techniques[number][1][0]);
+    return [...seen].sort(([a], [b]) => at(a) - at(b) || (a < b ? -1 : 1));
+  }
+
+  // A layer file for MITRE's ATT&CK Navigator, in its format 4.5. People pass these files around, so nothing from the
+  // case goes in: only the rules' own titles, how many findings each has and their days. Never a note or the case's name.
+  // The score is a place in this list, from 1. Each colour is darker than the one before.
+  const LAYER_SCORES = [["Worth a look", "#ffe08a"], ["Look at first", "#f58b4c"], ["Marked relevant by hand", "#c2303f"]];
+  function layer({ scope = null }) {
+    const whole = findings();
+    if (!whole.ready) throw new ListingError(whole.why);
+    if (OFF.has("attack")) throw new ListingError("MITRE ATT&CK is switched off in Settings, so there is no layer to save. Switch it on and try again.");
+    const seen = byTechnique(whole, scope);
+    if (!seen.length) throw new ListingError(`There is no ATT&CK layer to save: no finding${scope ? " in the chosen dates" : ""} points to a technique. Findings marked "Collect", those that look ordinary and those you marked not relevant are left out.`);
+    const many = (count, word) => `${count.toLocaleString("en-GB")} ${word}${count === 1 ? "" : "s"}`, kept = (f) => !!whole.relevant[f.key];
+    const days = (some) => {
+      const all = some.map((f) => ((scope && scope.at[f.id]) || f.when).slice(0, 10)).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)).sort();
+      return !all.length ? "no date" : all[0] === all[all.length - 1] ? all[0] : all[0] + " to " + all[all.length - 1];
+    };
+    const parent = (number) => number.split(".")[0], open = new Set(seen.filter(([number]) => number.includes(".")).map(([number]) => parent(number))), counted = new Set();
+    const techniques = seen.map(([number, rows]) => {
+      const some = rows.flatMap(([, list]) => list), strongest = Math.max(...rows.map(([r]) => r.weight)), marked = some.filter(kept).length;
+      for (const f of some) counted.add(f);
+      // With no stage named, Navigator colours the technique under every stage it belongs to. A finding does not say which it was.
+      return { techniqueID: number, score: marked ? 3 : strongest - 1,
+        comment: `${many(some.length, "finding")} of ${many(rows.length, "kind")} ${some.length === 1 ? "points" : "point"} here, if an intruder did it. The strongest is marked "${LAYER_SCORES[strongest - 2][0]}".${marked ? ` ${many(marked, "finding")} ${marked === 1 ? "was" : "were"} marked relevant by hand.` : ""}`,
+        metadata: rows.map(([r, list]) => ({ name: r.title, value: many(list.length, "finding") + ", " + days(list) })), ...(open.delete(number) ? { showSubtechniques: true } : {}) };
+    });
+    // A sub-technique is only on show when the technique above it is open.
+    for (const number of open) techniques.push({ techniqueID: number, showSubtechniques: true });
+    return new Blob([JSON.stringify({
+      name: "Trawl DFIR Kit findings",
+      versions: { attack: R.attack.version.split(".")[0], navigator: "5.3.2", layer: "4.5" },
+      domain: "enterprise-attack",
+      description: [
+        "The techniques that findings in Trawl DFIR Kit point to. A finding is not proof of a technique. It says what the step would be if an intruder did it, not that one did.",
+        `The score is how strong the strongest finding is, not how likely it is that an intruder was there. ${LAYER_SCORES.map(([words], i) => `${i + 1}: ${words}.`).join(" ")}`,
+        "A technique that belongs to several stages is coloured in each of them, because a finding does not say which it was. No colour means that nothing found points there. That is not proof it did not happen.",
+        `Left out: findings marked "Collect", those that look ordinary${scope ? ", those outside the chosen dates" : ""} and those marked not relevant.${whole.off.length ? " Switched off in Trawl's settings, so not counted either: " + whole.off.join(", ") + "." : ""}`,
+        "This file holds no names from the case. It has the kinds of finding, how many there are and their days.",
+        R.attack.notice].join("\n\n"),
+      layout: { layout: "side", showID: true, showName: true },
+      gradient: { colors: LAYER_SCORES.map(([, colour]) => colour), minValue: 1, maxValue: LAYER_SCORES.length },
+      legendItems: LAYER_SCORES.map(([words, color], i) => ({ label: `${i + 1}: ${words}`, color })),
+      metadata: [["Findings counted", counted.size.toLocaleString("en-GB")], ["Days", days([...counted]) + (whole.utc || E ? " (UTC)" : "")],
+        ...(scope ? [["Dates chosen", `${scope.from || "the start"} to ${scope.to || "the end"}`]] : []), ["ATT&CK version", R.attack.version]].map(([name, value]) => ({ name, value })),
+      techniques,
+    }, null, 2)], { type: "application/json" });
+  }
+
   // ---------------------------------------------------------------- the case report
   // One page of HTML to keep or print: what was read, the machine, and every finding by question with what
   // it shows, what it cannot show and what to do next. Nothing in it runs, and every name is escaped, because
@@ -4506,16 +4568,12 @@ window.JEB_WORKER = function jebWorker() {
       }
     }
     // The same findings by MITRE ATT&CK technique, in the order of its stages, to set beside a published report.
-    const seen = new Map();
-    for (const [id, some] of byRule) {
-      const r = rules.get(id), sure = some.filter((f) => !f.calm).length;
-      if (r.weight >= 2 && sure) for (const t of r.attack) seen.set(t[0], [...(seen.get(t[0]) || []), [r.title, sure]]);
-    }
-    if (seen.size) {
-      const T = R.attack, stages = T.stages.map(([id]) => id), at = (number) => stages.indexOf(T.techniques[number][1][0]);
+    const seen = byTechnique(whole, scope);
+    if (seen.length) {
+      const T = R.attack, stages = new Map(T.stages);
       put("<h2>By ATT&amp;CK technique</h2>\n<p class=\"sub\">The numbers most reports and security tools share, from MITRE ATT&amp;CK ", esc(T.version), ". Each says what the step would be if an intruder did it, not that one did. Findings marked \"Collect\" and those that look ordinary are left out.</p>\n",
         "<table><tr><th>Technique</th><th>Stage</th><th>Findings</th></tr>\n");
-      for (const number of [...seen.keys()].sort((a, b) => at(a) - at(b) || (a < b ? -1 : 1))) put("<tr><td>", technique([number, T.techniques[number][0]]), "</td><td>", esc(T.techniques[number][1].map((s) => T.stages[stages.indexOf(s)][1]).join(", ")), "</td><td>", seen.get(number).map(([title, c]) => esc(title) + " (" + n(c) + ")").join("<br>"), "</td></tr>\n");
+      for (const [number, rows] of seen) put("<tr><td>", technique([number, T.techniques[number][0]]), "</td><td>", esc(T.techniques[number][1].map((s) => stages.get(s)).join(", ")), "</td><td>", rows.map(([r, some]) => esc(r.title) + " (" + n(some.length) + ")").join("<br>"), "</td></tr>\n");
       put("</table>\n<p><small>", esc(T.notice), "</small></p>\n");
     }
     if (away.length) {
@@ -4553,7 +4611,7 @@ window.JEB_WORKER = function jebWorker() {
   // kit]
 
   // [kit
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, aiExport };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport };
   // kit]
   // pii: const operations = { folders, map, cells, hot, files, csv, tick, pack, review, restore, bar, choices };
 

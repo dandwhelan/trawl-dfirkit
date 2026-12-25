@@ -25,7 +25,7 @@ global.postMessage = async (data) => {
       const got = await ask("findings", {}), text = async (blob) => (await blob).text(), kit = await ask("toolkit", {});
       return { off: got.off, found: got.findings.map((f) => [f.rule, f.key, f.id]), kinds: got.catalogue.rules.map((r) => r.id), totals: Object.keys(got.totals), numbers: got.catalogue.rules.filter((r) => r.attack.length).length,
         tools: kit.tools.map((t) => t.id), report: await text(ask("report", { name: "A case", learn: { registry: { name: "Registry", what: "", why: "", cannot: "", where: "", look: "", more: [["JWDFIR field notes", "https://jwdfir.com/x"], ["Another page", "https://example.com/y"]] } } })),
-        table: await text(ask("csv", { kind: "findings" })), ai: (await ask("aiExport", { hide: true, size: "all" })).text };
+        table: await text(ask("csv", { kind: "findings" })), layer: await text(ask("layer", {})).catch((e) => "refused: " + e.message), ai: (await ask("aiExport", { hide: true, size: "all" })).text };
     };
     out.all = await seen();
     for (const [name] of R.lists.names) { await ask("lists", { off: [name] }); out[name] = await seen(); }

@@ -131,6 +131,8 @@ class Website(unittest.TestCase):
                 self.assertNotRegex(less[where], number)
         self.assertNotIn("ATT&amp;CK", less["report"])
         self.assertNotIn("MITRE", less["report"])
+        self.assertTrue(whole["layer"].startswith("{"))
+        self.assertRegex(less["layer"], "^refused: MITRE ATT&CK is switched off in Settings")
 
     def test_without_a_list_its_findings_are_gone_and_the_report_says_so(self):
         whole = self.out["all"]
@@ -143,8 +145,9 @@ class Website(unittest.TestCase):
                 self.assertEqual([title], less["off"])
                 self.assertIn("Switched off in Settings: " + title, less["report"])
                 self.assertIn("Switched off in Trawl's settings", less["ai"])
+                self.assertIn("Switched off in Trawl's settings, so not counted either: " + title, less["layer"])
                 self.assertEqual(list(range(1, len(less["found"]) + 1)), [row[2] for row in less["found"]])
-        self.assertNotIn("Switched off", whole["report"] + whole["ai"])
+        self.assertNotIn("Switched off", whole["report"] + whole["ai"] + whole["layer"])
 
     def test_without_the_notes_their_tools_and_links_are_gone(self):
         whole, less = self.out["all"], self.out["notes"]
