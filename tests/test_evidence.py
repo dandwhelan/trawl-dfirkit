@@ -328,7 +328,7 @@ class EvidenceTests(unittest.TestCase):
         sent = by_rule["ev-sent-most"]
         self.assertEqual([(f["folder"], f["name"], f["event"]["sent"], f["event"]["n"], f["event"]["who"]) for f in sent], [("Users\\Public", "rclone.exe", 6 * 1024 ** 3, 2, "s.sample")])
         self.assertNotIn("ev-sent", by_rule)
-        self.assertEqual([f["event"]["what"] for f in by_rule["ev-typed"]], ["1 of 3 commands are marked"])
+        self.assertEqual([f["event"]["what"] for f in by_rule["ev-typed"]], ["1 of 3 commands is marked"])
         self.assertEqual(got["totals"]["ev-logon-failed"], 1)
 
         # A file the list has gains what the records say of it; one it has lost is a finding of its own.

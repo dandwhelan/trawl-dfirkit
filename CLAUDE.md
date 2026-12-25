@@ -478,7 +478,7 @@ Frontend (`frontend/src/`):
   `web/explorer.js`; the Investigate filters are drawn from it (`paintPicker`).
 - `calm` on a finding is why it looks ordinary: `CALM` in
   `backend/artefacts.py` for files, `calm(g)` on an event rule. It is folded
-  away with its reason and never dropped. Add one only for something a real
+  away with its reason and never dropped, and the report lists it apart the same way. Add one only for something a real
   machine showed, and name what puts the file there. `NESTED` says a folder is
   inside a copy of another drive: rules with a `where` pass it by, and
   `drive-copy` reports the copy once. `pack` makes many files unpacked together
@@ -496,7 +496,9 @@ Frontend (`frontend/src/`):
   rule (tested). A new sign needs telling and ordinary commands in
   `tests/evidence_linux.js`. A log with no year gets it from the file's last change.
   `joinLinux` in the worker drops an event two logs both have and counts failed tries
-  before a sign-in. The hiding patterns are the text reader's (tested), with
+  before a sign-in. `onNix` says that a collection is Linux or ESXi (`nix` in what
+  `findings` and `evidence` give), so that no advice sends anybody to a Windows record.
+  A time nobody could turn into UTC is marked `loose`, and nothing may call it UTC. The hiding patterns are the text reader's (tested), with
   `MORE_HIDE` for Linux.
 - Refresh and Back: every place is a browser history entry (`{key, pos}`), and
   `Explorer.open` takes `resume` (a snapshot) and `changed` (told when there is

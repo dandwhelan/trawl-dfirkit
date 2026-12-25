@@ -37,7 +37,8 @@ RULES = {
         "ev-load-point", "ev-print-monitor", "ev-hidden-account", "ev-plain-passwords", "ev-weakened", "ev-records-off",
         # Linux and VMware ESXi. What docs/evidence/linux.js holds a command against (SIGNS) is from Sigma.
         "nix-tool-attack", "nix-tool-scan", "nix-tunnel", "nix-miner", "nix-rootkit", "esxi-backdoor",
-        "ev-nix-reverse", "ev-nix-fetch-run", "ev-nix-coded", "ev-nix-miner", "ev-nix-tool", "ev-nix-tmp-run",
+        "ev-nix-reverse", "ev-nix-fetch-run", "ev-nix-coded", "ev-nix-miner", "ev-nix-tool", "ev-nix-wipe",
+        "ev-nix-spawn", "ev-nix-tmp-run", "ev-nix-backdated",
         "ev-nix-logs", "ev-nix-history", "ev-nix-guard-off", "ev-nix-root", "ev-nix-account", "ev-nix-key",
         "ev-nix-stay", "ev-nix-suid", "ev-nix-locked", "ev-nix-creds", "ev-nix-tunnel", "ev-nix-sent",
         "ev-esxi-stop", "ev-esxi-encrypt", "ev-esxi-wipe", "ev-esxi-snapshots", "ev-esxi-package",
