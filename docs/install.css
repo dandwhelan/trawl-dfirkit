@@ -1,0 +1,9 @@
+/* The line about keeping Trawl on this computer: quiet, under the top of the start page. */
+.keep { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 22px; margin-top:16px; padding:10px 16px; border:1px solid var(--line); border-radius:12px; background:var(--panel); font-size:15px; }
+.keep[hidden] { display:none; }
+.keep p { margin:0; }
+.keep-buttons { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; }
+.keep .keep-buttons button { font-size:15px; } .keep .second-button, .keep .main-button { padding:5px 13px; }
+.keep progress { flex:1 1 200px; }
+.keep .keep-note { flex-basis:100%; color:var(--soft); }
+.keep-quiet { padding:0; border:0; background:none; justify-content:flex-end; }

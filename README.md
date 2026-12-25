@@ -396,6 +396,25 @@ bar. Both are remembered in that browser.
 
 ![The start page, with a made-up break-in to try](screenshots/start.jpg)
 
+## Keeping Trawl on a computer, to use with no internet
+
+There are three ways. None of them sends anything anywhere.
+
+1. **Keep it from the website.** The start page offers "Keep it on this computer".
+   Say yes and the whole site, about 4 MB, is stored in that browser, so the same
+   address opens with no internet. Chrome and Edge also offer to add it as an app.
+   Firefox and Safari do not: bookmark the page (in Safari you can also try File,
+   Add to Dock). Nothing is stored until you say yes. The start page then shows the
+   version, can look for a new one, and can remove it. A new version is only used
+   when you press "Use it now" with nothing open, or the next time you open Trawl.
+   "Clear what Trawl keeps" does not remove it. A browser may throw stored sites
+   away on its own: Safari can after a week or so without a visit.
+2. **Open it from a folder.** For a machine that never goes online: on another one,
+   download this repository as a ZIP (Code, Download ZIP on GitHub), unpack it and
+   open `docs/index.html`.
+3. **Run the local version.** `python3 app.py`, which runs on `127.0.0.1` only. It
+   does not read collections.
+
 ## The tutorial and Help
 
 The first time someone opens the website, **How Trawl works** says it in three
