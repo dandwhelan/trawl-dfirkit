@@ -329,7 +329,7 @@
         // kit]
         // pii: open ? el("li", {}, el("span", {}, el("b", {}, open), el("small", {}, "Open now. It will be closed, with the folders you ticked. Save review keeps those."))) : "",
         el("li", {}, el("span", {}, el("b", {}, "Opened before"), el("small", {}, listed ? `${num(listed)} on the list, with where you were in each` : "Nothing on the list"))),
-        el("li", {}, el("label", { className: "check" }, too, el("span", {}, el("b", {}, "My settings too"), el("small", {}, "Countries, colours and whether the tour was offered"/*[kit*/ + ", and which threat lists are off"/*kit]*/))))),
+        el("li", {}, el("label", { className: "check" }, too, el("span", {}, el("b", {}, "My settings too"), el("small", {}, "Countries, colours and whether the tour was offered"/*[kit*/ + ", which threat lists are off and which news you have seen"/*kit]*/))))),
       // [kit
       el("p", {}, "The files you opened, a collector's zip and anything you downloaded are ordinary files, and often the largest. Trawl cannot delete those, so do that yourself."),
       el("p", {}, "If you chose to keep Trawl on this computer to use without the internet, that is separate: remove it on the start page."),
