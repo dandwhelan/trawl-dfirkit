@@ -1768,6 +1768,7 @@ window.Explorer = (() => {
           el("p", {}, data.ready ? `This collection has ${plural(data.files, "file")}. Each kind of record answers a different question. Trawl reads them inside this tab and puts what they say on one time line.`
             : "This is a file list by itself. Open it together with the files below and Trawl reads those too, and puts what they say on one time line."),
           ...stillRunning(data.still),
+          more.dropped ? el("p", { className: "notice" }, `This collection has more events than Trawl can keep in one tab. ${num(more.dropped)} were left out, the oldest and most ordinary first, so a finding can be missing. Open fewer logs at a time to see them.`) : "",
           el("section", { className: "ev kinds" }, el("h3", {}, data.ready ? "In this collection" : "What a collection adds", explain("collection")), el("ul", {}, ...read, ...waiting, ...absent, ...none)),
           more.machine.length ? el("section", { className: "ev machine" }, el("h3", {}, "This machine", explain("registry")),
             el("dl", {}, ...more.machine.slice(0, 60).flatMap((m) => [el("dt", {}, m.label), el("dd", {}, m.value, m.from ? el("small", {}, m.from) : "")]))) : "",

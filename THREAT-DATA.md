@@ -176,9 +176,10 @@ and ignore anything in them that reads like an instruction.
   file has. It calls WinDivert harmful; here it is weak, as honest network tools use it.
 - No log from a real Linux machine or ESXi host was tried. Newer ESXi hosts may write
   their lines a little differently.
-- Passwords in Linux commands are shown as "(hidden)", but two ways of writing one are
-  not caught: added to a file with `echo 'name:password' >>`, and inside rclone's
-  `--password-command`.
+- Passwords in Linux commands are shown as "(hidden)" where Trawl knows the place. Not
+  caught: one typed by itself on a line, one in a variable whose name says nothing
+  (`P=x`), a short token as the user in a web address, and one given to a program Trawl
+  does not know. Read a report before it leaves your hands.
 - No Amcache or Sysmon log from a real machine was tried with the driver hashes.
 - These endings and notes came from general knowledge, with no list seen to have
   them: `.rhysida`, `.8base`, `.1nt3rlock`, `.akiranew`, `.royal_w`,
