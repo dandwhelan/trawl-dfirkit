@@ -525,7 +525,7 @@ window.JEB_SAMPLE = (() => {
     },
     {
       id: "full", title: "The long one: two weeks, everything at once", days: "2 to 20 March",
-      line: "A pasted command, a remote control tool, passwords, other servers, ways back in, packing, sending and clearing up. Every kind of finding is in it.",
+      line: "A pasted command, a remote control tool, passwords, other servers, ways back in, packing, sending and clearing up. Nearly every kind of finding is in it.",
       took: [12, 22, /\\(HR|Payroll|Finance\\Bank)\\/],
       steps: [
         ["Mon 2 Mar", "A pasted command lets someone in, and a task and a browser extension keep them in."],
@@ -571,6 +571,7 @@ window.JEB_SAMPLE = (() => {
       add(PUB, "SharpHound.exe", 12e5, d(6, "21:02:00")); ran("sharphound.exe", d(6, "21:03:10"));
       add(PUB, "20260306210512_BloodHound.zip", 2e5, d(6, "21:05:12"));
       // Monday 9 March: passwords.
+      add(PUB, "administrator.kirbi", 1500, d(9, "22:06:20"));
       add(PD, "mimikatz.exe", 13e5, d(9, "22:01:10")); ran("mimikatz.exe", d(9, "22:02:00")); ran("procdump64.exe", d(9, "22:04:30"));
       add(W + "\\Temp", "lsass.dmp", 62e6, d(9, "22:04:41"));
       for (const [name, bytes] of [["sam.save", 65e3], ["system.save", 18e6], ["security.save", 4e4]]) add(PUB, name, bytes, d(9, "22:07:0" + bytes % 7));
@@ -609,7 +610,7 @@ window.JEB_SAMPLE = (() => {
       add(roam(J) + "\\Microsoft\\Word\\STARTUP", "normal_update.dotm", 48e3, d(11, "20:16:00"));
       add(local(J) + "\\Temp", "helper.dll", 21e4, "2019-05-05 12:00:00", d(11, "20:20:40"), "", "back", d(11, "20:20:39"));
       add(PD + "\\Oracle\\Java", "jusched.exe", 33e4, "2018-03-03 08:00:00", d(11, "20:22:00"), "", "back", d(11, "20:21:58"));
-      add(roam(J), "update.exe", 41e4, d(11, "20:24:00"));
+      add(roam(J), "update.exe", 41e4, d(11, "20:24:00")); add(roam(J), "version.dll", 9e4, d(11, "20:24:01"));
       add(SYS + "\\spool\\drivers\\color", "colr.dll", 12e4, d(11, "20:26:00"));
       // Thursday 12 March: reading the shares and packing them up.
       for (const name of ["HR", "Staff files", "Payroll", "Payslips", "Pensions", "Finance", "Bank", "Customers", "Accounts", "Legal", "IT", "Admin", "passwords 2231.xlsx", "Removable Disk (E)"])
@@ -658,6 +659,7 @@ window.JEB_SAMPLE = (() => {
         x.process(at(6, "21:03:10"), J, pub + "SharpHound.exe", "SharpHound.exe --help", CMD);
         // Monday 9 March: passwords. Defender catches the first tool, so its folder is put out of Defender's sight.
         x.caught(at(9, "22:01:30"), J, "HackTool:Win32/Mimikatz", "C:\\ProgramData\\mimikatz.exe"); x.caught(at(9, "22:10:20"), J, "HackTool:Win32/LaZagne", "C:\\Windows\\Temp\\lazagne.exe"); x.caught(at(10, "22:42:30"), J, "Trojan:Win32/MadeUp", pub + "svhost.exe");
+        x.plain(at(9, "22:12:00"));
         x.shell(at(9, "22:01:48"), J, "Add-MpPreference -ExclusionPath C:\\ProgramData");
         x.skipped("C:\\ProgramData", at(9, "22:01:50"));
         x.process(at(9, "22:02:00"), J, "C:\\ProgramData\\mimikatz.exe", "mimikatz.exe", CMD);
@@ -683,7 +685,7 @@ window.JEB_SAMPLE = (() => {
         x.history(A, ["Get-Service", "Get-EventLog -LogName System -Newest 20", "Get-SmbShare", "Get-SmbOpenFile", "ipconfig /all", "Test-NetConnection WS01 -Port 3389"]);
         // Wednesday 11 March: ways back in. The star has net ask for the password, so none is written down.
         x.process(at(11, "20:05:09"), J, "C:\\Windows\\System32\\net.exe", "net user support * /add", CMD);
-        x.newAccount(X, J, at(11, "20:05:10"));
+        x.newAccount(X, J, at(11, "20:05:10")); x.hidden(X, at(11, "20:06:02"));
         // The new account is tried on the shares from the other machine the same night, and used from there the next day.
         x.reached(X, "10.0.0.31", at(11, "20:41:00"), 4); x.reached(X, "10.0.0.31", at(12, "21:10:00"), 58);
         x.task("OneDrive Sync Helper", { who: J, command: update, args: "/background", trigger: "logon" });
@@ -717,6 +719,7 @@ window.JEB_SAMPLE = (() => {
         // Saturday 14 March: the logs. Friday 20 March: back again.
         x.shell(at(14, "02:01:48"), J, "wevtutil cl Security; wevtutil cl System");
         x.unrecorded(at(14, "01:59:20"), J);
+        x.command(at(14, "01:59:50"), J, "C:\\Windows\\System32\\netsh.exe", "netsh advfirewall set allprofiles state off", CMD);
         x.cleared(J, at(14, "02:02:09"));
         x.command(at(14, "02:03:10"), J, "C:\\Windows\\System32\\vssadmin.exe", "vssadmin delete shadows /all /quiet", CMD);
         x.process(at(20, "09:11:40"), J, any, `"${any}"`, DESKTOP);
@@ -886,6 +889,8 @@ window.JEB_SAMPLE = (() => {
       // ---- openings and covers. No random numbers in these either.
       command: (t, who, path, command, parent) => audit(4688, t, { ...by(who), NewProcessId: hex64(4400 + t % 400 * 4), NewProcessName: path, TokenElevationType: "%%1936", ProcessId: hex64(4396), CommandLine: command,
         TargetUserSid: sid("S-1-0-0"), TargetUserName: "-", TargetDomainName: "-", TargetLogonId: hex64(0), ParentProcessName: parent }),
+      plain(t) { system[CS + "Control\\SecurityProviders\\WDigest"] = { t, values: { UseLogonCredential: 1 } }; },
+      hidden(who, t) { software[CV + "\\Winlogon\\SpecialAccounts\\UserList"] = { t, values: { [who]: 0 } }; },
       forward(t, port, to, toPort) { system[SVC + "PortProxy\\v4tov4\\tcp"] = { t, values: { ["0.0.0.0/" + port]: `${to}/${toPort}` } }; },
       letIn: (t, who, name, port) => event(WALL + "/Firewall", { id: 2004, t, provider: WALL, sid: SIDS["LOCAL SERVICE"] || "S-1-5-19", data: { RuleId: `{A0000001-0000-4000-8000-00000000${port}}`, RuleName: name, Direction: 1, Protocol: 6, LocalPorts: String(port), RemotePorts: "*", Action: 3, Profiles: 2147483647,
         LocalAddresses: "*", RemoteAddresses: "*", ApplicationPath: "", ServiceName: "", Active: 1, ModifyingUser: sid(sidOf(who)), ModifyingApplication: "C:\\Windows\\System32\\netsh.exe" } }),

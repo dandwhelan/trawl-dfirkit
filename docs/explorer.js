@@ -861,7 +861,7 @@ window.Explorer = (() => {
     const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", weblog: "Web server logs", bin: "Recycle Bin", ual: "Server access" };
     const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
-      [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"]];
+      [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"], [/^ticket-file$/, "kerberos"], [/^domain-map$/, "directory"]];
     // Places to read more, and the tools that open the record. Each opens in a new tab.
     const readMore = (x) => (x.more || []).flatMap(([label, href], i) => [i ? " · " : "", el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label)]);
     const learnOf = (rule) => rule.learn || (RULE_LEARN.find(([rx]) => rx.test(rule.id)) || [])[1] || "";
@@ -1310,6 +1310,9 @@ window.Explorer = (() => {
             el("aside", { className: "finding-side" },
               ...nextOf(all, r),
               el("section", { className: "cannot" }, el("h4", {}, "What this cannot show"), el("p", {}, r.cannot)),
+              // The numbers reports and other tools use for the same step. An intruder is only one way to get there.
+              r.attack && r.attack.length ? el("section", { className: "attack" }, el("h4", {}, "If an intruder did it, in ATT&CK"), el("ul", {}, ...r.attack.map(([number, name]) => el("li", {},
+                el("a", { href: `https://attack.mitre.org/techniques/${number.replace(".", "/")}/`, target: "_blank", rel: "noopener noreferrer" }, number), " " + name)))) : "",
               yourself(f, r))),
           el("div", { className: "finding-buttons" }, mark, onLine, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
       }

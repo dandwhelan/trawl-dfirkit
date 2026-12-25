@@ -73,6 +73,7 @@ window.JEB_WORKER = function jebWorker() {
   let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, bandsOf, fitting, maxWords = 1;
   // [kit
   let A = null; // the Investigate rules, indexed as artefacts.Spotter does
+  let attackOf = () => []; // a rule's ATT&CK techniques
   // kit]
 
   function setRules(rules) {
@@ -92,6 +93,9 @@ window.JEB_WORKER = function jebWorker() {
     lengths.clear();
     // [kit
     A = null;
+    // Each rule's MITRE ATT&CK techniques, as [number, name]. backend/attack.py has them, for the rules here too.
+    const T = R.attack || { rules: {}, techniques: {} };
+    attackOf = (rule) => (T.rules[rule] || []).map((number) => [number, T.techniques[number][0]]);
     if (R.artefacts) {
       const rules = R.artefacts.rules.map((r) => ({ ...r, nameSet: new Set(r.names), skipSet: new Set(r.skip), skipLike: r.skip_like ? new RegExp(r.skip_like) : null,
         whereRx: r.where ? new RegExp(r.where) : null, outsideRx: r.outside ? new RegExp(r.outside) : null }));
@@ -1752,7 +1756,7 @@ window.JEB_WORKER = function jebWorker() {
   const chipOf = (e) => (e.src === "registry" && (e.by === "amcache" || /^amcache/i.test(e.from)) ? "amcache" : e.src);
   const MOST_WHOLE = 768 * 1024 ** 2, MOST_EVENTS = 600000, SAID_A_FINDING = 40, MOST_SMALL = { links: 6000, tasks: 3000, history: 200, browser: 400, tools: 4000, weblog: 4000 };
   // The logs with something Trawl looks for. The rest are counted and left alone.
-  const LOGS_READ = /^(?:security|system|application|windows powershell|msexchange management|microsoft-windows-(?:backup|(?:powershell|terminalservices-(?:localsessionmanager|remoteconnectionmanager|rdpclient|gateway)|windows defender|taskscheduler|bits-client|sysmon|wmi-activity|winrm)(?:%4|%254|-)operational|windows firewall with advanced security(?:%4|%254|-)firewall|dnsserver(?:%4|%254|-)audit))\.evtx$/;
+  const LOGS_READ = /^(?:security|system|application|windows powershell|msexchange management|microsoft-windows-(?:backup|(?:powershell|terminalservices-(?:localsessionmanager|remoteconnectionmanager|rdpclient|gateway)|windows defender|taskscheduler|bits-client|sysmon|wmi-activity|winrm|codeintegrity)(?:%4|%254|-)operational|windows firewall with advanced security(?:%4|%254|-)firewall|dnsserver(?:%4|%254|-)audit))\.evtx$/;
 
   // A path as a record gives it, as a folder and a name on the drive: no quotes, arguments, drive or device.
   const KNOWN_FOLDERS = { "{6d809377-6af0-444b-8957-a3773f02200e}": "Program Files", "{7c5a40ef-a0fb-4bfc-874a-c0f2e0b9fa8e}": "Program Files (x86)",
@@ -1891,12 +1895,12 @@ window.JEB_WORKER = function jebWorker() {
   const OWN_MODULE = /Cmdletization|MSFT_Mp(?:Preference|Threat|Scan|ComputerStatus)/i;
   const stronger = (e) => { const text = saidBy(e); return !OWN_MODULE.test(text) && (TAKES_PASSWORDS.test(text) || NO_RECOVERY.test(text) || STOPS_RECORDS.test(text)); };
   const worth = (e) => { const text = saidBy(e); return !(OWN_MODULE.test(text) && /\[Parameter\(|\$script:ClassName|ParameterSetName/i.test(text)) && PS_WORTH.test(text.replace(/-ex\w*\s+bypass/gi, "")); };
-  const TOOLS = "anydesk|teamviewer|screenconnect|connectwise control|splashtop|atera|rustdesk|logmein|gotoassist|goto resolve|ammyy|netsupport|remote utilities|remote manipulator|tightvnc|ultravnc|realvnc|vnc server|supremo|ultraviewer|dwagent|dwservice|hoptodesk|simplehelp|mesh ?agent|meshcentral|tactical ?rmm|tactical agent|fleetdeck|action1|syncro|pulseway|ninjarmm|ninjaone|zoho ?assist|zohomeeting|radmin|litemanager|aeroadmin|awesun|todesk|getscreen|isl ?(?:light|online|alwayson)|remotepc|superops|pdq connect|pdqconnectagent|centrastage|parsec|nomachine|chrome remote desktop|rclone|megasync|megacmd|megatools|winscp|filezilla|azcopy|s5cmd|s3 ?browser|goodsync|restic|cyberduck|freefilesync|ngrok|cloudflared|tailscale|zerotier|netbird|twingate|ligolo|frpc|wstunnel|proxifier|localxpose|chisel|plink|putty|advanced ip scanner|advanced port scanner|angry ip scanner|nmap|rustscan|masscan|netscan|softperfect|psexec|mimikatz|lazagne|rubeus|sharphound|bloodhound|azurehound|snaffler|kerbrute|nanodump|netexec|crackmapexec|adfind|procdump|pchunter|powertool|gmer|defender ?control|edrsandblast|7z\\d{4}";
+  const TOOLS = "anydesk|teamviewer|screenconnect|connectwise control|splashtop|atera|rustdesk|logmein|gotoassist|goto resolve|ammyy|netsupport|remote utilities|remote manipulator|tightvnc|ultravnc|realvnc|vnc server|supremo|ultraviewer|dwagent|dwservice|hoptodesk|simplehelp|mesh ?agent|meshcentral|tactical ?rmm|tactical agent|fleetdeck|action1|syncro|pulseway|ninjarmm|ninjaone|zoho ?assist|zohomeeting|radmin|litemanager|aeroadmin|awesun|todesk|getscreen|isl ?(?:light|online|alwayson)|remotepc|superops|pdq connect|pdqconnectagent|centrastage|parsec|nomachine|chrome remote desktop|rclone|megasync|megacmd|megatools|winscp|filezilla|azcopy|s5cmd|s3 ?browser|goodsync|restic|cyberduck|freefilesync|ngrok|cloudflared|tailscale|zerotier|netbird|twingate|ligolo|frpc|wstunnel|proxifier|localxpose|chisel|plink|putty|advanced ip scanner|advanced port scanner|angry ip scanner|nmap|rustscan|masscan|netscan|softperfect|psexec|mimikatz|lazagne|rubeus|sharphound|bloodhound|azurehound|snaffler|kerbrute|nanodump|netexec|crackmapexec|adfind|procdump|pchunter|powertool|gmer|defender ?control|edrsandblast|7z\\d{4}|certipy|sharpview|sharpgpoabuse|manspider|donpapi|gosecretsdump|seatbelt|winpeas|fscan|juicypotato(?:ng)?|godpotato|sweetpotato|sigmapotato|printspoofer|krbrelayup|edrsilencer|edr freeze|defendnot|realblindingedr|backstab|xeox(?:agent)?|itarian|gotohttp|anyviewer|sunlogin(?:client)?|velociraptor|gotoresolve\\w*|rathole|stowaway|zrok|pcloud|stealbit";
   const TOOL_NAMES = new RegExp("\\b(?:" + TOOLS + ")\\b", "i");
   // A downloaded file's name has dots, dashes and underscores where the words end.
   const toolFile = (e) => TOOL_NAMES.test((e.name + " " + e.host).replace(/[_.\-]+/g, " "));
   const RUNS_OR_PACKS = /\.(?:exe|msi|msix|dll|scr|com|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|lnk|iso|img|vhd|vhdx|zip|7z|rar|cab|jar|py|appx|appinstaller)$/i;
-  const SHARE_SITES = /(?:^|\.)(?:mega\.nz|mega\.io|transfer\.sh|gofile\.io|file\.io|anonfiles\.com|wetransfer\.com|we\.tl|pastebin\.com|paste\.ee|temp\.sh|catbox\.moe|pixeldrain\.com|sendspace\.com|mediafire\.com|dropmefiles\.com|filebin\.net|easyupload\.io|bashupload\.com|0x0\.st|oshi\.at|ufile\.io|krakenfiles\.com|workupload\.com|uguu\.se|send\.cm|filetransfer\.io|swisstransfer\.com|fromsmash\.com|termbin\.com|rentry\.co|privatebin\.net|webhook\.site|ngrok\.io|ngrok\.app|ngrok-free\.app|trycloudflare\.com|pinggy\.link|loca\.lt|serveo\.net|devtunnels\.ms)$/i;
+  const SHARE_SITES = /(?:^|\.)(?:mega\.nz|mega\.io|transfer\.sh|gofile\.io|file\.io|anonfiles\.com|wetransfer\.com|we\.tl|pastebin\.com|paste\.ee|temp\.sh|catbox\.moe|pixeldrain\.com|sendspace\.com|mediafire\.com|dropmefiles\.com|filebin\.net|easyupload\.io|bashupload\.com|0x0\.st|oshi\.at|ufile\.io|krakenfiles\.com|workupload\.com|uguu\.se|send\.cm|filetransfer\.io|swisstransfer\.com|fromsmash\.com|termbin\.com|rentry\.co|privatebin\.net|webhook\.site|ngrok\.io|ngrok\.app|ngrok-free\.app|trycloudflare\.com|pinggy\.link|loca\.lt|serveo\.net|devtunnels\.ms|bublup\.com|tempsend\.com|transfert-my-files\.com|privatlab\.com|qaz\.im|tmpfiles\.org|bayfiles\.com|limewire\.com|share\.riseup\.net|pcloud\.com|backblazeb2\.com|wasabisys\.com|storjshare\.io|localhost\.run|lhr\.life|zrok\.io|bore\.pub|portmap\.io|playit\.gg|pinggy\.io)$/i;
   // Where Windows and the common updaters fetch their own files from. Not the parts of the same companies where
   // anyone can keep a file, such as blob.core.windows.net, storage.googleapis.com and OneDrive.
   const VENDOR_SITES = /^(?:(?:[\w-]+\.)*(?:microsoft\.com|windowsupdate\.com|windows\.com|msn\.com|cdn\.office\.net|sfx\.ms|gvt1\.com|cdn\.mozilla\.net)|g\.live\.com|(?:dl|tools|clients\d?|redirector)\.google\.com|(?:update|optimizationguide-pa)\.googleapis\.com|(?:ardownload\d?|armdl|agsupdate|ccmdls?|swupmf|swupdl)\.adobe\.com|(?:aus\d|download|download-installer)\.mozilla\.(?:org|net))$/i;
@@ -1951,10 +1955,27 @@ window.JEB_WORKER = function jebWorker() {
   const sizeText = (v) => { const units = ["bytes", "KB", "MB", "GB", "TB"]; let i = 0, x = v || 0; while (x >= 1000 && i < units.length - 1) { x /= 1000; i++; } return (i ? x.toFixed(1) : String(x)) + " " + units[i]; };
   const signedIn = (e) => !/disconnect|signed out|logged off|ended|over\b/i.test(e.what), LOOPBACK = /^(?:127\.|::1$)/, BUILT_IN = /^(?:Guest|DefaultAccount|WDAGUtilityAccount)$/i;
   // Commands the field notes name. Each is about what is done, not about which program does it, so a renamed copy counts.
-  const TAKES_PASSWORDS = /\breg(?:\.exe)?"?\s+(?:save|export)\s+"?(?:hklm|hkey_local_machine)\\(?:sam|security|system)\b|\bntdsutil\b.{0,200}\bifm\b|\bcomsvcs(?:\.dll)?\b.{0,40}(?:minidump|#\+?0*24)|\bprocdump\w*(?:\.exe)?"?\s.{0,120}\blsass|\besentutl\b.{0,200}(?:\bntds\.dit|\\config\\(?:sam|system|security)\b)|harddiskvolumeshadowcopy\d*\\windows\\(?:ntds\\ntds\.dit|system32\\config\\(?:sam|system|security))|\b(?:sekurlsa|lsadump|kerberos)::\w/i;
-  const NO_RECOVERY = /\bvssadmin(?:\.exe)?"?\s+(?:delete\s+shadows|resize\s+shadowstorage)|\bshadowcopy\b.{0,120}\bdelete\b|win32_shadowcopy[^]{0,300}(?:\.delete\(|remove-(?:wmi|cim)(?:object|instance))|\bwbadmin(?:\.exe)?"?\s+delete\s+(?:catalog|systemstatebackup|backup)|\bbcdedit(?:\.exe)?"?\s.{0,120}(?:recoveryenabled\s+(?:no|off|false)|bootstatuspolicy\s+ignoreallfailures)|\breagentc(?:\.exe)?"?\s+\/disable/i;
-  const STOPS_RECORDS = /\bwevtutil(?:\.exe)?"?\s+(?:cl|clear-log)\b|\bwevtutil(?:\.exe)?"?\s+(?:sl|set-log)\b.{0,160}\/e(?:nabled)?:false|\bclear-eventlog\b|\bauditpol(?:\.exe)?"?\s+.{0,120}(?:\/clear|\/remove|:disable)|\bfsutil(?:\.exe)?"?\s+usn\s+deletejournal|historysavestyle\s+savenothing|remove-item.{0,120}consolehost_history|(?:\bsc|\bnet1?)(?:\.exe)?"?\s+(?:stop|config)\s+"?eventlog/i;
+  const TAKES_PASSWORDS = /\breg(?:\.exe)?"?\s+(?:save|export)\s+"?(?:hklm|hkey_local_machine)\\(?:sam|security|system)\b|\bntdsutil\b.{0,200}\bifm\b|\bcomsvcs(?:\.dll)?\b.{0,40}(?:minidump|#\+?0*24)|\bprocdump\w*(?:\.exe)?"?\s.{0,120}\blsass|\besentutl\b.{0,200}(?:\bntds\.dit|\\config\\(?:sam|system|security)\b)|harddiskvolumeshadowcopy\d*\\windows\\(?:ntds\\ntds\.dit|system32\\config\\(?:sam|system|security))|\b(?:sekurlsa|lsadump|kerberos|privilege|token|dpapi|vault)::\w|\brdrleakdiag\b.{0,120}\/fullmemdmp|\btttracer\b.{0,120}-dumpfull|\bwbadmin\b.{0,300}\bntds\.dit|\bdiskshadow(?:\.exe)?"?\s+[\/-]s\s+"?\S*\\(?:users|programdata|temp|perflogs)\\|\bfindstr\b.{0,120}\bcpassword\b|\binvoke-(?:mimikatz|kerberoast|dcsync)\b|\bget-adreplaccount\b/i;
+  const NO_RECOVERY = /\bvssadmin(?:\.exe)?"?\s+(?:delete\s+shadows|resize\s+shadowstorage)|\bshadowcopy\b.{0,120}\bdelete\b|win32_shadowcopy[^]{0,300}(?:\.delete\(|remove-(?:wmi|cim)(?:object|instance))|\bwbadmin(?:\.exe)?"?\s+delete\s+(?:catalog|systemstatebackup|backup)|\bbcdedit(?:\.exe)?"?\s.{0,120}(?:recoveryenabled\s+(?:no|off|false)|bootstatuspolicy\s+ignoreallfailures)|\breagentc(?:\.exe)?"?\s+\/disable|\bdisable-computerrestore\b/i;
+  const STOPS_RECORDS = /\bwevtutil(?:\.exe)?"?\s+(?:cl|clear-log)\b|\bwevtutil(?:\.exe)?"?\s+(?:sl|set-log)\b.{0,160}\/e(?:nabled)?:false|\bclear-eventlog\b|\bauditpol(?:\.exe)?"?\s+.{0,120}(?:\/clear|\/remove|:disable)|\bfsutil(?:\.exe)?"?\s+usn\s+deletejournal|historysavestyle\s+savenothing|remove-item.{0,120}consolehost_history|(?:\bsc|\bnet1?)(?:\.exe)?"?\s+(?:stop|config)\s+"?(?:eventlog|sysmon)|\bfltmc(?:\.exe)?"?\s+unload\s+"?sysmon|\bsysmon(?:64)?(?:\.exe)?"?\s+[\/-]u\b|\blogman(?:\.exe)?"?\s+(?:stop|delete)\s+"?eventlog|\breg(?:\.exe)?"?\s+add\s.{0,60}\\control\\minint\b|\bremove-etwtraceprovider\b/i;
   const RUN_BOX = /^(?:powershell|pwsh|cmd|mshta|msiexec|curl|rundll32|regsvr32|wscript|cscript|finger|certutil|conhost|bitsadmin|ssh|forfiles|python\w*|node)(?:\.exe)?$/i;
+  // Virus protection switched off or walked round by a command, the restart into Safe Mode, where it does not start, included.
+  const BLINDS = /\bbcdedit(?:\.exe)?"?\s.{0,120}\bsafeboot\s+(?:minimal|network)|\bnetsh(?:\.exe)?"?\s+(?:advfirewall\s+set\s+\w+profiles?\s+state\s+off|firewall\s+set\s+opmode\s+(?:mode=)?disable)|\b(?:sc|net1?)(?:\.exe)?"?\s+(?:stop|delete|config)\s+"?(?:windefend|sense|wdnissvc|wdfilter|mpssvc)\b|\bfltmc(?:\.exe)?"?\s+unload\s+"?wdfilter|\breg(?:\.exe)?"?\s+add\s.{0,200}\b(?:disableantispyware|disablerealtimemonitoring|disableantivirus)\b.{0,60}\/d\s+"?(?:1|0x1)\b|\bmpcmdrun(?:\.exe)?"?\s+-removedefinitions|\bdism(?:\.exe)?"?\s.{0,120}\/disable-feature\s.{0,60}windows-defender|\btaskkill(?:\.exe)?"?\s.{0,120}\b(?:msmpeng|mssense|sentinelagent|csfalconservice|sophos\w*|cylancesvc|ekrn)\b|\bmanage-bde(?:\.exe)?"?\s.{0,60}-forcerecovery/i;
+  // Parts of Windows given something to fetch, unpack or run that is not theirs, as the LOLBAS project and Sigma describe.
+  // Each needs the telling part as well as the program: an address, a script, or a way of starting something else.
+  const PROXIES = new RegExp([
+    String.raw`\bcertutil(?:\.exe)?"?\s.{0,120}-(?:urlcache|verifyctl)\b.{0,200}(?:https?|ftp):`, String.raw`\bcertutil(?:\.exe)?"?\s.{0,60}-decode(?:hex)?\s`, String.raw`\bbitsadmin(?:\.exe)?"?\s.{0,120}\/(?:transfer|addfile)\b.{0,200}https?:`, String.raw`\bbitsadmin(?:\.exe)?"?\s.{0,60}\/setnotifycmdline\b`,
+    String.raw`\bmshta(?:\.exe)?"?\s+"?(?:https?:|javascript:|vbscript:|\\\\)`, String.raw`\bregsvr32(?:\.exe)?"?\s.{0,120}\/i:"?(?:https?:|\\\\)`, String.raw`\brundll32(?:\.exe)?"?\s.{0,60}(?:javascript:|dfshim\.dll,\s*shopenverbapplication\s|pcwutl\.dll,\s*launchapplication|zipfldr\.dll,\s*routethecall|(?:ie)?advpack\.dll,\s*(?:launchinfsection|registerocx)|shell32\.dll,\s*shellexec_rundll|davclnt\.dll,\s*davsetcookie\s.{0,60}https?:|https?:|\\\\[\w.-]+@)`,
+    String.raw`\bcmstp(?:\.exe)?"?\s.{0,80}\\(?:users|programdata|temp|perflogs)\\\S*\.inf`, String.raw`\bodbcconf(?:\.exe)?"?\s.{0,60}\bregsvr\b`, String.raw`\bmavinject\d*(?:\.exe)?"?\s+\d+\s+\/injectrunning`, String.raw`\bcertoc(?:\.exe)?"?\s.{0,40}(?:-loaddll\s|-getcacaps\s+"?https?:)`, String.raw`\bmsdt(?:\.exe)?"?\s.{0,200}(?:ms-msdt:|it_browseforfile=)`,
+    String.raw`\bsyncappvpublishingserver(?:\.exe|\.vbs)?"?\s.{0,40};`, String.raw`\bforfiles(?:\.exe)?"?\s.{0,80}\/m\s+\w+\.exe\s.{0,20}\/c\s`, String.raw`\bpcalua(?:\.exe)?"?\s+-a\s+"?(?:https?:|\\\\|[a-z]:\\(?:users|programdata|perflogs|windows\\temp)\\)`, String.raw`\bmsiexec(?:\.exe)?"?\s(?=.{0,200}[\/-]q).{0,200}(?:https?:\/\/|[\/-]y\s)`,
+    String.raw`\bwmic(?:\.exe)?"?\s.{0,120}\/format:\s*"?https?:`, String.raw`\bwmic(?:\.exe)?"?\s.{0,120}\/node:.{0,120}\bprocess\b.{0,20}\bcall\s+create`, String.raw`\bmpcmdrun(?:\.exe)?"?\s.{0,40}-downloadfile\b`, String.raw`\bdesktopimgdownldr(?:\.exe)?"?\s.{0,40}\/lockscreenurl:`, String.raw`\b(?:ieexec|presentationhost|imewdbld|hh|installutil|msbuild|appinstaller)(?:\.exe)?"?\s.{0,40}https?:`,
+    String.raw`\bfinger(?:\.exe)?"?\s+\S*@\S+`, String.raw`\bcurl(?:\.exe)?"?\s.{0,300}https?:.{0,300}(?:\|\s*(?:cmd|powershell|pwsh)\b|-o\s+"?\S+\.(?:exe|dll|ps1|bat|cmd|hta|vbs|js|msi)\b.{0,40}&)`, String.raw`\bconhost(?:\.exe)?"?\s+--headless\s`, String.raw`\bssh(?:\.exe)?"?\s.{0,120}\b(?:proxycommand|localcommand)\s*=\s*"?\S*(?:cmd|powershell|pwsh|mshta|rundll32|wscript|cscript|msiexec|curl)`].join("|"), "i");
+  // What an attack tool calls the service it makes, unless it is told otherwise, and what such a service is given to run.
+  const TOOL_SERVICE = /^(?:btobto|krbscm|csexecsvc|remcomsvc|remcom service|winexesvc|paexec-.*|pwdump\w*|gsecdump\w*|cachedump\w*|dumpsvc|fgexec|servpw|wce ?service|metsvc(?:-server)?|meterpreter\w*|sliver(?: implant)?|uacbypassedservice|svchighpriv|svceasysystem|winpwnage|zznetsvc|mimikatz\w*|mimidrv)$/i;
+  const TOOL_SERVICE_RUNS = /__output\s+2\^?>\^?&1|\becho\s.{0,200}\\\\\.\\pipe\\|^\\\\(?:127\.0\.0\.1|localhost)\\(?:admin|[a-z])\$\\|%comspec%.{0,40}\bstart\b.{0,40}\bpowershell|\bpowershell(?:\.exe)?"?\s(?=.{0,80}-w\w*\s+h).{0,120}-e\w*\s+[a-z0-9+\/=]{20,}/i;
+  const toolService = (e) => e.kind === "service-installed" && (TOOL_SERVICE.test(e.detail.split(", ")[0]) || TOOL_SERVICE_RUNS.test(e.command));
+  // A command one of the older rules already has stays with it, so a mark somebody put on that finding still fits.
+  const fresh = (e) => isCommand(e) && !worth(e) && !stronger(e) && !OWN_MODULE.test(saidBy(e)) && !(e.kind === "process" && (TOOL_NAMES.test(e.name.replace(/[_.\-]+/g, " ")) || (/started by [^,]*\\explorer\.exe\b/i.test(e.detail) && RUN_BOX.test(e.name) && /https?:|\\\\[\w.-]+[@\\]/i.test(saidBy(e)))));
   // Parts that OneDrive and the Teams add-in register for one account, by their whole path.
   const USUAL_PART = /^users\\[^\\]+\\appdata\\local\\microsoft\\(?:onedrive\\[\d.]+\\(?:amd64\\|i386\\|arm64\\)?(?:filesyncshell(?:64)?|filecoauthlib(?:64)?|filesyncapi(?:64)?|filecoauth)\.(?:dll|exe)|teamsmeetingaddin\\[\d.]+\\x(?:64|86)\\microsoft\.teams\.addinloader\.dll|teamsmeetingadd-?in\\[\d.]+\\x(?:64|86)\\microsoft\.teams\.addinloader\.dll)$/i;
   const usualPart = (e) => (USUAL_PART.test(e.folder + "\\" + e.name) && !SCRIPTED.test(e.command || e.name) ? "OneDrive and Teams register this part for each account. That does not prove the file is the real one: check its signature if anything near it looks wrong." : "");
@@ -2055,12 +2076,12 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A new service was registered. A service starts by itself and usually runs as SYSTEM, so remote tools and intruders both use them.",
       cannot: "That it is harmful. Software updates install services too.",
       next: "Read the program the service runs and where it lives. One in a user or temporary folder, or with a random name, comes first.",
-      pick: (e) => e.kind === "service-installed" && !usualService(e) && (oddService(e) && e.folder.split("\\").length > 2 ? e.folder : e.name || e.detail), files: true, calm: (g) => usualApp(g.e) },
+      pick: (e) => e.kind === "service-installed" && !usualService(e) && !toolService(e) && (oddService(e) && e.folder.split("\\").length > 2 ? e.folder : e.name || e.detail), files: true, calm: (g) => usualApp(g.e) },
     { id: "ev-service-usual", question: "persist", weight: 1, needs: "logs", learn: "service-installed", title: "Services installed in the usual folders",
       shows: "Services and drivers whose program is in Program Files or a Windows system folder, counted together. Updates and new hardware add them all the time.",
       cannot: "That every one is harmless. An intruder with administrator rights can write to these folders too.",
       next: "Read the list in the Toolkit, under Event logs, for a name that means nothing to you on a day that matters.",
-      pick: (e) => e.kind === "service-installed" && usualService(e) && "usual", many: "services and drivers were installed", tool: "logs", each: (e) => `${stampOf(e.t)}  ${e.folder}\\${e.name}  ${e.detail.slice(0, 120)}` },
+      pick: (e) => e.kind === "service-installed" && usualService(e) && !toolService(e) && "usual", many: "services and drivers were installed", tool: "logs", each: (e) => `${stampOf(e.t)}  ${e.folder}\\${e.name}  ${e.detail.slice(0, 120)}` },
     { id: "ev-service-odd", question: "persist", weight: 2, needs: "registry", learn: "services", title: "A service runs a script, or a program from an unusual folder",
       shows: "A service on this machine starts a script host, or a program kept where services do not normally live. A service starts by itself and usually runs as SYSTEM.",
       cannot: "When it was added. The time is when the service's registry key last changed, and an update changes it too.",
@@ -2347,6 +2368,67 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What the code was. Security products, debuggers and some accessibility tools do the same.",
       next: "Look at the program that did it: where it lives and whether it is signed. The one it went into may show network traffic that is not its own.",
       pick: (e) => e.kind === "injected" && ODD_PLACE.test(e.folder + "\\") && (e.folder + "\\" + e.name).toLowerCase() },
+    // ---- from MITRE ATT&CK, the Sigma rules and the LOLBAS project (THREAT-DATA.md)
+    { id: "ev-attack-service", question: "ran", weight: 3, needs: "logs", learn: "service-installed", title: "A service with an attack tool's name, or its way of starting",
+      shows: "A service was made with the name an attack tool gives it, or with a command that such tools use to run one thing as SYSTEM and take it away again. Cobalt Strike, Metasploit, smbexec and KrbRelayUp all leave this.",
+      cannot: "What was done with it. PAExec and RemCom are on this list and IT staff use them too.",
+      next: "Look for a sign-in from another machine in the same few seconds: that machine comes next. Then see what the service started.",
+      pick: (e) => toolService(e) && (e.detail.split(", ")[0] + " " + e.command.slice(0, 80)), files: true },
+    { id: "ev-attack-pipe", question: "ran", weight: 3, needs: "logs", learn: "process", title: "A program talked through a pipe with an attack tool's name",
+      shows: "Sysmon saw a named pipe, which is how programs on Windows talk to each other, with a name that an attack tool uses unless it is told otherwise.",
+      cannot: "That it is that tool: anyone can choose a name, and careful intruders change theirs.",
+      next: "Look at the program that made it, what started that, and which account it ran under. Take the machine off the network if it is still running.",
+      pick: (e) => e.kind === "tool-pipe" && ((e.folder + "\\" + e.name).toLowerCase() + " " + (/used by (.*)$/.exec(e.detail) || ["", ""])[1]) },
+    { id: "ev-proxy", question: "ran", weight: 2, needs: "logs", learn: "process", title: "A part of Windows was used to fetch or start something",
+      shows: "A program that comes with Windows, such as certutil, mshta or regsvr32, was told to download, unpack or run something else. Intruders do this because these programs are already here and are trusted.",
+      cannot: "That it is harmful. Some installers and administrators' scripts do the same.",
+      next: "Read the address or the file it names, and find what arrived in the same minute. Then see what started it.",
+      pick: (e) => fresh(e) && PROXIES.test(saidBy(e)) && !BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) },
+    { id: "ev-defender-rule", question: "ran", weight: 2, needs: "logs", learn: "defender", title: "Defender stopped something because of what it did",
+      shows: "One of Defender's rules about behaviour was broken, such as an Office program starting another one or a web shell being written. The rule says what was tried, whatever the file was called.",
+      cannot: "That it was an attack. These rules also stop ordinary software, and some only write it down and let it happen: read whether it says blocked.",
+      next: "Look at the program that did it and what came before. If it was only written down, look for what it went on to do.",
+      pick: (e) => e.kind === "defender-rule" && (e.detail.split(", by ")[0] + " " + (e.folder + "\\" + e.name).toLowerCase()) },
+    { id: "ev-load-point", question: "persist", weight: 3, needs: "registry", learn: "load-points", title: "Windows was told to load something into its own programs",
+      shows: "A setting that Windows reads at start-up, at sign-in or as programs start names a file that did not come with it. Some of these files are handed every password as people sign in.",
+      cannot: "That it is harmful, or when it was added. A few honest products do this: password rules, smart cards, VPNs and virtual desktops.",
+      next: "Find the file, check who signed it and when it arrived. One that is not signed, or that nobody can name, should be collected and its hash looked up.",
+      pick: (e) => e.kind === "load-point" && (e.what + " " + e.folder + "\\" + e.name).toLowerCase() },
+    { id: "ev-print-monitor", question: "persist", weight: 1, needs: "registry", learn: "load-points", title: "Print monitors that did not come with Windows",
+      shows: "Files the print service loads as SYSTEM each time Windows starts. Printers and PDF programs add them, and so can an intruder.",
+      cannot: "Which are honest: the registry has a name and no more.",
+      next: "Match each to a printer or a PDF program that is installed. Check the signature of one that matches nothing.",
+      pick: (e) => e.kind === "print-monitor" && "monitors", many: "print monitors were added", each: (e) => `${stampOf(e.t)}  ${e.name}  ${e.detail.split(". ")[0]}` },
+    { id: "ev-hidden-account", question: "persist", weight: 3, needs: "registry", learn: "accounts", title: "An account is hidden from the sign-in screen",
+      shows: "A setting keeps this account off the list Windows shows when people sign in. Intruders hide the account they made this way.",
+      cannot: "Who hid it. Some backup, virtual machine and support programs hide an account of their own.",
+      next: "Ask what the account is for. Look for when it was made, which groups it is in and when it last signed in.",
+      pick: (e) => e.kind === "hidden-account" && e.who.toLowerCase() },
+    { id: "ev-plain-passwords", question: "creds", weight: 3, needs: "registry", learn: "lsass", title: "Windows was told to keep passwords in plain text",
+      shows: "The WDigest setting is on, so the password of everyone who signs in stays readable in memory. Windows has had it off since 2013, and intruders turn it on and wait for someone to sign in.",
+      cannot: "That any password was taken. A very old program may still ask for it.",
+      next: "Set it back to 0. Treat every account that signed in after the time shown as exposed, administrators first, and look for a dump of LSASS.",
+      pick: (e) => e.kind === "plain-passwords" && "wdigest" },
+    { id: "ev-weakened", question: "remote", weight: 2, needs: "registry", learn: "accounts", title: "A setting that keeps people out was loosened",
+      shows: "A setting here makes the machine easier to get into or to take over, such as Remote Desktop with a password's hash alone or administrators' rights over the network. Intruders set these to come back more easily.",
+      cannot: "Who set it. Administrators set some of these on purpose, and old guides tell people to.",
+      next: "Ask whether it was meant. If the time fits the rest of what happened, look for the command that set it in the minutes around it.",
+      pick: (e) => e.kind === "weakened" && e.detail.split(". ")[0] },
+    { id: "ev-records-off", question: "traces", weight: 3, needs: "registry", learn: "audit-policy", title: "Windows was set up not to write things down",
+      shows: "A setting stops the event logs or PowerShell's log, or keeps scripts from being shown to virus protection. Nothing ordinary changes these.",
+      cannot: "What happened while it was set. A policy may have turned PowerShell's log off on purpose.",
+      next: "From the time shown, an empty log means nothing. Use the records it does not reach: Prefetch, SRUM, the change journal and the $MFT.",
+      pick: (e) => e.kind === "records-off" && e.what },
+    { id: "ev-blind-command", question: "traces", weight: 3, needs: "logs", learn: "defender", title: "A command that switches off protection",
+      shows: "A command here stops virus protection or the firewall, or restarts Windows into Safe Mode, where most security software does not run.",
+      cannot: "That it worked. Support staff use some of these while looking for a fault.",
+      next: "Look at what ran straight after it: that is what somebody did not want to be seen. If this is minutes old, take the machine off the network.",
+      pick: (e) => fresh(e) && BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) },
+    { id: "ev-driver", question: "traces", weight: 3, needs: "logs", learn: "driver-check", title: "Windows objected to a driver",
+      shows: "Windows checks a driver before it loads it. This one had its signature taken back, or is on a list of drivers not to be loaded, such as Microsoft's list of weak ones that attackers bring with them.",
+      cannot: "Which program tried. An old hardware tool can be stopped the same way.",
+      next: "If it says the driver loaded, treat security software on this machine as switched off from then on. Find the file and what arrived with it.",
+      pick: (e) => e.kind === "driver-check" && (e.what + " " + e.folder + "\\" + e.name).toLowerCase() },
     { id: "ev-clickfix", question: "ran", weight: 3, needs: "logs", learn: "clickfix", title: "A command was run by hand from the desktop and reached for the internet",
       shows: "File Explorer started PowerShell, mshta or a similar program with a command that downloads or hides something. That is what the Run box leaves when a web page tells someone to paste a command to prove they are human (ClickFix).",
       cannot: "That a page tricked them: a technical person may type a command like this. A shortcut on the desktop starts the same way.",
@@ -3895,7 +3977,7 @@ window.JEB_WORKER = function jebWorker() {
       const changes = E && E.journal ? [...E.journal.days].sort((a, b) => a[0] - b[0]).map(([day, n]) => [stampOf(day * 86400).slice(0, 10), n]) : [];
       L.found = { findings: found, days: sorted(days), opened: sorted(opened), evidence: has, changes,
         totals: { ...Object.fromEntries([...byRule].sort((a, b) => a[0] - b[0]).map(([i, rows]) => [A.rules[i].id, rows.length])), ...extra.totals },
-        catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules, ...extra.rules].map((r) => Object.fromEntries(shown.map((k) => [k, r[k]]))) } };
+        catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules, ...extra.rules].map((r) => ({ ...Object.fromEntries(shown.map((k) => [k, r[k]])), attack: attackOf(r.id) })) } };
     }
     return { ready: true, format: FORMATS[L.format], utc: ["raw", "mft", "chainsaw", "body"].includes(L.format), partial: L.format === "chainsaw",
       examined: L.examined, gone: L.goneSeen, ...L.found, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside),
@@ -3960,7 +4042,7 @@ window.JEB_WORKER = function jebWorker() {
       const told = (x) => [x.t, x.by + ":", x.what, x.who ? "(" + x.who + ")" : "", x.detail].filter(Boolean).join(" ");
       if (kind === "findings") {
         write(["Question", "Finding", "Strength", "Checked", "Marked", "Note", "In the chosen dates", "Folder", "File", "Size (bytes)", "When", "Created", "Last changed", "Last opened", "State", "Seen in",
-          "Times run", "Last runs", "In the change journal", "Other records", "Where to look", "Shows", "Cannot show", "Next"]);
+          "Times run", "Last runs", "In the change journal", "Other records", "Where to look", "Shows", "Cannot show", "Next", "ATT&CK"]);
         for (const f of got.findings) {
           const r = rules.get(f.rule), kept = got.relevant[f.key], away = got.aside[f.key];
           write([questions.get(r.question), r.title, strength[r.weight], got.checked[r.id] ? "Yes" : "", kept ? "Relevant" : away ? "Not relevant" : "", (kept || away || ["", ""])[1], scope ? (scope.at[f.id] === undefined ? "No" : "Yes") : "", f.folder, f.name, f.source === "journal" ? "" : f.size, f.when, f.created, f.modified, f.accessed,
@@ -3968,7 +4050,7 @@ window.JEB_WORKER = function jebWorker() {
             f.ran ? f.ran.count : "", f.ran ? f.ran.runs.join("; ") : "", f.log ? f.log.events.map(([t, what, other]) => t + " " + what + (other ? " (" + other + ")" : "")).join("; ") : "",
             f.event ? [f.event.what, f.event.who ? "(" + f.event.who + ")" : "", f.event.detail, f.event.n > 1 ? `${f.event.n} times, first ${f.first}` : ""].filter(Boolean).join(" ") : f.said ? f.said.map(told).join("; ") : "",
             f.event ? f.event.from : f.said ? [...new Set(f.said.map((x) => x.from).filter(Boolean))].slice(0, 6).join("; ") : "",
-            r.shows, r.cannot, r.next]);
+            r.shows, r.cannot, r.next, attackOf(r.id).map((x) => x.join(" ")).join("; ")]);
         }
       } else {
         // One line for each time, oldest first, in the columns Timesketch reads.
@@ -4195,7 +4277,7 @@ window.JEB_WORKER = function jebWorker() {
         rows.push(`### ${q.title}`, "");
         for (const r of mine) {
           const some = byRule.get(r.id);
-          rows.push(`- ${r.title} (${n(some.length)})`, `  Shows: ${r.shows}`, `  Cannot show: ${r.cannot}`);
+          rows.push(`- ${r.title} (${n(some.length)})`, `  Shows: ${r.shows}`, `  Cannot show: ${r.cannot}`, ...(r.attack.length ? [`  ATT&CK, if an intruder did it: ${r.attack.map((x) => x.join(" ")).join("; ")}`] : []));
           for (const f of some.slice(0, each)) rows.push(`  * ${f.when || "no date"} | ${say(f.event ? [f.event.what, pathOf(f), f.event.who, f.event.detail].filter(Boolean).join(", ") : pathOf(f))}`);
           if (some.length > each) rows.push(`  * and ${n(some.length - each)} more`);
         }
@@ -4254,6 +4336,7 @@ window.JEB_WORKER = function jebWorker() {
     const ev = E ? evidence() : null, out = [], put = (...parts) => out.push(parts.join(""));
     const path = (f) => (f.folder ? f.folder + "\\" : "") + f.name;
     const state = (f) => (f.event ? f.event.by : f.source === "record" ? "Not in the file list" : f.source === "journal" ? "Only in the change journal" : f.source === "bin" ? "Recycle Bin record" : f.gone ? "Deleted record" : "");
+    const technique = ([number, name]) => "<a href=\"https://attack.mitre.org/techniques/" + number.replace(".", "/") + "/\" rel=\"noopener noreferrer\">" + number + "</a> " + esc(name);
     const what = (f) => (f.name ? path(f) : "") + (f.event ? (f.name ? ". " : "") + f.event.what + (f.event.who ? ", " + f.event.who : "") + (f.event.detail ? ", " + f.event.detail : "") : "");
 
     put("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n",
@@ -4347,7 +4430,7 @@ window.JEB_WORKER = function jebWorker() {
       for (const r of mine) {
         const rows = byRule.get(r.id), total = part ? rows.length : got.totals[r.id] || rows.length, checked = got.checked[r.id];
         put("<div class=\"rule\"><h3>", esc(r.title), "<span class=\"tag w", r.weight, "\">", strength[r.weight], "</span>", checked ? " <span class=\"done\">Checked " + esc(checked.slice(0, 16).replace("T", " ")) + "</span>" : "", "</h3>\n",
-          "<dl><dt>Shows</dt><dd>", esc(r.shows), "</dd><dt>Cannot show</dt><dd>", esc(r.cannot), "</dd><dt>Next</dt><dd>", esc(r.next), "</dd></dl>\n<ul>\n");
+          "<dl><dt>Shows</dt><dd>", esc(r.shows), "</dd><dt>Cannot show</dt><dd>", esc(r.cannot), "</dd><dt>Next</dt><dd>", esc(r.next), "</dd>", r.attack.length ? "<dt>ATT&amp;CK, if an intruder did it</dt><dd>" + r.attack.map(technique).join(" · ") + "</dd>" : "", "</dl>\n<ul>\n");
         for (const f of rows.slice(0, 25)) {
           const more = [];
           if (f.files > 1) more.push("the newest of " + many(f.files, "file"));
@@ -4362,6 +4445,19 @@ window.JEB_WORKER = function jebWorker() {
         }
         put("</ul>\n", total > Math.min(rows.length, 25) && !r.many ? "<p><small>" + n(total - Math.min(rows.length, 25)) + " more are in the findings download.</small></p>\n" : "", "</div>\n");
       }
+    }
+    // The same findings by MITRE ATT&CK technique, in the order of its stages, to set beside a published report.
+    const seen = new Map();
+    for (const [id, some] of byRule) {
+      const r = rules.get(id), sure = some.filter((f) => !f.calm).length;
+      if (r.weight >= 2 && sure) for (const t of r.attack) seen.set(t[0], [...(seen.get(t[0]) || []), [r.title, sure]]);
+    }
+    if (seen.size) {
+      const T = R.attack, stages = T.stages.map(([id]) => id), at = (number) => stages.indexOf(T.techniques[number][1][0]);
+      put("<h2>By ATT&amp;CK technique</h2>\n<p class=\"sub\">The numbers most reports and security tools share, from MITRE ATT&amp;CK ", esc(T.version), ". Each says what the step would be if an intruder did it, not that one did. Findings marked \"Collect\" and those that look ordinary are left out.</p>\n",
+        "<table><tr><th>Technique</th><th>Stage</th><th>Findings</th></tr>\n");
+      for (const number of [...seen.keys()].sort((a, b) => at(a) - at(b) || (a < b ? -1 : 1))) put("<tr><td>", technique([number, T.techniques[number][0]]), "</td><td>", esc(T.techniques[number][1].map((s) => T.stages[stages.indexOf(s)][1]).join(", ")), "</td><td>", seen.get(number).map(([title, c]) => esc(title) + " (" + n(c) + ")").join("<br>"), "</td></tr>\n");
+      put("</table>\n<p><small>", esc(T.notice), "</small></p>\n");
     }
     if (away.length) {
       put("<h2>Set aside as not relevant</h2>\n<p class=\"sub\">Somebody looked at each of these and set it aside. Nothing was deleted.</p>\n<table><tr><th>Finding</th><th>When</th><th>Why</th></tr>\n");

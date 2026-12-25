@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,22 @@ from backend.readers import ListingError, read_listing
 from tests.test_pii import _PiiTestBase
 
 ROOT = Path(__file__).resolve().parent.parent
+# The rules made from the public lists of attackers' tools and habits (THREAT-DATA.md): what each must find, and what
+# looks like it and must not be found.
+TELLING = {
+    "ransom-note": ["Share\\HR\\akira_readme.txt", "Users\\sam\\Desktop\\How To Restore Your Files.txt"],
+    "encrypted-files": ["Share\\HR\\pay 2024.xlsx.akira", "Share\\HR\\a.docx.LockBit"],
+    "domain-map": ["Users\\Public\\20240313101010_BloodHound.zip", "PerfLogs\\ad_computers.txt"],
+    "ticket-file": ["Users\\Public\\0-40e10000-admin@krbtgt.kirbi", "Temp\\administrator.ccache"],
+    "double-ending": ["Users\\sam\\Downloads\\Invoice.pdf.exe"],
+    "borrowed-dll": ["Users\\sam\\AppData\\Roaming\\Viewer\\version.dll", "ProgramData\\Updater\\WTSAPI32.dll"],
+    "mock-windows": ["Windows \\System32\\printui.exe"],
+}
+ORDINARY = ["Share\\HR\\readme.txt", "Share\\HR\\How to restore a backup.docx", "Share\\HR\\akira.docx", "Share\\HR\\lockbit notes.pdf", "Share\\IT\\computers.txt",
+            "Share\\IT\\bloodhound guide.pdf", "Users\\sam\\Downloads\\setup.exe", "Users\\sam\\Downloads\\report.v2.pdf", "Program Files\\Viewer\\version.dll",
+            "Windows\\System32\\version.dll", "Windows\\WinSxS\\x\\wtsapi32.dll", "Windows\\System32\\printui.exe", "Share\\Windows notes\\a.txt"]
+
+
 HEADER = ("EntryNumber,SequenceNumber,InUse,ParentEntryNumber,ParentSequenceNumber,ParentPath,FileName,Extension,FileSize,"
           "IsDirectory,IsAds,Created0x10,Created0x30,LastModified0x10,LastRecordChange0x10,LastAccess0x10\n")
 # folder, name, size, created, name written, last changed, last opened, still there
@@ -118,6 +135,35 @@ class CatalogueTests(unittest.TestCase):
         self.assertTrue(self.found((temp, "__PSScriptPolicyTest_stage2.ps1"), size=60))
         self.assertTrue(self.found((temp, "run.ps1")))
         self.assertIn("tool-scan", {r for r, _, _ in self.found(("Users\\sam\\Downloads", "netscan64.exe"))})
+
+    def test_the_signs_from_public_lists(self):
+        """On the server and on the website alike: every telling name gives its own finding, and nothing ordinary does."""
+        files = [f for names in TELLING.values() for f in names] + ORDINARY
+        wanted = {rule: len(names) for rule, names in TELLING.items()}
+        def counted(findings):
+            got = dict.fromkeys(TELLING, 0)
+            for f in findings:
+                if f["rule"] in got:
+                    got[f["rule"]] += f["files"]
+            return got
+        for name in ORDINARY:
+            with self.subTest(name):
+                self.assertEqual(set(), self.found(tuple(name.rsplit("\\", 1))))
+        spotter = artefacts.Spotter()
+        for f in files:
+            spotter.see(*f.rsplit("\\", 1), 5000, "2024-03-13 10:00:00", "2024-03-13 09:00:00")
+        self.assertEqual(wanted, counted(spotter.findings()))
+        if not shutil.which("node"):
+            self.skipTest("the website's half needs Node")
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "list.csv"
+            source.write_text("Folder,Name,Size,Modified,Created\n" + "".join("{},{},5000,2024-03-13 10:00:00,2024-03-13 09:00:00\n".format(*("C:\\" + f).rsplit("\\", 1)) for f in files), encoding="utf-8")
+            run = subprocess.run(["node", str(ROOT / "tests" / "worker_findings.js"), str(ROOT), str(source), "2024-03-13"],
+                                 capture_output=True, text=True, encoding="utf-8", timeout=120)
+        if run.returncode == 3:
+            self.skipTest("needs Node 20 or later")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(wanted, counted(json.loads(run.stdout)["findings"]))
 
     def test_what_looks_ordinary_is_kept_with_a_reason(self):
         self.assertIn("developer", artefacts.calm("portable-python", "Users\\sam\\code\\.venv\\Scripts", 1))

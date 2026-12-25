@@ -492,7 +492,14 @@ File times inside the zip are UTC. The zip format cannot hold a date before
     would remove the copy, or the whole zip. The script lists pages with code in
     them (`Live\web_pages.csv`);
   - the disk of a Linux system inside Windows (`ext4.vhdx`);
-  - `PSEXEC-*.key`: the name is the evidence, and it is in the listing.
+  - `PSEXEC-*.key`: the name is the evidence, and it is in the listing;
+  - ransom notes and encrypted files, programs named like documents
+    (`invoice.pdf.exe`), a Windows part's name beside a program in a data folder,
+    and what is in a folder named `Windows` with a space after it: the names say
+    enough to find them, and antivirus would remove the copies;
+  - saved Kerberos tickets (`.kirbi`, `.ccache`) and maps of the domain
+    (`*_BloodHound.zip`): the first can still be used to sign in, the second
+    describes the whole network.
 - Group Policy files other than scripts and `ScheduledTasks.xml`.
 - Veeam's logs of single jobs: only the service's own log and the audit folder.
 - No saved sign-ins of AI assistants (`.credentials.json`, `oauth_creds.json`),

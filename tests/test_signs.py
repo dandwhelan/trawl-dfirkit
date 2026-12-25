@@ -1,7 +1,8 @@
-"""The signs taken from the JWDFIR field notes: made-up event logs and registry hives are written in the real
+"""The signs taken from the JWDFIR field notes, MITRE ATT&CK, Sigma and the LOLBAS project: made-up event logs and registry hives are written in the real
 formats, read, and turned into findings. An ordinary record that looks like each one has to stay out."""
 
 import json
+import re
 import shutil
 import subprocess
 import unittest
@@ -44,6 +45,13 @@ SAYS = {
     "lsass read": ("memory-read", "0x1410"),
     "older time": ("time-changed", "to 2019-01-01"),
     "injected": ("injected", "notepad.exe"),
+    "tool service": ("service-installed", "BTOBTO"),
+    "tool service, renamed": ("service-installed", "abcdef"),
+    "tool pipe": ("tool-pipe", "used by Cobalt Strike"),
+    "driver stopped": ("driver-check", "By the policy"),
+    "driver loaded": ("driver-check", ""),
+    "behaviour stopped": ("defender-rule", "An Office program starting another program, by C:\\Program Files"),
+    "behaviour noted": ("defender-rule", "A web shell written to a server"),
 }
 # How many findings each rule makes of all the records together.
 FOUND = {
@@ -52,6 +60,8 @@ FOUND = {
     "ev-remote-shell-in": 1, "ev-remote-shell-out": 1, "ev-gateway-outside": 1, "ev-admin-share": 1, "ev-control-pipe": 1, "ev-recovery": 3, "ev-defender-off": 0,
     "ev-cover-command": 1, "ev-audit-policy": 1, "ev-clock": 1, "ev-firewall": 1, "ev-backdated-log": 1, "ev-injected": 1, "ev-sql-shell": 1,
     "ev-mail-command": 1, "ev-dns-plugin": 1, "ev-com": 1, "ev-macros": 1, "ev-linux-inside": 1, "ev-sysinternals": 1, "ev-remote-ran": 1,
+    "ev-attack-service": 2, "ev-attack-pipe": 1, "ev-defender-rule": 2, "ev-driver": 2, "ev-load-point": 10, "ev-print-monitor": 1,
+    "ev-hidden-account": 1, "ev-plain-passwords": 1, "ev-weakened": 3, "ev-records-off": 2, "ev-service": 0, "ev-service-usual": 1,
 }
 
 
@@ -93,7 +103,32 @@ class SignTests(unittest.TestCase):
             ("wsl", "C:\\Users\\j.example\\AppData\\Local\\wsl\\{a0000001}"),
             ("tool-used", "PsExec"), ("tool-used", "ZoomIt"),
             ("com-server", "C:\\Users\\j.example\\AppData\\Roaming\\a.dll"),
+            ("load-point", "mimilib"), ("load-point", "C:\\ProgramData\\filter"), ("load-point", "C:\\ProgramData\\cert.dll"),
+            ("load-point", "C:\\ProgramData\\mon.dll"), ("print-monitor", "exmon.dll"), ("load-point", "C:\\Windows\\System32\\clock.dll"),
+            ("load-point", "%SystemRoot%\\System32\\spy.dll"), ("load-point", "C:\\ProgramData\\init.dll"),
+            ("load-point", "C:\\Users\\Public\\setup.exe"), ("load-point", "C:\\ProgramData\\netsh.dll"),
+            ("load-point", "C:\\ProgramData\\logon.bat"),
+            ("weakened", "Network Level Authentication is off (UserAuthentication is 0)"), ("weakened", "DisableRestrictedAdmin is 0"), ("weakened", "LocalAccountTokenFilterPolicy is 1"),
+            ("plain-passwords", "WDigest's UseLogonCredential is 1"),
+            ("hidden-account", "SpecialAccounts\\UserList has it as 0"),
+            ("records-off", "The key MiniNt is there"), ("records-off", "AmsiEnable is 0"),
         }, said)
+
+    def test_what_every_windows_has_gives_nothing(self):
+        self.assertEqual([], self.got["quiet"])
+
+    def test_a_command_is_known_by_what_it_does(self):
+        """Each telling command gives its one finding; the ordinary use of the same program beside it gives none."""
+        self.assertGreater(len(self.got["commands"]), 35)
+        for want, line, rules in self.got["commands"]:
+            with self.subTest(line):
+                self.assertEqual([want] if want else [], rules)
+
+    def test_the_collector_and_the_reader_know_the_same_password_packages(self):
+        reader = (ROOT / "docs" / "evidence" / "registry.js").read_text(encoding="utf-8")
+        listed = re.search(r"const PACKAGES = new Set\((\[.*?\])\)", reader).group(1)
+        known = json.loads((ROOT / "collector" / "persist.json").read_text(encoding="utf-8"))["known"]["packages"]
+        self.assertEqual(sorted(known), sorted(json.loads(listed)))
 
     def test_each_becomes_a_finding(self):
         # Every log is read from its real file name: the firewall's has "%4F" in it, which is not a code for "O".

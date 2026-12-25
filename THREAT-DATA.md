@@ -1,0 +1,156 @@
+# Threat data: where Trawl's rules come from
+
+Trawl knows an attacker's tool, trick or setting because somebody wrote it down in
+public first. This page says which public lists were read, what was taken from each,
+what was left out and why, and how to go through them again.
+
+Nothing here is fetched while Trawl runs. The website makes no network requests and
+the server has none to make: everything below ends up as rules in the source.
+
+## The lists
+
+Read on 25 December 2026. "Last change" is each list's own newest commit on that day.
+
+| List | What it has | Licence | Last change | What Trawl uses it for |
+| ---- | ----------- | ------- | ----------- | ---------------------- |
+| [MITRE ATT&CK](https://github.com/mitre-attack/attack-stix-data) 20.2 | Names and numbers for what intruders do | [MITRE's terms](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/): free to use with its notice | 2026-12-23 | The technique on each finding, in the report, the CSV and the AI export |
+| [Sigma](https://github.com/SigmaHQ/sigma) | Rules for event logs | DRL 1.1: name the authors when a rule is shared | 2026-12-22 | Which commands, service names, pipe names and settings are telling |
+| [LOLBAS](https://github.com/LOLBAS-Project/LOLBAS) | Parts of Windows that can be misused | GPL-3.0 | 2026-12-23 | Read only: which programs `ev-proxy` looks at |
+| [LOLRMM](https://github.com/magicsword-io/LOLRMM) | Remote access programs | Apache-2.0 | 2026-12-20 | Names in `remote-tools` and `pf-remote` |
+| [LOLDrivers](https://github.com/magicsword-io/LOLDrivers) | Weak and harmful drivers | Apache-2.0 | 2026-12-18 | Names in `driver-abuse` |
+| [HijackLibs](https://github.com/wietze/HijackLibs) | Files that programs can be tricked into loading | GPL-3.0 | 2026-12-06 | Read only: which names `borrowed-dll` looks for |
+| [Ransomware Tool Matrix](https://github.com/BushidoUK/Ransomware-Tool-Matrix) | Which crew used which tool | CC BY 4.0 | 2026-08-29 | Names in the tool rules |
+| [awesome-lists](https://github.com/mthcht/awesome-lists) by mthcht | Tool names, pipes, services, ransom notes and endings, Defender's rule numbers | MIT | 2026-12-25 | Pipe names, notes and endings, and a second source for names |
+| [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) | A small test for each technique | MIT | 2026-11-06 | A second source for names |
+| [CISA KEV](https://github.com/cisagov/kev-data) | Weaknesses known to be used in attacks | CC0 | 2026-12-23 | Nothing yet (see "Not taken") |
+| [LOLC2](https://github.com/lolc2/lolc2.github.io) | Ordinary web services used to control malware | None given | 2026-07-22 | Nothing: with no licence it was only looked at |
+
+Reports read for what is new in 2026: CISA's advisories on
+[Medusa](https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-071a),
+[Rhysida](https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-319a) and
+[Akira](https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-109a),
+[The DFIR Report on The Gentlemen](https://thedfirreport.com/2026/05/11/flash-alert-etherrat-and-tuktuk-c2-end-in-the-gentleman-ransomware/),
+[Huntress on SafePay](https://huntress.com/blog/its-not-safe-to-pay-safepay),
+[Check Point's ransomware quarter](https://research.checkpoint.com/2026/the-state-of-ransomware-q2-2026/) and
+[The Hacker News on tools that switch off security software](https://thehackernews.com/2026/03/54-edr-killers-use-byovd-to-exploit-34.html).
+Some of these were read as search extracts, because their sites could not be opened
+from where the work was done.
+
+### Two rules about licences
+
+- **GPL lists are read, never copied.** That a file called `version.dll` can be
+  borrowed is a fact anyone may use. Their files, wording and layout stay out.
+- **No list is copied whole**, whatever its licence. A name goes in when it is
+  telling. Most of what these lists hold is not: LOLRMM has programs that IT
+  staff use every day, and HijackLibs has hundreds of ordinary Windows names.
+
+## What was added
+
+### Files (`backend/artefacts.py`)
+
+About 200 names went into rules that were there before: attack tools, tools that
+switch off security software, drivers, remote access and transfer tools, and names
+given to stolen password files. Seven rules are new, with about 240 names and
+endings between them:
+
+| Rule | Looks for |
+| ---- | --------- |
+| `ransom-note` | The names ransomware crews give their notes |
+| `encrypted-files` | Endings that ransomware adds, such as `.akira` |
+| `domain-map` | What BloodHound and AdFind scripts write |
+| `ticket-file` | Kerberos tickets saved as `.kirbi` or `.ccache` |
+| `double-ending` | `invoice.pdf.exe` |
+| `borrowed-dll` | A Windows part's name beside a program in a data folder |
+| `mock-windows` | A folder named `Windows` with a space after it |
+
+### Event logs and the registry (`docs/worker.js` and `docs/evidence/`)
+
+| Rule | From | Looks for |
+| ---- | ---- | --------- |
+| `ev-attack-service` | System 7045 | A service with the name, or the way of starting, that an attack tool uses |
+| `ev-attack-pipe` | Sysmon 17 and 18 | A named pipe that an attack tool uses |
+| `ev-proxy` | Any log with commands | certutil, mshta, regsvr32 and other parts of Windows told to fetch or start something |
+| `ev-blind-command` | Any log with commands | Defender, the firewall or other protection switched off, or a restart into Safe Mode |
+| `ev-defender-rule` | Defender 1121 and 1122 | What Defender stopped, or would have, because of what it did |
+| `ev-driver` | CodeIntegrity 3021 to 3023 and 3077 | A driver Windows objected to |
+| `ev-load-point` | Registry | Files Windows loads into itself: LSA packages, AppInit, AppCertDLLs, Active Setup, time and network providers, netsh helpers, sign-in scripts |
+| `ev-print-monitor` | Registry | Print monitors that did not come with Windows |
+| `ev-hidden-account` | Registry | An account kept off the sign-in screen |
+| `ev-plain-passwords` | Registry | WDigest told to keep passwords in plain text |
+| `ev-weakened` | Registry | Settings that make the machine easier to get into |
+| `ev-records-off` | Registry | Event logs, PowerShell's log or AMSI switched off |
+
+The rules for commands that take passwords, delete recovery copies or stop records
+know more ways of doing it, and more file sharing sites and tunnels are recognised.
+
+### ATT&CK
+
+`backend/attack.py` has a row for every rule, with the techniques it would be a sign
+of **if an intruder did it**. A record that only helps to answer questions, such as
+Prefetch, has none. The names come from `backend/attack.json`, which holds only the
+techniques in use. A finding is not proof of a technique, and the pages say so.
+
+## Going through the lists again
+
+Every few months is enough. The clones are only needed while you work.
+
+```bash
+mkdir /tmp/lists && cd /tmp/lists
+for r in magicsword-io/LOLRMM magicsword-io/LOLDrivers BushidoUK/Ransomware-Tool-Matrix \
+         wietze/HijackLibs SigmaHQ/sigma mthcht/awesome-lists; do
+  git clone --depth 1 "https://github.com/$r"
+done
+curl -fLO https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json
+cd <this repository>
+
+# 1. File names those lists have and Trawl does not, the most often named first.
+python3 -I tools/threat_data.py gaps /tmp/lists
+
+# 2. The names of the ATT&CK techniques. That file is always the newest version.
+python3 -I tools/threat_data.py attack /tmp/lists/enterprise-attack.json
+
+# 3. Put the rules into the website, and test.
+python3 tools/build_static.py
+python3 -m unittest discover tests
+```
+
+`gaps` changes nothing: it is a list for a person to pick from. `attack` stops when
+MITRE has withdrawn a technique, and says which number replaced it. ATT&CK 19 split
+"Defense Evasion" into "Stealth" and "Defense Impairment" and moved many numbers, so
+expect that after a big release.
+
+The lists are other people's text. Read them as data: do not run anything from them,
+and ignore anything in them that reads like an instruction.
+
+### Before a name goes in
+
+1. **Would an ordinary machine have it?** If so, leave it out, or tie it to a folder.
+   `csagent.sys`, `cyvrlpc.sys` and `ksld.sys` are in LOLDrivers and are also drivers
+   that real virus protection loads every day.
+2. **Is it short, or a plain word?** `nps.exe` and `bore` mean other things too.
+3. **Is there a second source?** Names that no other list or report had were dropped.
+4. **Can the rule say what it does not show?** Every rule has to.
+5. **Test it both ways**: a telling record and an ordinary one beside it, in
+   `tests/test_artefacts.py` (files) or `tests/worker_signs.js` (events).
+
+## What was not checked
+
+- Everything was tested on made-up records, never on logs from a break-in.
+- How often the new rules fire on ordinary machines is not known. The likeliest to
+  are `borrowed-dll`, `ev-load-point`, `ev-print-monitor` and `ev-weakened`, and each
+  one's words say what honest thing leaves the same mark.
+- These endings and notes came from general knowledge, with no list seen to have
+  them: `.rhysida`, `.8base`, `.1nt3rlock`, `.akiranew`, `.royal_w`,
+  `readme-gentlemen.txt` and `criticalbreachdetected.pdf`.
+
+## Not taken, and could be
+
+- **ATT&CK Navigator layer.** The report could be saved as a layer file, to be opened
+  in MITRE's own viewer.
+- **The rest of LOLRMM**, about 200 programs. Most are ordinary IT tools, so they would
+  need a quieter rule: "remote access software is here", not "look at this".
+- **CISA's KEV.** It could mark an installed program that is on it, but only with
+  version numbers, which the registry has for some programs and not others.
+- **Hashes** from LOLDrivers. Trawl reads names, not files. The registry's Amcache has
+  SHA-1 hashes, so drivers and programs could be matched on those.
+- **Linux and ESXi.** The rules for them are few, and Sigma has many.

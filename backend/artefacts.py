@@ -32,6 +32,8 @@ import calendar
 import re
 from collections import defaultdict
 
+from . import attack
+
 # The most findings kept for one rule. The newest are kept.
 CAP = 200
 # How many of the other files in one finding are named with it.
@@ -98,7 +100,20 @@ RULES = [
                  "crackmapexec.exe", "veeam-get-creds.ps1", "veeamhax.exe", "webbrowserpassview.exe", "chromepass.exe",
                  "netpass.exe", "mailpv.exe", "rdpv.exe", "vncpassview.exe", "wirelesskeyview.exe", "passwordfox.exe",
                  "ladon.exe", "gt_net.exe",
-                 "adrecon.ps1", "powersploit.psm1")),
+                 "adrecon.ps1", "powersploit.psm1",
+                 # Seen with ransomware crews and in public intrusion reports (see THREAT-DATA.md).
+                 "certipy.exe", "sharpview.exe", "sharpgpoabuse.exe", "manspider.exe", "taskhound.exe",
+                 "gosecretsdump.exe", "donpapi.exe", "dumpbrowsersecrets.exe", "sessiongopher.ps1", "keethief.ps1",
+                 "sharphound.zip", "kslkatz.exe", "ksldump.exe", "pplblade.exe", "handlekatz.exe", "dumpert.exe",
+                 "pwdump.exe", "pwdump7.exe", "pwdump8.exe", "fgdump.exe", "gsecdump.exe", "wce.exe", "cachedump64.exe",
+                 "bulletspassview.exe", "dialupass.exe", "extpassword.exe", "iepv.exe", "operapassview.exe",
+                 "routerpassview.exe", "sniffpass.exe", "mspass.exe", "pspv.exe", "credentialsfileview.exe",
+                 "get-veeamcreds.ps1", "zerologon.exe", "nopac.exe", "petitpotam.exe",
+                 "juicypotato.exe", "juicypotatong.exe", "sweetpotato.exe", "printspoofer.exe", "printspoofer64.exe",
+                 "godpotato.exe", "godpotato-net4.exe", "sigmapotato.exe", "deadpotato.exe", "badpotato.exe",
+                 "roguepotato.exe", "fscan.exe", "fscan64.exe", "powercat.ps1", "tinymet.exe", "invoke-kerberoast.ps1",
+                 "invoke-sharefinder.ps1", "invoke-smbexec.ps1", "invoke-wmiexec.ps1", "invoke-tater.ps1", "winpwnage.exe", "powerup.ps1",
+                 "privesccheck.ps1", "group3r.exe", "krbrelayup.exe", "whisker.exe", "adfsdump.exe")),
     _rule("tool-blind", "traces", "Tool for switching off security software, by name",
           "A tool made to stop, blind or remove virus protection is, or was, on this drive. Ransomware crews run "
           "one of these just before the attack itself.",
@@ -106,7 +121,9 @@ RULES = [
           names=("dcontrol.exe", "defendercontrol.exe", "defender control.exe", "powertool64.exe", "powertool.exe",
                  "pchunter64.exe", "pchunter32.exe", "gmer.exe", "hrsword.exe", "tdsskiller.exe", "powerrun.exe",
                  "powerrun_x64.exe", "nsudo.exe", "nsudolg.exe", "backstab.exe", "edrsandblast.exe", "ydark.exe",
-                 "kdu.exe", "aukill.exe", "terminator.exe")),
+                 "kdu.exe", "aukill.exe", "terminator.exe", "realblindingedr.exe", "edrstartuphinder.exe", "s4killer.exe",
+                 "truesightkiller.exe", "edrsilencer.exe", "edr-freeze.exe", "defendnot.exe", "defendnot-loader.exe",
+                 "no-defender-loader.exe", "phantomkiller.exe", "poisonkiller.exe")),
     _rule("driver-abuse", "traces", "Driver that attackers bring with them, by name",
           "A signed driver with a known weakness. Attackers load one to switch off security software from inside "
           "Windows. Many also belong to overclocking and hardware tools.",
@@ -117,7 +134,16 @@ RULES = [
                  "rwdrv.sys", "hlpdrv.sys", "throttlestop.sys", "throttleblood.sys", "rentdrv2.sys", "nseckrnl.sys",
                  "dbutil_2_3.sys", "aswarpot.sys", "mhyprot2.sys", "mhyprot3.sys", "kprocesshacker.sys",
                  "wsftprm.sys", "viragt64.sys", "iqvw64e.sys", "winring0x64.sys", "capcom.sys", "gamedriverx64.sys",
-                 "stpm_old.sys", "stpm_new.sys", "googleapiutil64.sys")),
+                 "stpm_old.sys", "stpm_new.sys", "googleapiutil64.sys",
+                 # LOLDrivers' entries that name an attack, 2025 and 2026. Left out: names that real virus protection
+                 # uses for a driver it loads every day, such as csagent.sys, cyvrlpc.sys and ksld.sys.
+                 "amsdk.sys", "wamsdk.sys", "hwauidoos2ec.sys", "hnos2ec.sys", "monprocessex.sys", "bootrepair.sys",
+                 "imfforcedelete.sys", "360netmon.sys", "360netmon_wfp.sys", "ktapi.sys", "iodrv.sys", "xhunter1.sys",
+                 "enportv.sys", "tdevflt.sys", "isodrivep64.sys", "poisonx.sys", "gofly64.sys", "bdapiutil.sys",
+                 "bdapiutil64.sys", "k7rkscan.sys", "thelper.sys", "rspot.sys", "stprocessmonitor.sys",
+                 "processmonitordriver.sys", "pdfwkrnl.sys", "hwrwdrv.sys", "tfsysmon.sys", "tpwsav.sys", "biontdrv.sys",
+                 "probmon.sys", "ktgn.sys", "ktes.sys", "msqpq.sys", "burntcigar.sys", "avkiller.sys",
+                 "echo_driver.sys", "churchill_driver.sys", "crazyhunter.sys")),
     _rule("tool-scan", "ran", "Network scanning tool, by name",
           "A scanner used to find other machines and open shares is, or was, on this drive.",
           _NOT_RUN + " IT staff use these tools too.", _HASH, weight=3, clock="created",
@@ -130,7 +156,10 @@ RULES = [
           "PsExec.exe means it was on hand to be run from here.",
           "Which machine it came from or what it ran. IT staff use PsExec too.",
           "Read System event 7045 for the PSEXESVC service and Security event 4624 around the same time.",
-          weight=3, clock="created", names=("psexec.exe", "psexec64.exe", "psexesvc.exe", "paexec.exe", "remcomsvc.exe")),
+          weight=3, clock="created", names=("psexec.exe", "psexec64.exe", "psexesvc.exe", "paexec.exe", "remcomsvc.exe",
+                                             "remcom.exe", "csexec.exe", "csexecsvc.exe", "smbexec.exe", "wmiexec.exe",
+                                             "atexec.exe", "smbexec.py", "wmiexec.py", "atexec.py", "psexec.py",
+                                             "dcomexec.py")),
     _rule("pf-attack", "ran", "A known attack tool ran (Prefetch)",
           "Windows wrote a Prefetch file for a program with a known tool's name, so it ran on this machine.",
           _PREFETCH_CANNOT, _PECMD, weight=3, clock="created", times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",),
@@ -140,7 +169,9 @@ RULES = [
                       "masscan.exe", "ipscan.exe", "seatbelt.exe", "winpeas.exe", "kerbrute.exe", "netscan64.exe",
                       "rustscan.exe", "nbtscan.exe", "snaffler.exe", "sharpshares.exe", "azurehound.exe", "nxc.exe",
                       "netexec.exe", "crackmapexec.exe", "dcontrol.exe", "pchunter64.exe", "powertool64.exe",
-                      "gmer.exe", "tdsskiller.exe", "backstab.exe", "edrsandblast.exe")),
+                      "gmer.exe", "tdsskiller.exe", "backstab.exe", "edrsandblast.exe", "certify.exe", "certipy.exe",
+                      "sharpview.exe", "fscan.exe", "gosecretsdump.exe", "printspoofer.exe",
+                      "godpotato.exe", "juicypotatong.exe", "edrsilencer.exe", "defendnot-loader.exe", "manspider.exe")),
     _rule("pf-recon", "ran", "Commands used to look around ran (Prefetch)",
           "Built-in commands that show who is signed in, the domain and the machine ran here. "
           "Several first run within minutes of each other is a common early step of an intrusion.",
@@ -248,12 +279,15 @@ RULES = [
           "A dump of lsass holds the passwords and tickets of everyone signed in at the time.",
           "Who made it. Windows writes one itself when the process crashes.",
           "Treat the accounts signed in at that time as exposed. Check Defender and Sysmon logs for what made it.",
-          weight=3, clock="created", starts=("lsass",), ends=(".dmp",)),
+          weight=3, clock="created", names=("dumpert.dmp", "pplblade.dmp", "notlsass.zip", "livekd.dmp"),
+          starts=("lsass",), ends=(".dmp", ".zip", ".rar", ".7z")),
     _rule("hive-copy", "ran", "Saved copy of the password registry files",
           "SAM, SYSTEM and SECURITY saved under another name. Together they give up the local password hashes.",
           "Whether they left the machine.", "Treat local account passwords as exposed.", weight=3, clock="created",
           names=("sam.save", "system.save", "security.save", "sam.hiv", "system.hiv", "security.hiv",
-                 "sam.hive", "system.hive", "security.hive", "sam.bak", "system.bak", "security.bak")),
+                 "sam.hive", "system.hive", "security.hive", "sam.bak", "system.bak", "security.bak",
+                 "sam.export", "sam.sav", "system.sav", "security.sav", "sam.backup", "sam.out",
+                 "security.out", "ntds.out")),
     _rule("drive-copy", "ran", "A copy of a Windows drive, or part of one, is kept in a folder here",
           "The registry files, event logs or Prefetch files of a Windows machine are inside a user's or a program's "
           "folder. A backup, a virtual machine or an investigator's collection does this. So does an intruder "
@@ -266,6 +300,86 @@ RULES = [
           ends=(".pf", ".evtx"),
           where=("in/windows/system32/config", "in/users/*", "in/windows/system32/sru", "in/windows/prefetch",
                  "in/windows/system32/winevt/logs", "in/windows/appcompat/programs")),
+
+    _rule("ransom-note", "ran", "Ransom note, by name",
+          "A file with the name a ransomware crew gives its note. The encrypting program writes one in every folder it "
+          "has been through, so the first of them is about when it began and the last about when it stopped.",
+          "Which crew it was, or that every file here was reached. Crews change these names, and some use a name as "
+          "plain as README.txt, which is not listed.",
+          "Keep a copy of the note and one encrypted file: both help to say which program it was. Look at what ran in the "
+          "minutes before the first note, and see whether nomoreransom.org has a way to undo it.",
+          weight=3, clock="created", many=True, system="", times=("First note", "Last changed"),
+          names=("akira_readme.txt", "readme_safepay.txt", "readme-gentlemen.txt", "readme.blacksuit.txt",
+                 "!!!read_me_medusa!!!.txt", "criticalbreachdetected.pdf", "criticalbreachdetected.txt", "!__readme__!.txt",
+                 "8base_note.txt", "inc-readme.txt", "inc-readme.html", "conti_readme.txt", "clopreadme.txt",
+                 "ciopreadme.txt", "readme_c_i_0p.txt", "cactus.readme.txt", "blackbyterestore.txt", "ryukreadme.txt",
+                 "recovery_darkbit.txt", "h0lygh0st.html", "_locky_recover_instructions.txt", "@please_read_me@.txt",
+                 "#blackhunt_readme.html", "risen_note.txt", "risen_guide.hta", "yanluowang.txt",
+                 "!!!-restore-my-files-!!!.txt", "restore-my-files.txt", "help_decrypt.txt", "help_decrypt.html",
+                 "decrypt_instruction.txt", "decrypt_instructions.html", "decrypt-files.txt", "readme_to_decrypt.txt",
+                 "readme_for_decrypt.txt", "readme_for_unlock.txt", "how_decrypt.txt", "howtodecryptfiles.txt",
+                 "!!_files_encrypted_.txt", "#filesencrypted.txt", "files encrypted.txt", "unlock_my_files.txt",
+                 "your_files_are_encrypted.html", "your_files_are_encrypted.txt"),
+          starts=("how to decrypt", "how_to_decrypt", "how-to-decrypt", "how to recover your files", "how_to_recover_files",
+                  "how_to_recovery_files", "how to restore your files", "how_to_restore_your_files", "how_to_back_files",
+                  "how to back files", "readme-recover-", "readme_decrypt_"),
+          ends=(".txt", ".html", ".hta", ".log")),
+    _rule("encrypted-files", "ran", "Files with an ending that ransomware adds",
+          "Files here end the way a known ransomware program leaves them, such as .akira or .lockbit. The newest and the "
+          "oldest show how long it ran, and the count how far it got.",
+          "How many files were encrypted in all. Many crews, Qilin and The Gentlemen among them, make up an ending for each "
+          "victim, and those are not listed. An ordinary program can use one of these endings too.",
+          "Take the machine off the network if this is new, and leave it switched on: the key may still be in its memory. "
+          "Find the oldest of these files and read what ran just before it.",
+          weight=3, many=True, system="", times=("Created", "Encrypted"),
+          ends=(".akira", ".akiranew", ".powerranges", ".lockbit", ".blacksuit", ".royal_u", ".royal_w", ".basta", ".medusa",
+                ".mallox", ".hardbit", ".hardbit2", ".blackbyte", ".blackbytent", ".dragonforce_encrypted", ".elpaco-team",
+                ".safepay", ".interlock", ".1nt3rlock", ".rhysida", ".lynx", ".x2anylock", ".8base", ".play", ".flocked",
+                ".avos2", ".avoslinux", ".clop", ".cuba", ".babyk", ".ryk", ".ryuk", ".dharma", ".wncry", ".wncryt",
+                ".wncrypt", ".wnry")),
+    _rule("domain-map", "ran", "Map of the domain, made by a tool",
+          "BloodHound writes these: lists of every account, group, computer and right in the domain, used to find the way "
+          "to an administrator. The other names are the ones AdFind scripts give the same lists.",
+          "Who made it, or whether it left the network. Some security teams run BloodHound on their own domain.",
+          "Ask whether anyone was testing on that day. If not, treat the whole layout of the domain as known to them, and "
+          "look at what the account that made it did next.",
+          weight=3, clock="created", names=("ad_users.txt", "ad_computers.txt", "ad_group.txt", "ad_groups.txt", "ad_ous.txt",
+                                             "ad_subnets.txt", "trustdmp.txt"),
+          ends=("_bloodhound.zip", "_gpos.json", "_ous.json", "_ntauthstores.json", "_enterprisecas.json",
+                "_certtemplates.json", "_rootcas.json", "_aiacas.json"),
+          outside=("under/program files/windowsapps",)),
+    _rule("ticket-file", "creds", "Kerberos ticket saved as a file",
+          "A ticket is what a signed-in account shows to other machines in place of its password. Rubeus and Mimikatz save "
+          "them as .kirbi and Impacket as .ccache, so that they can be used from somewhere else.",
+          "That it was used, or is still good: a ticket lasts about ten hours, and one that was forged can last ten years.",
+          "The name usually says whose ticket it is. Sign that account out everywhere and change its password. For krbtgt, "
+          "change it twice.", weight=3, clock="created", ends=(".kirbi", ".ccache"), system=""),
+    _rule("double-ending", "ran", "Program named to look like a document",
+          "The name ends like a document and then like a program, such as invoice.pdf.exe. Windows hides the last part "
+          "unless it is told not to, so a person sees invoice.pdf.",
+          "That it was opened.", "Do not open it. Collect it, check its hash, and look for where it came from: a download, an "
+          "attachment or an archive made in the same minute.", weight=3, clock="created",
+          ends=tuple(d + p for d in (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".rtf", ".jpg", ".png")
+                     for p in (".exe", ".scr", ".com", ".pif", ".hta", ".vbs", ".vbe", ".bat", ".cmd"))),
+    _rule("borrowed-dll", "persist", "Part of Windows, kept beside a program in a data folder",
+          "A program looks for its parts in its own folder first. Intruders put a file with the name of a Windows part beside "
+          "an honest, signed program, which then loads theirs (DLL side-loading). Windows keeps the real ones in System32.",
+          "That it is harmful. Some games, and programs made to run with nothing installed, bring a copy of their own.",
+          "Look at the program beside it: one that has no business in this folder was brought along to do the loading. Check "
+          "the signature of both files.", weight=2, clock="created",
+          names=("version.dll", "cryptbase.dll", "cryptsp.dll", "wtsapi32.dll", "profapi.dll", "userenv.dll", "secur32.dll",
+                 "sspicli.dll", "netutils.dll", "iphlpapi.dll", "mswsock.dll", "dnsapi.dll", "msasn1.dll", "wbemcomn.dll",
+                 "wldp.dll", "samcli.dll", "logoncli.dll", "srvcli.dll", "slc.dll", "dui70.dll", "edputil.dll",
+                 "propsys.dll", "uxtheme.dll", "dwmapi.dll", "winhttp.dll", "wininet.dll", "urlmon.dll", "amsi.dll"),
+          where=("under/users/*/appdata", "under/users/*/downloads", "under/users/*/desktop", "under/users/*/documents",
+                 "under/users/public", "under/programdata", "under/perflogs", "under/windows/temp"),
+          outside=("under/windows/system32", "under/windows/syswow64", "under/windows/winsxs",
+                   "under/programdata/microsoft/windows/containers"), pack=3),
+    _rule("mock-windows", "persist", "Folder made to pass for the Windows folder",
+          "A folder called Windows with a space after its name. Windows drops the space when it checks whether a program may "
+          "have administrator rights without asking, so a program kept here gets them.",
+          "That it worked, or what ran.", "Nothing honest makes this folder. Collect what is in it, and look at what ran just "
+          "after it was made.", weight=3, clock="created", many=True, where=("under/windows ",)),
 
     # ---------------------------------------------------------- left the network
     _rule("rclone", "left", "rclone, a cloud copying tool",
@@ -282,7 +396,7 @@ RULES = [
           starts=_ran("rclone.exe", "megasync.exe", "megacmdserver.exe", "megaclient.exe", "winscp.exe",
                       "filezilla.exe", "pscp.exe", "psftp.exe", "restic.exe", "freefilesync.exe", "azcopy.exe",
                       "s5cmd.exe", "s3browser-win32.exe", "goodsync.exe", "cyberduck.exe", "megatools.exe",
-                      "storageexplorer.exe")),
+                      "storageexplorer.exe", "pcloud.exe", "stealbit.exe")),
     _rule("pf-archive", "left", "An archive tool ran (Prefetch)",
           "Packing many files into one archive is a common step before copying them out. "
           "7zG.exe is the right-click menu and 7z.exe the command line.",
@@ -294,7 +408,7 @@ RULES = [
           _NOT_RUN + " These are everyday tools in many offices.", _HASH, weight=2, clock="created",
           names=("megasync.exe", "megacmdserver.exe", "megaclient.exe", "winscp.exe", "filezilla.exe", "pscp.exe",
                  "psftp.exe", "restic.exe", "freefilesync.exe", "azcopy.exe", "s5cmd.exe", "s3browser-win32.exe",
-                 "s3browser-con.exe", "goodsync.exe", "cyberduck.exe", "megatools.exe")),
+                 "s3browser-con.exe", "goodsync.exe", "cyberduck.exe", "megatools.exe", "pcloud.exe", "stealbit.exe")),
     _rule("transfer-config", "left", "Saved settings of a file transfer program",
           "Which servers the program was pointed at. FileZilla's recentservers.xml and WinSCP.ini name them.",
           "What was sent.", "Collect the file and read the server names.", weight=2,
@@ -373,7 +487,14 @@ RULES = [
                  "zerotier-one_x64.exe", "ligolo-agent.exe", "wstunnel.exe", "revsocks.exe", "loclx.exe", "gost.exe",
                  "netbird.exe", "bomgar-scc.exe", "agentmon.exe", "ehorus_agent.exe", "remotepcservice.exe",
                  "g2svc.exe", "g2comm.exe", "todesk.exe", "awesun.exe", "aeroadmin.exe", "dwrcs.exe",
-                 "gotoresolveunattended.exe", "code-tunnel.exe")),
+                 "gotoresolveunattended.exe", "code-tunnel.exe", "code_tunnel.json",
+                 # LOLRMM's list and the Ransomware Tool Matrix: seen in intrusions, and not in the list above.
+                 "itsmagent.exe", "itsmservice.exe", "superops.exe", "xeoxagent.exe", "rport.exe", "sorillus.exe",
+                 "gotohttp.exe", "getscreen.exe", "anyviewer.exe", "sunloginclient.exe", "orayremoteservice.exe",
+                 "ltsvc.exe", "ltsvcmon.exe", "lmnoipserver.exe", "nhostsvc.exe", "komari-agent.exe", "remotely_agent.exe",
+                 "remotely_desktop.exe", "dcagentservice.exe", "rdpwinst.exe", "rdpconf.exe", "lmi_rescue.exe",
+                 "lmi_rescue_srv.exe", "rutview.exe", "pinggy.exe", "bore.exe", "zrok.exe", "iox.exe", "stowaway.exe",
+                 "ligolo-ng.exe", "rathole.exe", "velociraptor.exe")),
     _rule("pf-remote", "remote", "A remote control tool ran (Prefetch)",
           "A remote control or tunnelling program ran on this machine.",
           _PREFETCH_CANNOT, _PECMD, weight=3, clock="created", times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",),
@@ -382,7 +503,10 @@ RULES = [
                       "supremo.exe", "aa_v3.exe", "tvnserver.exe", "winvnc.exe", "srservice.exe", "action1_agent.exe",
                       "simplehelpcustomer.exe", "logmein.exe", "ultraviewer_desktop.exe", "hoptodesk.exe",
                       "dwagent.exe", "zohomeeting.exe", "tacticalrmm.exe", "ninjarmmagent.exe", "rserver3.exe",
-                      "cloudflared.exe", "ligolo-agent.exe", "wstunnel.exe") + ["screenconnect.", "cloudflared-"]),
+                      "cloudflared.exe", "ligolo-agent.exe", "wstunnel.exe", "gotoresolveunattended.exe",
+                      "itsmagent.exe", "superops.exe", "xeoxagent.exe", "getscreen.exe", "gotohttp.exe", "rport.exe",
+                      "action1_remote.exe", "remotely_agent.exe", "velociraptor.exe",
+                      "code-tunnel.exe") + ["screenconnect.", "cloudflared-"]),
     _rule("pf-quick-assist", "remote", "Quick Assist ran (Prefetch)",
           "Quick Assist lets someone else see or control this machine, and is part of Windows. Since 2024 callers "
           "pretending to be the help desk have talked people into opening it.",
@@ -979,7 +1103,8 @@ def table() -> dict:
 def catalogue() -> dict:
     """The table without the matching parts: what the page shows."""
     shown = ("id", "question", "title", "shows", "cannot", "next", "weight", "clock", "many", "times", "system", "expect")
-    return {"cap": CAP, "questions": table()["questions"], "rules": [{k: r[k] for k in shown} for r in RULES]}
+    return {"cap": CAP, "questions": table()["questions"],
+            "rules": [{**{k: r[k] for k in shown}, "attack": attack.of(r["id"])} for r in RULES]}
 
 
 def when(rule: dict, created: str, modified: str, changed: str, born: str, accessed: str = "") -> str:

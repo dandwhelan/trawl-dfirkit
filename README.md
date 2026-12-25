@@ -245,10 +245,33 @@ Linux, so for the other systems the notes are for looking up only.
 
 These signs were tested on made-up records, not on logs from a break-in.
 
+### Signs from public threat lists
+
+Trawl's rules were compared with MITRE ATT&CK, Sigma, LOLBAS, LOLRMM, LOLDrivers,
+HijackLibs and the Ransomware Tool Matrix in December 2026. It now also finds:
+
+- **Ransomware**: its notes, and the endings it gives to files
+- **Attack tools**: about 200 more names, the services and pipes they make, saved
+  Kerberos tickets and maps of the domain
+- **Parts of Windows put to work**: certutil, mshta, regsvr32 and others told to
+  fetch or start something
+- **Ways back in**: files that Windows was told to load into its own programs,
+  hidden accounts, a borrowed `version.dll`
+- **Protection and records switched off**: by a command or a setting, by a driver
+  Windows objected to, and what Defender stopped by behaviour
+
+**ATT&CK.** Each finding gives the technique it would be a sign of if an intruder
+did it. The case report has a table of them, and the findings CSV a column. A
+finding is not proof of a technique.
+
+[THREAT-DATA.md](THREAT-DATA.md) says what each list is, its licence, what was taken
+and left out, and how to go through them again. These signs too were only tested on
+made-up records.
+
 ## Investigate
 
 The **Triage | Investigate** switch at the top reads the same listing for signs
-of an intrusion. It looks for about 145 kinds of file that an investigator asks
+of an intrusion. It looks for 150 kinds of file that an investigator asks
 about, grouped by the question each one helps to answer:
 
 | Question | Examples |
@@ -890,6 +913,7 @@ Both numbers are for triage. They come from names alone and are not a compliance
 │   └── package.json
 ├── screenshots/              # Images for this README (made-up data)
 ├── CLAUDE.md                 # Agent / contributor guide
+├── THREAT-DATA.md            # Where the rules come from, and how to refresh them
 └── README.md
 ```
 
@@ -904,7 +928,8 @@ cd frontend && npm run lint           # ESLint
 ## Sources
 
 The names and places Trawl looks for were drawn from public work, checked and
-rewritten for this. No list is copied in whole.
+rewritten for this. No list is copied in whole. [THREAT-DATA.md](THREAT-DATA.md)
+says what was taken from the threat lists and how to go through them again.
 
 | Source | Licence | Used for |
 | ------ | ------- | -------- |
@@ -914,4 +939,9 @@ rewritten for this. No list is copied in whole.
 | [KapeFiles](https://github.com/EricZimmerman/KapeFiles) | MIT | Where records are kept |
 | [ForensicArtifacts](https://github.com/ForensicArtifacts/artifacts) | Apache-2.0 | Where records are kept |
 | [Ransomware Tool Matrix](https://github.com/BushidoUK/Ransomware-Tool-Matrix) | CC BY 4.0 | Which tools ransomware crews have used |
+| [MITRE ATT&CK](https://attack.mitre.org) | © 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation | The names and numbers of techniques |
+| [Sigma](https://github.com/SigmaHQ/sigma) and its rule authors | DRL 1.1 | Which commands, services, pipes and settings are telling |
+| [awesome-lists](https://github.com/mthcht/awesome-lists) by mthcht | MIT | Tool names, ransomware notes and endings, Defender's rule numbers |
+| [LOLBAS](https://github.com/LOLBAS-Project/LOLBAS) and [HijackLibs](https://github.com/wietze/HijackLibs) | GPL-3.0: read, not copied | Which parts of Windows are misused |
+| [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) | MIT | A second source for names |
 | [CISA advisories](https://www.cisa.gov/news-events/cybersecurity-advisories) and [The DFIR Report](https://thedfirreport.com) | Read, not copied | Which tools were seen in real cases |

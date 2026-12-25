@@ -385,6 +385,24 @@
       where: "Microsoft-Windows-WMI-Activity/Operational event 5861, Sysmon 19 to 21, and System32\\wbem\\Repository",
       look: "Read the command or script in it. SCM Event Log Consumer is Windows' own."
     },
+    "load-points": {
+      name: "Files Windows loads into itself",
+      what: "Windows has settings that name extra files to load into its own programs: at start-up, as someone signs in, or whenever a program starts.",
+      why: "What is loaded this way runs inside a trusted program, comes back after every restart, and is in none of the usual start-up lists.",
+      cannot: "That the file is harmful, or when it was added. The time is the key's, and every setting in the key shares it.",
+      where: "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa, Session Manager and Print\\Monitors, and AppInit_DLLs, Active Setup and NetSh in HKLM\\SOFTWARE",
+      look: "Autoruns shows most of these, on its LSA Providers, Print Monitors, AppInit and Logon tabs. Check who signed each file that is not Microsoft's.",
+      more: [["Autoruns, from Microsoft", "https://learn.microsoft.com/en-us/sysinternals/downloads/autoruns"]]
+    },
+    "driver-check": {
+      name: "Driver checks (Code Integrity)",
+      what: "Windows checks the signature of every driver before it loads it, and writes down the ones it objects to.",
+      why: "Attackers bring a signed driver with a known weakness to switch off security software. This log says when one was stopped, or let through.",
+      cannot: "A weak driver that is on no list loads with no record here.",
+      where: "Microsoft-Windows-CodeIntegrity/Operational, events 3021 to 3023 and 3077",
+      look: "Look the file's hash up on loldrivers.io. Then look for the service that was made for it: System event 7045.",
+      more: [["LOLDrivers", "https://www.loldrivers.io/"]]
+    },
     "port-forward": {
       name: "Port forwards",
       what: "Windows can pass anything that arrives on one of its ports to another computer. The netsh command sets it up.",

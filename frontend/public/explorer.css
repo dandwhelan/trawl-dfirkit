@@ -207,7 +207,7 @@ i.q0, i.q1, i.q2, i.q3, i.q4, i.q5, i.q6 { background:var(--c); }
 .story li.gap { display:block; padding:2px 0 6px; } .story li.gap::before { background:var(--line); } .story code.ran-as { display:block; margin-top:3px; font-size:12.5px; color:var(--soft); overflow-wrap:anywhere; }
 @container list (max-width:760px) { .story li { grid-template-columns:minmax(0,1fr); gap:0; } }
 .finding-side section { border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:12px 16px 14px; margin-bottom:12px; } .finding-side h4 { margin:0 0 6px; } .finding-side p { margin:0; font-size:14.5px; line-height:1.5; }
-.finding-side .cannot { background:transparent; } .finding-side .self { margin:0; max-width:none; }
+.finding-side .cannot, .finding-side .attack { background:transparent; } .finding-side .attack ul { list-style:none; margin:0; padding:0; font-size:14.5px; line-height:1.6; } .finding-side .attack a { font-variant-numeric:tabular-nums; } .finding-side .self { margin:0; max-width:none; }
 .asks { list-style:none; margin:12px 0 0; padding:0; } .asks li { position:relative; display:grid; gap:1px; justify-items:start; padding:8px 0 8px 28px; border-top:1px solid var(--line); font-size:14px; line-height:1.45; } .asks li:last-child { padding-bottom:0; }
 .asks li::before { content:""; position:absolute; left:0; top:10px; width:17px; height:17px; border-radius:50%; border:2px solid var(--none); box-sizing:border-box; }
 .asks li.done::before { border-color:var(--q2); background:var(--q2); } .asks li.done::after { content:""; position:absolute; left:6px; top:13px; width:4px; height:8px; border:solid var(--panel); border-width:0 2px 2px 0; transform:rotate(45deg); }
