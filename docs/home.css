@@ -23,11 +23,11 @@
 .collect a { color:#fff; } .collect :focus-visible { outline-color:#fff; }
 .collect-get { display:flex; flex-wrap:wrap; align-items:center; gap:12px 22px; margin-top:24px; }
 .collect a.collect-button { background:#fff; color:#10231d; font-weight:650; font-size:17px; text-decoration:none; border-radius:11px; padding:12px 22px; } .collect a.collect-button:hover { background:#dcebe6; }
-.collect-small { margin-top:16px; font-size:14px; color:var(--dim); max-width:48ch; }
+.collect-small + .collect-small { margin-top:8px; } .collect-small { margin-top:16px; font-size:14px; color:var(--dim); max-width:48ch; }
 .collect-steps { counter-reset:step; display:grid; gap:22px; }
 .collect-steps li:not(.collect-all) { counter-increment:step; position:relative; padding-left:52px; min-height:36px; } .collect-steps li:not(.collect-all)::before { content:counter(step); position:absolute; left:0; top:0; width:34px; height:34px; border-radius:50%; border:1.5px solid rgb(255 255 255 / .55); font-weight:650; line-height:31px; text-align:center; }
 .collect-steps h3 { font-size:18px; line-height:1.3; padding:5px 0 3px; } .collect-steps p { font-size:15.5px; color:var(--dim); text-wrap:pretty; } .collect-all { padding-left:52px; font-size:15.5px; }
-.collect-run { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:6px; padding:9px 9px 9px 15px; border-radius:10px; background:rgb(0 0 0 / .38); } .collect-run code { font:15px/1.5 "Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace; overflow-wrap:anywhere; } .collect-run button { flex:none; font-size:14px; font-weight:650; padding:5px 12px; border-radius:7px; background:rgb(255 255 255 / .16); } .collect-run button:hover { background:rgb(255 255 255 / .28); }
+.collect-run { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:10px; padding:9px 9px 9px 15px; border-radius:10px; background:rgb(0 0 0 / .38); } .collect-run code { font:15px/1.5 "Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace; overflow-wrap:anywhere; } .collect-run button { flex:none; font-size:14px; font-weight:650; padding:5px 12px; border-radius:7px; background:rgb(255 255 255 / .16); } .collect-run button:hover { background:rgb(255 255 255 / .28); }
 
 /* What happens to your files: three short facts on one line, and the rest on a page of its own. */
 .facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:28px 40px; margin:22px 0 26px; } .facts li { border-top:2px solid var(--accent); padding-top:16px; } .facts h3 { font-size:18px; margin-bottom:6px; } .facts p { font-size:15.5px; color:var(--soft); }

@@ -8,16 +8,16 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "a49ae49c961e3cccc21d7cfe00c64cdad02145641b1660e4693aa8a93779257a";
+const VERSION = "e2f3c02b3f734458e600beacd094a6352631a8c02ef483bc8ec52bbe1e39c865";
 const FILES = [
-  ["index.html", "b96e58052ed7dc9cc9ddda0a25223eb549a1808fe39089abb3f37fb4d635e7ff"],
+  ["index.html", "ff9a8d6726ed170f257c4d13a9b0d77163daac6c33ad4462836da5d34fb58a04"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
   ["icons/maskable-512.png", "11bf25e23d2fca4b3dcf3cecd466c6f05ac5920bf87a2efc33a73a7b88a72b49"],
   ["manifest.webmanifest", "1dd4545eb89c1b9dc82a2e74ccb74f6e4ca19cd5fdc700fb0e3c7192c27fefd6"],
   ["explorer.css", "b4bd389c9ec1a157f5b2bbdd18ff55e639ae47ef88d61610104bbc1e66c2139c"],
   ["toolkit.css", "d652aae4169c7f2295f537a02ba83898768c70e91552d9ecb589a577fa746012"],
   ["remember.css", "0bb6ffc2a95aa86f912870fb3473104235c18aa801a8a38a765aac324c124923"],
-  ["home.css", "8bdc79e19a206537e957152d6a4300b7620603a8b7f3092802246901b0063a8e"],
+  ["home.css", "48eddb1a156a865495b3d47dcca80e7e676d0f7423758bcb15a7a83da47f22a8"],
   ["preview.css", "4eff780499e4dfcc80b945e3489b600cb65710de794e514cff8797c8ca6dea48"],
   ["install.css", "e59927ad556f00bd778f961d2a4d5a6f7db15a6d95b50dad724b5918d1b71050"],
   ["analyst.css", "b028ecf40ac238a3a4e47b0ccc538537252b4620e0609cee76ab4085c0ae9b50"],

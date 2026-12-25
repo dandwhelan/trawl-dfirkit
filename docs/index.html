@@ -80,11 +80,12 @@
         <a class="collect-button" href="https://github.com/dandwhelan/trawl-dfirkit/releases/latest/download/trawl-collect.exe" rel="noopener noreferrer">Download the collector</a>
         <a href="https://github.com/dandwhelan/trawl-dfirkit/releases/latest/download/Collect-Trawl.ps1" rel="noopener noreferrer">or the PowerShell script</a>
       </div>
-      <p class="collect-small">7 MB, nothing to install. For Windows 10, Server 2016 and later. It is not signed, so Windows may warn you.</p>
+      <p class="collect-small">7 MB, nothing to install. For Windows 10 and 11, Server 2016 and later. It is not signed, so Windows may warn you.</p>
+      <p class="collect-small">On Server 2008 to 2012 R2, use <a href="https://github.com/dandwhelan/trawl-dfirkit/releases/latest/download/trawl-collect-old-servers.exe" rel="noopener noreferrer">the program for older servers</a> (64-bit). It has not been tried on a real one yet, so test it first.</p>
     </div>
     <ol class="collect-steps">
       <li><h3>Put it on a USB drive</h3><p>That keeps the zip off the drive you are collecting from.</p></li>
-      <li><h3>Run it from an administrator prompt</h3><div class="collect-run"><code id="collect-line">trawl-collect.exe -out E:\case</code><button id="collect-copy" type="button">Copy</button></div></li>
+      <li><h3>Right-click it and choose “Run as administrator”</h3><p>It asks what to collect, from which drives and where to save. Enter takes the usual answer. To skip the questions, type this at an administrator prompt:</p><div class="collect-run"><code id="collect-line">trawl-collect.exe -out E:\case</code><button id="collect-copy" type="button">Copy</button></div></li>
       <li><h3>Drop the zip on this page</h3><p>Collections from KAPE, CyLR, Velociraptor and UAC open here too.</p></li>
       <li class="collect-all"><a href="https://github.com/dandwhelan/trawl-dfirkit/tree/main/collector" target="_blank" rel="noopener noreferrer">Everything it collects, and its options</a></li>
     </ol>

@@ -22,6 +22,13 @@ def listed():
 class ListTest(unittest.TestCase):
     """That the list is fresh is checked with the other generated files, in test_static_patterns."""
 
+    def test_the_collectors_the_page_offers_are_ones_a_release_has(self):
+        offered = set(re.findall(r'releases/latest/download/([^"]+)"', (DOCS / "index.html").read_text(encoding="utf-8")))
+        made = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertEqual(offered, {"trawl-collect.exe", "trawl-collect-old-servers.exe", "Collect-Trawl.ps1"})
+        for name in offered:
+            self.assertIn("/" + name, made)
+
     def test_covers_everything_the_page_loads(self):
         files = listed()
         page = (DOCS / "index.html").read_text(encoding="utf-8")
