@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-NXTedBE9o1IY6hGjcAdwOmxKlLw6E7nYjoLX7tKJ/lM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-s7JypTTC0iD6771jVboXzMEzmVjh8mL+W75EIMg6mY0=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-tL04nJ7BoVf1srvdGP9V5jmuR++I1hYQEEu8HmbCE5w='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-NXTedBE9o1IY6hGjcAdwOmxKlLw6E7nYjoLX7tKJ/lM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-Ruz44TZ6tVaj0Oi6ONBUN3AYrlyH95Bty4cWskHV4hg=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-tL04nJ7BoVf1srvdGP9V5jmuR++I1hYQEEu8HmbCE5w='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9950,7 +9950,7 @@ window.JEB_WORKER = function jebWorker() {
   // A small model loses its way in a long conversation and picks the wrong records. So here Trawl picks them: first
   // what is set to stay, then each burst of findings in the order they happened. Each step is asked about on its own,
   // the answer is held to a form, and the model never sees more than one step at once.
-  const STEP_GAP = 3 * 3600, STEP_MOST = 6; // seconds without a finding that end a burst, and the most steps
+  const STEP_GAP = 3 * 3600, STEP_MOST = 6, STEP_FULL = 14; // seconds without a finding that end a burst, the most steps, and when one has a lot in it
   // A finding in as few words as will do: its line, the records that say most, and what it cannot show.
   // ``seen`` has the records given with another finding of the step, which are not given twice.
   function stepFinding(f, whole, rules, most, seen) {
@@ -9989,12 +9989,28 @@ window.JEB_WORKER = function jebWorker() {
       bursts[bursts.length - 1].push(f);
       last = t;
     }
-    // Those with the most strong findings are asked about, and then in the order they happened.
-    const undated = rest.filter((f) => !secondsOf(f.when)), weight = (b) => b.filter(strong).length;
-    const asked = new Set([...bursts].filter((b) => weight(b) || b.length > 1).sort((a, b) => weight(b) - weight(a) || b.length - a.length).slice(0, STEP_MOST - steps.length));
+    // Each burst is a question of its own, in the order they happened. Not one that is only about remote access, or only
+    // a weak finding or two: these share the last question, because a small model that is asked about ordinary remote
+    // support on its own makes a claim of every record of it. When there are too many, those with the most strong
+    // findings are asked about, and always the first that has one: how it began matters most.
+    const undated = rest.filter((f) => !secondsOf(f.when)), more = undated.some(strong) ? 1 : 0, weight = (b) => b.filter(strong).length;
+    const own = bursts.filter((b) => (weight(b) || b.length > 2) && b.some((f) => rules.get(f.rule).question !== "remote"));
+    const slots = STEP_MOST - steps.length - more - 1, began = own.find(weight);
+    const asked = own.sort((a, b) => (b === began) - (a === began) || weight(b) - weight(a) || b.length - a.length).slice(0, slots);
+    // With questions to spare, the fullest burst is cut in two where the most time passed.
+    while (asked.length && asked.length < slots) {
+      const full = asked.sort((a, b) => b.length - a.length)[0];
+      if (full.length <= STEP_FULL) break;
+      let at = 3, most = -1;
+      for (let i = 3; i <= full.length - 3; i++) { const gap = secondsOf(full[i].when) - secondsOf(full[i - 1].when); if (gap > most) { most = gap; at = i; } }
+      asked.splice(0, 1, full.slice(0, at), full.slice(at));
+    }
+    asked.sort((a, b) => (a[0].when < b[0].when ? -1 : 1));
     const words = (b) => { const from = b[0].when, to = b[b.length - 1].when; return from === to ? from : `${from} to ${to.slice(0, 10) === from.slice(0, 10) ? to.slice(11) : to}`; };
-    for (const b of bursts) if (asked.has(b)) steps.push({ id: "t" + steps.length, name: words(b), found: b, extra: [], ask: `What was done on this machine from ${words(b)}, by which account, and does it look like an intruder?` });
-    if (undated.some(strong) && steps.length < STEP_MOST) steps.push({ id: "undated", name: "Findings with no date", found: undated, extra: [], ask: "What do these findings, which have no date, show was done on this machine?" });
+    for (const b of asked) steps.push({ id: "t" + steps.length, name: words(b), found: b, extra: [], ask: `What was done on this machine from ${words(b)}, by which account, and does it look like an intruder?` });
+    if (more) steps.push({ id: "undated", name: "Findings with no date", found: undated, extra: [], ask: "What do these findings, which have no date, show was done on this machine?" });
+    const taken = new Set(asked.flat()), others = dated.filter((f) => !taken.has(f));
+    if (others.length) steps.push({ id: "others", name: asked.length ? "Findings at other times" : words(others), found: others, extra: [], ask: "These are the other findings. Many like them are ordinary, such as remote support and programs that people use. Which of them, if any, would an investigator want explained? Leave out the rest." });
     return { steps, left: live.length - steps.reduce((n, x) => n + x.found.length, 0) };
   }
   // Starts such a review: what the steps are, without their records.
