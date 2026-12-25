@@ -17,7 +17,7 @@ Read on 25 December 2026. "Last change" is each list's own newest commit on that
 | [Sigma](https://github.com/SigmaHQ/sigma) | Rules for event logs | DRL 1.1: name the authors when a rule is shared | 2026-12-22 | Which commands, service names, pipe names and settings are telling |
 | [LOLBAS](https://github.com/LOLBAS-Project/LOLBAS) | Parts of Windows that can be misused | GPL-3.0 | 2026-12-23 | Read only: which programs `ev-proxy` looks at |
 | [LOLRMM](https://github.com/magicsword-io/LOLRMM) | Remote access programs | Apache-2.0 | 2026-12-20 | Names in `remote-tools` and `pf-remote`; the ordinary ones in `backend/remote.py` |
-| [LOLDrivers](https://github.com/magicsword-io/LOLDrivers) | Weak and harmful drivers | Apache-2.0 | 2026-12-18 | Names in `driver-abuse` |
+| [LOLDrivers](https://github.com/magicsword-io/LOLDrivers) | Weak and harmful drivers | Apache-2.0 | 2026-12-18 | Names in `driver-abuse`, hashes in `docs/hashes.js` |
 | [HijackLibs](https://github.com/wietze/HijackLibs) | Files that programs can be tricked into loading | GPL-3.0 | 2026-12-06 | Read only: which names `borrowed-dll` looks for |
 | [Ransomware Tool Matrix](https://github.com/BushidoUK/Ransomware-Tool-Matrix) | Which crew used which tool | CC BY 4.0 | 2026-08-29 | Names in the tool rules |
 | [awesome-lists](https://github.com/mthcht/awesome-lists) by mthcht | Tool names, pipes, services, ransom notes and endings, Defender's rule numbers | MIT | 2026-12-25 | Pipe names, notes and endings, and a second source for names |
@@ -43,6 +43,9 @@ from where the work was done.
 - **No list is copied whole**, whatever its licence. A name goes in when it is
   telling. Most of what these lists hold is not: LOLRMM has programs that IT
   staff use every day, and HijackLibs has hundreds of ordinary Windows names.
+  The driver hashes are the one exception: a hash only helps if every one is there.
+  Only its first 16 characters, harmful or weak, and the driver's name are taken, and
+  the licence goes with them (`docs/licences/apache-2.0.txt`).
 
 ## What was added
 
@@ -73,6 +76,7 @@ endings between them:
 | `ev-blind-command` | Any log with commands | Defender, the firewall or other protection switched off, or a restart into Safe Mode |
 | `ev-defender-rule` | Defender 1121 and 1122 | What Defender stopped, or would have, because of what it did |
 | `ev-driver` | CodeIntegrity 3021 to 3023 and 3077 | A driver Windows objected to |
+| `ev-driver-harmful`, `ev-driver-weak` | Amcache's drivers, Sysmon's SHA-1 | A driver LOLDrivers lists, whatever it is called |
 | `ev-load-point` | Registry | Files Windows loads into itself: LSA packages, AppInit, AppCertDLLs, Active Setup, time and network providers, netsh helpers, sign-in scripts |
 | `ev-print-monitor` | Registry | Print monitors that did not come with Windows |
 | `ev-hidden-account` | Registry | An account kept off the sign-in screen |
@@ -122,7 +126,10 @@ python3 -I tools/threat_data.py gaps /tmp/lists
 # 2. The names of the ATT&CK techniques. That file is always the newest version.
 python3 -I tools/threat_data.py attack /tmp/lists/enterprise-attack.json
 
-# 3. Put the rules into the website, and test.
+# 3. The hashes of the drivers. It stops at a category it does not know.
+python3 -I tools/threat_data.py hashes /tmp/lists
+
+# 4. Put the rules into the website, and test.
 python3 tools/build_static.py
 python3 -m unittest discover tests
 ```
@@ -152,6 +159,10 @@ and ignore anything in them that reads like an instruction.
 - How often the new rules fire on ordinary machines is not known. The likeliest to
   are `borrowed-dll`, `ev-load-point`, `ev-print-monitor` and `ev-weakened`, and each
   one's words say what honest thing leaves the same mark.
+- 81 samples in LOLDrivers have no SHA-1, so they cannot be found by it. Seven more
+  were left out, because the list also gives them as another kind of hash that no whole
+  file has. It calls WinDivert harmful; here it is weak, as honest network tools use it.
+- No Amcache or Sysmon log from a real machine was tried with the driver hashes.
 - These endings and notes came from general knowledge, with no list seen to have
   them: `.rhysida`, `.8base`, `.1nt3rlock`, `.akiranew`, `.royal_w`,
   `readme-gentlemen.txt` and `criticalbreachdetected.pdf`.
@@ -160,6 +171,4 @@ and ignore anything in them that reads like an instruction.
 
 - **CISA's KEV.** It could mark an installed program that is on it, but only with
   version numbers, which the registry has for some programs and not others.
-- **Hashes** from LOLDrivers. Trawl reads names, not files. The registry's Amcache has
-  SHA-1 hashes, so drivers and programs could be matched on those.
 - **Linux and ESXi.** The rules for them are few, and Sigma has many.

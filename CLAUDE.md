@@ -434,6 +434,12 @@ Frontend (`frontend/src/`):
   keeps it as `trawl-dfir-lists-off`, the local app in `app_settings`. The dialog is
   `settings` in `web/explorer.js`; the local app's own page is
   `frontend/src/components/ThreatLists.tsx`. `tests/test_threat_lists.py`.
+- `docs/hashes.js` is written by `tools/threat_data.py hashes`, never by hand.
+  `docs/app.js` hands it to the worker as `TRAWL_HASHES`; an offline copy has none, so
+  its rules (`byHash`) are not offered. Only a fact called `SHA-1`, the hash of a whole
+  file, is compared. `bareName` in the worker and `bare` in the script must agree.
+  Switched off in Settings it must be as if there were no list: `showDrivers` keeps
+  both kinds of event. `tests/test_driver_hashes.py`.
 - The Navigator layer is `layer` in the worker. It and the report's table both read
   `byTechnique`, so change what counts there. Nothing from the case goes in it:
   `tests/test_attack_layer.py` allows only the shapes of text Trawl writes itself.

@@ -74,4 +74,4 @@ global.postMessage = async (d) => {
   } catch (e) { stop(e.stack); }
 };
 window.JEB_WORKER();
-global.onmessage({ data: { type: "load", rules: { ...window.JEB_RULES, off: process.argv[3] === "off" ? ["drivers"] : [] }, includeDeleted: false, files: files.map(([p, b]) => ({ path: p, file: new File([b], p.split("/").pop()) })) } });
+global.onmessage({ data: { type: "load", rules: { ...window.JEB_RULES, off: process.argv[3] === "off" ? ["drivers"] : [] }, includeDeleted: false, files: files.map(([p, b]) => ({ path: p, file: new File([b], p.split("/").pop(), { lastModified: T * 1000 }) })) } });

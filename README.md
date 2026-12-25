@@ -259,6 +259,8 @@ HijackLibs and the Ransomware Tool Matrix in December 2026. It now also finds:
   fetch or start something
 - **Ways back in**: files that Windows was told to load into its own programs,
   hidden accounts, a borrowed `version.dll`
+- **Bad drivers by their hash**: 2,246 that LOLDrivers lists, found in Amcache and in
+  Sysmon's log even when somebody renamed them
 - **Protection and records switched off**: by a command or a setting, by a driver
   Windows objected to, and what Defender stopped by behaviour
 
@@ -943,14 +945,15 @@ cd frontend && npm run lint           # ESLint
 ## Sources
 
 The names and places Trawl looks for were drawn from public work, checked and
-rewritten for this. No list is copied in whole. [THREAT-DATA.md](THREAT-DATA.md)
-says what was taken from the threat lists and how to go through them again.
+rewritten for this. No list is copied in whole, but for the hashes of the drivers
+([its licence](docs/licences/apache-2.0.txt)). [THREAT-DATA.md](THREAT-DATA.md) says
+what was taken from the threat lists and how to go through them again.
 
 | Source | Licence | Used for |
 | ------ | ------- | -------- |
 | [JWDFIR](https://jwdfir.com) by Joseph Williams: the [field notes](https://jwdfir.com/field-notes/) and the [Windows event reference](https://jwdfir.com/tools/windows-event-reference/) | Used with the author's permission | Which record answers which question: the signs above, the Field notes and Look up a code tools, and the links on the **?** cards |
 | [LOLRMM](https://github.com/magicsword-io/LOLRMM) | Apache-2.0 | Remote access programs and where they keep their logs |
-| [LOLDrivers](https://github.com/magicsword-io/LOLDrivers) | Apache-2.0 | Drivers that attackers bring with them |
+| [LOLDrivers](https://github.com/magicsword-io/LOLDrivers) | Apache-2.0 | Drivers that attackers bring with them, by name and by hash |
 | [KapeFiles](https://github.com/EricZimmerman/KapeFiles) | MIT | Where records are kept |
 | [ForensicArtifacts](https://github.com/ForensicArtifacts/artifacts) | Apache-2.0 | Where records are kept |
 | [Ransomware Tool Matrix](https://github.com/BushidoUK/Ransomware-Tool-Matrix) | CC BY 4.0 | Which tools ransomware crews have used |
