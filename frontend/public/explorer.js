@@ -1654,7 +1654,7 @@ window.Explorer = (() => {
       if (!still) return [];
       const isOff = (text) => OFF.some((rx) => rx.test(text));
       const entries = (n, word = "") => `${num(n)} ${word}${n === 1 ? "entry" : "entries"}`;
-      const item = (r) => el("li", { className: r.rank }, el("div", {}, el("b", {}, r.name || r.runs), el("small", {}, [r.kind, r.who, r.t ? "set up " + (V.timeOf(r.t) ? V.sayTime(V.timeOf(r.t)) : r.t) : "", r.running && !/^(?:no|false|0)$/i.test(r.running) ? "running" : ""].filter(Boolean).join(" \u00b7 "))),
+      const item = (r) => el("li", { className: r.rank }, el("div", {}, el("b", {}, r.name || r.runs), el("small", {}, [r.kind, r.who, r.runs && r.where ? "set in " + r.where : "", r.t ? "set up " + (V.timeOf(r.t) ? V.sayTime(V.timeOf(r.t)) : r.t) : "", r.running && !/^(?:no|false|0)$/i.test(r.running) ? "running" : ""].filter(Boolean).join(" \u00b7 "))),
         el("div", {}, el("span", {}, r.why), el("code", {}, r.runs || r.where), r.off ? el("details", {}, el("summary", {}, "How to turn it off"), el("p", {}, isOff(r.off) ? `Check with whoever looks after the machine first, and keep the collection. Then, on that machine${/\.exe/.test(r.off) ? ", as an administrator" : ""}:` : "Check with whoever looks after the machine first, and keep the collection. What this collection says to do is not one of the collector's own instructions, so it is not shown here."),
           isOff(r.off) ? el(/\.exe/.test(r.off) ? "code" : "p", {}, r.off) : "") : ""));
       const part = (rank, title) => { const mine = still.rows.filter((r) => r.rank === rank); return mine.length ? [el("h4", {}, title), el("ul", {}, ...mine.slice(0, 5).map(item)), mine.length > 5 ? el("details", { className: "rest" }, el("summary", {}, `Show ${num(mine.length - 5)} more`), el("ul", {}, ...mine.slice(5).map(item))) : ""] : []; };
@@ -1662,7 +1662,8 @@ window.Explorer = (() => {
         el("p", {}, still.rows.length ? `The collector checked everything that starts by itself, and these stood out. ${entries(still.ordinary, "ordinary ")} ${still.ordinary === 1 ? "is" : "are"} in the full list too.` : `The collector checked ${entries(still.ordinary)} and none stood out. That is not proof the machine is clean.`),
         ...part("first", "Look at first"), ...part("look", "Worth a look"),
         still.more > 0 ? el("p", {}, `${num(still.more)} more stood out than fit here. They are in the full list.`) : "",
-        hasKit ? el("button", { type: "button", className: "link", onclick: () => openTool({ path: still.path }) }, "Open the full list") : "")];
+        hasKit ? el("div", { className: "still-kinds" }, el("h4", {}, "Everything that is set to run"), el("ul", {}, ...still.kinds.map((k) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => openTool({ tool: "still", filters: { kind: [k.kind] } }) }, k.kind || "Other"), el("span", {}, num(k.n)), k.out ? el("small", {}, `${num(k.out)} stand${k.out === 1 ? "s" : ""} out`) : ""))),
+          el("button", { type: "button", className: "link", onclick: () => openTool({ tool: "still" }) }, "Open the full list, with the place of each")) : "")];
     }
     // Everything the collector picks up, from its own list, with what came of each where a collection says.
     function pickedUp(own) {
@@ -1738,7 +1739,7 @@ window.Explorer = (() => {
         el("div", { className: "ev-main" },
           el("p", {}, data.ready ? `This collection has ${plural(data.files, "file")}. Each kind of record answers a different question. Trawl reads them inside this tab and puts what they say on one time line.`
             : "This is a file list by itself. Open it together with the files below and Trawl reads those too, and puts what they say on one time line."),
-          ...stillRunning(data.collector && data.collector.still),
+          ...stillRunning(data.still),
           el("section", { className: "ev kinds" }, el("h3", {}, data.ready ? "In this collection" : "What a collection adds", explain("collection")), el("ul", {}, ...read, ...waiting, ...absent, ...none)),
           more.machine.length ? el("section", { className: "ev machine" }, el("h3", {}, "This machine", explain("registry")),
             el("dl", {}, ...more.machine.slice(0, 60).flatMap((m) => [el("dt", {}, m.label), el("dd", {}, m.value, m.from ? el("small", {}, m.from) : "")]))) : "",
@@ -2162,6 +2163,8 @@ window.Explorer = (() => {
       // [kit
       // The demo of a break-in opens on Investigate.
       if (start === "investigate" && modes) go({ place: "investigate", folder: at().folder });
+      // A list of what is still set to run, opened by itself, is on the Evidence page.
+      else if (start === "evidence" && modes) go({ place: "evidence", folder: at().folder });
       else if (start === "tour") startTour(undefined, modes ? { place: "investigate", folder: at().folder } : null);
       // kit]
       // pii: if (start === "tour") startTour();

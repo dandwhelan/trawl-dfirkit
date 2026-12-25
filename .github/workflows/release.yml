@@ -72,12 +72,14 @@ jobs:
         run: |
           go build -trimpath -o "%RUNNER_TEMP%\trawl-collect.exe" .
           "%RUNNER_TEMP%\trawl-collect.exe" -quiet -out "%RUNNER_TEMP%\out"
-      - name: The zip and the list are there
+      - name: The zip and the lists are there
         shell: pwsh
         run: |
           $zip = @(Get-ChildItem "$env:RUNNER_TEMP\out\*.zip")
           $list = @(Get-ChildItem "$env:RUNNER_TEMP\out\*-still-running.txt")
-          if ($zip.Count -ne 1 -or $list.Count -ne 1) { throw 'The zip or the list is missing.' }
+          $csv = @(Get-ChildItem "$env:RUNNER_TEMP\out\*-still-running.csv")
+          if ($zip.Count -ne 1 -or $list.Count -ne 1 -or $csv.Count -ne 1) { throw 'The zip or a list is missing.' }
+          if (@(Import-Csv $csv[0]).Count -lt 100) { throw 'The CSV is too short.' }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $open = [System.IO.Compression.ZipFile]::OpenRead($zip[0].FullName)
           try { $names = @($open.Entries | ForEach-Object { $_.FullName }) } finally { $open.Dispose() }

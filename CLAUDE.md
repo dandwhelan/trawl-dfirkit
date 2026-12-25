@@ -469,7 +469,11 @@ Frontend (`frontend/src/`):
   explorer). It ranks and explains, and prints the command that would turn
   something off, but only one the collector itself would write
   (`collector/persist.json`, copied to `docs/targets.js`): a zip can come from
-  anywhere. Nothing here ever runs one.
+  anywhere. Nothing here ever runs one. The same list is beside the zip as
+  `<name>-still-running.csv` (`sheet` / `Save-Sheet`: a `'` before what a
+  spreadsheet would run) and opens by itself: `isStill` knows it by its first
+  line, `E.still` holds every row, the Toolkit's `still` lists them, and
+  `setIn` works out the place. `tests/test_still.py`.
 - "Looks ordinary" (`calm`) has to be earned by a whole path, a program's own
   name and what it was told to do, never by one folder's or file's name: an
   intruder can call anything `teams.exe` or `node_modules`. When in doubt leave

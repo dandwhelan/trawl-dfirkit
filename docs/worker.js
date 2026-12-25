@@ -1427,7 +1427,7 @@ window.JEB_WORKER = function jebWorker() {
   const MADE = 1, GONE = 2, NAMED = 4, WAS = 8, WROTE = 16, TIMES = 32, FOLDER = 128;
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
-    bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null,
+    bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null,
     more: { files: [], machine: [], lists: [], events: [], programs: [], accounts: new Map(), dropped: 0, zone: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
@@ -2507,25 +2507,49 @@ window.JEB_WORKER = function jebWorker() {
     return where;
   }
 
-  // The collector's own check of what is still set to run on the machine (Live/persistence.csv).
-  async function stillSet(sources) {
-    const s = sources.find((x) => /(?:^|[\\/])live[\\/]persistence\.csv$/i.test(x.path)), rows = [];
-    if (!s || !s.size || s.size > 32 * 1024 ** 2) return null;
-    let head = null, total = 0, ordinary = 0;
+  // The collector's own check of what is still set to run on the machine: Live/persistence.csv in its zip, and the
+  // same list beside the zip as <name>-still-running.csv, which can be opened by itself and may have been renamed.
+  // So a loose file is known by its first line.
+  const STILL_HEAD = /^\ufeff?"?rank"?,"?kind"?,"?name"?,"?runs"?,"?where"?,/i, MOST_STILL = 50000;
+  const isStill = async (s) => /(?:^|[\\/])live[\\/]persistence\.csv$/i.test(s.path) ||
+    (!!s.file && !s.tar && !s.gzip && /\.(?:csv|txt)$/i.test(s.name) && s.size < 32 * 1024 ** 2 && STILL_HEAD.test(new TextDecoder().decode(await bytesOf(s.file.slice(0, 200)))));
+  const RANKS = { first: "Look at first", look: "Worth a look", ordinary: "Ordinary" };
+  // The key or folder an entry is set in, without the entry's own name, so that what is set in one place is together.
+  function setIn(where, name) {
+    const at = where.replace(/\\\{[0-9a-f-]{30,}\}.*$/i, ""), low = at.toLowerCase(), own = name.toLowerCase().replace(/^\\+/, "");
+    if (at !== where) return at;
+    if (own && low.endsWith("\\" + own)) return at.slice(0, -own.length - 1);
+    return /^[a-z]:\\.*\.[a-z0-9]{1,5}$/i.test(at) ? at.slice(0, at.lastIndexOf("\\")) : at;
+  }
+  async function stillSet(s) {
+    if (!s.size || s.size > 32 * 1024 ** 2) return null;
+    let head = null, total = 0;
+    const rows = [], kinds = new Map();
     // The collector hides passwords before it writes them. Another tool's file, or a changed one, may not have.
     const safe = (text) => (READERS.text && READERS.text.hide ? READERS.text.hide(text) : "(hidden)");
     const parse = csvParser(",", (cells) => {
       if (!head) { head = cells.map((x) => x.replace(/^\ufeff/, "").trim().toLowerCase()); return; }
-      const of = (name) => String(cells[head.indexOf(name)] || "").slice(0, 600);
-      const rank = of("rank").toLowerCase();
+      // The list beside the zip is made for a spreadsheet too: what would run there as a formula has a ' in front.
+      const of = (name) => String(cells[head.indexOf(name)] || "").replace(/^'(?=[=+\-@])/, "").slice(0, 600);
+      if (!of("kind") && !of("name")) return;
+      const said = of("rank").toLowerCase(), rank = said === "first" || said === "look" ? said : "ordinary", name = safe(of("name")), where = safe(of("where")), kind = of("kind");
       total++;
-      if (rank !== "first" && rank !== "look") { ordinary++; return; }
-      if (rows.length < 2000) rows.push({ rank, kind: of("kind"), name: safe(of("name")), runs: safe(of("runs")), where: of("where"), who: of("account"), t: of("setuputc"), signed: of("signed"), running: of("running"), why: safe(of("why")), off: of("turnoff") });
+      const k = kinds.get(kind) || kinds.set(kind, { kind, n: 0, out: 0 }).get(kind);
+      k.n++;
+      if (rank !== "ordinary") k.out++;
+      if (rows.length < MOST_STILL) rows.push({ rank, kind, name, runs: safe(of("runs")), where, place: setIn(where, name), who: of("account"), t: of("setuputc"), at: secondsOf(of("setuputc")), signed: of("signed"), running: of("running"), why: safe(of("why")), off: of("turnoff") });
     });
     for (const line of new TextDecoder().decode(await wholeOf(s, 32 * 1024 ** 2, () => {})).split(/\r?\n/)) parse(line, "\n");
     parse.end();
-    const shown = rows.sort((a, b) => (a.rank === "first" ? 0 : 1) - (b.rank === "first" ? 0 : 1)).slice(0, 100);
-    return { path: s.path, ordinary, more: total - ordinary - shown.length, rows: shown };
+    if (!head || !head.includes("rank") || !head.includes("runs")) return null;
+    const order = { first: 0, look: 1, ordinary: 2 };
+    return { path: s.path, total, kinds: [...kinds.values()], rows: rows.sort((a, b) => order[a.rank] - order[b.rank]) };
+  }
+  // What the Evidence page shows of it. The Toolkit has all of it.
+  function stillShort() {
+    if (!E.still) return null;
+    const out = E.still.rows.filter((r) => r.rank !== "ordinary"), shown = out.slice(0, 100);
+    return { path: E.still.path, total: E.still.total, ordinary: E.still.total - out.length, more: out.length - shown.length, kinds: E.still.kinds, rows: shown };
   }
 
   async function readEvidence(sources, onRead, say, drive) {
@@ -2561,9 +2585,17 @@ window.JEB_WORKER = function jebWorker() {
         if (/^trawl-collect/i.test(words(m.tool, 40))) E.collector = { tool: words(m.tool, 40), version: words(m.version, 20), started: words(m.startedUtc, 30), ended: words(m.endedUtc, 30), elevated: !!m.elevated, notes: list(m.notes).slice(0, 40).map((x) => words(x, 400)), files: list(m.files).length,
           looked: list(m.looked).slice(0, 400).map((x) => ({ id: words(x && x.id, 40), found: number(x && x.found), copied: number(x && x.copied), bytes: number(x && x.bytes), unreadable: number(x && x.unreadable), skipped: words(x && x.skipped, 200) })),
           left: list(m.notCollected).slice(0, 500).map((x) => ({ source: words(x && x.source, 300), reason: words(x && x.reason, 300) })),
-          still: await stillSet(sources),
           errors: list(m.errors).slice(0, 200).map((x) => ({ step: words(x && x.step, 80), target: words(x && x.target, 300), message: words(x && x.message, 300) })) };
       } catch (e) { if (e instanceof RangeError) throw e; }
+    }
+    // One machine's list at a time: the one in the collection, or else the first given.
+    const stills = sources.filter((s) => s.still).sort((a, b) => /^live$/i.test(b.folder) - /^live$/i.test(a.folder));
+    for (const s of stills) {
+      try {
+        const got = await stillSet(s);
+        if (!E.still) E.still = got;
+        else if (got && JSON.stringify(got.rows) !== JSON.stringify(E.still.rows)) throw new ListingError("Not shown: it is another list of what is still set to run, and one is shown at a time.");
+      } catch (e) { if (e instanceof RangeError) throw e; failed(s, e); }
     }
     const some = sources.filter((s) => s.kind === "prefetch" || s.kind === "bin");
     if (some.length) say("Reading Prefetch and the Recycle Bin");
@@ -2764,7 +2796,7 @@ window.JEB_WORKER = function jebWorker() {
         lists: E.more.lists.map((l) => ({ ...l, t: stampOf(l.t) })), events: E.more.events.length, programs: E.more.programs.length },
       journal: j ? { seen: j.seen, kept: j.kept - j.dropped, dropped: j.dropped, first: stampOf(j.first || j.blocks.reduce((t, c) => Math.min(t, c.min), Infinity)), last: stampOf(j.last), paths: L.dirs.f.length > 6 || L.dirs.lost.size > 0, ...(j.cut ? { cut: true } : {}) } : null,
       prefetch: { programs: E.prefetch.length, runs: E.prefetch.reduce((n, pf) => n + pf.runs.length, 0) },
-      bin: { records: E.bin.length }, drive: onDrive(), windows: windowsName(), collector: E.collector };
+      bin: { records: E.bin.length }, drive: onDrive(), windows: windowsName(), collector: E.collector, still: stillShort() };
   }
 
   // Everything the evidence says happened between two times (Unix seconds), oldest first: journal changes,
@@ -2828,7 +2860,7 @@ window.JEB_WORKER = function jebWorker() {
   // Every kind of record that was read, as a table to search, filter and sort, and any one collected file opened
   // whole. The tables come from what is already held; a file is read again from the collection when it is opened.
 
-  // One table. ``t`` says how: ``rows`` are the records, ``cols`` [id, label, type, value(row)], ``facets`` [id, label,
+  // One table. ``t`` says how: ``rows`` are the records, ``cols`` [id, label, type, value(row), what to sort by when that is not the value], ``facets`` [id, label,
   // value(row), words(value)] the things to filter by, ``text(row)`` what a search looks in and ``time(row)`` its time.
   const MOST_OPTIONS = 400, STEPS_OF = [3600, 21600, 86400, 604800, 2629800, 31557600];
   // How a set of times is spread, for a strip of bars: ``from`` and ``step`` in seconds, ``n`` a count for each step.
@@ -2862,7 +2894,7 @@ window.JEB_WORKER = function jebWorker() {
       if (!fails) found.push(row);
     }
     const col = t.cols.find((c) => c[0] === ask.sort) || t.cols.find((c) => c[0] === t.sort) || t.cols[0], desc = ask.sort ? !!ask.desc : t.desc !== false, dir = desc ? -1 : 1;
-    const keys = new Map(found.map((row) => { const v = col[3](row); return [row, typeof v === "string" ? v.toLowerCase() : v || 0]; }));
+    const keys = new Map(found.map((row) => { const v = (col[4] || col[3])(row); return [row, typeof v === "string" ? v.toLowerCase() : v || 0]; }));
     found.sort((a, b) => { const x = keys.get(a), y = keys.get(b); return x < y ? -dir : x > y ? dir : 0; });
     return { title: t.title || "", when: spread(times), columns: t.cols.map(([id, label, type]) => ({ id, label, type })), total: found.length, sort: col[0], desc,
       rows: found.slice(offset, offset + limit).map((row) => ({ cells: t.cols.map((c) => { const v = c[3](row); return typeof v === "string" && v.length > 300 ? v.slice(0, 299) + "\u2026" : v; }), more: t.more ? t.more(row).filter((m) => m && m.value !== "" && m.value !== 0 && m.value !== undefined) : [], ...(t.way ? t.way(row) : {}) })),
@@ -2959,6 +2991,13 @@ window.JEB_WORKER = function jebWorker() {
       n: () => startRows().length, table: () => ({ rows: startRows(), sort: "t", time: (r) => r.t, text: (r) => [r.kind, r.name, r.command, r.path, r.who, r.detail].join("\n"), cols: [["t", "Set up or changed", "time", (r) => r.t], ["kind", "Kind", "text", (r) => r.kind], ["name", "Name", "text", (r) => r.name], ["command", "Runs", "code", (r) => r.command || r.path], ["who", "As", "text", (r) => r.who]],
         facets: [["kind", "Kind", (r) => r.kind], ["place", "Runs from", (r) => placeName(r.path)], ["odd", "Worth a look", (r) => (r.odd ? "A script, or an unusual folder" : "Usual")]], more: (r) => [{ label: "Program", value: r.path }, { label: "More", value: r.detail }, { label: "Read in", value: r.from }],
         way: (r) => { const cut = r.path.lastIndexOf("\\"); return { t: r.t, folder: r.path.slice(0, Math.max(0, cut)), name: r.path.slice(cut + 1), mark: r.odd ? "It runs a script, or a program from an unusual folder" : "", ...(E.byPath.has(r.open) ? { open: r.open } : {}) }; } }) },
+    { id: "still", group: "Set to start", name: "Still set to run", what: "Everything the collector found set to run on the running machine, and the key or folder each is set in. What stands out comes first.", unit: "entries", learn: "autostart", made: "list from Trawl's own collector (still-running.csv)",
+      n: () => (E.still ? E.still.rows.length : 0), table: () => ({ rows: E.still ? E.still.rows : [], sort: "rank", desc: false, time: (r) => r.at, text: (r) => [r.kind, r.name, r.runs, r.where, r.who, r.why, r.signed].join("\n"),
+        cols: [["rank", "Rank", "text", (r) => RANKS[r.rank], (r) => Object.keys(RANKS).indexOf(r.rank)], ["kind", "Kind", "text", (r) => r.kind], ["name", "Name", "text", (r) => r.name], ["runs", "Runs", "code", (r) => r.runs], ["setin", "Set in", "path", (r) => r.place], ["signed", "Signed", "text", (r) => r.signed], ["t", "Set up", "time", (r) => r.at]],
+        facets: [["rank", "Rank", (r) => r.rank, (k) => RANKS[k]], ["kind", "Kind", (r) => r.kind], ["setin", "Set in", (r) => r.place], ["signed", "Signed", (r) => (/^yes/i.test(r.signed) ? "Signed" : /^no/i.test(r.signed) ? "Not signed" : "Not known")], ["who", "Account", (r) => r.who]],
+        more: (r) => [{ label: "Why it stands out", value: r.rank === "ordinary" ? "" : r.why }, { label: "Where", value: r.where }, { label: "Account", value: r.who }, { label: "Running", value: r.running }],
+        way: (r) => ({ t: r.at, mark: r.rank === "first" ? "Look at this first" : r.rank === "look" ? "Worth a look" : "" }),
+        notes: E.still && E.still.total > E.still.rows.length ? [`Only the first ${E.still.rows.length.toLocaleString("en-GB")} of ${E.still.total.toLocaleString("en-GB")} entries are held.`] : [] }) },
     { id: "lists", group: "What people did", name: "Typed, searched and recent", what: "Lists Windows keeps for each account: the Run box, typed paths, recent files and typed commands.", unit: "lines", learn: "mru", made: "registry hives or PowerShell history", kinds: ["history"],
       n: () => E.more.lists.reduce((n, l) => n + l.rows.length, 0), table: () => ({ rows: E.more.lists.flatMap((l) => l.rows.map((r, i) => ({ l, r, i }))), sort: "t", time: (x) => x.l.t, text: (x) => x.l.title + "\n" + x.r.text + "\n" + x.l.who, cols: [["t", "List last changed", "time", (x) => x.l.t], ["list", "List", "text", (x) => x.l.title], ["text", "Entry", "code", (x) => x.r.text], ["who", "Account", "text", (x) => x.l.who], ["note", "Why it is marked", "text", (x) => x.r.note]],
         facets: [["list", "List", (x) => x.l.title], ["who", "Account", (x) => x.l.who], ["worth", "Worth reading", (x) => (x.r.note ? "Marked" : "Not marked")]], more: (x) => [{ label: "Place in the list, newest first", value: x.i + 1 }, { label: "Read in", value: x.l.from }], way: (x) => ({ mark: x.r.note || "" }) }) },
@@ -3220,6 +3259,9 @@ window.JEB_WORKER = function jebWorker() {
     for (const s of sources) {
       Object.assign(s, placeOf(s.inside || s.path));
       if (s.tar && s.file && BODYFILE.test(s.path)) s.kind = "index";
+      // [kit
+      if ((s.kind === "other" || s.kind === "live") && (s.still = await isStill(s))) s.kind = "live";
+      // kit]
     }
     // [kit
     // One file that is not evidence is a listing, as before. Anything more is a collection.
@@ -3278,7 +3320,7 @@ window.JEB_WORKER = function jebWorker() {
     } else {
       for (const s of sources) addFile(s.folder, s.name, s.size, s.when, "", null);
       // [kit
-      L.warnings.push("There is no $MFT in this collection, so the file list is only the files that were collected.");
+      if (!sources.every((s) => s.still)) L.warnings.push("There is no $MFT in this collection, so the file list is only the files that were collected.");
       // kit]
       // pii: L.warnings.push("There is no list of files in this archive, so these are the files in the archive itself.");
     }
@@ -3377,7 +3419,7 @@ window.JEB_WORKER = function jebWorker() {
 
     const from = L.pack ? { name: L.pack.name, made: L.pack.made, source: L.pack.source, countries: L.pack.countries,
       reviews: [...L.pack.reviews].map(([path, r]) => ({ path, decision: r.decision, note: r.note || "", reviewer: r.reviewer || "", reviewed_at: r.reviewed_at || "" })) } : null;
-    self.postMessage({ type: "done", summary: { format: FORMATS[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from/*[kit*/, evidence: !!E/*kit]*/ } });
+    self.postMessage({ type: "done", summary: { format: FORMATS[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from/*[kit*/, evidence: !!E, still: !!(E && E.still && !E.index && E.sources.every((s) => s.still))/*kit]*/ } });
   }
 
   // ---------------------------------------------------------------- the confidence bar

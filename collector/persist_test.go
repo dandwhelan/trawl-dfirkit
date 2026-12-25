@@ -563,3 +563,21 @@ func TestBanner(t *testing.T) {
 		}
 	}
 }
+
+// The file beside the zip is opened in a spreadsheet, where a name must not run.
+func TestSheet(t *testing.T) {
+	r := testRules(t)
+	list := []*Entry{{Rank: "first", Kind: "service", Name: "=cmd|'/c calc'!A1", Runs: "-enc AAAA", Where: `a "b", c`}, {Rank: "ordinary", Kind: "task", Name: "café", Runs: "+x"}}
+	var plain bytes.Buffer
+	if err := r.writePersistCSV(&plain, list); err != nil {
+		t.Fatal(err)
+	}
+	got, err := sheet(plain.Bytes())
+	if err != nil || !bytes.HasPrefix(got, []byte("\ufeffRank,Kind,")) || !bytes.Contains(got, []byte("\r\n")) {
+		t.Fatalf("%v %q", err, got)
+	}
+	rows, err := csv.NewReader(bytes.NewReader(got[3:])).ReadAll()
+	if err != nil || len(rows) != 3 || rows[1][2] != "'=cmd|'/c calc'!A1" || rows[1][3] != "'-enc AAAA" || rows[1][4] != `a "b", c` || rows[2][2] != "café" || rows[2][3] != "'+x" {
+		t.Fatalf("%v %q", err, rows)
+	}
+}
