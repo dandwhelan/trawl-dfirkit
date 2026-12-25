@@ -2,16 +2,19 @@
 <html lang="en-GB" translate="no">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src blob:; connect-src 'none'; img-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self' blob:; connect-src 'none'; img-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trawl DFIR Kit: what happened on this machine</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="apple-touch-icon" href="icons/maskable-512.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="explorer.css">
 <link rel="stylesheet" href="toolkit.css">
 <link rel="stylesheet" href="remember.css">
 <link rel="stylesheet" href="preview.css">
+<link rel="stylesheet" href="install.css">
 <script src="look.js"></script>
 </head>
 <body>
@@ -35,6 +38,7 @@
     <button id="settings" type="button" class="link">Settings</button>
     <a href="https://github.com/dandwhelan/trawl-dfirkit" target="_blank" rel="noopener noreferrer">Code on GitHub</a>
   </header>
+  <div id="keep" class="keep" hidden></div>
   <section id="carry" class="carry" aria-label="Carry on where you were" hidden></section>
   <section class="landing">
     <div>
@@ -105,6 +109,7 @@
 <script src="sample.js"></script>
 <script src="remember.js"></script>
 <script src="preview.js"></script>
+<script src="install.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

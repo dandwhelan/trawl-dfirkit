@@ -182,13 +182,20 @@
   const carryNow = el("div", { className: "carry-now" }), carryList = el("div", { className: "carry-list" });
   $("carry").append(carryNow, carryList);
   const showCarry = () => { $("carry").hidden = !carryNow.childNodes.length && !carryList.childNodes.length; };
+  // [kit
+  // Whether a case is open or waiting, for the line about keeping Trawl on this computer (install.js).
+  const tellInstall = () => window.TrawlInstall?.show(!!(live || next || pending));
+  // kit]
   function card(label, words, buttons) {
     carryNow.replaceChildren(el("h2", {}, "Carry on with ", el("span", {}, label)), el("p", { role: "status" }, words),
       el("div", { className: "carry-buttons" }, ...buttons.map(([text, act], i) => el("button", { type: "button", className: i === buttons.length - 1 ? "second-button" : "main-button", onclick: act }, text))));
     showCarry();
     drawList();
+    // [kit
+    tellInstall();
+    // kit]
   }
-  const noCard = () => { carryNow.replaceChildren(); showCarry(); drawList(); };
+  const noCard = () => { carryNow.replaceChildren(); showCarry(); drawList();/*[kit*/ tellInstall();/*kit]*/ };
 
   const ago = (when) => {
     const minutes = Math.round((Date.now() - when) / 6e4), hours = Math.round(minutes / 60), days = Math.round(hours / 24);
@@ -297,6 +304,7 @@
         el("li", {}, el("label", { className: "check" }, too, el("span", {}, el("b", {}, "My settings too"), el("small", {}, "Countries, colours and whether the tour was offered"/*[kit*/ + ", and which threat lists are off"/*kit]*/))))),
       // [kit
       el("p", {}, "The files you opened, a collector's zip and anything you downloaded are ordinary files, and often the largest. Trawl cannot delete those, so do that yourself."),
+      el("p", {}, "If you chose to keep Trawl on this computer to use without the internet, that is separate: remove it on the start page."),
       // kit]
       // pii: el("p", {}, "The files you opened and anything you downloaded are ordinary files, and often the largest. Trawl cannot delete those, so do that yourself."),
       el("div", { className: "review-buttons" },
@@ -1004,6 +1012,9 @@
   } else {
     toHome();
     if (!Explorer.toured.was()) welcome();
+    // [kit
+    tellInstall();
+    // kit]
   }
   readList();
 

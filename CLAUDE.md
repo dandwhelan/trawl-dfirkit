@@ -329,6 +329,18 @@ Frontend (`frontend/src/`):
   `RULE_LEARN` says which card a file rule gets and `SRC_LEARN` which a source
   gets; an event rule names its own (`learn`). "Check this yourself" under a
   finding is `yourself()`, made from the same words.
+- The website can be kept on a computer and used with no internet (never call this an
+  "offline copy", which is the HTML file of one listing). `docs/sw.js` keeps the files;
+  `docs/install.js` has the line on the start page (`#keep`), and `app.js` tells it
+  whether a case is open (`tellInstall`). Nothing is registered or stored before a yes.
+  `tools/build_static.py` (`keeping`) writes the file list and SHA-256s into `sw.js` and
+  the size into `install.js`: run it after any change under `docs/`. It takes what
+  `index.html` loads, `offline.js`, the icons and the licences (`kept_files`); a file a
+  script loads by name later has to be added there. Hashes are of LF bytes
+  (`.gitattributes`). Install is all or nothing, only `trawl-dfir-app-` caches are
+  touched (PII Check shares the address), and it takes over only when the page asks,
+  never with a case open. The page's policy still has `connect-src 'none'`.
+  `tests/test_install.py`.
 - `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar
   and bodyfiles. `docs/app.js` puts it into the worker as `TRAWL_OPEN`; an
   offline copy has none, so the worker checks `OPEN` first. `sourcesOf` lays out

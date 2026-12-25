@@ -1,0 +1,2 @@
+# The website is served as git keeps it, and sw.js knows each file by its hash, so no checkout turns its line endings into CRLF.
+docs/** text=auto eol=lf
