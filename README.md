@@ -415,12 +415,21 @@ matched. Real logs are far larger and take longer.
 
 ## AI review
 
-An optional second pair of eyes on an open case. Claude, an AI made by Anthropic, reads the records through tools
-that only read, and writes what it thinks happened, with the records behind every claim. It is not a finding of
-Trawl's and it can be wrong. It cannot change a finding, a mark or a file.
+An optional second pair of eyes on an open case. An AI reads the records through tools that only read, and writes what
+it thinks happened, with the records behind every claim. It is not a finding of Trawl's and it can be wrong. It cannot
+change a finding, a mark or a file.
 
-It needs the copy of Trawl on your own computer and your own Anthropic key. The public website has no way to do it:
-its security policy refuses every network request from its scripts, and it sends nothing.
+It can be either of these:
+
+| | Claude, made by Anthropic | A model on your own computer |
+| --- | --- | --- |
+| You need | Your own Anthropic key | [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or [llama.cpp](https://github.com/ggml-org/llama.cpp)'s server, with a model that can use tools |
+| What leaves the computer | Trawl's findings and lines from the records | Nothing that Trawl sends |
+| Cost | Paid by you to Anthropic, up to a limit you set | None |
+| How good it is | Better | Misses more and makes more up. Slow without a good graphics card |
+
+Both need the copy of Trawl on your own computer. The public website has no way to do it: its security policy refuses
+every network request from its scripts, and it sends nothing.
 
 **Starting it.** You need Python 3.9 or later and this repository on your computer. In its folder:
 
@@ -428,8 +437,9 @@ its security policy refuses every network request from its scripts, and it sends
 python3 analyst.py        # on Windows: py analyst.py
 ```
 
-The first time, it asks for your Anthropic API key, which you make at <https://platform.claude.com>. Then it opens
-Trawl in your browser. The address ends in a start key, new each time, and only the tab that opened it can ask for a
+The first time, it asks for your Anthropic API key, which you make at <https://platform.claude.com>. It does not ask
+when it finds a model on this computer: add a key later with `--set-key` if you want both. Then it opens Trawl in your
+browser. The address ends in a start key, new each time, and only the tab that opened it can ask for a
 review. So use the address it prints. Leave the window open while you work, and press Ctrl+C to close it. If other
 people are signed in to the same computer, use `--no-browser` and paste the address yourself: they could read it in the
 list of running programs.
@@ -439,12 +449,32 @@ list of running programs.
 | `--set-key` | Put in a key, or another one |
 | `--forget-key` | Take the key out of the settings file |
 | `--limit 5` | The most it may spend, in dollars, until it is closed. It is $10 if you say nothing |
+| `--local http://127.0.0.1:9000` | Where Ollama, LM Studio or llama.cpp's server listens, if not where it usually does |
 | `--port 9000` | Another port than 8377 |
 | `--no-browser` | Print the address and do not open it |
 
 **Your key** is kept in `~/.config/trawl-dfir/ai.json` (on Windows `%APPDATA%\trawl-dfir\ai.json`), apart from this
 repository and from every setting you can share. On Linux and macOS only your account can read it. With no key in the
 file, `ANTHROPIC_API_KEY` is used. The page never gets the key, and only the program sends it, only to Anthropic.
+
+**A model on your own computer.** Start Ollama, LM Studio or llama.cpp's server (`llama-server`, with `--jinja`), then
+open the AI review: the models it finds are in the list, under "On this computer". Only an address on this computer is
+ever asked, never through a proxy, and your key does not go with it.
+
+- *It has to be able to read enough at once.* That is the program's context length: at least 16,000 tokens for a quick
+  look and 32,000 for the others. Many programs start with less. In Ollama it is in the settings, or
+  `OLLAMA_CONTEXT_LENGTH=32768`. In LM Studio you set it when you load the model, and for llama.cpp it is `-c 32768`.
+  Trawl asks the program how much it is, and says so if it is too little. When a review grows too long for it, what it
+  looked at first is taken out and the result says so.
+- *What Trawl cannot see to.* Trawl leaves out the models that Ollama runs in its cloud. It cannot see whether the
+  program keeps a log, or whether LM Studio passes the work on to another of your computers (LM Link). Look at the
+  program's own settings if the evidence has to stay on this computer.
+- *Size matters.* We tried two small ones on a made-up break-in, with no graphics card. One with 4 billion parameters
+  took 20 to 35 minutes for a quick look. Able to read 16,000 tokens at once, it found the task set to stay and the
+  files copied out, but missed how the intruder got in. With 32,000 it found all three, but never closed the review
+  properly, so the result says that it is not finished. One with 0.6 billion, asked for an in-depth review, opened no
+  records at all. Use the largest one your computer runs well.
+- *Names* are given to it as they are unless you tick "Swap names for stand-ins".
 
 **The money.** Before each question the program works out the most it could cost, and does not send one that could go
 past what you allowed. Because of that a review can end a little before the amount is used up. An answer that you stop,
@@ -462,17 +492,17 @@ Anthropic allows it, and the result says so. If none does, the review ends and k
 | In depth | Follows leads: how somebody got in, what they ran and took, whether they can come back |
 | Everything | Goes through every kind of record the case has, and says which it did |
 
-Each shows an estimate of its cost, and you set the most it may spend. Claims appear as they are made. You can use
+With Claude, each shows an estimate of its cost, and you set the most it may spend. Claims appear as they are made. You can use
 the rest of Trawl meanwhile, and stop it at any time. A review that ended early says so at the top.
 
-**What is sent.** Nothing before you tick "I may send this" and press Start. Then: what the machine is, which records
-were read, Trawl's findings with your marks and notes, and the lines of the records it asks to see. "See exactly what
-is sent first" shows the first message. File names, folder names, commands and web addresses are not hidden. Accounts,
-computers, domains, email addresses, IP addresses and SIDs are swapped for stand-ins unless you switch that off, and
-put back on your screen. That includes names in web addresses, in Base64 and in Windows' short form (`PRIYA~1.NAI`). A
-name Trawl did not know to be one can still get through, and so can a password written in a file name, or either of them
-written in an unusual way. Anthropic keeps what is sent for up to 30 days. Ask first if the evidence is not
-yours to send.
+**What is sent to Anthropic.** Nothing at all when you choose a model on your own computer. With Claude, nothing
+before you tick "I may send this" and press Start. Then: what the machine is, which records were read, Trawl's
+findings with your marks and notes, and the lines of the records it asks to see. "See exactly what is sent first"
+shows the first message. File names, folder names, commands and web addresses are not hidden. Accounts, computers,
+domains, email addresses, IP addresses and SIDs are swapped for stand-ins unless you switch that off, and put back on
+your screen. That includes names in web addresses, in Base64 and in Windows' short form (`PRIYA~1.NAI`). A name Trawl
+did not know to be one can still get through, and so can a password written in a file name, or either of them written
+in an unusual way. Anthropic keeps what is sent for up to 30 days. Ask first if the evidence is not yours to send.
 
 **Keeping it.** The result is held in the tab and nowhere else, so use "Save as a page" or "Copy" before you refresh
 or close it. It is not put in the case report, the findings CSV or a saved review.

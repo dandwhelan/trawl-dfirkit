@@ -1,5 +1,6 @@
-// The AI review: an optional look at an open case by Claude, only where Trawl is served by the small program on the
-// person's own computer (analyst.py), which adds <meta name="trawl-ai"> and lets the page ask it and nobody else.
+// The AI review: an optional look at an open case by Claude, or by a model on the person's own computer. It is only
+// there where Trawl is served by the small program on that computer (analyst.py), which adds <meta name="trawl-ai">
+// and lets the page ask it and nobody else.
 // Without that there is nothing here that runs, and nothing is asked for. The first part is the loop, which talks to
 // the model and lets it read through the worker's tools. The second is the page. Nothing is kept: a result lives in
 // this tab's memory until it is saved, the case is closed or the page is left.
@@ -46,7 +47,9 @@ window.TrawlAnalyst = (() => {
     depth: "This is an in-depth review. Work out how somebody got in, what they ran, which accounts they used, whether they can come back, whether they moved to other machines, what they took or destroyed, and what they did to hide. For each, find the records for it and against it. Follow a lead until it is settled or the records run out.",
     full: "This is a full review. The first message lists areas. Go through every one, also those where nothing is expected, and call area_done for each. Look for what Trawl's own rules missed: anything out of place in time, place, name or account. Then answer how somebody got in, what they ran, which accounts they used, whether they can come back, what they took or destroyed, and what they did to hide.",
   };
-  const system = (size) => SYSTEM + "\n\n" + SAID[size];
+  // Said only to a model on this computer. Small ones write a call as text, and repeat one that failed.
+  const PLAIN = "Use a tool by calling it. What you write outside a call is seen by nobody, and a call written as text does nothing. When a call gives an error, read it and change the call. Do not send the same call again.";
+  const system = (size, local = false) => SYSTEM + "\n\n" + SAID[size] + (local ? "\n\n" + PLAIN : "");
   const KINDS = ["journal", "prefetch", "bin", "registry", "amcache", "logs", "srum", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "ual", "live"];
 
   // Every property is required and nothing else is let in. null stands for "not given".
@@ -87,6 +90,40 @@ window.TrawlAnalyst = (() => {
   const NEARLY = "Trawl: nearly out of room. Record what you have and call finish now.";
   const REFUSED = "Claude\u2019s safety filter declined to go on. This can happen with evidence of an attack and says nothing about the case.";
   const NEWLINE = String.fromCharCode(10);
+
+  // ---- a model on this computer
+  // Tokens it has to be able to read at once for each size to be of any use.
+  const NEEDS = { quick: 16000, depth: 32000, full: 32000 };
+  const STEPS = { quick: 16, depth: 80, full: 200 }; // more than Claude gets: it asks for one thing at a time, and nothing is paid
+  const DENSE = 2; // letters to a token, at the fewest: dates, addresses and hashes take the most tokens
+  const GONE = "Trawl: taken out to make room. Ask again if you need it.";
+  const LOOKS = new Set(["findings", "finding", "events", "staying", "tables", "table", "evidence"]);
+  const tooShort = (size, m) => `${m.name} can read ${Number(m.context).toLocaleString("en-GB")} tokens at once the way ${m.where} has it set up, and \u201c${SIZES[size].name}\u201d needs ${NEEDS[size].toLocaleString("en-GB")}. ${m.longer || ""}`.trim();
+  // How the room is shared out, in letters: the first message, each look, and in tokens the longest answer.
+  function share(size, context, fixed) {
+    const answer = Math.min(SIZES[size].max_tokens, Math.floor(context / 4)), free = Math.max(4000, (context - answer) * DENSE - fixed);
+    return { answer, first: Math.round(free * 0.4), most: Math.round(free * 0.15) };
+  }
+  // Takes the oldest looks, and what it thought at the time, out of a conversation that no longer fits. It goes well
+  // below the limit, because the model has to read what comes after again. That it looked stays, so that it does not
+  // look again, until that is too much as well. The first message and what it recorded always stay. Answers whether the
+  // conversation fits now.
+  function makeRoom(messages, most) {
+    const long = () => JSON.stringify(messages).length;
+    if (long() <= most) return true;
+    for (let i = 1; i < messages.length - 1 && long() > most * 0.6; i++) {
+      const m = messages[i];
+      if (typeof m.content === "string") continue;
+      const content = m.content.filter((b) => b.type !== "thinking").map((b) => (b.type === "tool_result" && b.content.length > GONE.length ? { ...b, content: GONE } : b));
+      if (content.length) messages[i] = { ...m, content };
+    }
+    for (let i = 1; i < messages.length - 3 && long() > most * 0.85;) {
+      const looked = messages[i].role === "assistant" && messages[i + 1].role === "user" && messages[i].content.every((b) => b.type !== "tool_use" || LOOKS.has(b.name));
+      if (looked) messages.splice(i, 2);
+      else i++;
+    }
+    return long() <= most;
+  }
 
   // One question to the program. The answer is lines of JSON; ``heard`` is given those that come before the last.
   async function post(body, signal, heard) {
@@ -134,23 +171,43 @@ window.TrawlAnalyst = (() => {
     return "Working";
   }
 
+  // Has the program load a model on this computer, and say how much it can read at once.
+  async function load(model, signal) {
+    const got = await talk("ai/ready", { model }, { signal });
+    if (!got.ok) throw new Error(`The program on this computer did not answer (${got.status}). Is it still running?`);
+    return got.json();
+  }
+
   // A whole review. ``ask`` asks the worker, ``send`` the model. ``signal`` stops it. ``changed`` is told when there
-  // is something new to show. It always gives back what it has, and says how it ended.
-  async function review({ ask, send = post, size, model, modelName = "", most, hide = true, scope = null, signal = null, questions, changed = () => {}, result = null }) {
-    const s = SIZES[size];
-    const r = Object.assign(result || {}, { size, model, modelName: modelName || model, most, hide, scope: scope ? { from: scope.from || "", to: scope.to || "" } : null, claims: [], areas: [], finish: null, cost: 0, rounds: 0, other: "", ended: "", why: "", doing: "Getting the records ready", looked: new Set(["findings"]), when: new Date().toISOString().slice(0, 19).replace("T", " ") + " UTC" });
+  // is something new to show. ``here`` is there for a model on this computer: { name, where, longer }. It always gives
+  // back what it has, and says how it ended.
+  async function review({ ask, send = post, ready = load, size, model, modelName = "", here: local = null, most, hide = true, scope = null, signal = null, questions, changed = () => {}, result = null }) {
+    const s = local ? { ...SIZES[size], rounds: STEPS[size] } : SIZES[size];
+    const r = Object.assign(result || {}, { size, model, modelName: modelName || model, most, hide, scope: scope ? { from: scope.from || "", to: scope.to || "" } : null, where: local ? local.where : "", shortened: false, opened: 0, claims: [], areas: [], finish: null, cost: 0, rounds: 0, other: "", ended: "", why: "", doing: "Getting the records ready", looked: new Set(["findings"]), when: new Date().toISOString().slice(0, 19).replace("T", " ") + " UTC" });
     const stopped = () => !!(signal && signal.aborted), halt = () => { if (stopped()) throw new DOMException("Stopped", "AbortError"); };
     const end = (ended, why = "") => { r.ended = ended; r.why = why; };
     const worker = async (type, args) => { halt(); const got = await ask(type, args); halt(); return got; };
     changed(r);
     try {
-      const start = await worker("aiStart", { size, hide, scope });
+      // The conversation only ever grows, and nothing sent once is changed, but for a model that cannot hold it all.
+      const fixed = { system: system(size, !!local), tools: tools(size, questions) }, weight = JSON.stringify(fixed).length;
+      let room = null, context = 0, dense = DENSE;
+      if (local) {
+        r.doing = `Getting ${r.modelName} ready. It can take some minutes to load`;
+        changed(r);
+        const got = await ready(model, signal);
+        halt();
+        context = Number(got.context) || 0;
+        if (got.why || context < NEEDS[size]) { end("error", String(got.why || tooShort(size, { ...local, context })).slice(0, 600)); r.doing = ""; changed(r); return r; }
+        room = share(size, context, weight);
+      }
+      const holds = () => (context - room.answer) * dense - weight; // letters of conversation
+      const start = await worker("aiStart", { size, hide, scope, room });
       r.areas = start.areas.map((a) => ({ ...a, done: false, found: "", note: "" }));
       r.zone = start.zone || "";
-      // The conversation only ever grows. Nothing sent once is changed.
-      const messages = [{ role: "user", content: start.first }], fixed = { system: system(size), tools: tools(size, questions) };
+      const messages = [{ role: "user", content: start.first }];
       const run = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-      let cuts = 0, asked = false, warned = false, again = false, tight = false;
+      let cuts = 0, asked = 0, sentBack = false, warned = false, again = false, tight = false;
       const warning = (round) => {
         if (warned || !(tight || round >= s.rounds - 3)) return [];
         warned = true;
@@ -160,8 +217,15 @@ window.TrawlAnalyst = (() => {
         halt();
         r.doing = round === 1 ? "Reading what matters most" : "Thinking";
         changed(r);
-        const got = await send({ run, most, model, effort: s.effort, max_tokens: s.max_tokens, ...fixed, messages: messages.slice() }, signal, (said) => {
+        if (room) {
+          const before = messages.length > 1 && JSON.stringify(messages);
+          if (!makeRoom(messages, holds())) { end("full", `The review grew too long for ${r.modelName}, which can read ${context.toLocaleString("en-GB")} tokens at once.`); break; }
+          if (before && before !== JSON.stringify(messages)) r.shortened = true;
+        }
+        const sent = weight + (room ? JSON.stringify(messages).length : 0);
+        const got = await send({ run, most, model, effort: s.effort, max_tokens: room ? room.answer : s.max_tokens, ...(room ? { context } : {}), ...fixed, messages: messages.slice() }, signal, (said) => {
           if (said.type === "wait") r.doing = String(said.text || "Waiting to try again").slice(0, 200);
+          else if (local && said.type === "going" && !said.letters && said.seconds > 5) r.doing = `Reading what it was given, ${said.seconds >= 120 ? Math.floor(said.seconds / 60) + " minutes" : said.seconds + " seconds"} so far`;
           else if (said.type === "going" && said.letters > 0) r.doing = `Writing, ${Number(said.letters).toLocaleString("en-GB")} letters so far`;
           changed(r);
         });
@@ -173,6 +237,8 @@ window.TrawlAnalyst = (() => {
         }
         r.rounds = round;
         tight = !!got.tight;
+        // Only ever to the safe side: a program can leave out of its count what it still had in memory.
+        if (room && got.read > 0) dense = Math.max(1, Math.min(dense, sent / got.read * 0.95));
         if (got.other) r.other = String(got.other).slice(0, 80);
         const content = Array.isArray(got.content) ? got.content : [], calls = content.filter((b) => b && b.type === "tool_use");
         // A turn that was declined is neither used nor sent back.
@@ -186,14 +252,25 @@ window.TrawlAnalyst = (() => {
         const next = [];
         if (got.stop === "tool_use" && calls.length) {
           const broken = new Set(got.broken || []);
+          // What it asked for in one go has to fit beside the first message, whatever else is taken out.
+          const beside = room ? JSON.stringify([messages[0], { role: "assistant", content }]).length : 0;
+          let looks = calls.filter((c) => LOOKS.has(c.name)).length;
           for (const call of calls) {
             halt();
             let out;
+            const left = room && LOOKS.has(call.name) ? holds() - beside - JSON.stringify(next).length - 300 * calls.length : Infinity;
             r.doing = describe(call.name, call.input, r.areas);
             changed(r);
             if (broken.has(call.id)) out = { text: "The input of this call was not JSON. Send it again.", error: true };
-            else out = await worker("aiTool", { name: String(call.name), input: call.input });
+            else if (left < 1200) out = { text: "Not looked at: there is no room for more at once. Record what you have, or ask again for this alone.", error: true };
+            else out = await worker("aiTool", { name: String(call.name), input: call.input, ...(room && LOOKS.has(call.name) ? { most: Math.floor(Math.min(room.most, left * 0.9, Math.max(1500, left / looks--))) } : {}) });
+            // A real small model wrote its summary from the first message alone, with nothing behind it.
+            if (local && out.finish && !sentBack && !r.opened && !r.claims.length) {
+              sentBack = true;
+              out = { text: "Not finished: you have opened no record and recorded nothing. Open the findings that matter most with the finding tool, record what they show with record_claim, then call finish.", error: true };
+            }
             if (!out.error) {
+              if (LOOKS.has(call.name)) r.opened++;
               if (out.claim) r.claims.push(out.claim);
               if (out.area) Object.assign(r.areas.find((a) => a.id === out.area.id) || {}, out.area, { done: true });
               if (out.finish) r.finish = out.finish;
@@ -212,11 +289,13 @@ window.TrawlAnalyst = (() => {
           if (!calls.length) next.push({ type: "text", text: "Trawl: your answer was cut off. Say less, record what you have and call finish." });
           next.push(...warning(round));
         } else if (got.stop === "end_turn") {
-          if (asked || !content.length) { end("nofinish", "It stopped without saying that it had finished."); break; }
-          asked = true;
+          if (asked >= (local ? 3 : 1) || !content.length) { end("nofinish", "It stopped without saying that it had finished."); break; }
+          asked++;
           // A turn that asked for a tool has to be answered, whatever it stopped for.
           for (const call of calls) next.push({ type: "tool_result", tool_use_id: call.id, content: "Not run.", is_error: true });
-          next.push({ type: "text", text: "Trawl: record what is missing with record_claim, then call finish." });
+          // A call written as text is never run: a record it quotes could be one.
+          const wrote = local && content.some((b) => b.type === "text" && fixed.tools.some((t) => new RegExp("\\b" + t.name + "\\s*[({]|\"name\"\\s*:\\s*\"" + t.name + "\"").test(b.text)));
+          next.push({ type: "text", text: wrote ? "Trawl: you wrote a tool call as text, so nothing was done. Call the tool itself." : "Trawl: record what is missing with record_claim, then call finish." });
         } else if (got.stop === "pause_turn" || (got.stop === "tool_use" && !calls.length)) {
           if (!content.length) { end("error", "The AI\u2019s answer was empty."); break; }
         } else { end("error", "The AI stopped for a reason Trawl does not know."); break; }
@@ -243,20 +322,22 @@ window.TrawlAnalyst = (() => {
   // The lines about how it ended: nothing for one that finished.
   function cutShort(r) {
     const out = [];
+    if (r.ended !== "done" && !r.rounds) return ["This review did not start. " + r.why];
     if (r.ended !== "done") {
       out.push("This review is not finished. " + r.why);
       out.push(r.claims.length ? "What it had recorded is below. What it had not looked at may matter as much." : "It recorded nothing before it ended. That does not mean there is nothing to find.");
-    } else if (!r.claims.length) out.push("It recorded no claims. That does not mean that nothing happened.");
+    } else if (!r.claims.length) out.push(r.where && !r.opened ? "The model opened no records and recorded no claims, so nothing stands behind its summary. Try a larger model." : "It recorded no claims. That does not mean that nothing happened.");
     // The strongest findings were in the first message. A quick look was never meant to open the rest.
     const left = r.size === "full" ? r.areas.filter((a) => !a.done) : r.size === "depth" && r.ended !== "done" ? r.areas.filter((a) => !r.looked.has(a.id)) : [];
     if (left.length) out.push((r.size === "full" ? "Areas not gone through: " : "Not opened with its tools: ") + left.map((a) => a.name).join(", ") + ".");
     return out;
   }
-  const facts = (r) => [`${SIZES[r.size].name}. Model: ${r.modelName}. Started ${r.when}. Cost: ${money(r.cost)}${r.ended === "stopped" ? ", without the question that was stopped" : ""}.`,
+  const facts = (r) => [`${SIZES[r.size].name}. Model: ${r.modelName}${r.where ? `, run by ${r.where} on this computer` : ""}. Started ${r.when}.${r.where ? "" : ` Cost: ${money(r.cost)}${r.ended === "stopped" ? ", without the question that was stopped" : ""}.`}`,
+    ...(r.shortened ? ["The model could not hold the whole review at once, so what it had looked at first was taken out as it went. It can have forgotten something it saw."] : []),
     ...(r.size === "quick" ? ["A quick look starts from Trawl\u2019s strongest findings and what is set to stay on the machine. It does not go through the other records."] : []),
     ...(r.other ? [`Part of it was answered by another model, ${r.other}, because the first declined.`] : []),
     ...(r.scope ? [`Limited to the dates ${r.scope.from || "the start"} to ${r.scope.to || "the end"}.`] : []),
-    r.hide ? "Names were swapped for stand-ins before sending, and put back here." : "Names were sent as they are.",
+    r.hide ? `Names were swapped for stand-ins before ${r.where ? "the model saw them" : "sending"}, and put back here.` : r.where ? "The model was given names as they are." : "Names were sent as they are.",
     ...(r.zone ? ["Times are UTC."] : [])];
 
   function asText(r, name) {
@@ -293,7 +374,7 @@ window.TrawlAnalyst = (() => {
   // the last one. Both go with the case.
   let here = null, turn = 0, now = null, done = null, node = null, nav = null, status = null, asking = false, line = null, live = null;
   let choice = fresh();
-  function fresh() { return { size: "quick", model: "", hide: true, most: {}, agreed: false, letters: null, key: "", scope: null, again: false }; }
+  function fresh() { return { size: "quick", model: "", hide: { claude: true, here: false }, most: {}, agreed: false, letters: null, key: "", scope: null, again: false }; }
 
   const el = (...a) => window.Visuals.el(...a);
 
@@ -316,26 +397,29 @@ window.TrawlAnalyst = (() => {
     let got;
     try {
       const reply = await talk("ai/status", {});
-      if (reply.status === 403) got = { ready: false, why: "Open the address that the program printed when it started. It has a new one each time, and only the tab that opened it can ask for an AI review.", models: [] };
+      if (reply.status === 403) got = { why: "Open the address that the program printed when it started. It has a new one each time, and only the tab that opened it can ask for an AI review.", models: [], here: [], shut: true };
       else if (!reply.ok) throw new Error();
       if (!got) got = await reply.json();
-      if (!Array.isArray(got.models)) throw new Error();
-    } catch { got = { ready: false, why: "The program on this computer did not answer. Check that it is still running, and open the address it printed.", models: [] }; }
+      if (!Array.isArray(got.models) || !Array.isArray(got.here)) throw new Error();
+    } catch { got = { why: "The program on this computer did not answer. Check that it is still running, and open the address it printed.", models: [], here: [], shut: true }; }
     asking = false;
-    if (mine !== turn) return;
+    // The case was changed meanwhile. The page of the new one may be waiting for this.
+    if (mine !== turn) { if (here && !status) readStatus(); return; }
     status = got;
-    if (!status.models.some((m) => m.id === choice.model)) choice.model = status.models[0] ? status.models[0].id : "";
+    status.all = [...status.models, ...status.here];
+    status.ready = status.all.length > 0;
+    if (!status.all.some((m) => m.id === choice.model)) choose(status.ready ? status.all[0].id : "");
     if (!now && (!done || choice.again)) draw();
   }
   // How long the first message of each size is, for the estimate. It follows the names switch and the chosen dates.
   async function measure() {
-    const mine = turn, scope = await here.scope(), key = JSON.stringify([choice.hide, scope && [scope.from, scope.to]]);
+    const mine = turn, scope = await here.scope(), hide = hiding(), key = JSON.stringify([hide, scope && [scope.from, scope.to]]);
     if (mine !== turn || now) return;
     choice.scope = scope;
     if (choice.key === key) { paintCosts(); paintScope(); return; }
     choice.key = key;
     try {
-      const got = await here.ask("aiStart", { measure: true, hide: choice.hide, scope });
+      const got = await here.ask("aiStart", { measure: true, hide, scope });
       if (mine !== turn) return;
       choice.letters = got.letters;
       paintCosts();
@@ -345,7 +429,12 @@ window.TrawlAnalyst = (() => {
 
   const left = () => Math.max(0, (status ? status.limit - status.spent : 0));
   const mostFor = (size) => { const v = choice.most[size] ?? SIZES[size].most; return Math.max(0, Math.min(v, Math.floor(left() * 100) / 100)); };
-  const model = () => status.models.find((m) => m.id === choice.model) || status.models[0];
+  const model = () => status.all.find((m) => m.id === choice.model) || status.all[0];
+  // Another model is another place the evidence goes, so what was agreed to for one is not for the other.
+  const choose = (id) => { choice.model = id; choice.agreed = false; };
+  const isHere = () => !!model()?.where; // a model on this computer
+  // Asked for each apart, so that switching names off for a model here never does it for Anthropic.
+  const hiding = () => choice.hide[isHere() ? "here" : "claude"];
 
   // The page, for the explorer to put in its main pane. The same node each time, so that it can be kept up to date.
   function page(where) {
@@ -372,15 +461,31 @@ window.TrawlAnalyst = (() => {
     if (held && !node.contains(document.activeElement)) node.querySelector("h2")?.focus({ preventScroll: true });
   }
 
-  const optional = () => el("p", { className: "ai-lead" }, "Claude, an AI made by Anthropic, reads the records of this case through tools that only read, and says what it thinks happened. It is not one of Trawl\u2019s findings, and it cannot change a finding, a mark or a file.");
+  const optional = () => el("p", { className: "ai-lead" }, "An AI reads the records of this case through tools that only read, and says what it thinks happened. It is not one of Trawl\u2019s findings, and it cannot change a finding, a mark or a file. It can be Claude, made by Anthropic, or a model on this computer.");
+  const lookAgain = () => { status = null; draw(); readStatus(); };
+  const again = (words) => el("p", {}, el("button", { type: "button", className: "ai-button", onclick: lookAgain }, words));
+  const noted = () => (status.notes || []).map((x) => el("p", { className: "small" }, x));
+  // What a model on this computer is given, and what Trawl cannot see to.
+  function givenHere(m) {
+    return el("section", { className: "ai-sent here", ariaLabel: "What the model is given" }, el("h3", {}, "What it is given, and where that goes"),
+      el("p", {}, el("b", {}, "Nothing goes to Anthropic."), ` Trawl gives ${m.where}, on this computer, what the machine is, its findings, and lines from the records the model asks to see. It gives them to nobody else.`),
+      m.where === "LM Studio" ? el("p", {}, el("b", {}, "Check LM Link in LM Studio."), " If it is on, LM Studio may run the model on another of your computers, and Trawl cannot see that. Switch it off if this evidence has to stay on this one.") : "",
+      m.where === "Ollama" ? el("p", {}, "Models that run in Ollama\u2019s cloud are left out.") : "",
+      el("p", {}, `What ${m.where} does with it after that, such as keeping a log, is up to its own settings.`),
+      el("p", {}, el("b", {}, "Expect more mistakes than from Claude."), " A model small enough for one computer misses more, and makes more up. Check every claim against its records."));
+  }
   function setup() {
     if (!status) return [optional(), el("p", { role: "status" }, "Asking the program on this computer\u2026")];
-    if (!status.ready) return [optional(), el("p", { className: "notice", role: "status" }, status.why || "The program on this computer is not ready."), el("p", {}, el("button", { type: "button", className: "ai-button", onclick: () => { status = null; draw(); readStatus(); } }, "Try again"))];
+    if (!status.ready) return [optional(), el("p", { className: "notice", role: "status" }, status.why || "The program on this computer is not ready."), ...(status.shut ? [] : [el("p", {}, "To use a model on this computer instead, start Ollama, LM Studio or llama.cpp\u2019s server with a model that can use tools. Then nothing is sent and no key is needed.")]), ...noted(), again(status.shut ? "Try again" : "Look again")];
+    const m = model(), own = isHere();
     const cards = el("fieldset", { className: "ai-sizes" }, el("legend", {}, "How far to go"), ...Object.entries(SIZES).map(([id, s]) => el("label", { className: "ai-size" },
-      el("input", { type: "radio", name: "ai-size", value: id, checked: choice.size === id, onchange: () => { choice.size = id; paintMost(); } }),
-      el("span", {}, el("b", {}, s.name), el("small", {}, s.what), el("em", { className: "ai-cost" }, "Working out the cost\u2026")))));
-    const pick = el("select", { id: "ai-model", onchange: () => { choice.model = pick.value; paintCosts(); paintNote(); } }, ...status.models.map((m, i) => el("option", { value: m.id, selected: m.id === choice.model }, m.name + (i ? "" : " (suggested)"))));
-    const note = el("small", { className: "ai-note" }), hide = el("input", { type: "checkbox", checked: choice.hide, onchange: () => { choice.hide = hide.checked; measure(); } });
+      el("input", { type: "radio", name: "ai-size", value: id, checked: choice.size === id, onchange: () => { choice.size = id; paintNote(); paintMost(); } }),
+      el("span", {}, el("b", {}, s.name), el("small", {}, s.what), el("em", { className: "ai-cost" }, own ? "No charge" : "Working out the cost\u2026")))));
+    const option = (x, words) => el("option", { value: x.id, selected: x.id === m.id }, words);
+    const pick = el("select", { id: "ai-model", onchange: () => { choose(pick.value); draw(); node.querySelector("#ai-model")?.focus({ preventScroll: true }); } },
+      ...(status.models.length ? [el("optgroup", { label: "Claude, asked over the internet" }, ...status.models.map((x, i) => option(x, x.name + (i ? "" : " (suggested)"))))] : []),
+      ...(status.here.length ? [el("optgroup", { label: "On this computer" }, ...status.here.map((x) => option(x, `${x.name}, in ${x.where}`)))] : []));
+    const note = el("small", { className: "ai-note" }), hide = el("input", { type: "checkbox", checked: hiding(), onchange: () => { choice.hide[isHere() ? "here" : "claude"] = hide.checked; measure(); } });
     const most = el("input", { type: "number", id: "ai-most", min: "0.05", step: "0.05", inputMode: "decimal", oninput: () => { const v = parseFloat(most.value); if (v > 0) choice.most[choice.size] = v; else delete choice.most[choice.size]; paintStart(); }, onchange: () => paintMost() });
     const agree = el("input", { type: "checkbox", checked: choice.agreed, onchange: () => { choice.agreed = agree.checked; paintStart(); } });
     const sent = el("section", { className: "ai-sent", ariaLabel: "What is sent" }, el("h3", {}, "What is sent, and to whom"),
@@ -393,18 +498,18 @@ window.TrawlAnalyst = (() => {
     const start = el("button", { type: "button", className: "main-button ai-start", onclick: begin }, "Start");
     return [optional(), cards,
       el("div", { className: "ai-choices" },
-        el("label", { htmlFor: "ai-model" }, "Model"), el("div", {}, pick, note),
-        el("span", {}, "Names"), el("label", { className: "check" }, hide, el("span", {}, "Swap names for stand-ins")),
-        el("label", { htmlFor: "ai-most" }, "Spend up to"), el("div", {}, el("span", { className: "ai-dollar" }, "$", most), el("small", { className: "ai-left" }, `${money(left())} is left of the ${money(status.limit)} this program will spend until it is closed.`))),
+        el("label", { htmlFor: "ai-model" }, "Model"), el("div", {}, pick, note, ...(status.models.length ? [] : [el("small", { className: "ai-note" }, status.why)]), ...noted(), status.here.length ? "" : el("small", { className: "ai-note" }, "A model on this computer can be used as well, when Ollama, LM Studio or llama.cpp\u2019s server is running."), el("button", { type: "button", className: "link", onclick: lookAgain }, "Look for models again")),
+        el("span", {}, "Names"), el("label", { className: "check" }, hide, el("span", {}, "Swap names for stand-ins", own ? el("small", {}, "Not needed, as nothing goes to Anthropic. You can all the same.") : "")),
+        ...(own ? [] : [el("label", { htmlFor: "ai-most" }, "Spend up to"), el("div", {}, el("span", { className: "ai-dollar" }, "$", most), el("small", { className: "ai-left" }, `${money(left())} is left of the ${money(status.limit)} this program will spend until it is closed.`))])),
       el("p", { className: "ai-dates small", hidden: true }),
-      sent,
-      el("p", {}, el("button", { type: "button", className: "ai-button", onclick: showFirst }, "See exactly what is sent first")),
-      el("label", { className: "check ai-agree" }, agree, el("span", {}, el("b", {}, "I may send this"), el("small", {}, "Asked again for every case."))),
+      own ? givenHere(m) : sent,
+      el("p", {}, el("button", { type: "button", className: "ai-button", onclick: showFirst }, own ? "See exactly what it is given first" : "See exactly what is sent first")),
+      own ? "" : el("label", { className: "check ai-agree" }, agree, el("span", {}, el("b", {}, "I may send this"), el("small", {}, "Asked again for every case."))),
       el("p", { className: "ai-go" }, start, el("span", { className: "ai-why small", role: "status" })),
       done ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => { choice.again = false; draw(); } }, "Back to the last result"), ". Starting again replaces it.") : ""];
   }
   function paintCosts() {
-    if (!node || !status || !status.ready) return;
+    if (!node || !status || !status.ready || isHere()) return;
     node.querySelectorAll(".ai-size").forEach((card) => {
       const size = card.querySelector("input").value, out = card.querySelector(".ai-cost");
       if (!choice.letters) return;
@@ -413,12 +518,12 @@ window.TrawlAnalyst = (() => {
       out.textContent = `About ${round(low)} to ${round(high)}, an estimate`;
     });
   }
-  function paintNote() { const out = node.querySelector(".ai-note"); if (out) out.textContent = model()?.note || ""; }
+  function paintNote() { const out = node.querySelector(".ai-note"); if (out) out.textContent = !isHere() ? model()?.note || "" : model().context ? `It can read ${model().context.toLocaleString("en-GB")} tokens at once${model().context < NEEDS[choice.size] ? `, and \u201c${SIZES[choice.size].name}\u201d needs ${NEEDS[choice.size].toLocaleString("en-GB")}. ${model().longer}` : "."}` : "How much it can read at once is checked when you press Start."; }
   function paintMost() { const box = node.querySelector("#ai-most"); if (box) box.value = mostFor(choice.size).toFixed(2); paintStart(); }
   function paintStart() {
     const button = node.querySelector(".ai-start");
     if (!button) return;
-    const why = mostFor(choice.size) < 0.05 ? "Nothing is left to spend. Close the program on this computer and start it again." : !choice.agreed ? "Tick \u201cI may send this\u201d first." : "";
+    const m = model(), why = isHere() ? (m.context && m.context < NEEDS[choice.size] ? tooShort(choice.size, m) : "") : mostFor(choice.size) < 0.05 ? "Nothing is left to spend. Close the program on this computer and start it again." : !choice.agreed ? "Tick \u201cI may send this\u201d first." : "";
     button.disabled = !!why;
     node.querySelector(".ai-why").textContent = why;
   }
@@ -432,10 +537,11 @@ window.TrawlAnalyst = (() => {
   async function showFirst() {
     const mine = turn;
     try {
-      const start = await here.ask("aiStart", { size: choice.size, hide: choice.hide, scope: await here.scope() });
+      const m = model(), own = isHere(), weight = JSON.stringify({ system: system(choice.size, own), tools: tools(choice.size, questions()) }).length;
+      const start = await here.ask("aiStart", { size: choice.size, hide: hiding(), scope: await here.scope(), room: own ? share(choice.size, m.context || NEEDS[choice.size], weight) : null });
       if (mine !== turn) return;
-      const box = el("dialog", { className: "story ai-first" }, el("h2", {}, "What is sent first"),
-        el("p", {}, `This is the first message of \u201c${SIZES[choice.size].name}\u201d. What the AI asks for after it is made the same way.`),
+      const box = el("dialog", { className: "story ai-first" }, el("h2", {}, own ? "What it is given first" : "What is sent first"),
+        el("p", {}, `This is the first message of \u201c${SIZES[choice.size].name}\u201d. What the AI asks for after it is made the same way.${own && !m.context ? " It can be longer, if the model can read more at once." : ""}`),
         el("pre", { tabIndex: 0 }, start.first),
         el("details", {}, el("summary", {}, "The instructions sent with it"), el("pre", { tabIndex: 0 }, system(choice.size))),
         el("details", {}, el("summary", {}, "The tools it may use"), el("pre", { tabIndex: 0 }, tools(choice.size, questions()).map((t) => `${t.name}: ${t.description}`).join(NEWLINE))),
@@ -448,8 +554,8 @@ window.TrawlAnalyst = (() => {
   const questions = () => window.JEB_RULES.artefacts.questions.map((q) => q.id);
 
   async function begin() {
-    if (now || !here || !choice.agreed || !status || !status.ready) return;
-    const mine = turn, size = choice.size, most = mostFor(size), m = model();
+    if (now || !here || !status || !status.ready || (!choice.agreed && !isHere())) return;
+    const mine = turn, size = choice.size, own = isHere(), most = own ? 1 : mostFor(size), m = model(), hide = hiding();
     if (most < 0.05) return;
     const control = new AbortController(), result = {};
     now = { control, result };
@@ -458,7 +564,7 @@ window.TrawlAnalyst = (() => {
     let drawn = false;
     const scope = await here.scope();
     if (mine !== turn) return;
-    await review({ ask: here.ask, size, model: m.id, modelName: m.name, most, hide: choice.hide, scope, signal: control.signal, questions: questions(), result,
+    await review({ ask: here.ask, size, model: m.id, modelName: m.name, here: own ? { name: m.name, where: m.where, longer: m.longer } : null, most, hide, scope, signal: control.signal, questions: questions(), result,
       changed: () => {
         if (mine !== turn) return;
         if (!drawn) { drawn = true; draw(); node?.querySelector("h2")?.focus({ preventScroll: true }); }
@@ -487,7 +593,7 @@ window.TrawlAnalyst = (() => {
     if (!now || !live) return;
     const r = now.result, say = (node_, text) => { if (node_.textContent !== text) node_.textContent = text; };
     say(live.doing, r.doing || "Working");
-    say(live.cost, `${SIZES[r.size].name}. ${money(r.cost)} spent so far, of up to ${money(r.most)}.`);
+    say(live.cost, r.where ? `${SIZES[r.size].name}, by ${r.modelName} in ${r.where} on this computer.` : `${SIZES[r.size].name}. ${money(r.cost)} spent so far, of up to ${money(r.most)}.`);
     say(live.count, r.claims.length ? `Claims so far: ${r.claims.length}` : "No claims yet");
     for (; live.shown < r.claims.length; live.shown++) live.claims.append(claimCard(r.claims[live.shown]));
   }
@@ -526,5 +632,5 @@ window.TrawlAnalyst = (() => {
     }
   }
 
-  return { on, attach, forget, page, review, system, tools, estimate, post, asText, asPage, SIZES };
+  return { on, attach, forget, page, review, system, tools, estimate, post, asText, asPage, makeRoom, share, SIZES, NEEDS };
 })();

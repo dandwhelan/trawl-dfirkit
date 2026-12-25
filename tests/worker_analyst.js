@@ -136,6 +136,61 @@ async function odd() {
   return { bad, fine };
 }
 
+// A model on this computer: it reads less at once, writes its calls loosely, and has what it saw first taken out.
+async function local() {
+  const here = { name: "Small", where: "Ollama", longer: "Give it more." }, ready = (context, why = "") => async () => ({ context, why }), out = {};
+  const run = (turns, context, more = {}) => play(turns, { here, ready: ready(context), hide: false, size: "depth", modelName: "Small", ...more });
+  const all = { question: null, strength: "all", contains: null, from: null, to: null }, sums = [];
+  // It reads and reads: page after page of findings, with a claim in between, and thinks aloud each time.
+  const turns = Array.from({ length: 70 }, (_, i) => (body) => {
+    sums.push(JSON.stringify(body.messages).length);
+    const calls = [call("findings", { ...all, skip: i * 10 }, "p" + i), ...(i === 1 ? [call(...claim(["F1"], "early"), "early")] : [])];
+    return said([{ type: "thinking", thinking: "thought-" + i + " " + "hm ".repeat(100), signature: "" }, { type: "text", text: "Next." }, ...calls], "tool_use", { read: 0, context: 32768 });
+  });
+  out.long = await run([...turns, turn(finish())], 32768);
+  out.sums = sums;
+  out.fixed = JSON.stringify({ system: A.system("depth", true), tools: A.tools("depth", questions) }).length;
+  out.share = A.share("depth", 32768, out.fixed);
+  // The program counts more tokens than was guessed, so less has to go in from then on.
+  const heavy = [];
+  out.heavy = await run([(body) => { heavy.push(JSON.stringify(body.messages).length); return said([call("findings", { ...all, skip: 0 }, "h0")], "tool_use", { read: Math.round((heavy[0] + out.fixed) / 1.5) }); },
+    ...Array.from({ length: 12 }, (_, i) => (body) => { heavy.push(JSON.stringify(body.messages).length); return said([call("findings", { ...all, skip: 10 * i }, "h" + (i + 1))]); }), turn(finish())], 32768);
+  out.heavySums = heavy;
+  // Four long looks in one go do not fit beside the first message.
+  out.four = await run([turn(...Array.from({ length: 6 }, (_, i) => ["findings", { ...all, skip: i * 5 }]), claim(["F1"], "beside")), turn(finish())], 16384, { size: "quick" });
+  out.one = {};
+  for (const most of [0, 1500, 3000]) { await ask("aiStart", { size: "quick", hide: true, room: { first: 6000, most: 9000 } }); out.one[most] = [];
+    for (const [name, input] of [["findings", { ...all, skip: 0 }], ["finding", { ref: "F1" }], ["finding", { ref: "F2" }], ["tables", {}], ["evidence", {}], ["staying", {}], ["events", { from: "2026-01-01", to: "2027-01-01" }], ["table", { id: "signins" }]]) out.one[most].push([name, (await ask("aiTool", { name, input, most })).text]); }
+  const whole = (await ask("aiTool", { name: "finding", input: { ref: "F1" } })).text;
+  out.finding = [whole, (await ask("aiTool", { name: "finding", input: { ref: "F1" }, most: whole.length - 60 })).text];
+  out.never = await run([said([call("tables", {}, "n")], "tool_use", { read: 1e9 }), turn(finish())], 16384, { size: "quick" });
+  out.small = await run([turn(finish())], 8192);
+  out.quickFits = await run([turn(finish())], 16384, { size: "quick" });
+  out.wont = await play([turn(finish())], { here, ready: ready(0, "Ollama could not load Small."), size: "quick" });
+  out.wontText = A.asText({ ...out.wont.result, looked: new Set() }, "case");
+  const control = new AbortController();
+  out.stopped = await A.review({ ask, send: () => stop("it was asked after Stop"), ready: async () => { control.abort(); throw new DOMException("Stopped", "AbortError"); }, here, size: "quick", model: "m", most: 1, questions, signal: control.signal }).then((r) => ({ ended: r.ended, why: r.why }));
+  // As small models write them. The first has nothing it should have.
+  out.loose = await run([turn(["findings", {}], ["findings", { question: "null", strength: "worth", contains: "None", skip: "0" }], ["events", { from: "2026-03-01", to: "2026-03-20", kinds: "logs, history", skip: "0" }], ["table", { id: "signins", down: "false" }], ["staying", { contains: "", skip: null }]),
+    turn(["record_claim", { title: "loose", text: "t", sure: "possible", refs: "F1, F2" }], ["record_claim", { title: "list", text: "t", sure: "possible", refs: "[\"F1\"]", when: "null" }], ["findings", { strength: "loud" }], ["finding", { ref: 5 }], ["findings", "words"]), turn(["finish", { summary: "Done.", unanswered: "Who it was, and why." }])], 65536);
+  out.misnamed = await run([turn(["findings", { search: "no-such-thing" }], ["events", { from: "2026-03-01", to: "2026-03-20", query: "x" }], ["staying", { filter: "x" }], ["findings", { page: 3 }], ["record_claim", { title: "t", text: "t", sure: "likely", refs: ["F1"], evidence_against: "x" }]), turn(finish())], 65536);
+  out.tables = await run([turn(["table", { id: "Events", contains: "mshta", sort: "when" }], ["table", { id: "Sign-ins and accounts", sort: "When" }], ["table", { id: "signins", sort: "date" }], ["table", { id: "signins", sort: "nonsense" }]), turn(finish())], 65536);
+  const idle = said([{ type: "text", text: "I think that is all." }], "end_turn");
+  out.idle = await run([idle, idle, idle, idle, idle], 32768);
+  out.asText = await run(['record_claim({"title": "x", "refs": ["F1"]})', '{"name": "finish", "arguments": {}}', "I would call finish now."].map((text) => said([{ type: "text", text }], "end_turn")).concat(turn(["finding", { ref: "F1" }], finish())), 32768);
+  out.empty = await run([turn(finish()), turn(finish())], 32768);
+  out.emptyText = A.asText({ ...out.empty.result, looked: new Set() }, "case");
+  out.emptyThen = await run([turn(finish()), turn(["finding", { ref: "F1" }]), turn(finish())], 32768);
+  out.idleThen = await run([idle, idle, turn(finish())], 32768);
+  // The same words to Claude afterwards: names hidden, everything strict, and nothing taken out.
+  out.after = await play([turn(["findings", {}]), turn(finish())], {});
+  out.text = A.asText({ ...out.long.result, looked: new Set() }, "case");
+  out.page = A.asPage({ ...out.long.result, looked: new Set() }, "case");
+  const one = [{ role: "user", content: "x".repeat(500) }, { role: "assistant", content: [{ type: "thinking", thinking: "t" }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: "y".repeat(500) }] }];
+  out.fits = [A.makeRoom(structuredClone(one), 5000), A.makeRoom(structuredClone(one), 600)];
+  return out;
+}
+
 const shape = (got) => JSON.stringify({ findings: got.findings, relevant: got.relevant, aside: got.aside, checked: got.checked, totals: got.totals });
 
 (async () => {
@@ -183,6 +238,7 @@ const shape = (got) => JSON.stringify({ findings: got.findings, relevant: got.re
     out.ends.nothing = await play([said([], "refusal")]);
     out.tight = await play([turn(["tables", {}]), said([call("tables", {}, "t")], "tool_use", { tight: true }), turn(["tables", {}]), turn(finish())], { size: "depth" });
     out.other = await play([said([{ type: "fallback" }, call(...finish(), "f")], "tool_use", { other: "Another one" })]);
+    out.local = await local();
     const hostile = out.done.result;
     out.saved = A.asPage({ ...hostile, looked: new Set(), claims: [{ ...hostile.claims[0], title: "<script>alert(1)</script>", text: "\"><img src=x onerror=alert(2)>" }] }, "<b>case</b>");
     out.copied = A.asText({ ...out.ends.limit.result, size: "depth", looked: new Set() }, "case");

@@ -98,6 +98,7 @@ Backend (split from the old `app.py` monolith):
   ID numbers. Each detector names its country, or `""` to always run.
 - `backend/space.py` — what is kept on this computer, and deleting it.
 - `backend/analyst.py` — the AI review's own small server, started with `analyst.py`. Apart from the rest of the backend.
+- `backend/local_ai.py` — finds and asks the programs on this computer that run models (Ollama, LM Studio, llama.cpp).
 - `import_listing.py` — command-line import for large listings.
 - `web/explorer.{js,css}`, `web/visuals.js` — the file browser and its charts,
   shared by the listings page and the browser-only version. They get data from a
@@ -490,9 +491,14 @@ Frontend (`frontend/src/`):
   `connect-src 'self'`: keep exactly one `connect-src 'none'` and one `<meta charset="utf-8">` in `docs/index.html`,
   and keep `fetch` behind `on()`. Everything the model is shown is made in the worker through `standIns`; a new tool
   or a new name anywhere in what they print has to go through it, and `tests/test_analyst_page.py` looks for leaks.
-  The conversation only grows: never change what was sent. The model gets references (`[F1]`, `[E1]`, `[T1]`,
-  `[S1]`) and a claim may only name ones it was given. What it writes is put on the page as text only, is never a
-  finding, and is in no report or saved review. Nothing about it is stored.
+  The conversation only grows: never change what was sent. The one exception is a model on this computer, which reads
+  less at once: `makeRoom` takes out what it looked at first, `share` gives it a shorter first message and shorter
+  looks (`AI.first`, `AI.most`), and `aiEasy` takes its loosely written calls as they were meant. None of that may
+  touch what Claude gets. The choice about names is kept apart for each (`hiding`), so that names switched on for a
+  model here never go to Anthropic. The model gets references (`[F1]`, `[E1]`, `[T1]`, `[S1]`) and a claim may only
+  name ones it was given. What it writes is put on the page as text only, is never a finding, and is in no report or
+  saved review. Nothing about it is stored. What small models do wrong is met for them alone, never for Claude: a
+  table by its shown name (`AI.easy`), a call written as text, a `finish` with nothing opened (sent back once).
 - `analyst.py` (`backend/analyst.py`) serves `docs/` on 127.0.0.1 and is the only part of Trawl that sends anything
   anywhere. A tab may ask when it sends the start key back in a header (never a cookie: those go to every port on
   127.0.0.1), and a path from a request is only looked up in a list, never given to the disk. Keep it so that the key is never printed, logged, put in an error or given to the page; that `request_for`
@@ -500,6 +506,14 @@ Frontend (`frontend/src/`):
   `worst` counts the most a question can cost, two models included, and `spent` an answer that was cut off as the most
   it can have cost. Models and prices are only in
   `backend/ai_models.json`. `tests/test_analyst.py` has a made-up Anthropic, and no test asks the real one.
+- `backend/local_ai.py` keeps a review by a local model on this computer as far as Trawl can see to it: only loopback
+  addresses (`address`), `http.client` and never `urllib` (which follows proxies and redirects), no key, and no model
+  that Ollama runs in its cloud (`_away`, looked at again before each question in `ready`). Only a model that `find`
+  offered can be asked. Anything can listen at those addresses, so every answer has a deadline and a most, and Stop is
+  noticed while one is waited for (`while_told`, `Line`). The programs can drop the start of a conversation that is
+  too long and say nothing, so how much a model can read is asked for (`ready`, which has Ollama load it as it will
+  for the question), the page keeps under it, and the server refuses what cannot fit. A new program needs a row in
+  `NAMES`, `USUAL`, `LONGER` and `_LOOK`. `tests/test_local_ai.py` has made-up ones.
 - A test script that prints JSON ends with `process.stdout.write(text, () =>
   process.exit(0))`. A bare `process.exit` cuts a pipe off at 64 KB.
 - `docs/sigma.js` runs Sigma rules over events as the `evtx` reader gives them

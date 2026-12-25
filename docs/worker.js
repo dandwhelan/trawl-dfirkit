@@ -5190,7 +5190,9 @@ window.JEB_WORKER = function jebWorker() {
   }
 
   // Finds the person marked not relevant and those that look ordinary stay in, and say so.
-  function aiBegin(hide, scope) {
+  // ``room`` is for a model that cannot read as much at once: { first, most } letters, and it is met half-way when
+  // what it gives a tool is not quite in the right form (see aiEasy).
+  function aiBegin(hide, scope, room) {
     const whole = findings();
     if (!whole.ready) throw new ListingError(whole.why);
     const { key, clean } = standIns(hide, aiNames);
@@ -5200,9 +5202,12 @@ window.JEB_WORKER = function jebWorker() {
       const s = clean(String(v === undefined || v === null ? "" : v).replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/ {2,}/g, " ").trim()).replace(/\[(?=\s*[FETS]\d)/g, "(").replace(/\bTrawl\s*:/gi, "Trawl -");
       return s.length > most ? s.slice(0, most) + "\u2026" : s;
     };
-    AI = { hide, scope: scope && (scope.from || scope.to) ? scope : null, key, clean, real, say, refs: new Map(), of: new Map(), n: { F: 0, E: 0, T: 0, S: 0 }, ids: new Map(), refused: new Set() };
+    AI = { hide, scope: scope && (scope.from || scope.to) ? scope : null, key, clean, real, say, refs: new Map(), of: new Map(), n: { F: 0, E: 0, T: 0, S: 0 }, ids: new Map(), refused: new Set(),
+      first: Math.min(AI_FIRST, (room && room.first) || AI_FIRST), most: Math.min(AI_MOST, (room && room.most) || AI_MOST), easy: !!room };
+    AI.now = AI.most; // the longest that the look being taken now may be
     return whole;
   }
+  const aiCut = (text) => (text.length > AI.now ? text.slice(0, AI.now - 60) + "\n(There was more, which did not fit.)" : text);
   const aiHas = () => { if (!AI) throw new ListingError("No AI review is running."); return AI; };
   // Text the model wrote, with the real names put back, for the person. The key of names never leaves the page.
   function realText(text) {
@@ -5249,7 +5254,7 @@ window.JEB_WORKER = function jebWorker() {
     let used = head.length, k = from;
     for (; k < rows.length && k - from < most; k++) {
       const text = line(rows[k]);
-      if (used + text.length + 1 > AI_MOST - 200 && k > from) break;
+      if (used + text.length + 1 > AI.now - 200 && k > from) break;
       out.push(text);
       used += text.length + 1;
     }
@@ -5309,12 +5314,16 @@ window.JEB_WORKER = function jebWorker() {
     }
     steps.sort((a, b) => (a[0] && b[0] ? (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0) : a[0] ? -1 : b[0] ? 1 : 0));
     const attack = r.mine ? r.attack : attackOf(r.id);
-    return [findingLine(f, whole, rules), "Question: " + (q ? q.ask : r.question),
+    const head = [findingLine(f, whole, rules), "Question: " + (q ? q.ask : r.question),
       !f.event && f.name ? "Path: " + say(pathed(f.folder, f.name), 500) + (f.size ? `, ${sizeText(f.size)}` : "") : "",
       f.names && f.names.length ? "Also: " + f.names.slice(0, 12).map((x) => say(x, 200)).join("; ") : "",
-      "What the records say, in time order:", ...(steps.length ? steps.map(([t, words]) => `- ${t || "no time"} | ${words}`) : ["- nothing with a time"]),
-      "What it shows: " + say(r.shows, 900), ...(r.mine && r.mine.description ? ["The rule writer's description, their words and not Trawl's: " + say(r.mine.description, 400)] : []), "What it cannot show: " + say(r.cannot, 900), "What to do next: " + say(r.next, 900),
-      attack.length ? "ATT&CK, if an intruder did it: " + attack.map((x) => x.join(" ")).join("; ") : ""].filter(Boolean).join("\n").slice(0, AI_MOST);
+      "What the records say, in time order:"].filter(Boolean).join("\n"), tail = ["What it shows: " + say(r.shows, 900), ...(r.mine && r.mine.description ? ["The rule writer's description, their words and not Trawl's: " + say(r.mine.description, 400)] : []), "What it cannot show: " + say(r.cannot, 900), "What to do next: " + say(r.next, 900),
+      attack.length ? "ATT&CK, if an intruder did it: " + attack.map((x) => x.join(" ")).join("; ") : ""].filter(Boolean).join("\n");
+    // What it cannot show has to be there, so when it does not all fit it is the records that are left out.
+    const lines = steps.map(([t, words]) => `- ${t || "no time"} | ${words}`), fit = AI.now - head.length - tail.length - 80;
+    let used = 0, k = 0;
+    while (k < lines.length && (used += lines[k].length + 1) <= fit) k++;
+    return aiCut([head, ...(lines.length ? lines.slice(0, k) : ["- nothing with a time"]), ...(k < lines.length ? [`- ${aiNum(lines.length - k)} more, which did not fit`] : []), tail].join("\n"));
   }
 
   // One event as a line. ``by`` is the file it was read in.
@@ -5407,13 +5416,21 @@ window.JEB_WORKER = function jebWorker() {
   const aiTables = () => toolkit().tools.filter((t) => !t.ref && t.n);
   function tablesTool() {
     if (!E) return "There are no tables: only a file list was read. Use the findings tool.";
-    return aiTables().map((t) => {
+    return aiCut(aiTables().map((t) => {
       const cols = tool({ tool: t.id, limit: 1 }).columns;
       return `${t.id} | ${t.name} | ${aiNum(t.n)} ${t.unit} | columns: ${cols.map((c) => c.id).join(", ")} | ${t.what}`;
-    }).join("\n");
+    }).join("\n"));
   }
   function tableTool({ id, contains, sort, down, skip }) {
     const known = aiTables();
+    if (AI.easy) {
+      // A real small model asked for "Events" by "when", again and again.
+      id = id.trim().toLowerCase();
+      id = (known.find((t) => t.id === id || t.name.toLowerCase() === id) || { id }).id;
+      const has = sort && known.some((t) => t.id === id) ? tool({ tool: id, limit: 1 }).columns : [], as = String(sort).trim().toLowerCase();
+      if (has.length) sort = (has.find((c) => c.id === as || String(c.label || "").toLowerCase() === as) || (/^(?:when|time|date|timestamp)$/.test(as) && has.find((c) => c.type === "time")) || { id: sort }).id;
+    }
+    if (Object.hasOwn(AI_ARGS, id)) throw new Misfit(`"${id}" is a tool and not a table. Call ${id} itself.`);
     if (!known.some((t) => t.id === id)) throw new Misfit("There is no such table. Use one of: " + (known.map((t) => t.id).join(", ") || "none, this is a file list by itself") + ".");
     // Whole cells: one cut short could end in half a name, which is no longer known for one. "say" cuts afterwards.
     const view = tool({ tool: id, q: aiFind(contains), sort: sort || undefined, desc: down, offset: skip, limit: AI_ROWS, uncut: true });
@@ -5439,7 +5456,7 @@ window.JEB_WORKER = function jebWorker() {
     const run = sigmaSummary();
     if (run) out.push(`- Rules the person added: ${aiNum(run.read)}. ${sigmaCounts(run) || "none ran"}.${run.stopped ? " They were stopped part-way." : ""}`);
     out.push((E || whole.utc) && !whole.loose ? "- Times are UTC." : whole.loose ? "- Times are UTC, apart from lines that say they are the machine's local time." : "- Times are as the listing gives them.");
-    return out.join("\n").slice(0, AI_MOST);
+    return aiCut(out.join("\n"));
   }
 
   // What there is to go through, for "Everything".
@@ -5451,14 +5468,14 @@ window.JEB_WORKER = function jebWorker() {
 
   // With ``measure``, only how long the first message of each size is, for the estimate of what it costs. A review
   // that is under way is left as it was.
-  function aiStart({ size = "quick", hide = true, scope = null, measure = false }) {
+  function aiStart({ size = "quick", hide = true, scope = null, room = null, measure = false }) {
     if (measure) {
       const keep = AI, letters = {};
       for (const one of ["quick", "depth", "full"]) letters[one] = aiStart({ size: one, hide, scope }).letters;
       AI = keep;
       return { letters };
     }
-    const whole = aiBegin(hide, scope), rules = aiRules(whole), say = AI.say, out = [];
+    const whole = aiBegin(hide, scope, room), rules = aiRules(whole), say = AI.say, out = [];
     const machine = (label) => { const m = E && E.more.machine.find((x) => label.test(x.label)); return m ? say(m.value, 160) : ""; };
     out.push("The machine:", `- ${onNix() ? "Linux or VMware ESXi" : E ? "Windows" : "Not known: only a file list was read"}${machine(/^(?:windows(?: version| edition)?|operating system|system|version)$/i) ? ", " + machine(/^(?:windows(?: version| edition)?|operating system|system|version)$/i) : ""}.`);
     for (const [label, words] of [[/^computer name$/i, "Computer"], [/^domain$/i, "Domain"], [/^time zone$/i, "Time zone"]]) if (machine(label)) out.push(`- ${words}: ${machine(label)}`);
@@ -5479,10 +5496,10 @@ window.JEB_WORKER = function jebWorker() {
     const strong = live.filter((f) => rules.get(f.rule).weight === 3 || whole.relevant[f.key]).sort(aiOrder(whole, rules));
     if (size === "quick") {
       const { rows, lacks } = stayingRows("");
-      add(["Everything about staying on the machine:", ...lacks].join("\n"), rows, (row) => row(), AI_FIRST * 0.55);
-      add('Findings Trawl marks "look at first":', strong, (f) => findingLine(f, whole, rules), AI_FIRST - 1200);
+      add(["Everything about staying on the machine:", ...lacks].join("\n"), rows, (row) => row(), AI.first * 0.55);
+      add('Findings Trawl marks "look at first":', strong, (f) => findingLine(f, whole, rules), AI.first - 1200);
     } else {
-      add('Findings Trawl marks "look at first":', strong, (f) => findingLine(f, whole, rules), AI_FIRST - 3000);
+      add('Findings Trawl marks "look at first":', strong, (f) => findingLine(f, whole, rules), AI.first - 3000);
       const rest = R.artefacts.questions.map((q) => [q, live.filter((f) => rules.get(f.rule).question === q.id && !strong.includes(f)).length]).filter(([, n]) => n);
       out.push("", "The other findings, by question (use the findings tool with the question's id):", ...(rest.length ? rest.map(([q, n]) => `- ${q.id} (${q.title}): ${aiNum(n)}`) : ["None."]));
     }
@@ -5495,6 +5512,23 @@ window.JEB_WORKER = function jebWorker() {
     return { first, areas, letters: first.length, zone: (E || whole.utc) && !whole.loose ? "UTC" : "" };
   }
 
+  // Smaller models write "3" for 3, "F1, F2" for a list and "null" for nothing, and leave out what is at its usual
+  // value. What they mean is plain, so it is taken as meant. A name the tool does not have is not: it is sent back
+  // before this, because leaving it out would look as if everything had matched.
+  function aiEasy(input, takes) {
+    const out = {};
+    for (const [key, spec] of Object.entries(takes)) {
+      let v = input[key];
+      const text = typeof v === "string" ? v.trim() : null;
+      if (spec[1] === "?" && text !== null && /^(?:null|none|)$/i.test(text)) v = null;
+      else if (spec[0] === "n" && text !== null && /^\d{1,9}$/.test(text)) v = +text;
+      else if (spec[0] === "b" && text !== null && /^(?:true|false)$/i.test(text)) v = text.toLowerCase() === "true";
+      else if (spec[0] === "a" && text !== null) { let list = null; try { list = JSON.parse(text); } catch { /* words */ } v = Array.isArray(list) ? list : key === "refs" || key === "kinds" ? text.split(/[\s,;]+/).filter(Boolean) : text ? [text] : []; }
+      if (v === undefined || (v === null && spec[1] !== "?")) v = key === "skip" ? 0 : key === "down" ? true : ["unanswered", "next", "refs"].includes(key) ? [] : key === "strength" ? "all" : undefined;
+      if (v !== undefined) out[key] = v;
+    }
+    return out;
+  }
   // Does what was given fit what the tool takes?
   function aiInput(name, input) {
     const takes = Object.hasOwn(AI_ARGS, name) ? AI_ARGS[name] : null;
@@ -5502,6 +5536,7 @@ window.JEB_WORKER = function jebWorker() {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Misfit("The input has to be an object.");
     const odd = Object.keys(input).filter((k) => !Object.hasOwn(takes, k));
     if (odd.length) throw new Misfit(`This tool has no "${odd[0].slice(0, 40)}". It takes: ${Object.keys(takes).join(", ") || "nothing"}.`);
+    if (AI.easy) input = aiEasy(input, takes);
     const out = {};
     for (const [key, spec] of Object.entries(takes)) {
       const v = input[key], type = spec[0];
@@ -5535,8 +5570,10 @@ window.JEB_WORKER = function jebWorker() {
     return { text: bad.length || !good.length ? "Recorded, marked as having no record behind " + (good.length ? "some of it." : "it.") : "Recorded.", claim };
   }
 
-  function aiTool({ name, input }) {
+  // ``most`` is there when less room is left than a look usually gets.
+  function aiTool({ name, input, most = 0 }) {
     aiHas();
+    AI.now = Math.min(AI.most, most || AI.most);
     try {
       const a = aiInput(String(name), input);
       if (name === "record_claim") return { error: false, ...claimTool(a) };

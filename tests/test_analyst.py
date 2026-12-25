@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from backend import analyst
+from backend import analyst, local_ai
 
 KEY = "sk-made-up-key-for-the-tests-0123456789"
 MODEL = next(iter(analyst.MODELS))
@@ -89,7 +89,8 @@ class Program(unittest.TestCase):
         self.fake.daemon_threads = True
         self.fake.asked, self.fake.answers, self.fake.go, self.fake.waiting, self.fake.dropped = [], [], threading.Event(), threading.Event(), threading.Event()
         kept = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "https_proxy", "all_proxy", "anthropic_api_key")}
-        for patch in (mock.patch.dict(os.environ, {**kept, "TRAWL_AI_SETTINGS": str(self.settings)}, clear=True), mock.patch.object(analyst, "ADDRESS", f"http://127.0.0.1:{self.fake.server_address[1]}/v1/messages")):
+        for patch in (mock.patch.dict(os.environ, {**kept, "TRAWL_AI_SETTINGS": str(self.settings)}, clear=True), mock.patch.object(analyst, "ADDRESS", f"http://127.0.0.1:{self.fake.server_address[1]}/v1/messages"),
+                      mock.patch.object(local_ai, "USUAL", ())):  # and no program that happens to run on this computer
             patch.start()
             self.addCleanup(patch.stop)
         analyst.write_settings({"key": KEY})
@@ -198,12 +199,12 @@ class TheKey(Program):
             analyst.write_settings({"key": bad})
             self.assertEqual(analyst.find_key(), "")
             status = json.loads(self.ask("/ai/status", {})[1])
-            self.assertFalse(status["ready"])
+            self.assertEqual((status["models"], status["here"]), ([], []))
             self.assertIn("--set-key", status["why"])
             self.assertEqual(self.question()[0]["kind"], "key")
         self.settings.write_text("{ " + KEY)
         status = json.loads(self.ask("/ai/status", {})[1])
-        self.assertFalse(status["ready"])
+        self.assertEqual((status["models"], status["here"]), ([], []))
         self.assertNotIn(KEY, json.dumps(status))
         for odd in ("[" * 100000, "[]", '"x"', "null", json.dumps({"key": KEY, "limit": 1e400})):
             self.settings.write_text(odd)
