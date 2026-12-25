@@ -4441,14 +4441,19 @@ window.JEB_WORKER = function jebWorker() {
   }
 
   // Whether a zip that was dropped is rules and not evidence: it has a rule in it, and nothing Trawl would read.
-  async function sigmaZip({ file, path }) {
+  // ``said`` is the Add rules button: the person has said it is rules, so every rule in it is taken and the other
+  // files are left. ``evidence`` then says how many of those Trawl would have read, had the zip been dropped.
+  // YAML that is not a rule is left out either way, so that it is not counted as a rule that could not be read.
+  async function sigmaZip({ file, path, said }) {
     const no = { rules: false };
     try {
       const sources = await sourcesOf([{ file, path }], () => () => {});
       const rules = sources.filter((s) => /\.ya?ml$/i.test(s.path));
       if (!rules.length || rules.length > MOST_RULE_FILES) return no;
+      let evidence = 0;
       for (const s of sources) {
         if (/\.ya?ml$/i.test(s.path)) continue;
+        if (said) { if (placeOf(s.inside || s.path).kind !== "other") evidence++; continue; }
         const name = s.path.slice(s.path.lastIndexOf("/") + 1);
         if (/^(?:readme|licen[cs]e|version|changelog|notice)/i.test(name)) continue;
         if (placeOf(s.inside || s.path).kind !== "other" || /\.(?:csv|tsv|txt|json|gz)$/i.test(name)) return no;
@@ -4458,9 +4463,10 @@ window.JEB_WORKER = function jebWorker() {
       for (const s of rules) {
         if (s.size > 2e6) { files.push({ name: s.path, text: "detection:\n" + " ".repeat(2000001) }); continue; } // said to be too large
         if ((total += s.size) > MOST_RULE_TEXT) return { rules: true, files: [], why: "The rules in it come to more than 40 MB, which is more than Trawl takes." };
-        files.push({ name: s.path, text: new TextDecoder().decode(await wholeOf(s, 2e6, () => {})) });
+        const text = new TextDecoder().decode(await wholeOf(s, 2e6, () => {}));
+        if (looksLikeRule(text)) files.push({ name: s.path, text });
       }
-      return files.some((f) => looksLikeRule(f.text)) ? { rules: true, files } : no;
+      return files.some((f) => looksLikeRule(f.text)) ? { rules: true, files, evidence } : no;
     } catch (e) { return no; } // opened as evidence, which says what is wrong with it
   }
 
