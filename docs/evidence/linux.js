@@ -77,32 +77,140 @@
       return s;
     }
 
-    // What Linux programs take a password as, where the lines above do not look.
+    // ---- what Linux programs take a password as, where the lines above do not look
+    // What is hidden is one character until the end, so that a line below that finds it again does not hide half of "(hidden)".
+    const GONE = "\ue106";
     const SHUT = "(?=[\\s;&|)`\"']|$)", OPEN = "(?:^|[\\s;&|(`{\"'=/])";
     const at = (names) => OPEN + "(?:" + names + ")(?=[\\s;&|)`}\"']|$)";
-    const ONE = "(\"[^\"\\n]{0,500}\"?|'[^'\\n]{0,500}'?|[^\\s;&|]{1,500})";
     const all = (text) => new RegExp(text, "gi");
-    const TAKES = "(?:chpasswd|passwd|smbpasswd|kinit|cryptsetup|vncpasswd|gpg|sshpass|su|openssl\\s{1,5}passwd|mkpasswd|sudo\\s{1,5}(?:-\\S{1,20}\\s{1,5}){0,4}-\\w{0,5}S\\w{0,5}|docker\\s{1,5}login)";
+    // One word as the shell sees it: in quotes, put together from pieces, what another command says, or bare. A quote or a
+    // bracket at the end of a bare word closes something that began before it.
+    const PIECES = "(?:\\$?'[^'\\s]{0,200}'|\"[^\"\\s]{0,200}\"|\\\\.|[^\\s;&|\"'\\\\)`]){0,100}";
+    const ONE = "(\\\\\"[^\"\\n]{0,500}\"?|\\$?\"(?:[^\"\\\\]|\\\\[^]){0,500}\"" + PIECES + "|\\$?'[^']{0,500}'" + PIECES + "|[\"'][^\"'\\n]{1,500}|\\$\\((?:[^()\\n]|\\([^()\\n]{0,300}\\)){0,500}\\)?|`[^`\\n]{0,500}`?|(?:\\\\.|[^\\s;&|\\\\\"'`)]|[\"'`)](?![)\"'`]{0,9}(?:[\\s;&|]|$))){1,500})";
+    const SAY = "(?:echo|printf|yes)\\s{1,9}(?:-\\w{1,5}\\s{1,9}){0,3}", SAYS = new RegExp("(^|[\\s(`\"'])(" + SAY + ")([^]+?)(\\)?\\\\?[\"'`)]?)$");
+    // A variable, or what another command says, is not the password itself, unless that command is an echo.
+    const said = (v) => v.replace(SAYS, (x, a, say, w, z) => a + say + GONE + z);
+    const VARIABLE = /^"?\$\{?(?:[A-Z_\d]{1,60}|[a-z_\d]{1,60})\}?"?$/;
+    const mask = (v) => (/^(?:\\?"|''|"")$/.test(v) || VARIABLE.test(v) ? v : /^\\?"?(?:\$\(|`)/.test(v) ? said(v) : GONE);
+    const last = (x, a, v) => a + mask(v);
+    // name:password in one word: what is before the mark stays.
+    const pair = (mark) => { const rx = new RegExp("^([^" + mark + "]{1,300}[" + mark + "])([^]+?)(\\\\?[\"']?)$"); return (x, a, v) => a + v.replace(rx, (y, name, w, end) => (VARIABLE.test(w) ? y : name + GONE + end)); };
+    // What echo prints, up to a pipe or a redirect. It can go on over "; echo", for a password that is asked for twice.
+    const TEXT = "((?:\"(?:[^\"\\\\]|\\\\[^]){0,600}\"|'[^']{0,600}'|\\\\[^]|[^|;&\\n\"'\\\\]|(?:;|&&?)\\s{0,9}(?=(?:echo|printf|sleep)\\b|\\})){1,600}?)";
+    // Programs that take a password from what is fed to them. ``su`` takes one from a pipe, and commands from a <<EOF.
+    const FED = "(?:chpasswd|newusers|passwd|smbpasswd|kinit|kadmin\\S{0,6}|cryptsetup|vncpasswd|gpg2?|mkpasswd|grub2?-mkpasswd\\S{0,8}|htpasswd|ansible-vault|openconnect|anydesk|openssl\\s{1,5}passwd|openssl\\s[^|;\\n]{0,200}?\\bstdin|sudo\\s{1,5}(?:-\\S{1,30}\\s{1,5}(?:[\\w.-]{1,40}\\s{1,5})?){0,4}(?:-\\w{0,5}S\\w{0,5}|--stdin)"
+      + "|(?:docker|podman|nerdctl|helm|oc|az|gh|glab)\\s[^|;\\n]{0,80}?\\blogin|docker\\s{1,5}secret\\s{1,5}create|(?:gcloud|wrangler)\\s{1,5}secrets?|(?:realm|adcli|net\\s{1,5}ads)\\s{1,5}join)", TAKES = "(?:su|sshpass|(?:md5|sha\\d{1,3})sum|" + FED + ")";
+    const THROUGH = "(?:(?:sudo|doas|env|ssh|docker|podman|kubectl|nohup|timeout|chroot|nsenter|lxc\\S{0,12}|pct)\\s(?:[^|;&\\n]{0,160}?\\s)?[\"']?)?(?:/\\S{0,30}/)?";
+    // Files that are there to hold passwords, by name. Not the ones that say who may do what, and not a program or a page.
+    const CRED = "[\"']?(?![^\\s;&|<>\"']{0,200}(?:/etc/(?:sudoers|pam\\.d|cron|(?:passwd|group)-?(?=[\\s;&|<>\"')]|$))|/proc/|/sys/|\\.(?:php\\d?|phtml|jspx?|aspx?|sh|py|pl|rb|js|html?|service|pub)\\b))[^\\s;&|<>\"']{0,200}?(?:passw|passphrase|credential|creds?(?![a-z])|secrets?(?![a-z])|netrc|pgpass|vault[._-]?pass|sasl|userlist\\.txt|/(?:auth|pass)(?:\\.txt)?(?=[\\s;&|<>\"')]|$)|\\.pass\\b|\\bpwd|token|private[_-]?key|shadow)[^\\s;&|<>\"')]{0,60}[\"']?";
+    const TO_CRED = "(?:>{1,2}\\|?\\s{0,9}|\\|\\s{0,9}(?:sudo\\s{1,9}(?:-\\S{1,20}\\s{1,9}){0,3})?tee\\s{1,9}(?:-\\w{1,3}\\s{1,9}){0,2})" + CRED;
+    // A line of a file of names and passwords: the name stays. In any other file the whole text is the password.
+    const kept = (v, file) => { const m = /passwd|pgpass|credential|creds|shadow|users/i.test(file) && /^(\\?["']?[\w.@\\*-]{1,80}:(?!\/\/))[^]*?(\\?["']?\s{0,9})$/.exec(v); return m ? m[1] + GONE + (/["']/.test(m[1]) ? m[2] : "") : GONE; };
+    // Names of settings that are a password.
+    const NAME = "[a-z_][\\w.-]{0,80}", isSecret = (name) => /(?:^|[._-])pin$|[._-](?:pat|auth)$|(?:^|[._-])(?:pw|psw|pwd|psk)$|creds?$|credentials?$|secret(?:[._-]?key)?(?:_base)?$|token$|masterauth$|passw[\w]{0,4}$|passphrase$|passcode$|pass\d?$|(?:api|access|account|auth|client|encryption|private|secret|shared|signing|master)[._-]?key$/i.test(name) && !/(?:ask|by|com|tres|sur|en)pass$|^(?:OLD)?PWD$/i.test(name);
+    const setTo = (name, v) => (/^["']?(?:[01]|true|false|yes|no|none|null)["']?$/i.test(v) || (/credentials$/i.test(name) && /^["']?[~.]{0,2}\//.test(v)) ? v : mask(v));
+    // Programs, and the options they take a password with. "-p" is a word of its own, "-p+" can have the password straight
+    // after it, and "-*p" can also stand behind other letters (useradd -mp x).
+    const OPTIONS = [["useradd|usermod|adduser", "--password -*p"], ["(?:docker|podman|nerdctl|buildah|skopeo|oc|az|vault|helm\\s{1,5}registry|crane\\s{1,5}auth)\\s{1,5}login", "--password -p+"], ["mongo\\w{0,12}|rdesktop|ncftp\\w{0,3}", "--password -p+"], ["sshpass", "-*p"], ["(?:mariadb|mysql)[\\w-]{0,20}", "-p(?=\\S)"], ["7z\\w{0,2}|(?:un)?rar", "-h?p(?=\\S)"],
+      ["hydra|medusa|ncrack|smbmap|enum4linux\\S{0,4}|ldapdomaindump|bloodhound(?:-python|\\.py)|certipy\\S{0,3}|crackmapexec|nxc|netexec|evil-winrm|cqlsh|cypher-shell|beeline|influx|elasticsearch-\\w{1,20}|rabbitmqadmin|twine|mega\\w{1,12}|steghide|veracrypt|truecrypt|aescrypt|racadm|az\\s{1,5}vm\\s{1,5}user", "--password --pass -password -p"], ["crackmapexec|nxc|netexec|evil-winrm", "-H"], ["sqlcmd|bcp", "-P+"],
+      ["zip|unzip", "-*P"], ["ssh-keygen", "-N+ -P+"], ["ldap\\w{1,12}|ipa-\\S{1,20}|kadmin\\S{0,6}", "-*w -pw"], ["ldappasswd|slappasswd", "-s -a"], ["redis-cli", "--pass -a+"], ["esxcli\\s.{0,60}\\baccount", "--password-confirmation --password -p+ -c+"], ["openssl", "-k -K -hmac [\"']?pass:"], ["snmp\\w{2,12}", "-c+ -A+ -X+"], ["ipmitool", "-P+"], ["knife", "-P"], ["pk12util", "-W -K"], ["cc(?:rypt|encrypt|decrypt)|mcrypt", "-K -k"],
+      ["swaks", "-ap"], ["sendemail", "-xp"], ["doctl", "-t"], ["dir-cli", "--new"], ["curl", "--oauth2-bearer"], ["aws\\s{1,5}secretsmanager", "--secret-string"], ["aws\\s{1,5}ssm(?=[^\\n]{0,400}securestring)|az\\s{1,5}keyvault\\s{1,5}secret", "--value"], ["netbird", "--setup-key"], ["subscription-manager|rhnreg_ks", "--activationkey"]]
+      .map(([names, flags]) => {
+        const one = (f) => { const m = /^-(\*?)(\w)(\+?)$/.exec(f); return m ? "-" + (m[1] ? "\\w{0,6}" : "") + m[2] + (m[1] || m[3] ? "[\\s=]{0,9}" : "[\\s=]{1,9}") : /[=:)]$/.test(f) ? f : f + "[\\s=]{1,9}"; };
+        return { names, find: new RegExp("(\\s(?:" + flags.split(" ").map(one).join("|") + ")(?!-))" + ONE, "g") };
+      });
+    // The rest of a command, to the next one. What is in quotes is part of it.
+    const REST = "(?:\"(?:[^\"\\\\\\n]|\\\\.){0,600}\"|'[^'\\n]{0,600}'|&(?!&)|[^|;&\\n]){0,4000}";
+    const WITH_OPTIONS = OPTIONS.map(({ names, find }) => [all(at(names) + REST), (part) => part.replace(find, last)]), HAS_OPTIONS = new RegExp(at(OPTIONS.map((o) => o.names).join("|")), "i");
+    // What stands right before a password that is a word of its own.
+    const BEFORE = ["mysqladmin\\s[^|;\\n]{0,200}?\\s?password", "rabbitmqctl\\s[^|;\\n]{0,100}?\\b(?:add_user|change_password)\\s{1,9}\\S{1,100}", "samba-tool\\s{1,9}user\\s{1,9}(?:create|add)\\s{1,9}\\S{1,100}", "wpa_passphrase\\s{1,9}(?:\"[^\"\\n]{0,100}\"|'[^'\\n]{0,100}'|\\S{1,100})", "neo4j-admin\\s[^|;\\n]{0,60}?set-initial-password", "redis-cli\\s[^|;\\n]{0,200}?\\bauth",
+      "vault\\s{1,9}(?:login|unwrap|operator\\s{1,9}unseal)", "consul\\s{1,9}(?:acl\\s{1,9}set-agent-token\\s{1,9}\\w{1,30}|kv\\s{1,9}put\\s{1,9}\\S{0,200}(?:pass|secret|token|key)\\S{0,60})", "ngrok\\s{1,9}(?:config\\s{1,9}add-)?authtoken", "cloudflared\\s{1,9}service\\s{1,9}install", "(?:pro|ua)\\s{1,9}attach", "mega-login\\s{1,9}\\S{1,200}", "b2\\s{1,9}(?:authorize-account|account\\s{1,9}authorize)\\s{1,9}\\S{1,100}", "mc\\s{1,9}(?:alias\\s{1,9}set|config\\s{1,9}host\\s{1,9}add)\\s{1,9}\\S{1,100}\\s{1,9}\\S{1,300}\\s{1,9}\\S{1,200}",
+      "ipmitool\\s[^|;\\n]{0,300}?\\bset\\s{1,9}password\\s{1,9}\\d{1,3}", "drush\\s[^|;\\n]{0,60}?(?:upwd|user:password|user-password)\\s{1,9}\\S{1,100}", "salt\\s[^|;\\n]{0,200}?shadow\\.set_password\\s{1,9}\\S{1,100}", "nmcli\\s[^|;\\n]{0,300}?(?:\\bpassword|\\.psk)", "dscl\\s[^|;\\n]{0,60}?-passwd\\s{1,9}\\S{1,200}", "teamviewer\\s{1,9}(?:--)?passwd", "sentinelctl\\s[^|;\\n]{0,60}?set-token", "composer\\s{1,9}config\\s[^|;\\n]{0,80}?(?:http-basic\\.\\S{1,200}\\s{1,9}\\S{1,200}|(?:oauth|bearer|token)\\.\\S{1,200})",
+      "pdftk\\s[^|;\\n]{0,600}?\\b(?:user_pw|owner_pw|input_pw)", "ansible-vault\\s{1,9}encrypt_string\\s(?:[^|;\\n]{0,200}?\\s)?--name\\s{1,9}\\S{1,100}", "ansible-vault\\s{1,9}encrypt_string", "(?:openssl\\s{1,9}passwd|mkpasswd)(?:\\s{1,9}-(?:salt|m|-method|S|R|-salt|-rounds)[\\s=]{1,9}\\S{1,60}|\\s{1,9}-[\\w-]{1,12}(?:=\\S{1,60})?){0,5}", "oathtool(?:\\s{1,9}-(?:[dws]\\s{1,9}\\S{1,30}|[\\w-]{1,30}(?:=\\S{1,60})?)){0,6}"];
+    const PW = "(?:pass(?:word|wd|phrase)?|pwd|secret|token)", QUOTE = "(?:'\\\\''|\\\\?[\"'])", INSIDE = "([^\"'\\n]{1,300}?)(?=\\\\?[\"'\\n]|$)";
     const MORE_HIDE = [
-      [/\$(?:1|2[abxy]?|5|6|7|y|gy|apr1)\$[.\/A-Za-z0-9$,=+-]{8,300}/g, () => HID],                                              // a password's hash, as shadow keeps it
-      [all("(" + at("echo|printf") + "\\s{1,9}(?:-\\w{1,5}\\s{1,9}){0,3})([^|\\n]{1,600}?)(\\s{0,9}\\|\\s{0,9}(?:sudo\\s{1,9}(?!-))?(?:/\\S{0,30}/)?" + TAKES + SHUT + ")"), (x, a, v, b) => a + HID + b],
-      [all("(" + at("chpasswd|passwd|smbpasswd|kinit|cryptsetup|gpg|su|sudo") + "[^|;\\n<]{0,200}<<<\\s{0,9})" + ONE), (x, a) => a + HID],
-      ...[["useradd|usermod|adduser|mongo\\w{0,12}|hydra|medusa|ncrack|smbmap", "-p|--password"], ["(?:docker|podman|helm|oc|az|vault)\\s{1,5}login", "-p|--password"], ["sshpass|mariadb\\w{0,12}|mysql\\w{0,12}", "-p(?=\\S)"], ["zip|unzip", "-P"], ["ssh-keygen", "-[NP]"],
-        ["ldap\\w{1,12}", "-w"], ["redis-cli", "-a"], ["esxcli\\s.{0,60}\\baccount", "-p|-c|--password|--password-confirmation"], ["openssl", "-k|-K|-pass(?:in|out)?\\s{1,9}pass:|pass:"]]
-        .map(([names, flags]) => { const flag = new RegExp("(\\s(?:" + flags + ")[\\s=]{0,9})" + ONE, "g"); return [all(at(names) + "[^|;\\n]{0,4000}"), (line) => line.replace(flag, (x, a) => a + HID)]; }),
-      [all("(" + at("smbclient|rpcclient|net|mount\\.cifs|crackmapexec|nxc|netexec|smbget|wmic|winexe") + "[^|;\\n]{0,400}?\\s(?:-U|--user(?:name)?)[\\s=]{0,9}[\"']?[^\\s%\"']{1,200}%)([^\\s\"';&|]{1,300})"), (x, a) => a + HID],
-      [all("(\\b(?:secretsdump|wmiexec|psexec|smbexec|atexec|dcomexec|getuserspns|getnpusers|gettgt|mssqlclient|smbclient|ntlmrelayx|evil-winrm|impacket-\\w{2,20})(?:\\.py)?\\s[^|;\\n]{0,300}?[\\w.-]{1,80}(?:/[\\w.$-]{1,80})?:)([^\\s@\"']{1,300})(?=@|[\\s\"']|$)"), (x, a) => a + HID],
-      [all("(" + at("openssl\\s{1,9}passwd|mkpasswd") + "(?:\\s{1,9}-(?:salt\\s{1,9}\\S{1,60}|\\w{1,12})){0,4}\\s{1,9})(?!-)" + ONE), (x, a) => a + HID],
-      [all("(" + at("htpasswd") + "\\s{1,9}-\\w{0,6}b\\w{0,6}\\s{1,9}(?:-\\w{1,4}\\s{1,9}){0,3}(?:\\S{1,300}\\s{1,9})?\\S{1,100}\\s{1,9})" + ONE + "(?=\\s{0,9}(?:$|[;&|]))"), (x, a) => a + HID],
-      [all("(" + at("vault") + "\\s{1,9}login\\s{1,9})(?!-)" + ONE), (x, a) => a + HID],
-      [all("(\\bconfigure\\s{1,9}set\\s{1,9}\\S{0,60}(?:key|token|secret|password)\\S{0,20}\\s{1,9})" + ONE), (x, a) => a + HID],
-      [all("(\\b(?:requirepass|identified\\s{1,9}by|auth_pass)\\s{1,9})" + ONE), (x, a) => a + HID],
+      [/-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?!["'])[^]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/g, () => GONE],
+      [/\$(?:1|2[abxy]?|5|6|7|y|gy|apr1)\$[.\/A-Za-z0-9$,=+-]{8,300}/g, () => GONE],                                              // a password's hash, as shadow keeps it
+      [/(^|[^\w:.])(?:[0-9a-f]{32})?:[0-9a-f]{32}(?!\w)/gi, (x, a) => a + GONE],                                                  // and as Windows does
+      [/((?:^|[^\w.:-])[a-z_][\w.-]{0,31}:)([^:\s"'\\]{2,200})(?=:\d{1,10}:\d{1,10}:[^:\n]{0,200}:\/)/gi, last],                      // the second part of a line of /etc/passwd
+      // printed into a program that takes a password, or into a file that keeps one
+      [all("(" + at("echo|printf|yes") + "\\s{1,9}(?:-\\w{1,5}\\s{1,9}){0,3})" + TEXT + "(\\s{0,9}(?:\\|[^|\\n]{1,100}){0,2}\\|\\s{0,9}" + THROUGH + TAKES + SHUT + ")"), (x, a, v, b) => a + GONE + b],
+      [all("(" + at("echo|printf") + "\\s{1,9}(?:-\\w{1,5}\\s{1,9}){0,3})" + TEXT + "(\\s{0,9}" + TO_CRED + ")"), (x, a, v, b) => a + kept(v, b) + b],
+      [all("(>{1,2}\\s{0,9}" + CRED + "\\s{1,9}(?:echo|printf)\\s{1,9}(?:-\\w{1,5}\\s{1,9}){0,3})" + ONE), (x, a, v) => a + kept(v, a)],
+      [all("(" + at("echo|printf") + "\\s{1,9}(?:-\\w{1,5}\\s{1,9}){0,3})" + ONE + "(?=[^\\n]{0,400}\\b(?:chpasswd|newusers)\\b)"), (x, a, v) => (/^\\?["']?[\w.-]{1,40}:[^:\s\/]/.test(v) ? a + kept(v, "passwd") : x)],
+      [all("(" + at(TAKES) + "[^|;\\n<]{0,200}<<<\\s{0,9})" + ONE), last],
+      [all("((?:" + at("tee") + "\\s{1,9}(?:-\\w{1,3}\\s{1,9}){0,2}" + CRED + "|" + at("cat") + "\\s{0,9}>{1,2}\\s{0,9}" + CRED + ")\\s{0,9}<<<\\s{0,9})" + ONE), (x, a, v) => a + kept(v, a)],
+      [all("((?:(?:pass|key|secret|token|cred)[\\w-]{0,20}|\\s-p)[\\s=]{1,3}<\\(\\s{0,3}" + SAY + ")([^)]{1,300})"), (x, a) => a + GONE],
+      [all("(pass(?:word)?[-_]?command[\\s=]{1,9})" + ONE), (x, a, v) => a + said(v)],                              // --password-command "echo x"
+      // SQL, and code
+      [all("(\\b(?:(?:create|alter)\\s{1,9}(?:user|role|login)\\s[^;\\n]{0,200}?\\bpassword|set\\s{1,9}password\\s{1,9}for\\s[^=\\n]{1,200}=|password\\s{0,5}=|pragma\\s{1,9}(?:re)?key\\s{0,5}=)\\s{0,5}(?:=\\s{0,5})?(?:password\\s{0,3})?\\(?\\s{0,3}" + QUOTE + ")" + INSIDE), last],
+      [all("(\\b(?:requirepass|masterauth|rootpw|auth_pass|identified\\s{1,9}(?:with\\s{1,9}\\S{1,60}\\s{1,9})?(?:by|as)(?:\\s{1,9}password)?|login\\s{1,9}\\S{1,200}\\s{1,9}password)\\s{1,9})" + ONE), last],
+      [all("(" + at("echo|printf") + "\\s{1,9}(?:-\\w{1,5}\\s{1,9}){0,3}[\"']\\s{0,20}(?:password|passwd|passphrase|secret|psk)\\s{1,20})" + INSIDE), last],
+      [all("(\\b(?:crypt|password_hash|hashpw|md5|sha\\d{1,3})\\(\\s{0,3}b?" + QUOTE + "|\\.auth\\(\\s{0,3}" + QUOTE + "[^\"'\\n]{1,100}" + QUOTE + "\\s{0,3},\\s{0,3}" + QUOTE + "|(?:" + PW + "|[a-z]_key|_salt)" + QUOTE + "\\s{0,5}(?:,|=>)\\s{0,5}" + QUOTE + ")" + INSIDE), last],
+      [all("(assword[^\\n]{0,80}?\\bsend\\s{1,9}(?:--\\s{1,9})?\\\\{0,3}[\"'])([^\"'\\n]{1,200}?)(?=\\\\{0,3}[\"']|\\\\{1,3}[rn]|\\n|$)"), last],          // expect
+      [all("(" + OPEN + "(?:" + BEFORE.join("|") + ")\\s{1,9})(?!-)" + ONE), last],
+      [all("(" + QUOTE + "(" + NAME + ")" + QUOTE + "\\s{0,3}:\\s{0,3}" + QUOTE + ")" + INSIDE), (x, a, name, v) => (isSecret(name) ? a + mask(v) : x)],                    // {"db_pass": "x"}
+      // name=password, in quotes as a whole or not
+      [all("((?:^|\\s)(?:-d|-F|-o|-e|-var|--data(?:-\\w{1,12}){0,2}|--form(?:-string)?|--post-data|--env|--extra-vars|echo|printf)[\\s=]{1,9}(?:-\\w{1,5}\\s{1,9}){0,3}([\"'])(?:(?!\\2)[^\\n]){0,300}?" + PW + "=)((?:(?!\\2)[^\\n]){1,300}?)(?=[&,;\\s]{1,3}[\\w.-]{1,40}=|\\\\[nr]|\\2|\\n|$)"), (x, a, q, v) => a + mask(v)],
+      [all("(\\s([\"'])--?[\\w-]{0,40}" + PW + "=)((?:(?!\\2)[^\\n]){1,300})"), (x, a, q, v) => a + mask(v)],
+      [all("((?:^|\\s)-{1,2}(?!no-?pass)[\\w-]{0,40}" + PW + "[\\s=]{1,9})(?!-)" + ONE), last],
+      [all("(\\s(?:-H|--header)[\\s=]{0,9}([\"'])([\\w-]{1,60})\\s{0,3}:\\s{0,3}(?:(?:bearer|basic|token|digest|negotiate)\\s{1,9})?)((?:(?!\\2)[^\\n]){1,2000})"), (x, a, q, name, v) => (isSecret(name) || /(?:^|-)(?:authorization|cookie|auth|key)$/i.test(name) ? a + (q === "'" ? GONE : mask(v)) : x)],
+      [all("((?:^|[\\s;&|(`{\"'?,])(" + NAME + ")=)" + ONE), (x, a, name, v) => (isSecret(name) ? a + setTo(name, v) : x)],
+      [all("(\\b(?:set(?:env)?|config|modify\\s{1,9}\\S{1,60})\\s{1,9}(?!set\\s)(?:-{1,2}\\S{1,20}\\s{1,9}){0,4}(\\S{1,120})\\s{1,9}(?![-=]))" + ONE), (x, a, name, v) => (isSecret(name) ? a + setTo(name, v) : x)],
+      // https://name:password@host, where the password can have an @ of its own, and https://token@host
+      [/(:\/\/[^\s:\/"']{1,200}:)(?!\d{1,5}\/)([^\s"']{1,300})(?=@)/g, last],
+      [/(:\/\/)([\w~.-]{20,300})(?=@)/g, (x, a, v) => (/\d/.test(v) ? a + GONE : x)],
+      [all("((?:" + at("sshuttle|govc") + "[^|;\\n]{0,200}?[\\s\"']|\\bGOVC_URL=[\"']?)[\\w.\\\\-]{1,60}:)([^\\s\"'\\/]{1,300})(?=@)"), last],
+      [all("(" + at("qpdf") + "[^|;\\n]{0,300}?\\s--encrypt\\s{1,9})" + ONE + "\\s{1,9}" + ONE), (x, a) => a + GONE + " " + GONE],
+      [all("(" + at("htpasswd") + "(?=(?:\\s{1,9}-\\w{1,6}){0,4}\\s{1,9}-\\w{0,6}b)(?:\\s{1,9}-\\w{1,6}){1,5}\\s{1,9}(?:[^\\s;&|]{1,300}\\s{1,9})?[^\\s;&|]{1,100}\\s{1,9})" + ONE + "(?=\\s{0,9}(?:$|[;&|>)\"'`]))"), last],
+      // name:password, name%password and name,password as one word
+      [all("(" + at("curl") + "[^|;\\n]{0,2000}?\\s(?:-\\w{0,8}[uUE]\\s{0,9}|--(?:proxy-)?user[\\s=]{1,9}|--cert[\\s=]{1,9}))" + ONE), pair(":")],
+      [all("(\\s(?:--(?:src-|dest-)?creds|-auth|--auth)[\\s=]{1,9}|" + at("https?|httpie") + "[^|;\\n]{0,300}?\\s-a\\s{1,9})" + ONE), pair(":")],
+      [all("(" + at("curl") + "[^|;\\n]{0,2000}?\\s(?:-b\\s{0,9}|--cookie[\\s=]{1,9}))" + ONE), (x, a, v) => (v.includes("=") ? a + GONE : x)],
+      [all("(" + at("lftp") + "[^|;\\n]{0,400}?\\s-u\\s{0,9})" + ONE), pair(",")],
+      [all("(" + at("smbclient|rpcclient|net|crackmapexec|nxc|netexec|smbget|wmic|winexe|wbinfo") + "[^|;\\n]{0,400}?\\s(?:-U\\s{0,9}|-a\\s{1,9}|--user(?:name)?[\\s=]{1,9}|--authenticate[\\s=]{1,9}))" + ONE), pair("%")],
+      [all("(" + at("mount(?:\\.cifs)?") + "[^|;\\n]{0,400}?\\buser(?:name)?=[^\\s%\"',]{1,200}%)([^\\s\"';&|,]{1,300})"), last],
+      [all("(" + at("smbclient") + "\\s{1,9}[\"']?//[^\\s\"']{1,200}[\"']?\\s{1,9})(?!-)" + ONE), last],
+      [all("(\\b(?:secretsdump|wmiexec|psexec|smbexec|atexec|dcomexec|getuserspns|getnpusers|gettgt|mssqlclient|smbclient|ntlmrelayx|evil-winrm|impacket-\\w{2,20})(?:\\.py)?\\s[^|;\\n]{0,300}?[\\w.-]{1,80}(?:/[\\w.$-]{1,80})?:[\"']?)([^\\s\"']{1,300}?)(?=[\"']?@[^\\s@\"']{0,100}(?:[\\s\"']|$)|[\\s\"']|$)"), last],
+      [all("(" + at("sqlplus|expdp|impdp|exp|imp|sqlldr") + "(?:\\s{1,9}-\\w{1,3}){0,3}\\s{1,9}[\"']?[\\w.$]{1,60}/)(\\\\?\"[^\"\\n]{1,200}\"?|[^\\s@;&|\"']{1,200})"), last],
+      [all("(" + at("i?sql") + "(?:\\s{1,9}-\\w{1,3}){0,3}\\s{1,9}(?!-)\\S{1,100}\\s{1,9}(?!-)\\S{1,100}\\s{1,9})(?![-<>])" + ONE), last],
+      [all("(" + at("esxcli") + "(?:\\s{1,9}--?[\\w-]{1,20}[\\s=]{1,3}\\S{1,200}){0,6}?\\s{1,9}-p[\\s=]{0,9})(?!-)" + ONE), last],
+      [all("(" + at("flyctl|fly|heroku") + "\\s{1,9}(?:secrets\\s{1,9}set|config:set)\\s{1,9}" + NAME + "=)" + ONE), last],
+      [all("(\\bcreate\\s{1,9}secret\\s[^|;\\n]{0,400}?--from-literal[\\s=]{1,9}[\"']?[\\w.-]{1,80}=)" + ONE), last],
+      [all("(" + at("vault") + "\\s{1,9}(?:kv\\s{1,9}(?:put|patch)|write)\\s[^|;\\n]{0,300}?\\s" + NAME + "=)" + ONE), last],
     ];
-    const safe = (text) => {
-      let s = String(text || "").slice(0, MOST.line);
+    // What was pasted after a command, line by line: a private key, and what is between <<EOF and EOF for a command that
+    // takes passwords or fills a file that keeps them. Says 1 for a line of a key, 2 for one to hide, 0 for the rest.
+    const KEY_START = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----\s*\\?$/, KEY_END = /-----END [A-Z ]{0,30}PRIVATE KEY/, KEY_LINE = /^\s*(?:[\w+\/=-]{0,200}|[\w-]{1,30}: .{0,200})\\?$/;
+    const HERE = /(?:^|[^<])<<-?\s{0,3}\\?(["']?)([\w.-]{1,60})\1/, FILLS = new RegExp(at(FED) + "|" + TO_CRED + "|" + at("tee") + "\\s{1,9}(?:-\\w{1,3}\\s{1,9}){0,2}" + CRED, "i");
+    function pastes() {
+      let key = 0, end = "", n = 0;
+      return (line) => {
+        if (key) {
+          if (KEY_END.test(line)) { key = 0; return 1; }
+          if (KEY_LINE.test(line)) { key--; return 1; }
+          key = 0; // a command: the key was cut short, or was only looked for
+        }
+        if (end) { if (line.replace(/\\$/, "").trim() === end || ++n > 200) end = ""; else return 2; }
+        if (KEY_START.test(line)) key = 120;
+        const m = line.includes("<<") && HERE.exec(line);
+        if (m && FILLS.test(line)) { end = m[2]; n = 0; }
+        return 0;
+      };
+    }
+    // sudo writes the words of a command with nothing around them, so that ";" or "|" in one is only a character, unless
+    // a shell was given the rest to read.
+    const PLAIN = ";|&<>$", asWords = (text) => { const m = /(?:^|\/|\s)(?:ba|z|da|k|a)?sh\s{1,9}(?:-\w{1,9}\s{1,9}){0,3}-\w{0,5}c\s/.exec(text), end = m ? m.index : text.length; return text.slice(0, end).replace(/\$(?:1|2[abxy]?|5|6|7|y|gy|apr1)\$[.\/A-Za-z0-9$,=+-]{8,300}|[;|&<>$]/g, (c) => (c.length > 1 ? c : String.fromCharCode(0xe100 + PLAIN.indexOf(c)))) + text.slice(end); };
+    const asWritten = (text) => text.replace(/[\ue100-\ue105]/g, (c) => PLAIN[c.charCodeAt(0) - 0xe100]);
+    const over = (text) => {
+      // "PWD=/home/sam" is a folder and "NOPASSWD:ALL" a right, whatever the names look like.
+      let s = String(text || "").slice(0, MOST.line).replace(/[\u0001\u0002]/g, " ").replace(/(^|[^\w])((?:OLD)?)PWD=(?=~?\/)/g, "$1$2\u0001").replace(/\bNOPASSWD:/g, "\u0002");
+      if (s.includes("\n") && s.includes("<<")) { const pasted = pastes(); s = s.split("\n").map((line) => (pasted(line) ? GONE : line)).join("\n"); }
       for (const [find, put] of MORE_HIDE) s = s.replace(find, put);
-      return hide(s);
+      if (HAS_OPTIONS.test(s)) for (const [find, put] of WITH_OPTIONS) s = s.replace(find, put);
+      return hide(s).split(HID).join(GONE).replace(/\u0001/g, "PWD=").replace(/\u0002/g, "NOPASSWD:");
     };
+    const safe = (text, bySudo) => (!text ? "" : bySudo ? asWritten(over(asWords(over(text)))) : over(text)).split(GONE).join(HID);
 
     // ---- what a command does, when it is worth a look
     // [sign, why, pattern, what makes it something else]. The first that fits gives the sign, so the worst come first.
@@ -159,20 +267,21 @@
       ["tmp-run", "Runs something from a folder anyone can write to, or makes it ready to", any(at("chmod") + "\\s{1,9}(?:-\\S{1,9}\\s{1,9}){0,2}(?:[ugoa]{0,3}\\+[rwx]{0,3}x|0?[75][0-7]{2})\\s{1,9}(?:\\S{1,200}\\s{1,9}){0,2}" + TMP + "/\\S", FIRST + "(?:" + SH + "\\s{1,9}(?:-\\w{1,5}\\s{1,9})?|python[\\d.]{0,5}\\s{1,9}|perl\\s{1,9}|\\.\\s{1,9})?" + TMP + "/\\S", "(?:^|[;&|]\\s{0,9})cd\\s{1,9}" + TMP + "[^\\s;&|]{0,100}\\s{0,9}(?:;|&&)(?:.{0,300}(?:;|&&))?\\s{0,9}(?:(?:sudo|nohup)\\s{1,9}){0,2}\\./\\S")],
       ["esxi-list", "Lists the virtual machines on the host", any(at("esxcli") + ".{0,60}\\bvm\\s{1,9}process\\s{1,9}list\\b", at("vim-cmd") + ".{0,60}vmsvc/getallvms\\b")],
     ];
-    // What coded text on a command line says, when it is text.
-    function uncoded(s) {
-      if (!/base64|b64decode/i.test(s)) return "";
-      for (const m of s.matchAll(/[A-Za-z0-9+\/]{24,4000}={0,2}/g)) {
+    // What coded text on a command line says, when it is text: each piece with its words.
+    function uncoded(s, least) {
+      const out = [];
+      if (/base64|b64decode/i.test(s)) for (const m of s.matchAll(least < 24 ? /[A-Za-z0-9+\/]{12,4000}={0,2}/g : /[A-Za-z0-9+\/]{24,4000}={0,2}/g)) {
         try {
           const raw = atob(m[0].slice(0, m[0].length - (m[0].includes("=") ? 0 : m[0].length % 4)));
-          if (/^[\t\n\r\x20-\x7e]{12,}$/.test(raw)) return raw;
+          if (/^[\t\n\r\x20-\x7e]{6,}$/.test(raw) && raw.length * 2 >= least) out.push([m[0], raw]);
         } catch { /* not coded after all */ }
+        if (out.length >= 20) break;
       }
-      return "";
+      return out;
     }
     // The signs of one command. ``sign`` is the first, ``note`` says them all in words.
     function judge(command) {
-      const said = uncoded(command), s = (command + (said ? " ; " + said : "")).replace(/[\r\n]+/g, " ; ");
+      const said = (uncoded(command, 24)[0] || ["", ""])[1], s = (command + (said ? " ; " + said : "")).replace(/[\r\n]+/g, " ; ");
       const found = SIGNS.filter(([, , rx, not]) => rx.test(s) && !(not && not.test(s)));
       let note = found.length ? found[0][1] : "";
       for (const [, words] of found.slice(1)) if (note.length + words.length + 2 <= 120) note += "; " + words.toLowerCase();
@@ -181,19 +290,23 @@
     // The command as it may be shown, with what it was found to do. Judged before anything is hidden from it.
     // People and programs type the same short commands again and again, so those are only worked out once.
     const before = new Map();
-    function told(raw) {
-      const line = cut(String(raw).trim(), MOST.command), old = before.get(line);
+    function told(raw, bySudo) {
+      const line = cut(String(raw).trim(), MOST.line), id = (bySudo ? "s" : "t") + line, old = before.get(id);
       if (old) return old;
-      const c = tell(line);
-      if (line.length <= 300) { if (before.size >= 5000) before.clear(); before.set(line, c); }
+      const c = tell(line, bySudo);
+      if (line.length <= 300) { if (before.size >= 5000) before.clear(); before.set(id, c); }
       return c;
     }
-    function tell(line) {
-      const j = judge(line);
-      let command = safe(line), decoded = j.decoded ? safe(j.decoded) : "";
-      // Coded text with a password in it would still have it.
-      if (decoded !== j.decoded) command = command.replace(/[A-Za-z0-9+\/]{24,4000}={0,2}/g, HID);
-      return { command: cut(command, MOST.command), decoded: cut(decoded, MOST.command), sign: j.sign, note: j.note };
+    function tell(line, bySudo) {
+      const j = judge(cut(line, MOST.command)), [piece] = uncoded(cut(line, MOST.command), 24);
+      // What was hidden for where it goes, such as into chpasswd, is not said decoded either.
+      return { command: cut(clean(line, bySudo), MOST.command), decoded: piece && safe(line).includes(piece[0]) ? cut(safe(piece[1]), MOST.command) : "", sign: j.sign, note: j.note };
+    }
+    // A command as it may be shown. Coded text with a password in it would still have it.
+    function clean(text, bySudo) {
+      let s = safe(text, bySudo);
+      for (const [piece, words] of uncoded(text, 12)) if (safe(words) !== words) s = s.split(piece).join(HID);
+      return s;
     }
     // The program a command starts, when its whole path is there.
     function programOf(command, home) {
@@ -249,18 +362,38 @@
 
     // One reader for each kind of file: ``line`` is given every line in order, ``end`` gives the result.
     // ---- what somebody typed
-    const KEY_START = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY/, KEY_END = /-----END [A-Z ]{0,30}PRIVATE KEY/;
     const NO_TIMES = "This file keeps no times: it has the order the commands were typed in, not when.";
+    // Whether what was typed goes on in the next line: something in quotes, after <<EOF or in a loop is not closed yet.
+    function goesOn(s) {
+      const here = HERE.exec(s), n = (rx) => (bare.match(rx) || []).length;
+      if (here) return !s.slice(here.index).split("\n").slice(1).some((line) => line.trim() === here[2]);
+      const bare = s.replace(/\\[^]/g, "").replace(/'[^']*'|"[^"]*"/g, "");
+      return /["']|\\$/.test(bare) || n(/\b(?:do|then|case)\b|\{/g) > n(/\b(?:done|fi|esac)\b|\}/g);
+    }
+    // The lines of a shell history: gives each command with its time, or null for a line that is none. bash writes "#time"
+    // before a command, when it was told to. One with no #time of its own was typed when bash was not, and has no time.
+    function typed() {
+      const pasted = pastes();
+      let t = 0, open = null;
+      return (line) => {
+        const stamped = /^#(\d{9,11})\s*$/.exec(line);
+        if (stamped) { t = sane(+stamped[1]) ? +stamped[1] : 0; open = ""; return null; }
+        const z = /^: (\d{9,11}):\d{1,9};(.*)$/.exec(line), raw = z ? z[2] : line;
+        if (open !== null && !z) { if (open && !goesOn(open)) { t = 0; open = null; } else open = (open + "\n" + raw).slice(0, MOST.command); }
+        const what = pasted(raw);
+        return what === 1 ? null : { raw: what ? HID : raw, t: z ? (sane(+z[1]) ? +z[1] : 0) : t, own: !!z };
+      };
+    }
     function history(where, shell) {
-      const events = keeper(), undated = [], home = where.user === "root" ? "/root" : where.user ? "/home/" + where.user : "", base = source(where);
-      let t = 0, n = 0, total = 0, dated = 0, more = null, dropped = 0, worthOld = [], key = 0;
+      const events = keeper(), next = typed(), undated = [], home = where.user === "root" ? "/root" : where.user ? "/home/" + where.user : "", base = source(where);
+      let n = 0, total = 0, dated = 0, more = null, dropped = 0, worthOld = [];
       function put(raw, when, at) {
         if (!raw.trim()) return;
         total++;
         const c = told(raw);
         if (when) {
           dated++;
-          events.add({ t: when, kind: "process", what: "Typed into the shell", who: where.user, path: programOf(raw, home), command: c.command, decoded: c.decoded, detail: c.note, sign: c.sign, from: `${where.name}, line ${at}` });
+          events.add({ t: when, kind: "process", what: "Typed into the shell", who: where.user, path: programOf(c.command, home), command: c.command, decoded: c.decoded, detail: c.note, sign: c.sign, from: `${where.name}, line ${at}` });
           return;
         }
         undated.push({ text: cut(c.command, 499), note: c.note });
@@ -270,22 +403,19 @@
       return {
         line(line) {
           n++;
-          // A private key pasted into a shell is one line after another of nothing but key.
-          if (key) { key = KEY_END.test(line) ? 0 : key - 1; return; }
-          if (KEY_START.test(line) && !KEY_END.test(line)) key = 120;
           if (shell === "fish") {
             const m = /^- cmd: (.*)$/.exec(line), when = !m && /^\s+when: (\d{9,11})\s*$/.exec(line);
-            if (m) { if (more) put(more.raw, 0, more.at); more = { raw: m[1].replace(/\\n/g, "\n").replace(/\\\\/g, "\\"), at: n }; }
+            if (m) { if (more) put(more.raw, 0, more.at); more = { raw: m[1].replace(/\\([\\n])/g, (x, c) => (c === "n" ? "\n" : c)), at: n }; }
             else if (when && more) { put(more.raw, sane(+when[1]) ? +when[1] : 0, more.at); more = null; }
             return;
           }
-          const stamped = /^#(\d{9,11})\s*$/.exec(line);
-          if (stamped) { t = sane(+stamped[1]) ? +stamped[1] : 0; return; }
-          const z = !more && /^: (\d{9,11}):\d{1,9};(.*)$/.exec(line);
-          let raw = z ? z[2] : line, when = z ? (sane(+z[1]) ? +z[1] : 0) : t, from = n;
+          const got = next(line);
+          if (!got) return;
+          let { raw, t: when } = got, from = n;
+          if (got.raw === HID && line.endsWith("\\")) raw += "\\";
           if (more) { raw = more.raw + "\n" + raw; when = more.when; from = more.at; more = null; }
           // zsh writes a command of several lines with a backslash at the end of each but the last.
-          if ((z || from !== n) && raw.endsWith("\\") && raw.length < MOST.command) { more = { raw: raw.slice(0, -1), when, at: from }; return; }
+          if ((got.own || from !== n) && raw.endsWith("\\") && raw.length < MOST.command) { more = { raw: raw.slice(0, -1), when, at: from }; return; }
           put(raw, when, from);
         },
         end() {
@@ -317,7 +447,7 @@
     const how = (s) => (s === "publickey" ? "a key" : /^keyboard/.test(s) ? "a typed answer" : s === "password" ? "a password" : tidy(s, 40));
     const OPENS = { login: "at the machine's screen", gdm: "at the desktop", "gdm-password": "at the desktop", lightdm: "at the desktop", sddm: "at the desktop", cockpit: "by the Cockpit web page", "xrdp-sesman": "by Remote Desktop (xrdp)", vsftpd: "by FTP", proftpd: "by FTP", dovecot: "to the mail server" };
     function syslog(where, label) {
-      const events = keeper(), hosts = new Map(), failed = new Set(), switched = new Set(), said = new Map(), signs = new Map();
+      const events = keeper(), hosts = new Map(), failed = new Set(), switched = new Set(), said = new Map(), byPam = new Map(), pasted = pastes();
       let n = 0, records = 0, turn = 0, was = -1, final = null, yearless = 0, zoned = 0, local = 0;
       const put = (s, e) => {
         const at = { ...e, from: `${where.name}, line ${n}` };
@@ -331,15 +461,22 @@
       function ssh(s, pid, msg) {
         let g, times = 1;
         if ((g = /^message repeated (\d{1,6}) times: \[ ?(.*)\]\s*$/.exec(msg))) { times = Math.min(200, +g[1]); msg = g[2]; }
-        if ((g = /^(Accepted|Failed) ([\w\/-]{1,40}) for (invalid user |illegal user )?(.{0,100}?) from (\S{2,60}) port \d{1,5}(?: ssh2)?(?::\s(.{0,120}))?/.exec(msg))) {
+        if ((g = /^(Accepted|Failed) ([\w\/-]{1,40}) for (invalid user |illegal user )?(.{0,300}) from (\S{2,60}) port \d{1,5}(?: ssh2)?(?::\s(.{0,120}))?/.exec(msg))) {
           const host = address(g[5]) || tidy(g[5], 60), who = tidy(g[4], 100);
           if (g[1] === "Accepted") put(s, { kind: "logon", what: "Signed in over SSH", who, host, detail: `From ${host}, with ${how(g[2])}${g[6] ? " (" + tidy(g[6], 100) + ")" : ""}` });
+          // One wrong answer can be written twice: by PAM, and then by sshd itself.
+          else if (/^keyboard/.test(g[2]) && byPam.get(pid) > 0) byPam.set(pid, byPam.get(pid) - times);
           else if (g[2] !== "none") { remember(failed, pid); for (let i = 0; i < times; i++) put(s, { kind: "logon-failed", what: "SSH sign-in failed", who, host, detail: `From ${host}, wrong ${g[2] === "publickey" ? "key" : "password"}${g[3] ? " and no such account" : ""}` }); }
         } else if ((g = /^error: PAM: .{0,80}? for (illegal user |invalid user )?(.{0,100}?) from (\S{2,60})\s*$/.exec(msg))) {
           const host = address(g[3]) || tidy(g[3], 60);
           remember(failed, pid);
-          put(s, { kind: "logon-failed", what: "SSH sign-in failed", who: tidy(g[2], 100), host, detail: `From ${host}, wrong password${g[1] ? " and no such account" : ""}` });
-        } else if ((g = /^(?:Connection (?:closed|reset) by|Disconnected from) (authenticating|invalid) user (.{0,100}?) (\S{2,60}) port \d{1,5}/.exec(msg)) && !failed.has(pid)) {
+          if (byPam.size > 50000) byPam.clear();
+          byPam.set(pid, Math.max(0, byPam.get(pid) || 0) + times);
+          for (let i = 0; i < times; i++) put(s, { kind: "logon-failed", what: "SSH sign-in failed", who: tidy(g[2], 100), host, detail: `From ${host}, wrong password${g[1] ? " and no such account" : ""}` });
+        } else if ((g = /^(?:Connection (?:closed|reset) by|Disconnected from) (authenticating|invalid) user (.{0,300}) (\S{2,60}) port \d{1,5}/.exec(msg))) {
+          // It is the last line of this visit. The number can be another's later.
+          byPam.delete(pid);
+          if (failed.delete(pid)) return;
           const host = address(g[3]) || tidy(g[3], 60);
           put(s, { kind: "logon-failed", what: "SSH sign-in given up", who: tidy(g[2], 100), host, detail: `From ${host}, before any password or key was accepted${g[1] === "invalid" ? ", and no such account" : ""}` });
         } else if ((g = /^pam_unix\(sshd:session\): session closed for user (\S{1,100})/.exec(msg))) put(s, { kind: "logoff", what: "SSH session ended", who: tidy(g[1], 100), host: "", detail: "" });
@@ -347,10 +484,10 @@
       function sudo(s, msg) {
         const g = /^\s*(\S{1,100}) : (.*)$/.exec(msg), at = g ? g[2].indexOf("COMMAND=") : -1;
         if (at < 0) return;
-        const before = g[2].slice(0, at), raw = g[2].slice(at + 8), of = (name) => tidy((new RegExp("(?:^|; )" + name + "=([^;]{1,300}?) ;").exec(before) || [])[1], 200), c = told(raw), as = of("USER") || "root";
+        const before = g[2].slice(0, at), raw = g[2].slice(at + 8), of = (name) => tidy((new RegExp("(?:^|; )" + name + "=([^;]{1,300}?) ;").exec(before) || [])[1], 200), c = told(raw, true), as = of("USER") || "root";
         const bad = /^(?:command not allowed|user NOT in sudoers|(?:\d{1,3} )?incorrect password attempts?|a password is required|user NOT authorized)/i.exec(before);
         if (bad) put(s, { kind: "logon-failed", what: "Refused to run a command as " + as, who: tidy(g[1], 100), host: "", detail: `${bad[0][0].toUpperCase()}${bad[0].slice(1)}: ${cut(c.command, 200)}` });
-        else put(s, { kind: "process", what: `Ran a command as ${as} (sudo)`, who: tidy(g[1], 100), path: programOf(raw, ""), command: c.command, decoded: c.decoded, sign: c.sign, detail: [c.note, of("PWD") && "in " + of("PWD")].filter(Boolean).join("; ") });
+        else put(s, { kind: "process", what: `Ran a command as ${as} (sudo)`, who: tidy(g[1], 100), path: programOf(c.command, ""), command: c.command, decoded: c.decoded, sign: c.sign, detail: [c.note, of("PWD") && "in " + of("PWD")].filter(Boolean).join("; ") });
       }
       function accounts(s, prog, msg) {
         let g;
@@ -376,14 +513,16 @@
         let g;
         if (/^shell$/i.test(prog) && (g = /^\[([^\]]{1,100})\]:\s?(.*)$/.exec(msg))) {
           if (!g[2].trim()) return;
-          const c = told(g[2]);
-          put(s, { kind: "process", what: "Typed into the ESXi shell", who: tidy(g[1], 100), path: programOf(g[2], ""), command: c.command, decoded: c.decoded, sign: c.sign, detail: c.note });
-        } else if ((g = /\bUser (?:\S{1,60}\\)?(\S{1,100}?)@(\S{2,60}) logged in as (.{0,200})/.exec(msg))) {
+          const what = pasted(g[2]);
+          if (what === 1) return;
+          const c = told(what ? HID : g[2]);
+          put(s, { kind: "process", what: "Typed into the ESXi shell", who: tidy(g[1], 100), path: programOf(c.command, ""), command: c.command, decoded: c.decoded, sign: c.sign, detail: c.note });
+        } else if ((g = /\bUser (?:\S{1,60}\\)?(\S{1,100})@([^\s@]{2,60}) logged in as (.{0,200})/.exec(msg))) {
           const host = address(g[2]) || tidy(g[2], 60);
           // vCenter's own account and the host's screen sign in from morning to night.
           if (/^(?:vpxuser|dcui)$/i.test(g[1]) || /^(?:127\.|::1$|localhost$)/.test(host)) return;
           put(s, { kind: "logon", what: "Signed in to the ESXi host", who: tidy(g[1], 100), host, detail: `From ${host}, with ${tidy(g[3].replace(/["\]]+$/, ""), 100)}` });
-        } else if ((g = /\bCannot login (?:\S{1,60}\\)?(\S{0,100}?)@(\S{2,60})/.exec(msg))) {
+        } else if ((g = /\bCannot login (?:\S{1,60}\\)?(\S{0,100})@([^\s@]{2,60})/.exec(msg))) {
           const host = address(g[2]) || tidy(g[2].replace(/["\].,]+$/, ""), 60);
           put(s, { kind: "logon-failed", what: "Sign-in to the ESXi host failed", who: tidy(g[1], 100), host, detail: `From ${host}` });
         } else if ((g = /\bAccount (\S{1,100}) was (created|removed|updated) on host\b/.exec(msg))) put(s, { kind: "account", what: g[2] === "created" ? "Account made" : g[2] === "removed" ? "Account deleted" : "Account changed", who: tidy(g[1], 100), detail: "On the ESXi host" });
@@ -462,11 +601,11 @@
     // ---- the audit log
     // type=EXECVE msg=audit(1710367921.123:456): argc=2 a0="cat" a1=2F6574632F736861646F77
     // Everything with one number is one thing that happened. A value with a space in it is written as hex.
-    const unhex = (v) => {
-      if (!/^(?:[0-9A-F]{2}){1,8000}$/i.test(v)) return v;
-      const b = new Uint8Array(v.length / 2);
+    const unhex = (v, between = " ") => {
+      if (!/^(?:[0-9A-F]{2}){1,8000}$/i.test(v) && !/^(?:[0-9A-F]{2}){8,8000}[0-9A-F]$/.test(v)) return v; // or cut short
+      const b = new Uint8Array(v.length >> 1);
       for (let i = 0; i < b.length; i++) b[i] = parseInt(v.substr(i * 2, 2), 16);
-      return new TextDecoder().decode(b).replace(/\0+$/, "").replace(/\0/g, " ");
+      return new TextDecoder().decode(b).replace(/\0+$/, "").replace(/\0/g, between);
     };
     const PAIR = /([\w\[\]-]{1,40})=(?:"([^"]{0,8000})"|'([^']{0,8000})'|([^\s\x1d]{0,16000}))/g;
     function pairs(text) {
@@ -474,11 +613,28 @@
       for (const m of text.matchAll(PAIR)) { if (out.size > 2000) break; if (!out.has(m[1])) out.set(m[1], m[2] !== undefined ? [m[2], true] : m[3] !== undefined ? [m[3], true] : [m[4], false]); }
       return out;
     }
+    // The words a program was started with, by their number. A long one comes in pieces: a1[0]=, a1[1]=
+    function wordsInto(args, p) {
+      for (const [name, v] of p) {
+        const g = /^a(\d{1,4})(?:\[(\d{1,4})\])?$/.exec(name);
+        if (!g) continue;
+        const text = v[1] ? v[0] : unhex(v[0]);
+        args.set(+g[1], g[2] && args.has(+g[1]) ? (args.get(+g[1]) + text).slice(0, MOST.line) : text);
+      }
+      return args;
+    }
+    // Those words as somebody would have typed them, so that a password with a space in it is still one word.
+    // sh -c "..." is read as what is inside it as well: quoting it would hide it from the signs.
+    function quoted(a) {
+      if (/^[\w@%+=:,.\/-]+$/.test(a)) return a;
+      const m = /^(-{0,2}([a-z_][\w.-]{0,40})=|-(?:hp|[a-z])(?=[^\s=-]))([^]+)$/i.exec(a);
+      return m && (a[0] === "-" || isSecret(m[2]) || !/[&=]/.test(m[3])) ? m[1] + quoted(m[3]) : a.includes("'") ? '"' + a.replace(/"/g, '\\"') + '"' : "'" + a + "'";
+    }
+    const asLine = (words) => words.map((a, i) => (i && !/^-/.test(a) && /^-\w*c$/.test(words[i - 1]) ? "'" + a + "'" : quoted(a))).join(" ");
     const NOBODY = /^(?:unset|4294967295|-1|\?|)$/;
     function audit(where) {
-      const events = keeper(), open = new Map(), stops = [], label = "Linux audit log";
+      const events = keeper(), open = new Map(), stops = [], stopped = new Map(), label = "Linux audit log";
       let n = 0, records = 0;
-      const quoted = (a) => (/^[\w@%+=:,.\/-]+$/.test(a) ? a : /^[\w-]{1,40}=/.test(a) || a.includes("'") ? '"' + a + '"' : "'" + a + "'");
       // Only what a person can choose is written as hex. "1000" is a number, not two letters.
       const CODED = /^(?:exe|comm|cwd|cmd|acct|proctitle)$/, said = (p, name) => { const v = p.get(name); return v ? (v[1] || !CODED.test(name) ? v[0] : unhex(v[0])) : ""; };
       // The account by name where the log has it (newer ones add AUID="sam"), or its number.
@@ -492,8 +648,7 @@
         if (!x.args) return;
         const words = [];
         for (let i = 0; i < 400 && x.args.has(i); i++) words.push(x.args.get(i));
-        // sh -c "..." is read as what is inside it as well: quoting it would hide it from the signs.
-        const raw = words.map((a, i) => (i && !/^-/.test(a) && /^-\w*c$/.test(words[i - 1]) ? "'" + a + "'" : quoted(a))).join(" ");
+        const raw = asLine(words);
         if (!raw.trim() || x.ok === false) return;
         const c = told(raw), inside = !c.sign && words.length > 2 && /^-\w*c$/.test(words[1]) ? told(words.slice(2).join(" ")) : null, best = inside && inside.sign ? inside : c;
         events.add({ t: x.t, kind: "process", what: x.as === "root" && x.who && x.who !== "root" ? "Program started as root" : "Program started", who: x.who || "", path: x.exe || "", command: c.command, decoded: best.decoded, sign: best.sign, detail: [best.note, x.cwd && "in " + tidy(x.cwd, 150)].filter(Boolean).join("; "), from: `${where.name}, line ${x.n}` });
@@ -505,7 +660,7 @@
           const head = /^(?:node=\S{1,200}\s)?type=(\w{1,40})\smsg=audit\((\d{9,11})\.\d{1,6}:(\d{1,20})\):\s?/.exec(line);
           if (!head) return;
           records++;
-          const [, type, when, id] = head, t = +when;
+          const [, type, when, number] = head, t = +when, id = when + ":" + number; // the numbers begin again when the machine does
           if (!sane(t)) return;
           const body = line.slice(head[0].length);
           if (type === "SYSCALL" || type === "EXECVE" || type === "CWD") {
@@ -520,12 +675,7 @@
             else if (type === "CWD") x.cwd = said(p, "cwd");
             else {
               if (!x.args) x.args = new Map();
-              for (const [name, v] of p) {
-                const g = /^a(\d{1,4})(?:\[(\d{1,4})\])?$/.exec(name);
-                if (!g) continue;
-                const text = v[1] ? v[0] : unhex(v[0]);
-                x.args.set(+g[1], g[2] && x.args.has(+g[1]) ? (x.args.get(+g[1]) + text).slice(0, MOST.line) : text);
-              }
+              wordsInto(x.args, p);
             }
             return;
           }
@@ -539,8 +689,8 @@
           else if (type === "USER_CMD") {
             const raw = said(p, "cmd");
             if (!raw || !good) return;
-            const c = told(raw);
-            events.add({ t, kind: "process", what: "Ran a command as root (sudo)", who: by, path: programOf(raw, ""), command: c.command, decoded: c.decoded, sign: c.sign, detail: [c.note, said(p, "cwd") && "in " + tidy(said(p, "cwd"), 150)].filter(Boolean).join("; "), from: from() });
+            const c = told(raw, true);
+            events.add({ t, kind: "process", what: "Ran a command as root (sudo)", who: by, path: programOf(c.command, ""), command: c.command, decoded: c.decoded, sign: c.sign, detail: [c.note, said(p, "cwd") && "in " + tidy(said(p, "cwd"), 150)].filter(Boolean).join("; "), from: from() });
           } else if (type === "ADD_USER" && good && /^add(?:ing)?[- ]user$/.test(op)) events.add({ t, kind: "account", what: "Account made", who, detail: by ? `By ${by}, with ${tidy(exe, 60)}` : `With ${tidy(exe, 60)}`, from: from() });
           else if (type === "DEL_USER" && good && /^delet(?:e|ing)[- ]user(?: entries)?$/.test(op)) events.add({ t, kind: "account", what: "Account deleted", who, detail: by ? "By " + by : "", from: from() });
           else if (type === "USER_MGMT" && good && /^add(?:ing)?[- ](?:user[- ]to[- ](?!shadow)|to[- ])group/.test(op)) { const group = tidy(said(p, "grp"), 60); events.add({ t, kind: "group", what: RIGHTS.test(group) ? `Put in ${group}, a group with extra rights` : `Put in the group ${group}`, who, detail: by ? "By " + by : "", from: from() }); }
@@ -548,7 +698,8 @@
           else if (type === "MAC_STATUS" && said(p, "enforcing") === "0" && said(p, "old_enforcing") === "1") events.add({ t, kind: "setting", what: "SELinux was told to stop blocking", who: by, detail: "It still writes down what it would have blocked", sign: "guard", from: from() });
           else if (type === "CONFIG_CHANGE" && said(p, "audit_enabled") === "0" && said(p, "old") !== "0") events.add({ t, kind: "setting", what: "The audit log was switched off", who: by, detail: "", sign: "guard", from: from() });
           else if (type === "DAEMON_END" && !NOBODY.test(said(p, "auid")) && by) events.add({ t, kind: "setting", what: "The audit log's program was stopped by an account", who: by, detail: "", sign: "guard", from: from() });
-          else if (type === "SERVICE_STOP") stops.push({ t, unit: tidy(said(p, "unit"), 60), at: from() });
+          else if (type === "SERVICE_STOP") { const unit = tidy(said(p, "unit"), 60), one = { t, unit, at: from() }; stops.push(one); if (GUARD_UNIT.test(unit)) stopped.set(unit, one); }
+          else if (type === "SERVICE_START") { const one = stopped.get(tidy(said(p, "unit"), 60)); if (one && t - one.t <= 10) one.back = true; } // only started again, as an update does
         },
         end() {
           if (!records) return null;
@@ -557,7 +708,7 @@
           for (let i = 0, a = 0, b = 0; i < stops.length; i++) {
             while (stops[a].t < stops[i].t - 60) a++;
             while (b < stops.length && stops[b].t <= stops[i].t + 60) b++;
-            if (b - a < 8 && GUARD_UNIT.test(stops[i].unit)) events.add({ t: stops[i].t, kind: "setting", what: "A service that protects or keeps a log was stopped", who: "", detail: stops[i].unit, sign: "guard", from: stops[i].at });
+            if (b - a < 8 && !stops[i].back && GUARD_UNIT.test(stops[i].unit)) events.add({ t: stops[i].t, kind: "setting", what: "A service that protects or keeps a log was stopped", who: "", detail: stops[i].unit, sign: "guard", from: stops[i].at });
           }
           const out = finish({ what: label, records, notes: [] }, events.done(() => true));
           if (!out.events) out.notes.push("The log has no program, sign-in or change to an account that Trawl can read. Which programs are written down depends on the rules in /etc/audit.");
@@ -598,7 +749,7 @@
         let from = 0;
         for (let end; (end = text.indexOf("\n", from)) >= 0; from = end + 1) {
           if (skip) { skip = false; rest = ""; continue; }
-          let line = rest + text.slice(from, Math.min(end, from + MOST.line));
+          let line = (rest + text.slice(from, Math.min(end, from + MOST.line))).slice(0, MOST.line);
           rest = "";
           if (line.endsWith("\r")) line = line.slice(0, -1);
           one.line(line.includes("\0") ? line.replace(/\0+/g, "") : line);
@@ -635,8 +786,8 @@
     function look(bytes, given) {
       const way = placed(given);
       if (!way || !bytes || !bytes.length || notText(bytes)) return null;
-      const over = bytes.length > MOST.whole, text = new TextDecoder().decode(over ? bytes.subarray(bytes.length - MOST.whole) : bytes), typed = /history/i.test(way.title), rows = [], notes = [];
-      let at = 0, n = 0, t = 0, left = 0, key = 0;
+      const over = bytes.length > MOST.whole, text = new TextDecoder().decode(over ? bytes.subarray(bytes.length - MOST.whole) : bytes), history = /history/i.test(way.title), next = typed(), pasted = pastes(), rows = [], notes = [];
+      let at = 0, n = 0, left = 0;
       while (at < text.length) {
         let end = text.indexOf("\n", at);
         if (end < 0) end = text.length;
@@ -644,33 +795,38 @@
         at = end + 1;
         n++;
         if (!line.trim()) continue;
-        if (key) { key = KEY_END.test(line) ? 0 : key - 1; continue; }
-        if (KEY_START.test(line) && !KEY_END.test(line)) key = 120;
-        if (typed) {
-          const stamped = /^#(\d{9,11})\s*$/.exec(line), z = /^: (\d{9,11}):\d{1,9};(.*)$/.exec(line);
-          if (stamped) { t = sane(+stamped[1]) ? +stamped[1] : 0; continue; }
-          rows.push({ n, t: z ? +z[1] : t, raw: z ? z[2] : line });
-        } else rows.push({ n, t: -1, raw: line });
+        if (history) {
+          const got = next(line);
+          if (got) rows.push({ n, t: got.t, raw: got.raw });
+        } else {
+          // What is typed into ESXi's shell can be a key or a password too, one line after another.
+          const m = /^(.{0,200}?\bshell\[\d{1,10}\]:\s\[[^\]]{1,100}\]:\s?)(.*)$/i.exec(line);
+          rows.push({ n, t: -1, raw: m && pasted(m[2]) ? m[1] + HID : line });
+        }
         if (rows.length >= MOST.shown * 2) { left += MOST.shown; rows.splice(0, MOST.shown); }
       }
       if (rows.length > MOST.shown) left += rows.splice(0, rows.length - MOST.shown).length;
       if (over || left) notes.push(`Only the last ${count(rows.length)} lines are shown.`);
-      if (typed && !rows.some((r) => r.t)) notes.push(NO_TIMES);
-      if (!typed) notes.push("Each line is shown as it was written, with its own time. Passwords and keys that Trawl knows by their place are hidden.");
+      if (history && !rows.some((r) => r.t)) notes.push(NO_TIMES);
+      if (!history) notes.push("Each line is shown as it was written, with its own time. Passwords and keys that Trawl knows by their place are hidden.");
+      // A line of a log in three: the command in it, and what is before and after it. Then whether sudo wrote it.
+      const parts = (raw) => {
+        const m = /^((?:node=\S{1,200}\s)?type=(EXECVE|USER_CMD|PROCTITLE)\s.{0,200}?\):\s?)(.*)$/.exec(raw), typed = !m && /^(.{0,2000}?(?:\bCOMMAND=|\]:\s\[[^\]]{1,100}\]:\s?))(.*)$/.exec(raw);
+        if (typed) return [typed[1], typed[2], "", typed[1].endsWith("COMMAND=")];
+        if (m && m[2] === "EXECVE") return [m[1] + (/^argc=\d+\s/.exec(m[3]) || [""])[0], asLine([...wordsInto(new Map(), pairs(m[3])).values()]), "", false];
+        const g = m && /^(.*?\b(?:cmd|proctitle)=)(?:"([^"]*)"|([0-9A-Fa-f]+)(?=\s|$))(.*)$/.exec(m[3]);
+        return !g ? ["", raw, "", false] : [m[1] + g[1], !g[3] ? g[2] : m[2] === "PROCTITLE" ? asLine(unhex(g[3], "\0").split("\0")) : unhex(g[3]), g[4], m[2] === "USER_CMD"];
+      };
       // A line is made ready when it is first needed: a log can have hundreds of thousands.
       const ready = (r) => {
         if (r.said !== undefined) return r;
-        const enc = /^(?:node=\S{1,200}\s)?type=(?:EXECVE|USER_CMD|PROCTITLE)\s/.test(r.raw) ? r.raw.replace(/\b(a\d{1,4}(?:\[\d{1,4}\])?|cmd|proctitle)=((?:[0-9A-F]{2}){2,8000})(?=\s|$)/g, (x, k, v) => `${k}="${unhex(v)}"`) : "";
-        const plain = enc ? enc.replace(/\ba\d{1,4}="([^"]*)"/g, "$1").replace(/^.*?\bargc=\d+\s/, "") : r.raw;
-        r.note = judge(cut(typed ? plain : plain.replace(/^.{0,200}?(?:COMMAND=|\]:\s\[[^\]]{1,100}\]:\s?|proctitle=|cmd=)/, ""), MOST.command)).note;
-        // Where sudo was used from is in "PWD=", which is no password there.
-        const said = safe((enc ? plain : r.raw).replace(/(TTY=\S{1,40} ; )PWD=(?=[^;]{1,300} ; USER=)/, "$1\u0001")).replace("\u0001", "PWD=");
-        // The audit log's own way of writing arguments keeps a password apart from the word before it.
-        r.said = enc ? (/^.*?\bargc=\d+\s/.exec(enc) || [""])[0] + said : said;
+        const [start, command, after, bySudo] = history ? ["", r.raw, "", false] : parts(r.raw);
+        r.note = judge(cut(command, MOST.command)).note;
+        r.said = safe(start) + clean(command, bySudo) + safe(after);
         r.raw = null;
         return r;
       };
-      const COLUMNS = typed ? [{ id: "n", label: "Line", type: "number" }, { id: "t", label: "When", type: "time" }, { id: "said", label: "Command", type: "code" }, { id: "note", label: "Worth a look", type: "text" }] : [{ id: "n", label: "Line", type: "number" }, { id: "said", label: "Line as written", type: "code" }, { id: "note", label: "Worth a look", type: "text" }];
+      const COLUMNS = history ? [{ id: "n", label: "Line", type: "number" }, { id: "t", label: "When", type: "time" }, { id: "said", label: "Command", type: "code" }, { id: "note", label: "Worth a look", type: "text" }] : [{ id: "n", label: "Line", type: "number" }, { id: "said", label: "Line as written", type: "code" }, { id: "note", label: "Worth a look", type: "text" }];
       return {
         view(ask) {
           const a = ask || {}, q = String(a.q || "").trim().toLowerCase(), offset = Math.max(0, Math.floor(+a.offset) || 0), limit = a.limit >= 0 ? Math.min(1000, Math.floor(+a.limit)) : 200, want = a.filters && Array.isArray(a.filters.worth) && a.filters.worth.length ? new Set(a.filters.worth) : null;
@@ -678,7 +834,7 @@
           for (const r of hits) n[kind(r)]++;
           const list = want ? hits.filter((r) => want.has(kind(r))) : hits.slice(), by = COLUMNS.some((c) => c.id === a.sort) ? a.sort : "n", down = a.sort ? a.desc !== false : true;
           list.sort((x, y) => { const p = by === "n" ? x.n : ready(x)[by], w = by === "n" ? y.n : ready(y)[by]; return (p < w ? -1 : p > w ? 1 : x.n - y.n) * (down ? -1 : 1); });
-          return { title: way.title, at: "", unit: typed ? "commands" : "lines", sort: by, desc: down, columns: COLUMNS, total: list.length, notes,
+          return { title: way.title, at: "", unit: history ? "commands" : "lines", sort: by, desc: down, columns: COLUMNS, total: list.length, notes,
             rows: list.slice(offset, offset + limit).map((r) => { ready(r); return { cells: COLUMNS.map((c) => (c.id === "t" ? Math.max(0, r.t) : typeof r[c.id] === "string" ? cut(r[c.id], 299) : r[c.id])), more: r.said.length > 299 ? [{ label: "In full", value: r.said }] : [] }; }),
             filters: n["Worth a look"] ? [{ id: "worth", label: "Worth a look", options: Object.keys(n).map((v) => ({ value: v, label: v, n: n[v] })) }] : [] };
         },

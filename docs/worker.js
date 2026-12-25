@@ -1933,10 +1933,15 @@ window.JEB_WORKER = function jebWorker() {
     X.files.sort((a, b) => READ_ORDER.indexOf(a.kind) - READ_ORDER.indexOf(b.kind) || hive(a) - hive(b) || side(a.at, b.at));
     X.machine.sort((a, b) => hive(a) - hive(b) || side(a.at, b.at) || a.i - b.i);
     for (const x of [...X.files, ...X.machine]) { delete x.at; delete x.i; }
-    X.events.sort((a, b) => a.t - b.t || side(a.kind, b.kind) || side(a.what, b.what) || side(a.name, b.name) || side(a.who, b.who) || side(a.detail, b.detail) || side(a.src, b.src));
+    X.events.sort((a, b) => a.t - b.t || side(a.kind, b.kind) || side(a.what, b.what) || side(a.name, b.name) || side(a.who, b.who) || side(a.detail, b.detail) || side(a.src, b.src) || side(a.from, b.from) || side(a.path || "", b.path || ""));
     joinLinux();
     X.programs.sort((a, b) => a.last - b.last || side(a.by, b.by) || side(a.name, b.name) || side(a.folder, b.folder) || side(a.who, b.who));
-    if (X.events.length > MOST_EVENTS) { X.dropped = X.events.length - MOST_EVENTS; X.events = X.events.slice(X.dropped); }
+    if (X.events.length > MOST_EVENTS) {
+      // The oldest go. Failed sign-ins to Linux and ordinary commands go before the rest, as they do in one log.
+      let n = X.dropped = X.events.length - MOST_EVENTS;
+      X.events = X.events.filter((e) => !(n > 0 && e.src === "linux" && !e.sign && /^(?:process|logoff|logon-failed)$/.test(e.kind) && n--));
+      if (n) X.events = X.events.slice(n);
+    }
     X.lists.sort((a, b) => b.t - a.t);
     // The time a task was made is in its own file, when it has one.
     for (const e of X.events) if (e.src === "tasks" && e.kind === "task") { const x = E.tasks.get(e.from.split(",")[0].toLowerCase()); if (x) x.t = e.t; }
@@ -1947,18 +1952,28 @@ window.JEB_WORKER = function jebWorker() {
   // one event. A sign-in that auth.log and the audit log both have counts once. And each sign-in says how many tries
   // came before it from the same address.
   function joinLinux() {
-    const X = E.more, seen = new Map(), twice = new Set(), told = new Set(), tries = new Map(), audit = (e) => /^audit\.log/i.test(e.from), signIn = (e) => e.kind === "logon" || e.kind === "logon-failed";
+    const X = E.more, seen = new Map(), twice = new Set(), told = new Map(), tries = new Map(), audit = (e) => /^audit\.log/i.test(e.from), signIn = (e) => e.kind === "logon" || e.kind === "logon-failed";
     const mine = X.events.filter((e) => e.src === "linux");
     if (!mine.length) return;
     for (const e of mine) {
       const key = [e.t, e.kind, e.what, e.who, e.host, e.command, e.detail].join("|"), first = seen.get(key);
       if (first === undefined) seen.set(key, e.path); else if (first !== e.path) twice.add(e);
-      if (signIn(e) && !audit(e)) told.add(e.kind + "|" + (e.host || e.who));
+      if (signIn(e) && !audit(e)) { const at = e.kind + "|" + (e.host || e.who), by = told.get(at); if (by) by.push(e.t); else told.set(at, [e.t]); }
     }
+    for (const [at, times] of told) { const by = new Map(); for (const t of times) { const part = t % 900, l = by.get(part); if (l) l.push(t); else by.set(part, [t]); } told.set(at, { times, by }); }
+    // Whether auth.log has it too. That log can be in local time, so many quarters of an hour out. A sign-in it does not have
+    // may have been taken out of it, so that one is counted. Failed ones are matched by the day only.
+    const within = (list, t) => { let lo = 0, hi = list.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid] < t - 50405) lo = mid + 1; else hi = mid; } return lo < list.length && list[lo] <= t + 50405; };
+    const inAuth = (e) => {
+      const one = told.get(e.kind + "|" + (e.host || e.who));
+      if (!one || e.kind !== "logon") return !!one && within(one.times, e.t);
+      for (let d = -5; d <= 5; d++) { const l = one.by.get((e.t + d) % 900); if (l && within(l, e.t)) return true; }
+      return false;
+    };
     if (twice.size) for (const all of ["events", "all"]) if (X[all]) X[all] = X[all].filter((e) => !twice.has(e));
     for (const e of mine) {
       if (twice.has(e) || !signIn(e)) continue;
-      if (audit(e) && told.has(e.kind + "|" + (e.host || e.who))) { e.again = true; continue; }
+      if (audit(e) && inAuth(e)) { e.again = true; continue; }
       if (!e.host) continue;
       let by = tries.get(e.host);
       if (!by) tries.set(e.host, by = { at: [], failed: [], won: false });
@@ -1986,6 +2001,7 @@ window.JEB_WORKER = function jebWorker() {
   const PRIVATE = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0$|::1$|fe80:|f[cd][0-9a-f]{2}:)/i;
   const addressOf = (text) => { const m = /\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}|[0-9a-f:]*::[0-9a-f:]+/i.exec(text || ""); return m ? m[0] : ""; };
   const outside = (e) => { const a = addressOf(e.detail); return !!a && !PRIVATE.test(a); };
+  const cameFrom = (e) => addressOf(e.src === "linux" ? e.host : e.detail); // in a Linux detail an address can be part of a command
   const outsideHost = (e) => { const a = addressOf(e.host); return !!a && !PRIVATE.test(a); };
   const ODD_PLACE = /^(?:users\\|programdata\\|windows\\temp(?:\\|$)|windows\\tasks(?:\\|$)|temp(?:\\|$)|perflogs(?:\\|$)|\$recycle\.bin\\|\\\\)/i;
   const SCRIPTED = /\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl|msiexec)(?:\.exe)?\b/i;
@@ -2071,12 +2087,13 @@ window.JEB_WORKER = function jebWorker() {
   // Scanning, and attacks that were all refused.
   const webNoise = (e) => e.kind === "web-scan" || (e.kind === "web-attack" && e.sign === "refused");
   // Linux and VMware ESXi. docs/evidence/linux.js says what a command does (``sign``); the rules, ev-ssh-*, ev-nix-* and
-  // ev-esxi-*, ask for it by name. One command in a history, in auth.log and in the audit log is one finding.
-  const asTyped = (e) => (e.command || e.what + " " + e.detail).replace(/^\s*(?:sudo\s+(?:-\S+\s+){0,3})?(?:\/(?:usr\/)?(?:local\/)?s?bin\/)?/, "").replace(/\s+/g, " ").trim().slice(0, 200);
+  // ev-esxi-*, ask for it by name. One command in a history, in auth.log and in the audit log is one finding. They
+  // write its quotes in ways of their own, so those do not count.
+  const asTyped = (e) => (e.command || e.what + " " + e.detail).replace(/["'\\]/g, "").replace(/^\s*(?:sudo\s+(?:-\S+\s+){0,3})?(?:\/(?:usr\/)?(?:local\/)?s?bin\/)?/, "").replace(/\s+/g, " ").trim().slice(0, 200);
   const did = (sign) => (e) => e.src === "linux" && e.sign === sign && asTyped(e);
   const didEach = (sign) => (e) => e.src === "linux" && e.sign === sign && asTyped(e).replace(/\d+/g, "#"); // the same done to one machine after another
   const nixIn = (e) => e.src === "linux" && e.kind === "logon", GUESSES = 10;
-  const guesses = (e) => e.src === "linux" && e.kind === "logon-failed" && !e.won && outside(e); // from the internet, and that address never got in
+  const guesses = (e) => e.src === "linux" && e.kind === "logon-failed" && !e.won && outsideHost(e); // from the internet, and that address never got in
   // Installers that tell people to run them like this. The whole command has to be the address and the shell, and nothing more.
   const USUAL_INSTALL = /^(?:sudo\s+)?(?:curl|wget)(?:\s+(?:-[\w-]{1,20}|=?https?|'=https'))*\s+["']?https:\/\/(?:get\.docker\.com|sh\.rustup\.rs|get\.k3s\.io|tailscale\.com\/install\.sh|astral\.sh\/uv\/(?:[\d.]+\/)?install\.sh|deb\.nodesource\.com\/setup_[\w.]{1,8}|raw\.githubusercontent\.com\/(?:nvm-sh\/nvm\/v[\d.]+|Homebrew\/install\/HEAD)\/install\.sh)\/?["']?\s*\|\s*(?:sudo\s+(?:-E\s+)?)?(?:ba)?sh(?:\s+-)?$/i;
   const usualInstall = (e) => (USUAL_INSTALL.test((e.command || "").trim()) ? "This is how the makers of this program tell people to install it, from their own address. Check that somebody meant to." : "");
@@ -2352,7 +2369,7 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Whether any guess worked. A service with an old password fails over and over too.",
       next: "Look for a sign-in that worked from the same address, or for the same account, soon after the failures stop.",
       // From the machine itself, twenty spread over weeks is a person mistyping. Twenty in an hour is not.
-      pick: (e) => e.kind === "logon-failed" && !guesses(e) && ("from " + (addressOf(e.detail) || "this machine or an address not given")), keep: (g) => g.burst || (g.n >= 20 && !!addressOf(g.e.detail)), burst: 20, names: true },
+      pick: (e) => e.kind === "logon-failed" && !guesses(e) && ("from " + (cameFrom(e) || "this machine or an address not given")), keep: (g) => g.burst || (g.n >= 20 && !!cameFrom(g.e)), burst: 20, names: true },
     { id: "ev-account", question: "persist", weight: 3, needs: "logs registry linux", learn: "accounts", title: "An account was created or changed",
       shows: "An account was made, switched on, had its password reset or was put in a group. Intruders make accounts so they can come back.",
       cannot: "Why. Help desks do the same things every day.",
