@@ -29,7 +29,7 @@
     // [kit
     // The readers in docs/evidence go in as text, ahead of the worker: each is one function with all it needs.
     const readers = Object.entries(window.TRAWL_READERS || {}).map(([kind, reader]) => `try { self.TRAWL_READ[${JSON.stringify(kind)}] = (${reader.toString()})(); } catch (e) { /* that kind is left unread */ }\n`);
-    const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_READ = {};\nself.TRAWL_NOTES = ', JSON.stringify(window.TRAWL_NOTES || null), ';\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n", ...readers, "(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
+    const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_READ = {};\nself.TRAWL_NOTES = ', JSON.stringify(window.TRAWL_NOTES || null), ';\nself.TRAWL_HASHES = ', JSON.stringify(window.TRAWL_HASHES || null), ';\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n", ...readers, "(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
     // kit]
     // pii: const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
     const w = new Worker(url);
@@ -274,6 +274,9 @@
       for (const box of $("countries").querySelectorAll("input")) box.checked = countries.includes(box.value);
       showCountries();
       Look.pick("");
+      // [kit
+      listsOff = [];
+      // kit]
     }
     held = false;
     startPage();
@@ -291,7 +294,7 @@
         // kit]
         // pii: open ? el("li", {}, el("span", {}, el("b", {}, open), el("small", {}, "Open now. It will be closed, with the folders you ticked. Save review keeps those."))) : "",
         el("li", {}, el("span", {}, el("b", {}, "Opened before"), el("small", {}, listed ? `${num(listed)} on the list, with where you were in each` : "Nothing on the list"))),
-        el("li", {}, el("label", { className: "check" }, too, el("span", {}, el("b", {}, "My settings too"), el("small", {}, "Countries, colours and whether the tour was offered"))))),
+        el("li", {}, el("label", { className: "check" }, too, el("span", {}, el("b", {}, "My settings too"), el("small", {}, "Countries, colours and whether the tour was offered"/*[kit*/ + ", and which threat lists are off"/*kit]*/))))),
       // [kit
       el("p", {}, "The files you opened, a collector's zip and anything you downloaded are ordinary files, and often the largest. Trawl cannot delete those, so do that yourself."),
       // kit]
@@ -320,7 +323,7 @@
   function welcome() {
     const box = el("dialog", { className: "story welcome" });
     // [kit
-    box.append(el("h2", {}, "How Trawl works"), el("p", {}, "It works out what happened on a Windows machine from the records the machine kept."),
+    box.append(el("h2", {}, "How Trawl works"), el("p", {}, "It works out what happened on a machine, with Windows, Linux or VMware ESXi on it, from the records it kept."),
     // kit]
     // pii: box.append(el("h2", {}, "How Trawl works"), el("p", {}, "It shows where personal data is likely to be on a server or drive, from the names of the files alone."),
       el("ol", {}, ...STEPS.map(([title, words], i) => el("li", {}, el("b", { ariaHidden: "true" }, String(i + 1)), el("strong", {}, title), el("span", {}, words)))),
@@ -473,7 +476,7 @@
     $("working-name").textContent = name;
     // Rules and detectors that belong to a country only run when it is ticked.
     const on = new Set(countries), use = (x) => !x.region || on.has(x.region);
-    const rules = { ...RULES, patterns: RULES.patterns.filter(use), detectors: RULES.detectors.filter(use), folderDetectors: RULES.folderDetectors.filter(use) };
+    const rules = { ...RULES, patterns: RULES.patterns.filter(use), detectors: RULES.detectors.filter(use), folderDetectors: RULES.folderDetectors.filter(use)/*[kit*/, off: listsOff/*kit]*/ };
     job.worker.postMessage({ type: "load", files, rules, includeDeleted: job.used.deleted });
   }
 
@@ -525,6 +528,24 @@
   }
   showCountries();
 
+  // [kit
+  // The public lists that are switched off, remembered in this browser only. An open case is told at once.
+  let listsOff = [];
+  const cleanOff = (ids) => RULES.lists.names.map(([id]) => id).filter((id) => Array.isArray(ids) && ids.includes(id));
+  try { listsOff = cleanOff(JSON.parse(localStorage.getItem("trawl-dfir-lists-off"))); } catch { /* storage is off, or holds something else */ }
+  const listRows = () => RULES.lists.names.map(([id, name, what]) => ({ id, name, what, on: !listsOff.includes(id) }));
+  const lists = {
+    get: async () => listRows(),
+    async set(off) {
+      listsOff = cleanOff(off);
+      try { localStorage.setItem("trawl-dfir-lists-off", JSON.stringify(listsOff)); } catch { /* not remembered */ }
+      if (live) await ask("lists", { off: listsOff });
+      return listRows();
+    },
+  };
+  $("settings").onclick = () => Explorer.settings(lists, (rows) => live?.explorer?.relist(rows));
+  // kit]
+
   // What reading takes, when it is a lot. No browser says how much memory is free, and only some say about how much there is.
   function roomFor(bytes) {
     const gb = bytes / 1e9, has = navigator.deviceMemory || 0;
@@ -574,6 +595,7 @@
     // [kit
     findings: () => ask("findings", {}),
     learn: window.TRAWL_LEARN || {},
+    lists,
     check: (o) => ask("check", o),
     mark: (o) => ask("mark", o),
     // kit]
@@ -630,6 +652,7 @@
         ["Report", "one HTML file", "What was read, the machine, every finding with what it shows, and how to check each one by hand. Prints to PDF.", () => report(name)],
         ["Time line", "CSV", "Every finding and everything the evidence saw, oldest first. Opens in Excel, Timeline Explorer and Timesketch.", () => download("timeline")],
         ["Findings", "CSV", "The checklist: what was found, what it shows, what it cannot show, ticked or not.", () => download("findings")],
+        ["ATT&CK layer", "JSON", "Which techniques the findings point to, to open in MITRE's ATT&CK Navigator. It holds no names from the case, only the kinds of finding, how many and their days.", attackLayer],
         ["Offline copy", "one HTML file", "The file browser with this listing inside, to reopen later or hand to a colleague.", () => offline(name)]] },
       // kit]
       left: [el("span", { className: "brand" }, el("button", { type: "button", className: "to-home", title: "Home", onclick: goHome }, Visuals.logo(), "Trawl"), el("small", { title: name }, name)),
@@ -644,6 +667,7 @@
           // [kit
           ["Time line", () => download("timeline"), "CSV of every finding and everything the evidence saw, oldest first. Timesketch and Timeline Explorer open it."],
           ["Findings", () => download("findings"), "CSV of what Investigate found, with the checklist and what each one shows"],
+          ["ATT&CK layer", attackLayer, "Which techniques the findings point to, for MITRE's ATT&CK Navigator. It holds no names from the case"],
           // kit]
           // [kit
           ["Save review", () => saveReview(name), "Your ticks, marks, notes and dates in one small file, to carry on from later or hand to a colleague"],
@@ -746,6 +770,15 @@
     say("");
     try { saveAs(await caseReport(name), "trawl-case-report.html"); }
     catch (e) { if (e.message !== "Stopped") say(e.message); }
+  }
+  // Which ATT&CK techniques the findings point to, as a file for MITRE's own viewer.
+  async function attackLayer() {
+    held = false;
+    say("");
+    try {
+      saveAs(await ask("layer", { scope: await live.explorer.scope() }), "trawl-attack-layer.json");
+      say("ATT&CK layer saved. It holds no names from the case. In MITRE's ATT&CK Navigator, choose Open Existing Layer, then Upload from local.", true);
+    } catch (e) { if (e.message !== "Stopped") say(e.message, true); }
   }
   // kit]
 

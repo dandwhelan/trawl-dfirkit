@@ -147,6 +147,8 @@ window.JEB_SAMPLE = (() => {
     add("Program Files\\TeamViewer", "TeamViewer15_Logfile.log", support ? 9e6 : 8e5, "2024-06-03 10:02:00", tvLog);
     add("Program Files\\TeamViewer", "Connections_incoming.txt", 2e3, "2024-06-03 10:30:00", tvList);
     ran("teamviewer.exe", "2024-06-03 10:01:00", tvRan);
+    // What the IT supplier looks after its customers' machines with: a file name that says nothing by itself.
+    add("Program Files\\Quest\\KACE", "konea.exe", 12e6, "2024-06-03 10:20:00");
     for (const [who, browser] of [[J, "Google\\Chrome"], [S, "Google\\Chrome"], [J, "Microsoft\\Edge"], [A, "Microsoft\\Edge"]]) {
       const made = "2022-03-01 09:00:00", folder = `${local(who)}\\${browser}\\User Data`, opened = read();
       add(folder, "Local State", 9e4, made, d(end - 1, "17:20:00"), opened);
@@ -525,7 +527,7 @@ window.JEB_SAMPLE = (() => {
     },
     {
       id: "full", title: "The long one: two weeks, everything at once", days: "2 to 20 March",
-      line: "A pasted command, a remote control tool, passwords, other servers, ways back in, packing, sending and clearing up. Every kind of finding is in it.",
+      line: "A pasted command, a remote control tool, passwords, other servers, ways back in, packing, sending and clearing up. Nearly every kind of finding is in it.",
       took: [12, 22, /\\(HR|Payroll|Finance\\Bank)\\/],
       steps: [
         ["Mon 2 Mar", "A pasted command lets someone in, and a task and a browser extension keep them in."],
@@ -536,7 +538,7 @@ window.JEB_SAMPLE = (() => {
         ["Wed 11 Mar", "Ways back in: a new account named support, scheduled tasks, start-up items, a sign-in script, and two programs with their created times set back."],
         ["Thu 12 Mar", "The shares are read, a USB drive is looked through, and archives are packed."],
         ["Fri 13 Mar", "Sending it out with MEGAsync, rclone and WinSCP."],
-        ["Sat 14 Mar", "Sign-ins no longer recorded, logs cleared, shadow copies removed, tools deleted. The backup agent's copy of two of the logs, from 02:00, was missed."],
+        ["Sat 14 Mar", "A driver with a known weakness is brought in under another name. Sign-ins no longer recorded, logs cleared, shadow copies removed, tools deleted. The backup agent's copy of two of the logs, from 02:00, was missed."],
         ["Fri 20 Mar", "Back again through AnyDesk."],
       ],
       tell() {
@@ -571,6 +573,7 @@ window.JEB_SAMPLE = (() => {
       add(PUB, "SharpHound.exe", 12e5, d(6, "21:02:00")); ran("sharphound.exe", d(6, "21:03:10"));
       add(PUB, "20260306210512_BloodHound.zip", 2e5, d(6, "21:05:12"));
       // Monday 9 March: passwords.
+      add(PUB, "administrator.kirbi", 1500, d(9, "22:06:20"));
       add(PD, "mimikatz.exe", 13e5, d(9, "22:01:10")); ran("mimikatz.exe", d(9, "22:02:00")); ran("procdump64.exe", d(9, "22:04:30"));
       add(W + "\\Temp", "lsass.dmp", 62e6, d(9, "22:04:41"));
       for (const [name, bytes] of [["sam.save", 65e3], ["system.save", 18e6], ["security.save", 4e4]]) add(PUB, name, bytes, d(9, "22:07:0" + bytes % 7));
@@ -609,7 +612,7 @@ window.JEB_SAMPLE = (() => {
       add(roam(J) + "\\Microsoft\\Word\\STARTUP", "normal_update.dotm", 48e3, d(11, "20:16:00"));
       add(local(J) + "\\Temp", "helper.dll", 21e4, "2019-05-05 12:00:00", d(11, "20:20:40"), "", "back", d(11, "20:20:39"));
       add(PD + "\\Oracle\\Java", "jusched.exe", 33e4, "2018-03-03 08:00:00", d(11, "20:22:00"), "", "back", d(11, "20:21:58"));
-      add(roam(J), "update.exe", 41e4, d(11, "20:24:00"));
+      add(roam(J), "update.exe", 41e4, d(11, "20:24:00")); add(roam(J), "version.dll", 9e4, d(11, "20:24:01"));
       add(SYS + "\\spool\\drivers\\color", "colr.dll", 12e4, d(11, "20:26:00"));
       // Thursday 12 March: reading the shares and packing them up.
       for (const name of ["HR", "Staff files", "Payroll", "Payslips", "Pensions", "Finance", "Bank", "Customers", "Accounts", "Legal", "IT", "Admin", "passwords 2231.xlsx", "Removable Disk (E)"])
@@ -658,6 +661,7 @@ window.JEB_SAMPLE = (() => {
         x.process(at(6, "21:03:10"), J, pub + "SharpHound.exe", "SharpHound.exe --help", CMD);
         // Monday 9 March: passwords. Defender catches the first tool, so its folder is put out of Defender's sight.
         x.caught(at(9, "22:01:30"), J, "HackTool:Win32/Mimikatz", "C:\\ProgramData\\mimikatz.exe"); x.caught(at(9, "22:10:20"), J, "HackTool:Win32/LaZagne", "C:\\Windows\\Temp\\lazagne.exe"); x.caught(at(10, "22:42:30"), J, "Trojan:Win32/MadeUp", pub + "svhost.exe");
+        x.plain(at(9, "22:12:00"));
         x.shell(at(9, "22:01:48"), J, "Add-MpPreference -ExclusionPath C:\\ProgramData");
         x.skipped("C:\\ProgramData", at(9, "22:01:50"));
         x.process(at(9, "22:02:00"), J, "C:\\ProgramData\\mimikatz.exe", "mimikatz.exe", CMD);
@@ -683,7 +687,7 @@ window.JEB_SAMPLE = (() => {
         x.history(A, ["Get-Service", "Get-EventLog -LogName System -Newest 20", "Get-SmbShare", "Get-SmbOpenFile", "ipconfig /all", "Test-NetConnection WS01 -Port 3389"]);
         // Wednesday 11 March: ways back in. The star has net ask for the password, so none is written down.
         x.process(at(11, "20:05:09"), J, "C:\\Windows\\System32\\net.exe", "net user support * /add", CMD);
-        x.newAccount(X, J, at(11, "20:05:10"));
+        x.newAccount(X, J, at(11, "20:05:10")); x.hidden(X, at(11, "20:06:02"));
         // The new account is tried on the shares from the other machine the same night, and used from there the next day.
         x.reached(X, "10.0.0.31", at(11, "20:41:00"), 4); x.reached(X, "10.0.0.31", at(12, "21:10:00"), 58);
         x.task("OneDrive Sync Helper", { who: J, command: update, args: "/background", trigger: "logon" });
@@ -717,6 +721,10 @@ window.JEB_SAMPLE = (() => {
         // Saturday 14 March: the logs. Friday 20 March: back again.
         x.shell(at(14, "02:01:48"), J, "wevtutil cl Security; wevtutil cl System");
         x.unrecorded(at(14, "01:59:20"), J);
+        x.command(at(14, "01:59:50"), J, "C:\\Windows\\System32\\netsh.exe", "netsh advfirewall set allprofiles state off", CMD);
+        // Before the logs: a signed driver with a weakness, renamed and deleted again. Only Amcache still knows it, by its SHA-1. The file itself is nowhere
+        // in the demo: this is the hash of an old RTCore64.sys, as LOLDrivers lists it.
+        x.driver("C:\\Windows\\Temp\\nvhlp64.sys", at(14, "01:57:12"), "f6f11ad2cd2b0cf95ed42324876bee1d83e01775", { DriverInBox: "0", Service: "nvhlp64", DriverLastWriteTime: "03/14/2026 01:56:40" });
         x.cleared(J, at(14, "02:02:09"));
         x.command(at(14, "02:03:10"), J, "C:\\Windows\\System32\\vssadmin.exe", "vssadmin delete shadows /all /quiet", CMD);
         x.process(at(20, "09:11:40"), J, any, `"${any}"`, DESKTOP);
@@ -805,6 +813,9 @@ window.JEB_SAMPLE = (() => {
     const reg = maker("registry"), evtx = maker("evtx"), srum = maker("srum"), links = maker("links"), browser = maker("browser"), text = maker("text"), weblog = maker("weblog"), out = [];
     const put = (folder, name, content) => out.push({ file: new File([content], name), path: `C/${folder.replaceAll("\\", "/")}/${name}` });
     const byName = new Map(), built = seconds(BUILT);
+    // Drivers as Amcache lists them: path, when, SHA-1, and more of its values. The hashes are written out here, so they take no random numbers.
+    const drivers = [["storahci.sys", "3f9c1be07a52d8e6b4410c97de215fa86c3b7d10"], ["tcpip.sys", "a81e40d2c6f7359b0e1dd4825c93f7b6602ea9f4"], ["mrxsmb.sys", "0b6d27f95e8c14a37bd2c05f8196ea43d7fc3018"]]
+      .map(([name, sha1]) => [`C:\\${SYS}\\drivers\\${name}`, built, sha1, { DriverCompany: "Microsoft Corporation", Product: "Microsoft® Windows® Operating System", DriverInBox: "1", Service: name.slice(0, -4) }]);
     for (const r of all) { const low = r.name.toLowerCase(); if (!byName.has(low)) byName.set(low, []); byName.get(low).push(r); }
     const lineOf = (name, folder) => {
       const r = (byName.get(name.toLowerCase()) || []).find((o) => folder === undefined || o.folder === folder);
@@ -860,6 +871,7 @@ window.JEB_SAMPLE = (() => {
       opened: [],     // files on another drive: { path, t }
       viewer: [],     // TeamViewer sessions
       // What an account did by hand: ``hand`` is the programs it started, ``keys`` the rest of its registry.
+      driver: (path, t, sha1, values) => drivers.push([path, t, sha1, values]),
       user(who) { if (!users.has(who)) users.set(who, { hand: [], keys: {} }); return users.get(who); },
       // ---- signing in
       // A story says when an account used the shares from another address: reached(who, address, when, how many times).
@@ -886,6 +898,8 @@ window.JEB_SAMPLE = (() => {
       // ---- openings and covers. No random numbers in these either.
       command: (t, who, path, command, parent) => audit(4688, t, { ...by(who), NewProcessId: hex64(4400 + t % 400 * 4), NewProcessName: path, TokenElevationType: "%%1936", ProcessId: hex64(4396), CommandLine: command,
         TargetUserSid: sid("S-1-0-0"), TargetUserName: "-", TargetDomainName: "-", TargetLogonId: hex64(0), ParentProcessName: parent }),
+      plain(t) { system[CS + "Control\\SecurityProviders\\WDigest"] = { t, values: { UseLogonCredential: 1 } }; },
+      hidden(who, t) { software[CV + "\\Winlogon\\SpecialAccounts\\UserList"] = { t, values: { [who]: 0 } }; },
       forward(t, port, to, toPort) { system[SVC + "PortProxy\\v4tov4\\tcp"] = { t, values: { ["0.0.0.0/" + port]: `${to}/${toPort}` } }; },
       letIn: (t, who, name, port) => event(WALL + "/Firewall", { id: 2004, t, provider: WALL, sid: SIDS["LOCAL SERVICE"] || "S-1-5-19", data: { RuleId: `{A0000001-0000-4000-8000-00000000${port}}`, RuleName: name, Direction: 1, Protocol: 6, LocalPorts: String(port), RemotePorts: "*", Action: 3, Profiles: 2147483647,
         LocalAddresses: "*", RemoteAddresses: "*", ApplicationPath: "", ServiceName: "", Active: 1, ModifyingUser: sid(sidOf(who)), ModifyingApplication: "C:\\Windows\\System32\\netsh.exe" } }),
@@ -997,7 +1011,7 @@ window.JEB_SAMPLE = (() => {
     x.search(J, printer - 320, "office printer driver");
     x.got(J, printer - 240, "https://printers.example.com/driver/printer_driver_setup.exe", 46e6);
     x.service("ExamplePrinterMonitor", "\"C:\\Program Files\\Example Printer\\monitor.exe\"", printer + 20, J, 2, "Example Printer Monitor");
-    for (const [name, version, publisher, when, folder] of [["Example Printer Driver", "4.1", "Example Printers Ltd", "2026-02-17 11:52:33", "Example Printer"], ["TeamViewer", "15.54", "TeamViewer", "2024-06-03 10:00:40", "TeamViewer"], ["7-Zip 24.07 (x64)", "24.07", "Igor Pavlov", "2024-07-01 10:00:00", "7-Zip"],
+    for (const [name, version, publisher, when, folder] of [["Example Printer Driver", "4.1", "Example Printers Ltd", "2026-02-17 11:52:33", "Example Printer"], ["TeamViewer", "15.54", "TeamViewer", "2024-06-03 10:00:40", "TeamViewer"], ["Quest KACE Agent", "13.1", "Quest Software", "2024-06-03 10:20:10", "Quest\\KACE"], ["7-Zip 24.07 (x64)", "24.07", "Igor Pavlov", "2024-07-01 10:00:00", "7-Zip"],
       ["Example Backup Agent", "8.2", "Example Software Ltd", "2024-02-02 17:50:00", "Example Backup"], ["Google Chrome", "145.0", "Google LLC", "2026-02-20 09:00:00", "Google\\Chrome\\Application"]]) x.installed(name, version, publisher, seconds(when), `C:\\Program Files\\${folder}\\`);
     for (const [on, off] of [["2025-11-12 10:02:00", "2025-11-12 10:44:00"], ["2026-01-14 14:10:00", "2026-01-14 14:35:00"], ["2026-02-20 15:30:00", "2026-02-20 15:41:00"]]) x.viewer.push({ id: "1002003004", name: "EXAMPLE-IT-SUPPORT", t: seconds(on), end: seconds(off), account: A, sort: "RemoteControl" });
     x.history(A, ["Get-Service", "Get-EventLog -LogName System -Newest 20", "Get-SmbShare", "ipconfig /all"]);
@@ -1085,7 +1099,8 @@ window.JEB_SAMPLE = (() => {
         const run = runs.get(r.name.toLowerCase()), t = Math.max(run ? run.first : 0, seconds(r.created)) + 40;
         noted[`Root\\InventoryApplicationFile\\${r.name.toLowerCase()}|${hex(16).toLowerCase()}`] = { t, values: { LowerCaseLongPath: `c:\\${r.folder}\\${r.name}`.toLowerCase(), Name: r.name, FileId: "0000" + hex(40).toLowerCase(), Size: Math.round(r.bytes) } };
       }
-      put(W + "\\appcompat\\Programs", "Amcache.hve", reg.hive({ keys: { "Root\\InventoryApplicationFile": {}, ...noted }, name: "{11517B7C-E79D-4e20-961B-75A811715ADD}", t: built }));
+      for (const [path, t, sha1, values] of drivers) noted[`Root\\InventoryDriverBinary\\${path.toLowerCase().replaceAll("\\", "/")}`] = { t, values: { DriverName: path.slice(path.lastIndexOf("\\") + 1), DriverId: "0000" + sha1, DriverSigned: "1", DriverIsKernelMode: "1", ImageSize: 57344, ...values } };
+      put(W + "\\appcompat\\Programs", "Amcache.hve", reg.hive({ keys: { "Root\\InventoryApplicationFile": {}, "Root\\InventoryDriverBinary": {}, ...noted }, name: "{11517B7C-E79D-4e20-961B-75A811715ADD}", t: built }));
     }
 
     // ---- event logs. One that was emptied starts again there; the backup agent's copy stops when it was made.

@@ -882,6 +882,110 @@
         if (flags & 0x40000) x.event({ t: k.t, kind: "cert-setting", what: "Certificate server lets the asker name anyone", detail: `${ca.name}: EDITF_ATTRIBUTESUBJECTALTNAME2 is on. The time is when its settings last changed`, from: x.from(k, "EditFlags") });
       }
     }
+    // ---- places that make Windows load a file into its own programs, and settings that let an intruder in or keep them out
+    // of the records. MITRE ATT&CK and the Sigma rules name them (THREAT-DATA.md). Windows' own entries are left out, so an
+    // event means something was added.
+    const INSIDE = /^(?:(?:[a-z]:\\windows|%systemroot%|%windir%|\\systemroot)\\(?:system32|syswow64)\\)?([^\\]+?)(?:\.dll)?$/i;
+    // The name of a file when it is in the Windows system folder or given with no folder, which means the same.
+    const own = (path) => { const m = INSIDE.exec(path.trim().replace(/^"(.*)"$/, "$1").replace(/^%%(\w+)%%/, "%$1%")); return m ? m[1].toLowerCase() : ""; };
+    // The same list as "packages" in collector/persist.json, which tests/test_signs.py holds it to.
+    const PACKAGES = new Set(["kerberos", "msv1_0", "schannel", "wdigest", "tspkg", "pku2u", "cloudap", "negoexts", "livessp", "scecli", "rassfm", "sspicli", "kdcsvc", "msapsspc", "msnsspc", "digest", "msoidssp", "credssp"]);
+    const MONITORS = new Set(["localspl", "tcpmon", "usbmon", "wsdmon", "apmon", "appmon", "fxsmon", "lprmon", "ippmon", "inetppui", "mxdwdrv"]);
+    const PROVIDERS = new Set(["ntlanman", "davclnt", "drprov", "p9np", "vmhgfs", "vboxmrxnp", "nfsnp"]);
+    const added = (x, k, name, path, what, detail, more) => x.event({ t: k.t, kind: "load-point", what, who: x.who, path, command: path, detail: `${detail}. The time is when its key last changed, shared by every value in it`, from: x.from(k, name), ...more });
+    const weak = (x, k, name, what, detail) => x.event({ t: k.t, kind: "weakened", what, detail: `${detail}. The time is when its key last changed, shared by every value in it`, from: x.from(k, name) });
+    function loadedBySystem(x) {
+      const h = x.h, control = x.ccs + "\\Control", manager = h.key(control + "\\Session Manager");
+      if (!x.ccs) return;
+      const lsa = h.key(control + "\\Lsa"), lists = [[lsa, "Authentication Packages"], [lsa, "Security Packages"], [lsa, "Notification Packages"], [h.child(lsa, "OSConfig"), "Security Packages"]], said = new Set();
+      for (const [k, name] of lists) for (const one of k ? h.strings(h.values(k).get(name.toLowerCase())) : []) {
+        const plain = one.replace(/"/g, "").trim();
+        if (!plain || PACKAGES.has(own(plain)) || said.has(name + plain)) continue;
+        said.add(name + plain);
+        added(x, k, name, plain, "Loaded into LSASS when Windows starts", `Listed in LSA's ${name}: ${name.startsWith("Notification") ? "it is told each new password in plain text" : "it can see the passwords of everyone who signs in"}`);
+      }
+      const certs = h.child(manager, "AppCertDlls");
+      for (const v of h.values(certs).values()) if (h.str(v)) added(x, certs, v.name, h.str(v), "Loaded into every program that starts another", `AppCertDLLs, named "${v.name}". Windows has none of its own`);
+      const boot = manager ? h.strings(h.values(manager).get("bootexecute")).filter((s) => !/^autocheck\s+autochk\b/i.test(s)) : [];
+      for (const s of boot) added(x, manager, "BootExecute", program(s.replace(/^autocheck\s+/i, "")), "Run before Windows has finished starting", `BootExecute has "${s}" as well as Windows' own disk check`);
+      for (const k of h.subkeys(h.key(control + "\\Print\\Monitors"), 200)) {
+        const dll = h.text(h.values(k), "Driver"), name = own(dll);
+        if (dll && !MONITORS.has(name)) added(x, k, "Driver", dll, name ? "Print monitor added" : "Print monitor loaded from an unusual folder", `The print service loads it as SYSTEM, for the port monitor "${k.name}"`, name ? { kind: "print-monitor" } : {});
+      }
+      for (const k of h.subkeys(h.key(x.ccs + "\\Services\\W32Time\\TimeProviders"), 50)) {
+        const v = h.values(k), dll = h.text(v, "DllName");
+        if (dll && !/^(?:w32time|vmictimeprovider)$/.test(own(dll))) added(x, k, "DllName", dll, "Loaded by the clock service", `Time provider "${k.name}"${h.int(v, "Enabled") === 0 ? ", turned off" : ""}. Windows has two of its own`);
+      }
+      const order = h.key(control + "\\NetworkProvider\\Order");
+      for (const service of order ? h.text(h.values(order), "ProviderOrder").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 50) : []) {
+        const k = h.key(x.ccs + "\\Services\\" + service + "\\NetworkProvider"), dll = k ? h.text(h.values(k), "ProviderPath") : "";
+        if (dll && !PROVIDERS.has(own(dll))) added(x, k, "ProviderPath", dll, "Told each password as someone signs in", `Network provider "${service}"`);
+      }
+      const sockets = h.key(x.ccs + "\\Services\\WinSock2\\Parameters"), dial = sockets ? h.text(h.values(sockets), "AutodialDLL") : "";
+      if (dial && own(dial) !== "rasadhlp") added(x, sockets, "AutodialDLL", dial, "Loaded into every program that uses the network", "AutodialDLL is usually rasadhlp.dll");
+    }
+    function loadedBySoftware(x) {
+      const h = x.h;
+      for (const wow of BOTH) {
+        const k = h.key(x.soft + wow + CURRENT + "\\Windows"), v = h.values(k), dlls = h.text(v, "AppInit_DLLs").trim();
+        if (dlls) added(x, k, "AppInit_DLLs", program(dlls.split(/,\s*/)[0]), "Loaded into every program with a window", `AppInit_DLLs is "${dlls}", and ${h.int(v, "LoadAppInit_DLLs") ? "is switched on" : "is switched off"}`);
+        const setup = h.key(x.soft + wow + "Microsoft\\Active Setup\\Installed Components");
+        for (const one of h.subkeys(setup, MOST.keys)) {
+          const command = h.text(h.values(one), "StubPath");
+          // Windows, browsers and Office have about twenty of these. What is left is in another folder, or is given a web address or a script.
+          if (!command || (/^"?(?:(?:[a-z]:\\windows|%systemroot%|%windir%)\\|(?:[a-z]:\\program files(?: \(x86\))?|%programfiles(?:\(x86\))?%)\\|\/|\w$)/i.test(command.trim()) && !/https?:|\\(?:users|programdata|temp|perflogs)\\|javascript:|\s-e(?:nc?\w*)?\s/i.test(command))) continue;
+          added(x, one, "StubPath", program(command), "Run once for each account as it signs in", `Active Setup, ${one.name}`, { command });
+        }
+      }
+      const netsh = h.key(x.soft + "Microsoft\\NetSh");
+      for (const v of h.values(netsh).values()) { const dll = h.str(v); if (/\\/.test(dll) && !own(dll)) added(x, netsh, v.name, dll, "Loaded each time netsh is run", `Netsh helper "${v.name}", from outside the Windows folder`); }
+      const logon = h.key(x.soft + CURRENT + "\\Winlogon"), notify = logon ? h.text(h.values(logon), "mpnotify") : "";
+      if (notify) added(x, logon, "mpnotify", program(notify), "Told each password as someone signs in", "Winlogon's mpnotify is set. Windows leaves it out");
+      const hidden = h.key(x.soft + CURRENT + "\\Winlogon\\SpecialAccounts\\UserList");
+      for (const v of h.values(hidden).values()) if (h.num(v) === 0) x.event({ t: hidden.t, kind: "hidden-account", what: "Account hidden from the sign-in screen", who: v.name, detail: "SpecialAccounts\\UserList has it as 0. The time is when that list last changed", from: x.from(hidden, v.name) });
+    }
+    // One account's own: a script at sign-in, and a screen saver that is not one of Windows'.
+    function loadedByAccount(x) {
+      const h = x.h, place = h.key("Environment"), script = place ? h.text(h.values(place), "UserInitMprLogonScript") : "";
+      if (script) added(x, place, "UserInitMprLogonScript", program(script), "Script run each time this account signs in", "UserInitMprLogonScript is set for this account", { command: script });
+      const desk = h.key("Control Panel\\Desktop"), saver = desk ? h.text(h.values(desk), "SCRNSAVE.EXE") : "";
+      if (saver && !own(saver)) added(x, desk, "SCRNSAVE.EXE", program(saver), "Screen saver from outside the Windows folder", "It runs whenever the screen saver starts", { command: saver });
+    }
+
+    // Settings as [key, value, the numbers that matter, the words for it, what it does].
+    const SYSTEM_WEAK = [
+      ["\\Control\\Lsa", "DisableRestrictedAdmin", [0], "Remote Desktop can be used with a password's hash alone", "DisableRestrictedAdmin is 0"],
+      ["\\Control\\Lsa", "DsrmAdminLogonBehavior", [1, 2], "The recovery account of a domain controller can sign in at any time", "DsrmAdminLogonBehavior is set"],
+      ["\\Control\\Lsa", "LimitBlankPasswordUse", [0], "Accounts with no password can sign in over the network", "LimitBlankPasswordUse is 0"],
+      ["\\Control\\Terminal Server\\WinStations\\RDP-Tcp", "UserAuthentication", [0], "Remote Desktop shows its sign-in screen to anybody", "Network Level Authentication is off (UserAuthentication is 0)"]];
+    const SOFTWARE_WEAK = [
+      ["Microsoft\\Windows\\CurrentVersion\\Policies\\System", "EnableLUA", [0], "Windows no longer asks before a program takes administrator rights", "EnableLUA is 0"],
+      ["Microsoft\\Windows\\CurrentVersion\\Policies\\System", "LocalAccountTokenFilterPolicy", [1], "Local administrators have full rights over the network", "LocalAccountTokenFilterPolicy is 1"],
+      ["Policies\\Microsoft\\Windows NT\\Terminal Services", "Shadow", [2, 4], "A Remote Desktop session can be watched without asking", "Shadow lets it be done without permission"]];
+    function weakened(x) {
+      const h = x.h, system = x.hive === "SYSTEM";
+      if (system && !x.ccs) return;
+      for (const [place, value, bad, what, detail] of system ? SYSTEM_WEAK : SOFTWARE_WEAK) {
+        const k = h.key((system ? x.ccs : "") + place), n = k ? h.int(h.values(k), value) : null;
+        // How Remote Desktop asks for a password matters only where it is switched on.
+        if (value === "UserAuthentication" && h.int(h.values(h.key(x.ccs + "\\Control\\Terminal Server")), "fDenyTSConnections") !== 0) continue;
+        if (n !== null && bad.includes(n)) weak(x, k, value, what, detail);
+      }
+      if (!system) return;
+      const digest = h.key(x.ccs + "\\Control\\SecurityProviders\\WDigest");
+      if (digest && h.int(h.values(digest), "UseLogonCredential") === 1) x.event({ t: digest.t, kind: "plain-passwords", what: "Windows told to keep passwords in plain text in memory", detail: "WDigest's UseLogonCredential is 1. The time is when its key last changed", from: x.from(digest, "UseLogonCredential") });
+    }
+    // Switches that stop Windows or PowerShell from writing things down, or from showing scripts to virus protection.
+    function recordsOff(x) {
+      const h = x.h, off = (k, name, what, detail) => x.event({ t: k.t, kind: "records-off", what, who: x.who, detail: `${detail}. The time is when its key last changed`, from: x.from(k, name) });
+      const mini = x.hive === "SYSTEM" && x.ccs ? h.key(x.ccs + "\\Control\\MiniNt") : null;
+      if (mini) off(mini, "", "Windows told not to write its event logs", "The key MiniNt is there. It belongs to Windows' set-up disc, and with it the event log service stops writing");
+      if (x.hive === "SYSTEM") return;
+      const script = h.key(x.soft + "Microsoft\\Windows Script\\Settings"), power = h.key(x.soft + "Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging");
+      if (script && h.int(h.values(script), "AmsiEnable") === 0) off(script, "AmsiEnable", "Scripts no longer shown to virus protection", "AmsiEnable is 0");
+      if (power && h.int(h.values(power), "EnableScriptBlockLogging") === 0) off(power, "EnableScriptBlockLogging", "PowerShell told not to write down what it runs", "EnableScriptBlockLogging is 0, set as a policy");
+    }
+
     // COM objects registered for one account, from anywhere but the Windows folder. Windows looks here first.
     function comServers(x) {
       const h = x.h, all = h.key("CLSID") || h.key("Software\\Classes\\CLSID");
@@ -1127,6 +1231,27 @@
       }
       if (bare) x.note(`Amcache gives no folder for ${many(bare, "program file")}, because this version of Windows does not record it${cuts ? `, and ${thousands(cuts)} of the names ${cuts === 1 ? "is" : "are"} cut short after 16 characters` : ""}.`);
     }
+    // Drivers have a list of their own. Depending on the version of Windows an entry is named after the file's path, with "/"
+    // for "\", or after its SHA-1 with "0000" in front, and then no folder is kept. There is no size of the file here, only
+    // of the driver in memory, so that says whether the hash covers all of it.
+    function amcacheDrivers(x) {
+      const h = x.h;
+      let bare = 0;
+      for (const k of x.some(h.key("Root\\InventoryDriverBinary"), MOST.keys, "drivers")) {
+        const v = h.values(k), of = (name) => { const n = h.int(v, name); return h.text(v, name) || (n === null ? "" : String(n)); };
+        const whole = /[\\/]/.test(k.name), path = whole ? k.name.replaceAll("/", "\\") : of("DriverName"), id = [of("DriverId"), k.name].find((one) => /^0000[0-9a-f]{40}$/i.test(one));
+        if (!path) continue;
+        if (!whole) bare++;
+        const yes = (name, is, not) => ({ 1: is, 0: not })[of(name)] || "", built = +of("DriverTimeStamp"), changed = of("DriverLastWriteTime"), t = usDate(changed), said = [];
+        if (id) said.push({ label: +of("ImageSize") > 31457280 ? "SHA-1 of its first 30 MB" : "SHA-1", value: id.slice(4).toLowerCase() });
+        said.push({ label: "Driver", value: [of("Service") && "set up as the service " + of("Service"), yes("DriverSigned", "signed", "not signed"), yes("DriverInBox", "came with Windows", "did not come with Windows")].filter(Boolean).join(", ") || "Nothing more is recorded" });
+        for (const [label, value] of [["Publisher", "DriverCompany"], ["Product", "Product"], ["Version", "DriverVersion"]]) if (of(value)) said.push({ label, value: of(value) });
+        if (changed) said.push({ label: "File last changed", value: t ? stamp(t) : changed });
+        if (sane(built)) said.push({ label: "Built, by its own account", value: stamp(built) });
+        x.program({ path, by: "amcache", driver: true, first: k.t, facts: said, from: x.from(k) });
+      }
+      if (bare) x.note(`Amcache gives no folder for ${many(bare, "driver")}, because this version of Windows does not record it.`);
+    }
     function amcacheApps(x) {
       const h = x.h;
       for (const k of x.some(h.key("Root\\InventoryApplication"), MOST.keys, "installed programs")) {
@@ -1145,14 +1270,14 @@
     const has = (...paths) => (h) => paths.some((path) => h.key(path));
     const account = (h) => h.key("Software\\Microsoft") && ["Control Panel", "Environment", "AppEvents", "Console", "Keyboard Layout"].some((name) => h.key(name));
     const HIVES = [
-      { id: "SYSTEM", is: has("ControlSet001\\Control", "ControlSet001\\Services", "ControlSet002\\Control", "Select"), read: [controlSet, facts, zone, services, portForwards, certificateServer, usb, bam, shimCache] },
+      { id: "SYSTEM", is: has("ControlSet001\\Control", "ControlSet001\\Services", "ControlSet002\\Control", "Select"), read: [controlSet, facts, zone, services, portForwards, certificateServer, loadedBySystem, weakened, recordsOff, usb, bam, shimCache] },
       { id: "SAM", is: has("SAM\\Domains\\Account"), read: [accounts] },
       { id: "SECURITY", is: has("Policy\\PolAdtEv", "Policy\\Secrets") },
-      { id: "Amcache.hve", is: has("Root\\InventoryApplicationFile", "Root\\InventoryApplication", "Root\\File", "Root\\Programs"), read: [amcacheFiles, amcacheApps] },
+      { id: "Amcache.hve", is: has("Root\\InventoryApplicationFile", "Root\\InventoryApplication", "Root\\InventoryDriverBinary", "Root\\File", "Root\\Programs"), read: [amcacheFiles, amcacheDrivers, amcacheApps] },
       { id: "SOFTWARE", is: (h) => h.key(CURRENT + "\\ProfileList") || (!account(h) && has(CURRENT, "Microsoft\\Windows\\CurrentVersion")(h)), soft: "",
-        read: [facts, profiles, autostarts, winlogon, debuggers, installed, defender, networks] },
+        read: [facts, profiles, autostarts, winlogon, debuggers, loadedBySoftware, weakened, recordsOff, installed, defender, networks] },
       { id: "UsrClass.dat", is: (h) => h.key("Local Settings") && !account(h), user: true, read: [muiCache, comServers, bags] },
-      { id: "NTUSER.DAT", is: (h) => account(h) || has("Software\\Microsoft", "Software\\Classes")(h), soft: "Software\\", user: true, read: [autostarts, winlogon, installed, userAssist, rdpOut, shares, lists, office, typed, dialogs, remotes, trusted, linuxInside, licences, bags] },
+      { id: "NTUSER.DAT", is: (h) => account(h) || has("Software\\Microsoft", "Software\\Classes")(h), soft: "Software\\", user: true, read: [autostarts, winlogon, loadedByAccount, recordsOff, installed, userAssist, rdpOut, shares, lists, office, typed, dialogs, remotes, trusted, linuxInside, licences, bags] },
       { id: "BCD", is: (h) => h.key("Objects") && h.key("Description") },
     ];
 
@@ -1184,7 +1309,7 @@
           if (command && command !== made.path) made.command = command;
           return out.events.push(made) && 1;
         },
-        program: (p) => out.programs.push({ path: p.path, by: p.by, who: text(p.who), first: p.first || 0, last: p.last || 0, count: p.count || 0, facts: p.facts || [], from: p.from, ...(p.modified ? { modified: p.modified } : {}) }) && 1 };
+        program: (p) => out.programs.push({ path: p.path, by: p.by, who: text(p.who), first: p.first || 0, last: p.last || 0, count: p.count || 0, facts: p.facts || [], from: p.from, ...(p.modified ? { modified: p.modified } : {}), ...(p.driver ? { driver: true } : {}) }) && 1 };
       if (replayed) x.note(replayed);
       if (h.short) x.note("The file is shorter than the hive says it is, so what was in the missing part could not be read.");
       for (const part of hive.read) {
@@ -1339,7 +1464,7 @@
         .map(([place, ...rest]) => ["Software\\" + place, ...rest]),
       "UsrClass.dat": [["Local Settings\\Software\\Microsoft\\Windows\\Shell\\BagMRU", "BagMRU", "Which folders were opened in File Explorer"], ["Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache", "MuiCache", "Which programs the account has started"]],
       "Amcache.hve": [["Root\\InventoryApplicationFile", "InventoryApplicationFile", "Which program files were on the machine, each with its SHA-1"], ["Root\\InventoryApplication", "InventoryApplication", "Which programs were installed"],
-        ["Root\\InventoryDriverBinary", "InventoryDriverBinary", "Which drivers were on the machine"], ["Root\\InventoryDevicePnp", "InventoryDevicePnp", "Which devices were connected"], ["Root\\File", "File", "Which program files were on the machine, in the older layout"]],
+        ["Root\\InventoryDriverBinary", "InventoryDriverBinary", "Which drivers Windows had set up, each with its SHA-1"], ["Root\\InventoryDevicePnp", "InventoryDevicePnp", "Which devices were connected"], ["Root\\File", "File", "Which program files were on the machine, in the older layout"]],
       SAM: [["SAM\\Domains\\Account\\Users\\Names", "Local accounts", "Which accounts are on the machine itself"], ["SAM\\Domains\\Builtin\\Aliases\\Names", "Local groups", "Which groups are on the machine, such as Administrators"]],
     };
     const ABOUT = ["displayname", "profilename", "profileimagepath", "friendlyname", "lowercaselongpath", "imagepath", "debugger", "hostname", "drivername", "driverdesc"];

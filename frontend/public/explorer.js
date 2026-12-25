@@ -242,8 +242,22 @@ window.Explorer = (() => {
       ["How it works", () => go({ place: "guide", folder: at().folder }), "What the labels mean and how to use them"],
       source.index ? ["What counts as High, Medium and Low", () => openIndex(), "Every section, and the words looked for in each country"] : null,
       clear ? ["Clear what Trawl keeps", clear, "See what is kept on this computer, and delete it"] : null]);
+    // [kit
+    // Settings: the public lists, on or off. What one hides is left out by the source, so everything is asked for again.
+    let gone = new Set();
+    if (source.lists) source.lists.get().then((rows) => { gone = offIn(rows); }, () => {});
+    const relist = guard(async (rows) => {
+      gone = offIn(rows);
+      if (kit) kit.remove(); // the Toolkit goes on with a page that is still there
+      found = signs = kit = null;
+      flagged.clear();
+      await repaint();
+      noteSigns();
+    });
+    const tune = source.lists ? el("button", { type: "button", title: "Settings", ariaLabel: "Settings", onclick: () => settings(source.lists, relist) }, icon("sliders"), el("span", {}, "Settings")) : "";
+    // kit]
     const app = el("div", { className: "explorer" },
-      el("header", { className: "titlebar" }, ...left,/*[kit*/ modes,/*kit]*/ el("span", { className: "gap" }), help, Look.picker(), ...right),
+      el("header", { className: "titlebar" }, ...left,/*[kit*/ modes,/*kit]*/ el("span", { className: "gap" }),/*[kit*/ tune,/*kit]*/ help, Look.picker(), ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
       el("div", { className: "commands" }, views, options, barBox, banner),
       el("div", { className: "panes" }, side, edge, main, details), status);
@@ -856,14 +870,15 @@ window.Explorer = (() => {
     // it cannot say, where it lives and how to look at it yourself. One beside each kind, not one on every row,
     // and nothing a person needs is only in the card.
     const LEARN = source.learn || {};
-    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", weblog: "weblog", live: "collection" };
+    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", linux: "nixlogs", weblog: "weblog", live: "collection" };
     // What each kind of record is called on the filters of Investigate, in the order they are shown.
-    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", weblog: "Web server logs", bin: "Recycle Bin", ual: "Server access" };
-    const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
+    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", bin: "Recycle Bin", ual: "Server access" };
+    const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^remote-other$/, "remote-tools"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
-      [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"]];
+      [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"], [/^ticket-file$/, "kerberos"], [/^domain-map$/, "directory"],
+      [/^(?:sh-history|esxi-shell)$/, "shellhistory"], [/^(?:nix-auth|nix-audit|esxi-auth)$/, "nixlogs"], [/^esxi-/, "esxi"]];
     // Places to read more, and the tools that open the record. Each opens in a new tab.
-    const readMore = (x) => (x.more || []).flatMap(([label, href], i) => [i ? " · " : "", el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label)]);
+    const readMore = (x) => (x.more || []).filter(([label]) => label !== FIELD_NOTES || !gone.has("notes")).flatMap(([label, href], i) => [i ? " · " : "", el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label)]);
     const learnOf = (rule) => rule.learn || (RULE_LEARN.find(([rx]) => rx.test(rule.id)) || [])[1] || "";
     let aboutOpen = null;
     function closeAbout() {
@@ -985,7 +1000,7 @@ window.Explorer = (() => {
       const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
       if (!data.ready) return main.replaceChildren(top, el("p", { className: "notice" }, data.why));
       const items = data.items, questions = data.catalogue.questions;
-      const about = el("p", { className: "small" }, data.evidence ? "Trawl has read names, sizes and times, and the records Windows keeps about this machine. It has not opened any document. Each finding says what it shows and what it cannot."
+      const about = el("p", { className: "small" }, data.evidence ? "Trawl has read names, sizes and times, and the records this machine keeps about itself. It has not opened any document. Each finding says what it shows and what it cannot."
         : "Trawl has read names, sizes and times only, not what is inside any file. Each finding says what it shows and what it cannot.");
       if (!data.findings.length) return main.replaceChildren(top, el("p", { className: "empty" }, `None of the ${num(data.catalogue.rules.length)} kinds of file Investigate looks for are among the ${plural(data.examined, "file")} in this listing. A $MFT of a system drive gives the most.`), about);
       const { cells } = await source.cells({ folder: 0 });
@@ -1099,12 +1114,14 @@ window.Explorer = (() => {
       chips.classList.add("near-kinds");
       const filter = el("input", { type: "search", placeholder: "Filter by name", ariaLabel: "Filter the list by name", value: inv.q, oninput: () => { clearTimeout(typing); typing = setTimeout(() => { inv.q = filter.value.trim(); paintNear(); }, 200); } });
       near.replaceChildren(el("div", { className: "near-top" }, nearTitle, explain("timeline"), ...(kinds.length ? [chips, filter] : [])), nearRows);
-      const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", amcache: "Amcache", logs: "Event log", srum: "SRUM", links: "Shortcut", tasks: "Task", history: "PowerShell", browser: "Browser", tools: "Tool log", weblog: "Web log", ual: "Server access" };
+      const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", amcache: "Amcache", logs: "Event log", srum: "SRUM", links: "Shortcut", tasks: "Task", history: "PowerShell", browser: "Browser", tools: "Tool log", linux: "Linux log", weblog: "Web log", ual: "Server access" };
       const openedButton = el("button", { type: "button", className: "link", hidden: true }, "List the files last opened in this period");
       const keepButton = el("button", { type: "button", className: "link", hidden: true }, "Keep only findings from this period");
       const crumbs = el("nav", { className: "inv-crumbs", ariaLabel: "Where on the time line" });
+      const own = data.loose ? ", apart from those that say they are the machine's own local time" : "";
       main.replaceChildren(top,
-        el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons below choose which records to look at${data.utc ? "" : "; their times are UTC"}.` : ""}`, explain("timestamps")),
+        el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC" + own + "." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons below choose which records to look at${data.utc ? "" : "; their times are UTC" + own}.` : ""}`, explain("timestamps")),
+        data.off && data.off.length ? el("p", { className: "notice" }, `Switched off in Settings, so not shown: ${data.off.join(", ")}. `, el("button", { type: "button", onclick: () => settings(source.lists, relist) }, "Settings")) : "",
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "",
         picker, dater, el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, crumbs, el("p", { className: "inv-range small" }, range, openedButton, keepButton), stageBox, near, finding), list), about);
       // Every finding is outside the chosen dates: there is nothing to draw, but the way back is still there.
@@ -1285,6 +1302,7 @@ window.Explorer = (() => {
           el("p", { className: "finding-when" }, ...when, tag ? el("span", { className: "gone-tag" }, tag) : ""),
           dates,
           f.name ? el("p", { className: "finding-path" }, (journal && f.log && !f.log.known ? "(folder not known)\\" : f.folder ? f.folder + "\\" : "") + f.name, journal || event || record ? "" : el("small", {}, " " + size(f.size))) : "",
+          f.tool ? el("p", { className: "small" }, f.tool.includes(", ") ? "These are parts of " : "This is part of ", el("b", {}, f.tool), ".") : "",
           event ? el("p", { className: "finding-said" }, event.what, event.who ? " · " : "", event.who ? el("b", {}, event.who) : "", said ? " · " + said : "") : "",
           reasons ? el("ul", { className: "finding-why" }, ...reasons.map((x) => el("li", {}, x.charAt(0).toUpperCase() + x.slice(1)))) : "",
           event && event.command ? el("pre", { className: "cmd" }, event.command) : "",
@@ -1306,10 +1324,13 @@ window.Explorer = (() => {
               steps.length ? storyList(steps, it) : "",
               ...extrasOf(all),
               f.flags.includes("b") ? el("p", { className: "small" }, "The created time is earlier than the time the name was written to this folder. That happens when a file is copied or unpacked into place, and when times are changed on purpose.") : "",
-              f.accessed ? el("p", { className: "small" }, "Last opened is the latest time only, and Windows does not always keep it up to date.") : ""),
+              f.accessed ? el("p", { className: "small" }, `Last opened is the latest time only, and ${data.nix ? "Linux" : "Windows"} does not always keep it up to date.`) : ""),
             el("aside", { className: "finding-side" },
               ...nextOf(all, r),
               el("section", { className: "cannot" }, el("h4", {}, "What this cannot show"), el("p", {}, r.cannot)),
+              // The numbers reports and other tools use for the same step. An intruder is only one way to get there.
+              r.attack && r.attack.length ? el("section", { className: "attack" }, el("h4", {}, "If an intruder did it, in ATT&CK"), el("ul", {}, ...r.attack.map(([number, name]) => el("li", {},
+                el("a", { href: `https://attack.mitre.org/techniques/${number.replace(".", "/")}/`, target: "_blank", rel: "noopener noreferrer" }, number), " " + name)))) : "",
               yourself(f, r))),
           el("div", { className: "finding-buttons" }, mark, onLine, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
       }
@@ -1456,7 +1477,7 @@ window.Explorer = (() => {
           ask("Where did it come from?", down ? `${down.by}: ${down.detail}.` : alike ? `browser history has a download with a matching name: ${alike.name}, ${clock(alike.when)}. ${alike.event.detail}.` : "",
             has.browser ? "The browser history that was read has no download of this name. It may have arrived another way." : "A browser's history keeps each download with the address it came from.", has.browser ? "" : "Add the browser history");
         }
-        ask("When did it arrive, and was it deleted?", f.log ? `the change journal: ${f.log.made ? "created " + clock(f.log.made) : "its name is there"}${f.log.gone ? ", deleted " + clock(f.log.gone) : ""}.` : "",
+        if (!data.nix) ask("When did it arrive, and was it deleted?", f.log ? `the change journal: ${f.log.made ? "created " + clock(f.log.made) : "its name is there"}${f.log.gone ? ", deleted " + clock(f.log.gone) : ""}.` : "",
           has.journal ? "The journal that was read does not go back far enough to have this name." : (data.unread || []).includes("journal") ? "This collection has a change journal, but Trawl could not read it. Evidence says why." : "The change journal has the minute a name was created, renamed and deleted.", has.journal || (data.unread || []).includes("journal") ? "" : "Add the change journal");
         return asks;
       }
@@ -1486,7 +1507,7 @@ window.Explorer = (() => {
         for (const x of f.said || []) add(x.learn && LEARN[x.learn] ? x.learn : SRC_LEARN[x.src]);
         if (f.event) add(SRC_LEARN[f.event.src]);
         if (f.source === "bin") add("bin");
-        if (!f.source) add("mft");
+        if (!f.source) add(data.nix ? "bodyfile" : "mft");
         if (!ids.length) return "";
         const read = [...new Set([f.event && f.event.from, ...(f.said || []).map((x) => x.from)].filter(Boolean))].slice(0, 6);
         return el("details", { className: "self" }, el("summary", {}, "Check this yourself"),
@@ -1636,12 +1657,13 @@ window.Explorer = (() => {
       ["history", "Commands that were typed", "PowerShell history", "ConsoleHost_history.txt, in each profile", "The commands each account typed into PowerShell."],
       ["browser", "What was downloaded and searched for", "Browser history", "the History file in each Chrome or Edge profile, and places.sqlite for Firefox", "What was downloaded and from where, the pages visited and what was searched for."],
       ["weblog", "Who asked this website for what", "Web server logs", "C:\\inetpub\\logs\\LogFiles for IIS, and the logs folder of Apache, nginx or Tomcat", "Every page asked for, from which address and when. Break-ins through a website, web shells and password guessing show here."],
+      ["linux", "Who signed in to Linux or ESXi, and what they typed", "Linux and ESXi logs", "/var/log (auth.log or secure, and audit), .bash_history and .zsh_history in each home folder, and shell.log, auth.log, hostd.log and vobd.log on an ESXi host", "Sign-ins over SSH, commands run as root, commands typed into a shell, new accounts, and virtual machines being switched off."],
       ["live", "What was running when it was collected", "The machine as it was", "the Live folder, which Trawl's own collector writes", "Programs, connections, services and signed-in accounts at the moment of collection."],
       ["tools", "Remote control sessions, and where copies went", "Remote tool logs and settings", "AnyDesk and TeamViewer logs, rclone.conf, setupapi.dev.log, saved .rdp files and SSH keys", "Remote control sessions, where a copying tool was set up to send to, and USB drives being set up."],
     ];
-    const EVIDENCE_LEARN = { history: "powershell", tools: "remote-tools", live: "collection" };
+    const EVIDENCE_LEARN = { linux: "nixlogs", history: "powershell", tools: "remote-tools", live: "collection" };
     // The tool that opens each kind.
-    const EVIDENCE_TOOL = { journal: "journal", prefetch: "prefetch", bin: "bin", registry: "remembered", srum: "network", logs: "logs", links: "opened", tasks: "starts", history: "lists", browser: "browser", tools: "remote", weblog: "web", live: "live" };
+    const EVIDENCE_TOOL = { journal: "journal", prefetch: "prefetch", bin: "bin", registry: "remembered", srum: "network", logs: "logs", links: "opened", tasks: "starts", history: "lists", browser: "browser", tools: "remote", linux: "commands", weblog: "web", live: "live" };
     // The items of the collector's own list (collector/targets.json) behind each kind.
     const LOOKED = { journal: ["journal"], prefetch: ["prefetch"], bin: ["recycle-bin"], registry: ["registry-system", "registry-users"], srum: ["srum"], ual: ["user-access"], logs: ["event-logs"], links: ["recent", "startup"], tasks: ["task-files"], history: ["powershell-history"], browser: ["chromium-history", "firefox-history"],
       weblog: ["iis-logs", "http-errors", "apache-logs", "nginx-logs", "tomcat-logs", "exchange-logs"] };
@@ -1707,10 +1729,16 @@ window.Explorer = (() => {
           tool && hasKit ? el("button", { type: "button", className: "link", onclick: () => openTool({ tool }) }, "Open") : ""));
       // Why a kind is not here, when that can be told: this Windows does not keep it, the collector looked and found
       // none, or the drive's own file list has none. Otherwise, how many the drive has that were not collected.
+      const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history"], NIX_ONLY = data.nix;
       const whyNot = (k) => {
         if (!data.ready) return null;
         const windows = data.windows || "", own = data.collector, looked = own ? own.looked.filter((x) => (LOOKED[k] || []).includes(x.id)) : [], there = data.drive && data.drive[k];
         if (k === "ual" && windows && !/server/i.test(windows)) return { none: true, words: `Only Windows Server keeps this, and this machine has ${windows}.` };
+        // A Linux or ESXi machine has none of Windows' records, and the other way round. Git on Windows keeps a shell
+        // history too, so one of Windows' own records is enough to say nothing here.
+        if (k === "linux" && windows && !(there && there.n)) return { none: true, words: `Only Linux and ESXi keep these, and this machine has ${windows}.` };
+        if (NIX_ONLY && !(there && there.n) && WINDOWS_KEEPS.includes(k)) return { none: true, words: "Only Windows keeps this, and this is a Linux or ESXi machine." };
+        if (NIX_ONLY && k === "live") return { none: true, words: "Only Trawl's own collector writes this, and it runs on Windows." };
         if (there && there.n) return { none: false, words: `The drive has ${plural(there.n, "file")} of this kind that ${there.n === 1 ? "was" : "were"} not collected, such as ${there.first}.` };
         if (looked.length && looked.every((x) => !x.found && !x.unreadable && !x.skipped)) return { none: true, words: k === "bin" ? "The collector looked, and the Recycle Bin was empty." : "The collector looked, and there were none on this machine." };
         if (looked.some((x) => x.unreadable)) return { none: false, words: "The collector could not look in every place this is kept. Run it as an administrator." };
@@ -1719,7 +1747,7 @@ window.Explorer = (() => {
         return null;
       };
       const read = [], waiting = [], absent = [], none = [];
-      if (data.ready) read.push(row(data.index ? "read" : "absent", "Every file on the drive", "File list ($MFT)", data.index ? `${data.index}. The files and folders in Triage come from this.` : "There is no $MFT in this collection, so Triage lists only the files that were collected.", "", "mft"));
+      if (data.ready) read.push(row(data.index ? "read" : "absent", "Every file on the drive", NIX_ONLY ? "File list (bodyfile)" : "File list ($MFT)", data.index ? `${data.index}. The files and folders in Triage come from this.` : `There is no ${NIX_ONLY ? "bodyfile" : "$MFT"} in this collection, so Triage lists only the files that were collected.`, "", NIX_ONLY ? "bodyfile" : "mft"));
       for (const [k, question, title, where, adds] of EVIDENCE) {
         const n = kind(k).files, got = kind(k).read;
         const learn = EVIDENCE_LEARN[k] || k;
@@ -1740,11 +1768,12 @@ window.Explorer = (() => {
           el("p", {}, data.ready ? `This collection has ${plural(data.files, "file")}. Each kind of record answers a different question. Trawl reads them inside this tab and puts what they say on one time line.`
             : "This is a file list by itself. Open it together with the files below and Trawl reads those too, and puts what they say on one time line."),
           ...stillRunning(data.still),
+          more.dropped ? el("p", { className: "notice" }, `This collection has more events than Trawl can keep in one tab. ${num(more.dropped)} were left out, the oldest and most ordinary first, so a finding can be missing. Open fewer logs at a time to see them.`) : "",
           el("section", { className: "ev kinds" }, el("h3", {}, data.ready ? "In this collection" : "What a collection adds", explain("collection")), el("ul", {}, ...read, ...waiting, ...absent, ...none)),
           more.machine.length ? el("section", { className: "ev machine" }, el("h3", {}, "This machine", explain("registry")),
             el("dl", {}, ...more.machine.slice(0, 60).flatMap((m) => [el("dt", {}, m.label), el("dd", {}, m.value, m.from ? el("small", {}, m.from) : "")]))) : "",
           more.lists.length ? el("section", { className: "ev typed" }, el("h3", {}, "Lists worth reading", explain("mru")),
-            el("p", {}, "Lists that Windows and the programs on it keep: what was typed, opened, searched for, saved or allowed in. Most have a time for the list as a whole only: when it last changed."),
+            el("p", {}, "Lists that the machine and the programs on it keep: what was typed, opened, searched for, saved or allowed in. Most have a time for the list as a whole only: when it last changed."),
             ...more.lists.slice(0, 80).map((l) => el("details", {}, el("summary", {}, el("b", {}, l.title), [l.who, l.t ? "last changed " + V.sayTime(V.timeOf(l.t)) : "", plural(l.rows.length, "line")].filter(Boolean).join(" · "),
               l.rows.some((row) => row.note) ? el("span", { className: "gone-tag" }, "Worth reading") : ""),
             el("ol", {}, ...l.rows.map((row) => el("li", { className: row.note ? "marked" : "" }, el("code", {}, row.text), row.note ? el("small", {}, row.note) : ""))), l.from ? el("small", {}, "Read in " + l.from) : ""))) : "",
@@ -1752,12 +1781,12 @@ window.Explorer = (() => {
         el("aside", { className: "ev-side" },
           now,
           add ? el("section", {}, el("h3", {}, "Add more"),
-            el("p", {}, `${absent.length || waiting.length ? 'Drop in whatever is marked "Not here" and it is read with what is open now.' : "Every kind Trawl reads is here. More of the same can still be added, such as another profile's files."} Loose files work: the change journal is a file called $J${readable.has("registry") ? ", Prefetch files end in .pf, and the registry hives are SYSTEM, SOFTWARE and NTUSER.DAT" : " and Prefetch files end in .pf"}.`), add) : "",
+            el("p", {}, `${absent.length || waiting.length ? 'Drop in whatever is marked "Not here" and it is read with what is open now.' : "Every kind Trawl reads is here. More of the same can still be added, such as another profile's files."} Loose files work: ${NIX_ONLY ? "auth.log or secure, audit.log, and the .bash_history or .zsh_history in a home folder" : `the change journal is a file called $J${readable.has("registry") ? ", Prefetch files end in .pf, and the registry hives are SYSTEM, SOFTWARE and NTUSER.DAT" : " and Prefetch files end in .pf"}`}.`), add) : "",
           el("section", {}, el("h3", {}, data.ready ? "Collecting another machine?" : "No collection yet?"),
-            el("p", {}, "Run the Trawl collector on the machine as an administrator. It copies these records into one zip and changes nothing else on purpose. Read its page first: it says what it leaves behind."),
+            el("p", {}, "Run the Trawl collector on a Windows machine as an administrator. It copies these records into one zip and changes nothing else on purpose. Read its page first: it says what it leaves behind."),
             el("a", { className: "ev-link", href: COLLECTOR, target: "_blank", rel: "noopener noreferrer" }, "Get the collector"),
-            el("p", { className: "small" }, "Already use KAPE, CyLR or Velociraptor? Drop their zip as it is.")),
-          el("p", { className: "small" }, "These files are records Windows keeps about the machine. Trawl still does not open any document, and it never reads the SECURITY hive or password hashes."))), pickedUp(data.collector));
+            el("p", { className: "small" }, "Already use KAPE, CyLR or Velociraptor, or UAC for Linux and ESXi? Drop what it made as it is.")),
+          el("p", { className: "small" }, "These files are records the machine keeps about itself. Trawl still does not open any document, and it never reads the SECURITY hive or password hashes."))), pickedUp(data.collector));
     }
 
     // ------------------------------------------------------------ report
@@ -1776,7 +1805,7 @@ window.Explorer = (() => {
           el("section", { className: "takeaway" }, el("h3", {}, "Download the case"), el("p", {}, "Made in this browser. Each file opens without Trawl."), el("ul", {}, ...items.map(item))),
           review ? el("section", { className: "takeaway" }, el("h3", {}, "Save your review"), el("p", {}, "Your ticks, marks, notes and dates in one small file. Load it with the same collection to carry on, on this computer or another."),
             el("div", { className: "review-buttons" }, el("button", { type: "button", onclick: review.save }, "Save review"), el("button", { type: "button", onclick: review.load }, "Load review"))) : "",
-          el("section", { className: "plain" }, el("h3", {}, "Treat these like the evidence"), el("p", {}, "They hold file names, account names and times from the machine. Nothing is sent anywhere unless you send it.")),
+          el("section", { className: "plain" }, el("h3", {}, "Treat these like the evidence"), el("p", {}, "All but the ATT&CK layer hold file names, account names and times from the machine. Nothing is sent anywhere unless you send it.")),
           el("p", { className: "small" }, "Tick findings as checked in Investigate and the report says so beside each one."))));
       try {
         const html = await (await report.preview()).text();
@@ -2181,6 +2210,8 @@ window.Explorer = (() => {
       // The numbers have changed, such as the status filter: read them again and stay here.
       refresh,
       // [kit
+      // The lists that are on have changed, from the start page.
+      relist,
       // For a saved review: the chosen dates, and drawing everything again once one is put back. Dates chosen here stay.
       dates: () => inv.dates,
       restored: (dates) => { if (dates && !inv.dates) { inv.dates = dates; inv.zoom = "all"; } readChoices(); return refresh(); },
@@ -2203,6 +2234,41 @@ window.Explorer = (() => {
     };
   }
 
+  // [kit
+  const FIELD_NOTES = "JWDFIR field notes", offIn = (rows) => new Set(rows.filter((r) => !r.on).map((r) => r.id));
+  // Settings: which public lists to use. ``lists.get()`` gives the rows, and ``lists.set(off)`` keeps the choice and gives
+  // them again. MITRE's is by itself, because no finding depends on it. The rest have one switch for all and one each.
+  async function settings(lists, changed = () => {}) {
+    let rows = await lists.get();
+    const box = el("dialog", { className: "story lists" }), said = el("p", { className: "small", role: "status" }), all = el("input", { type: "checkbox", role: "switch" });
+    const boxes = new Map(rows.map((r) => [r.id, el("input", { type: "checkbox", role: "switch" })])), others = rows.filter((r) => r.id !== "attack");
+    const paint = () => {
+      for (const r of rows) boxes.get(r.id).checked = r.on;
+      const on = rows.filter((r) => r.id !== "attack" && r.on).length;
+      all.checked = on === others.length;
+      all.indeterminate = on > 0 && on < others.length;
+    };
+    // One change after another, so that two quick presses cannot cross.
+    let last = Promise.resolve();
+    const save = () => { const off = [...boxes].filter(([, b]) => !b.checked).map(([id]) => id); last = last.then(async () => {
+      try { rows = await lists.set(off); said.textContent = "Saved."; await changed(rows); } catch (e) { said.textContent = String((e && e.message) || e); }
+      paint();
+    }); };
+    const row = (input, name, what) => el("label", { className: "check" }, input, el("span", {}, el("b", {}, name), el("small", {}, what)));
+    for (const b of boxes.values()) b.onchange = save;
+    all.onchange = () => { for (const r of others) boxes.get(r.id).checked = all.checked; save(); };
+    const mitre = rows.find((r) => r.id === "attack");
+    box.append(el("h2", {}, "Settings"), el("p", {}, "Which public threat lists to use. They are built into Trawl, so nothing is fetched. A change counts at once, and switching a list on again brings everything back."),
+      mitre ? row(boxes.get("attack"), mitre.name, mitre.what) : "",
+      row(all, "The other lists", "All of the ones below at once."),
+      el("div", { className: "lists-each" }, ...others.map((r) => row(boxes.get(r.id), r.name, r.what))), said,
+      el("div", { className: "review-buttons" }, el("button", { type: "button", className: "main-button", onclick: () => box.close() }, "Done")));
+    paint();
+    box.addEventListener("close", () => box.remove());
+    document.body.append(box);
+    box.showModal();
+  }
+  // kit]
   // A button that drops down a list of actions.
   function menu(label, picture, items) {
     const list = el("div", { className: "menu-list" }), box = el("details", { className: "menu" }, el("summary", { title: label }, icon(picture), el("span", {}, label)), list);
@@ -2218,5 +2284,5 @@ window.Explorer = (() => {
   // ``toured`` is for the start page, which offers the tutorial too. The last is for the tests: how a finding's records are read.
   // kit]
   // pii: // ``toured`` is for the start page, which offers the tour too.
-  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName }/*kit]*/ };
+  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName }/*kit]*/ };
 })();

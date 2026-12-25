@@ -431,8 +431,41 @@
     const threadMade = (d) => (has(d.TargetImage) && !/\\windows\\system32\\(?:csrss|wininit|winlogon|services|svchost|wbem\\wmiprvse)\.exe$/i.test(d.SourceImage || "") ? { what: "A program started code inside another", who: d.SourceUser || "", path: d.SourceImage || "", detail: "Inside " + d.TargetImage } : null);
     const sysmonWmi = (what) => (d) => (WMI_OWN.test(list(d.Name, d.Consumer, d.Filter)) ? null : { what, who: d.User || "", command: has(d.Destination) ? d.Destination : has(d.Query) ? d.Query : "", detail: list(d.Name, d.Type, d.Consumer, d.Filter) });
     const tampered = (d) => ({ what: "A running program's code was swapped", who: d.User || "", path: d.Image || "", detail: d.Type || "" });
+    // Sysmon writes the hash of the whole file beside a program or driver that starts, and a file that is made or deleted. Each
+    // file is noted once for each of these, however often it happened, for the worker to hold against its list of known drivers.
+    const HASHED = { 1: ["started", "Image"], 6: ["loaded", "ImageLoaded"], 23: ["deleted", "TargetFilename"], 26: ["deleted", "TargetFilename"], 29: ["made", "TargetFilename"] }, MOST_HASHED = 100000;
+    const hashed = (d, e, memory) => {
+      const [how, at] = HASHED[e.id], sha1 = (/(?:^|,)\s?SHA1=([0-9a-f]{40})(?![0-9a-f])/i.exec(String(d.Hashes || "").slice(0, 400)) || [])[1], path = String(d[at] || "").slice(0, 2000);
+      if (!memory.hashes || !sha1 || !has(path) || !(e.t > 0)) return null;
+      const key = [how, sha1, path].join("|").toLowerCase(), one = memory.hashes.get(key);
+      if (one) { one.count++; one.first = Math.min(one.first, e.t); one.last = Math.max(one.last, e.t); }
+      else if (memory.hashes.size < MOST_HASHED) memory.hashes.set(key, { sha1: sha1.toLowerCase(), path, how, who: String(d.User || "").slice(0, 300), first: e.t, last: e.t, count: 1, id: e.id,
+        detail: how === "loaded" ? (d.Signed === "false" ? "not signed" : has(d.Signature) ? "signed by " + flat(d.Signature).slice(0, 100) : "") : how !== "started" && has(d.Image) ? "by " + flat(d.Image).slice(0, 200) : "" });
+      else memory.unhashed = true;
+      return null; // not a line on the time line by itself
+    };
     // A program library the DNS server loads as itself, which on a domain controller is SYSTEM.
     const dnsServer = (d, e) => (/serverlevelplugindll/i.test(d.Setting || d.PropertyKey || "") && has(d.NewValue) ? { what: "DNS server told to load a plug-in", who: owner(e.sid), path: flat(d.NewValue), detail: "ServerLevelPluginDll" } : null);
+
+    // Sysmon 17 and 18: a named pipe was made or opened. These are the names attack tools give theirs unless they are told
+    // otherwise, from the Sigma rules (THREAT-DATA.md). Names that programs share by chance, such as "mojo", are left out.
+    const TOOL_PIPES = [[/^\\(?:msse-[0-9a-f]+-server|postex_(?:ssh_)?[0-9a-f]+|msagent_[0-9a-f]+)$/i, "Cobalt Strike"], [/^\\(?:gruntsvc)$/i, "Covenant"], [/^\\(?:demon_pipe)$/i, "Havoc"], [/^\\(?:merlinpipe)$/i, "Merlin"],
+      [/^\\(?:wceservicepipe|cachedump\w*|lsadump\w*|gsecdump\w*|hashdump\w*)$/i, "a tool that takes passwords"], [/^\\coerced\\/i, "a tool that turns a service into SYSTEM"], [/^\\(?:remcom_\w+|csexec\w*|paexec\w*|ahexec)/i, "a tool that runs commands from another computer"]];
+    const pipeUsed = (what) => (d) => { const name = String(d.PipeName || "").slice(0, 300), tool = TOOL_PIPES.find(([rx]) => rx.test(name)); return tool ? { what, who: d.User || "", path: has(d.Image) ? d.Image : "", detail: `${name}, a name used by ${tool[1]}` } : null; };
+    // Windows checks each driver and library before it loads. 3021 to 3023 are drivers whose maker's right to sign was taken
+    // back; 3077 is one stopped by a policy, and Microsoft's list of drivers that attackers bring with them is such a policy.
+    const driver = (what) => (d) => { const file = String(d.FileNameBuffer || d["File Name"] || d.FileName || Object.values(d).find((v) => /\.sys$/i.test(String(v))) || "").slice(0, 1000); return /\.sys$/i.test(file) ? { what, path: file, detail: has(d.PolicyName) ? "By the policy " + d.PolicyName : "" } : null; };
+    // Defender 1121 and 1122: a rule about behaviour, not about a file, stopped something or would have. Named by number.
+    const RULES = { "56a863a9": "writing a driver with a known weakness", "7674ba52": "Adobe Reader starting another program", "d4f940ab": "an Office program starting another program", "9e6c4e1f": "reading the memory that holds passwords", "be9ba2d9": "a program run from an email",
+      "01443614": "a program that few others have", "5beb7efe": "a script written to hide what it does", "d3e037e1": "a script running something it downloaded", "3b576869": "an Office program writing a program", "75668c1f": "an Office program putting code into another", "26190899": "Outlook or Teams starting another program",
+      "e6db77e5": "WMI set to run something by itself", "d1e49aac": "a program started by PsExec or WMI", "33ddedf1": "a restart into Safe Mode", "b2b3f03d": "an unsigned program run from a USB drive", "c0033c00": "a copied or renamed Windows tool", "a8f5898e": "a web shell written to a server", "92e97fa1": "an Office macro calling Windows directly", "c1db55ab": "something that behaves like ransomware" };
+    // The one about passwords is set off all day by programs that only look at the list of what is running.
+    const ORDINARY_READ = /^(?:[a-z]:\\)?(?:program files(?: \(x86\))?|windows)\\(?!temp\\|tasks\\)/i;
+    const defenderRule = (what) => (d) => {
+      const rule = RULES[String(d.ID || d["Rule ID"] || "").replace(/[{}]/g, "").slice(0, 8).toLowerCase()], by = String(d["Process Name"] || "");
+      if (!rule || (rule.endsWith("holds passwords") && ORDINARY_READ.test(by))) return null;
+      return { what, who: has(d.User) ? d.User : "", path: has(d.Path) ? d.Path : by, command: has(d["Target Commandline"]) ? d["Target Commandline"] : "", detail: line(rule, by && has(d.Path) && "by " + by) };
+    };
 
     // One row for each event worth a line on the time line: the log it is in (its channel), its number, the
     // provider when the number alone is not enough ("" for any), the kind, and a function that is given the
@@ -513,11 +546,17 @@
       [DEFENDER, 5010, "", "defender-off", say("Defender spyware scanning turned off")],
       [DEFENDER, 5012, "", "defender-off", say("Defender virus scanning turned off")],
       [DEFENDER, 5007, "", "defender-exclusion", exclusion],
+      [DEFENDER, 1121, "", "defender-rule", defenderRule("Defender blocked something by its behaviour")],
+      [DEFENDER, 1122, "", "defender-rule", defenderRule("Defender would have blocked something by its behaviour")],
+      ["Microsoft-Windows-CodeIntegrity/Operational", [3021, 3022], "", "driver-check", driver("Driver loaded although its signature was taken back")],
+      ["Microsoft-Windows-CodeIntegrity/Operational", 3023, "", "driver-check", driver("Driver stopped because its signature was taken back")],
+      ["Microsoft-Windows-CodeIntegrity/Operational", 3077, "", "driver-check", driver("Driver stopped by a policy")],
       ["Microsoft-Windows-TaskScheduler/Operational", 106, "", "task", (d) => ({ what: "Scheduled task registered", who: has(d.UserContext) ? d.UserContext : "", detail: d.TaskName || "" })],
       ["Microsoft-Windows-TaskScheduler/Operational", 200, "", "task-ran", (d) => ({ what: "Scheduled task started a program", path: d.ActionName || "", detail: d.TaskName || "" })],
       ["Microsoft-Windows-TaskScheduler/Operational", 141, "", "task-deleted", taskDeleted],
       ["Microsoft-Windows-Bits-Client/Operational", 59, "", "download", (d, e) => (has(d.url) ? { what: "Background download started", who: owner(e.sid), detail: d.url } : null)],
       [SYSMON, 1, "", "process", sysmonStart],
+      [SYSMON, [1, 6, 23, 26, 29], "", "hashed", hashed],
       [SYSMON, 3, "", "connection", sysmonNet],
       [SYSMON, 11, "", "file-made", sysmonFile],
       [SYSMON, 22, "", "dns", sysmonDns],
@@ -528,6 +567,8 @@
       [SYSMON, 20, "", "wmi", sysmonWmi("WMI consumer added")],
       [SYSMON, 21, "", "wmi", sysmonWmi("WMI filter tied to a consumer")],
       [SYSMON, 25, "", "injected", tampered],
+      [SYSMON, 17, "", "tool-pipe", pipeUsed("A pipe with an attack tool's name was made")],
+      [SYSMON, 18, "", "tool-pipe", pipeUsed("A pipe with an attack tool's name was opened")],
       ["Microsoft-Windows-WMI-Activity/Operational", 5861, "", "wmi", wmiStays],
       ["Microsoft-Windows-WinRM/Operational", 6, "", "remote-shell", remoteShell("Remote PowerShell or WinRM to another computer", true)],
       ["Microsoft-Windows-WinRM/Operational", 91, "", "remote-shell", remoteShell("Remote PowerShell or WinRM shell opened here", false)],
@@ -556,7 +597,7 @@
       "microsoft-windows-windows defender/operational": "Windows Defender event log", "microsoft-windows-taskscheduler/operational": "Task Scheduler event log",
       "microsoft-windows-bits-client/operational": "Background downloads (BITS) event log", "microsoft-windows-sysmon/operational": "Sysmon event log",
       "microsoft-windows-wmi-activity/operational": "WMI event log", "microsoft-windows-winrm/operational": "Remote management (WinRM) event log", "microsoft-windows-terminalservices-gateway/operational": "Remote Desktop gateway event log",
-      "microsoft-windows-windows firewall with advanced security/firewall": "Windows Firewall event log", "microsoft-windows-dnsserver/audit": "DNS server event log", "msexchange management": "Exchange management event log", "microsoft-windows-backup": "Windows Backup event log" };
+      "microsoft-windows-windows firewall with advanced security/firewall": "Windows Firewall event log", "microsoft-windows-dnsserver/audit": "DNS server event log", "msexchange management": "Exchange management event log", "microsoft-windows-backup": "Windows Backup event log", "microsoft-windows-codeintegrity/operational": "Code Integrity event log" };
     const logName = (channel) => (channel ? LOGS[channel.toLowerCase()] || channel + " event log" : "Windows event log");
     const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
 
@@ -571,7 +612,7 @@
       const vAt = new Int32Array(VALUES), vLen = new Int32Array(VALUES), vType = new Uint8Array(VALUES); // the values an event gives its template
       const el = new Array(DEEP + 1), as = new Array(DEEP + 1), body = new Array(DEEP + 1), many = new Array(DEEP + 1), kids = new Uint8Array(DEEP + 1);
       const ids = new Map(), channels = new Map(), origins = new Map(), events = [];
-      const memory = { sessions: new Map(), blocks: new Map(), hosts: new Map(), ready: new Set(), late: [] }; // what one event needs to know of another
+      const memory = { sessions: new Map(), blocks: new Map(), hosts: new Map(), ready: new Set(), late: [], hashes: new Map() }; // what one event needs to know of another
       let b = carry, size = 0;                                       // the block being read and how much of it there is
       let stage = 0, need = 44, have = 0, headSize = 4096;           // 0 the header, 1 the blocks, 2 not an event log
       let records = 0, oldest = 0, newest = 0, damaged = 0, unread = 0, cut = false, dropped = 0;
@@ -1035,10 +1076,12 @@
         if (cut) notes.push("The file ends part-way through, so the events after that are missing.");
         if (damaged) notes.push(damaged === 1 ? "1 block of the log is damaged and was skipped." : count(damaged) + " blocks of the log are damaged and were skipped.");
         if (unread) notes.push(unread === 1 ? "1 event could not be read." : count(unread) + " events could not be read.");
+        if (memory.unhashed) notes.push("The log has the hashes of more than " + count(MOST_HASHED) + " files. The ones after that were not compared with the list of known drivers.");
         if (dropped) notes.push(count(dropped) + " older events were left out of the time line. The newest " + count(KEEP) + " are kept.");
         return { what: logName(channel || (records ? "" : String(fileName).replace(/\.evtx$/i, "").replace(/%4/g, "/").replace(/^the event log$/, ""))),
           records, from: oldest, to: newest, notes, events,
-          counts: [...ids].sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, 40) };
+          counts: [...ids].sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, 40),
+          ...(memory.hashes.size ? { hashes: [...memory.hashes.values()].map(({ id, ...one }) => ({ ...one, from: origin(id) })) } : {}) };
       }
 
       // One event once more, from the whole file: every value, and with whole its System part too. A damaged one

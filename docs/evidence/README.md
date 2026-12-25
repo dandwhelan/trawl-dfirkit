@@ -1,6 +1,6 @@
 # Evidence readers
 
-Each file here reads one kind of Windows evidence file inside the browser tab,
+Each file here reads one kind of evidence file inside the browser tab,
 for the website only. Nothing here is uploaded and nothing here may use the
 network.
 
@@ -73,7 +73,13 @@ Every part but `what` may be left out.
   `{ path, by, who, first, last, count, facts: [{ label, value }], from }`.
   `by` is the record's id (`userassist`, `bam`, `amcache`, `srum`). `first` and
   `last` are Unix seconds or 0, `count` a number of runs or 0. Only claim a
-  program ran when the record means that.
+  program ran when the record means that. `driver: true` says it is a driver.
+  The fact called `SHA-1` is held against the list of known drivers
+  (`docs/hashes.js`), so only the hash of a whole file may have that name.
+- **hashes**, only from the event logs: files a log gives the SHA-1 of,
+  `{ sha1, path, how, who, first, last, count, detail, from }`, once for each
+  file and `how` (`loaded`, `made`, `deleted`, `started`). They are not events:
+  the worker keeps only the ones that are on that list.
 - **list**, things with an order but no time each:
   `{ title: "Typed into the Run box", who, from, t, rows }`. `t` is when the
   list last changed, or 0. `rows` are newest first, at most 200, each a string

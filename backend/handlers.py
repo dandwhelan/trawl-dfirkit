@@ -25,6 +25,9 @@ from .importer import (
 from . import listings as listings_mod
 from . import pii as pii_mod
 from . import space as space_mod
+# [kit
+from . import threat_lists
+# kit]
 from .readers import ListingError
 
 
@@ -130,6 +133,10 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
             return self._handle_list_patterns()
         if parsed.path == "/api/regions":
             return self._handle_get_regions()
+        # [kit
+        if parsed.path == "/api/threat-lists":
+            return self._handle_threat_lists()
+        # kit]
         if parsed.path == "/api/label-index":
             return self._handle_label_index()
         if parsed.path == "/api/scoring":
@@ -217,6 +224,10 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
             return self._handle_update_pattern(pattern_id)
         if parsed.path == "/api/regions":
             return self._handle_set_regions()
+        # [kit
+        if parsed.path == "/api/threat-lists":
+            return self._handle_set_threat_lists()
+        # kit]
         if parsed.path == "/api/scoring":
             return self._handle_set_scoring()
         return self._error_response(HTTPStatus.NOT_FOUND, "Unknown endpoint")
@@ -1256,6 +1267,29 @@ class FileBrowserHandler(SimpleHTTPRequestHandler):
             self._json_response({"regions": pii_mod.list_regions(conn)})
         finally:
             conn.close()
+
+    # [kit
+    def _handle_threat_lists(self):
+        conn = get_db()
+        try:
+            self._json_response({"lists": threat_lists.settings(conn)})
+        finally:
+            conn.close()
+
+    def _handle_set_threat_lists(self):
+        body = self._read_json_body()
+        if body is None:
+            return
+        off = body.get("off") if isinstance(body, dict) else None
+        if not isinstance(off, list) or any(x not in threat_lists.IDS for x in off):
+            return self._error_response(HTTPStatus.UNPROCESSABLE_ENTITY, "off must be a list of: " + ", ".join(threat_lists.IDS))
+        conn = get_db()
+        try:
+            threat_lists.set_off(conn, off)
+            self._json_response({"lists": threat_lists.settings(conn)})
+        finally:
+            conn.close()
+    # kit]
 
     def _handle_label_index(self):
         conn = get_db()

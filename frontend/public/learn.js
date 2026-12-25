@@ -22,6 +22,15 @@
       look: "Parse it with Eric Zimmerman's MFTECmd and open the result in Timeline Explorer. First filter on the folder and time you care about.",
       more: [["MFTECmd", "https://github.com/EricZimmerman/MFTECmd"], ["Timeline Explorer (on the tools page)", "https://ericzimmerman.github.io/"], ["The NTFS format", "https://github.com/libyal/libfsntfs/blob/main/documentation/New%20Technologies%20File%20System%20(NTFS).asciidoc"]]
     },
+    bodyfile: {
+      name: "File list (bodyfile)",
+      what: "A bodyfile is a text list of every file on a Linux or ESXi machine, one on each line, with its size, owner and times. UAC writes one as it collects.",
+      why: "It shows what files exist and where, even when you do not have the files themselves.",
+      cannot: "Files that were already deleted are not in it. Anyone who controls the machine can change a file's times, all but the one called changed (ctime).",
+      where: "bodyfile/bodyfile.txt in a UAC collection",
+      look: "On the machine itself, stat shows the times of one file. From The Sleuth Kit, mactime -b bodyfile.txt -d puts the whole list in time order.",
+      more: [["UAC", "https://github.com/tclahr/uac"], ["mactime", "https://wiki.sleuthkit.org/index.php?title=Mactime"]]
+    },
     timestamps: {
       name: "File timestamps",
       what: "Each file has a created, modified, accessed and record changed time, and the $MFT usually holds two sets of them.",
@@ -385,6 +394,33 @@
       where: "Microsoft-Windows-WMI-Activity/Operational event 5861, Sysmon 19 to 21, and System32\\wbem\\Repository",
       look: "Read the command or script in it. SCM Event Log Consumer is Windows' own."
     },
+    "load-points": {
+      name: "Files Windows loads into itself",
+      what: "Windows has settings that name extra files to load into its own programs: at start-up, as someone signs in, or whenever a program starts.",
+      why: "What is loaded this way runs inside a trusted program, comes back after every restart, and is in none of the usual start-up lists.",
+      cannot: "That the file is harmful, or when it was added. The time is the key's, and every setting in the key shares it.",
+      where: "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa, Session Manager and Print\\Monitors, and AppInit_DLLs, Active Setup and NetSh in HKLM\\SOFTWARE",
+      look: "Autoruns shows most of these, on its LSA Providers, Print Monitors, AppInit and Logon tabs. Check who signed each file that is not Microsoft's.",
+      more: [["Autoruns, from Microsoft", "https://learn.microsoft.com/en-us/sysinternals/downloads/autoruns"]]
+    },
+    "driver-check": {
+      name: "Driver checks (Code Integrity)",
+      what: "Windows checks the signature of every driver before it loads it, and writes down the ones it objects to.",
+      why: "Attackers bring a signed driver with a known weakness to switch off security software. This log says when one was stopped, or let through.",
+      cannot: "A weak driver that is on no list loads with no record here.",
+      where: "Microsoft-Windows-CodeIntegrity/Operational, events 3021 to 3023 and 3077",
+      look: "Look the file's hash up on loldrivers.io. Then look for the service that was made for it: System event 7045.",
+      more: [["LOLDrivers", "https://www.loldrivers.io/"]]
+    },
+    "driver-hash": {
+      name: "Drivers known by their hash",
+      what: "A SHA-1 is a fingerprint of a file's contents. Trawl compares the ones Windows wrote down for its drivers with the LOLDrivers list of drivers that attackers use.",
+      why: "Renaming a file does not change its fingerprint, and changing a signed driver would break its signature. So a weak driver is found whatever it is called.",
+      cannot: "That it was loaded, or misused: many on the list came with an honest program. One that is not on the list, or that no record has a fingerprint of, is not found.",
+      where: "Amcache.hve, Root\\InventoryDriverBinary, and Sysmon events 1, 6, 23, 26 and 29 if it takes SHA-1",
+      look: "AmcacheParser writes the drivers to a file of their own. Search for the SHA-1 on loldrivers.io, then look for the driver's service in System event 7045.",
+      more: [["LOLDrivers", "https://www.loldrivers.io/"], ["AmcacheParser", "https://github.com/EricZimmerman/AmcacheParser"]]
+    },
     "port-forward": {
       name: "Port forwards",
       what: "Windows can pass anything that arrives on one of its ports to another computer. The netsh command sets it up.",
@@ -481,6 +517,31 @@
       where: "NTUSER.DAT under Software\\Microsoft\\Windows\\CurrentVersion\\Lxss, and ext4.vhdx",
       look: "Collect the ext4.vhdx file and read the shell history in it."
     },
+    nixlogs: {
+      name: "Linux sign-in and audit logs",
+      what: "Linux writes each sign-in, each use of sudo and each new account to auth.log (secure on Red Hat and its relatives). Where the audit log is on, it also has the programs that were started.",
+      why: "They show who came in over SSH, from which address, how many tries it took, and what was then run as root.",
+      cannot: "Whoever is root can edit or delete them. Older lines leave out the year and use the machine's own clock, so they can be hours away from other records. What the audit log has depends on its rules.",
+      where: "/var/log/auth.log or /var/log/secure, /var/log/audit/audit.log, and older copies ending in .1 or .gz",
+      look: "Look for the words Accepted, Failed and COMMAND= in auth.log with grep. For the audit log, ausearch -i turns the coded parts into words.",
+      more: [["ausearch", "https://man7.org/linux/man-pages/man8/ausearch.8.html"]]
+    },
+    shellhistory: {
+      name: "Shell history",
+      what: "A shell keeps a list of the commands somebody typed: .bash_history, .zsh_history and others, one for each account.",
+      why: "It can be the plainest record there is of what a person did, in their own words and in order.",
+      cannot: "When each was typed, in most cases: bash keeps no times unless it is told to. It is only written when the shell closes, it can be switched off or edited, and what a program does is not in it.",
+      where: "~/.bash_history and ~/.zsh_history in each home folder, and in /root",
+      look: "Open the file in a text editor. A line such as #1773445260 is the time of the command below it: date -u -d @1773445260 turns it into words."
+    },
+    esxi: {
+      name: "VMware ESXi logs",
+      what: "An ESXi host keeps its own logs: shell.log has each command typed, auth.log each SSH sign-in, hostd.log what was asked of the host, and vobd.log events such as SSH being switched on.",
+      why: "Ransomware crews go straight for the host, because every virtual machine on it can be switched off and encrypted at once. These logs show how.",
+      cannot: "What happened before a restart, if the host was never told to keep its logs on a disk. A program put on the host writes nothing to them about what it does.",
+      where: "/var/log on the host, or /scratch/log on its storage. vm-support puts them all in one file",
+      look: "Read shell.log beside auth.log. Both have a number after the word shell, the same for one visit, so commands can be tied to a sign-in."
+    },
     timeline: {
       name: "Time line",
       what: "A time line puts events from many sources into one list in time order.",
@@ -542,7 +603,10 @@
     exchange: "exchange-server/#a-win-exch-cmdlet-audit",
     com: "persistence/#a-win-com-hijack",
     macros: "phishing/#a-win-office-trust",
-    wsl: "data-exfiltration/#a-win-wsl"
+    wsl: "data-exfiltration/#a-win-wsl",
+    nixlogs: "linux/ssh-access/#a-linux-auth-log",
+    shellhistory: "linux/user-activity/#a-linux-bash-history",
+    esxi: "esxi/ransomware/#a-esxi-shell-log"
   };
-  for (const [id, page] of Object.entries(NOTES)) root.TRAWL_LEARN[id].more = [...(root.TRAWL_LEARN[id].more || []), ["JWDFIR field notes", "https://jwdfir.com/field-notes/windows/" + page]];
+  for (const [id, page] of Object.entries(NOTES)) root.TRAWL_LEARN[id].more = [...(root.TRAWL_LEARN[id].more || []), ["JWDFIR field notes", "https://jwdfir.com/field-notes/" + (/^(?:linux|esxi)\//.test(page) ? "" : "windows/") + page]];
 })(typeof window !== "undefined" ? window : globalThis);

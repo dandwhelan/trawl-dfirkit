@@ -1,5 +1,6 @@
 // Runs docs/worker.js in Node on a made-up break-in and prints the AI export in each of its shapes, as JSON.
-// tests/test_ai_export.py reads it. Usage: node worker_ai.js <repo> <story id>
+// tests/test_ai_export.py reads it. Usage: node worker_ai.js <repo> <story id>, or "signs" for a
+// short list whose account names have signs in them.
 const path = require("path"), fs = require("fs");
 const [root, story] = process.argv.slice(2);
 if (typeof File === "undefined") process.exit(3); // needs Node 20 or later
@@ -33,5 +34,6 @@ global.postMessage = async (data) => {
     process.stdout.write("", () => process.exit(0));
   } catch (e) { stop(String(e && e.stack || e)); }
 };
+const signs = "Folder,Name,Size,Modified,Created\n" + ["mary-ann.example", "o'neil+test", "a(b)[c]"].map((who) => `C:\\Users\\${who}\\Downloads,anydesk.exe,5000,2024-03-13 10:00:00,2024-03-13 09:00:00\n`).join("");
 window.JEB_WORKER();
-global.onmessage({ data: { type: "load", files: story === "list" ? [{ file: window.JEB_SAMPLE.file("rdp"), path: "list.csv" }] : window.JEB_SAMPLE.collection(story), rules, includeDeleted: false } });
+global.onmessage({ data: { type: "load", files: story === "signs" ? [{ file: new File([signs], "list.csv"), path: "list.csv" }] : story === "list" ? [{ file: window.JEB_SAMPLE.file("rdp"), path: "list.csv" }] : window.JEB_SAMPLE.collection(story), rules, includeDeleted: false } });

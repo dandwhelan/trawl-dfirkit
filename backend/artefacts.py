@@ -15,6 +15,7 @@ A rule matches on the lower-cased name and folder:
 * ``outside``: folders, written the same way, that it must not be in.
 * ``skip``: names it does not mean. In one with ``?``, each ``?`` is one letter or digit, and only a file of a
   kilobyte or less is meant: a name alone is easy to copy.
+* ``places``: for a name too plain to mean anything by itself, the ends of the paths where it does.
 
 A copy of a Windows drive kept inside a user's folder (a collection, a backup, a
 lab) has every one of these files too. They say nothing about this machine, so a
@@ -31,6 +32,8 @@ from __future__ import annotations
 import calendar
 import re
 from collections import defaultdict
+
+from . import attack, remote
 
 # The most findings kept for one rule. The newest are kept.
 CAP = 200
@@ -56,6 +59,9 @@ _PREFETCH_CANNOT = ("What the program did or who ran it. Windows keeps about 1,0
                     "the oldest, and servers usually keep none.")
 _PECMD = "Parse the Prefetch folder with PECmd for the run count and the last eight run times."
 _HASH = "Collect the file and check its hash. Look for a Prefetch file and an Amcache entry with the same name."
+_WHOSE = ("Ask who installed it and when, and whether the account or server it reports to is the company's own. An "
+          "intruder likes a tool the company already has, because nobody looks twice at it. One the IT team does not "
+          "know comes first.")
 _EVTX = "Collect the log and read it with EvtxECmd or Event Viewer."
 _CHROMIUM = ("under/google/chrome/user data", "under/microsoft/edge/user data",
              "under/bravesoftware/brave-browser/user data")
@@ -68,7 +74,7 @@ _NOT_TAKEN = ("That it was read or copied. Last opened is only the latest time, 
 
 def _rule(id: str, question: str, title: str, shows: str, cannot: str, next: str, *, names=(), starts=(), ends=(),
           where=(), outside=(), skip=(), min_size=0, check="", weight=1, clock="modified", many=False,
-          times=("Created", "Last changed"), system="windows", expect=False, needs_folder=False, pack=0) -> dict:
+          times=("Created", "Last changed"), system="windows", expect=False, needs_folder=False, pack=0, places=None) -> dict:
     return {"id": id, "question": question, "title": title, "shows": shows, "cannot": cannot, "next": next,
             "names": list(names), "starts": list(starts), "ends": list(ends), "where": list(where),
             "outside": list(outside), "skip": list(skip), "min_size": min_size, "check": check, "weight": weight,
@@ -76,7 +82,9 @@ def _rule(id: str, question: str, title: str, shows: str, cannot: str, next: str
             # A record that gives a name and no folder says nothing for this rule.
             "needs_folder": needs_folder,
             # This many findings under one folder are one finding: something was unpacked there.
-            "pack": pack}
+            "pack": pack,
+            # A plain name in ``names``, and the only places it counts in.
+            "places": places or {}}
 
 
 def _ran(*programs: str) -> list[str]:
@@ -98,7 +106,20 @@ RULES = [
                  "crackmapexec.exe", "veeam-get-creds.ps1", "veeamhax.exe", "webbrowserpassview.exe", "chromepass.exe",
                  "netpass.exe", "mailpv.exe", "rdpv.exe", "vncpassview.exe", "wirelesskeyview.exe", "passwordfox.exe",
                  "ladon.exe", "gt_net.exe",
-                 "adrecon.ps1", "powersploit.psm1")),
+                 "adrecon.ps1", "powersploit.psm1",
+                 # Seen with ransomware crews and in public intrusion reports (see THREAT-DATA.md).
+                 "certipy.exe", "sharpview.exe", "sharpgpoabuse.exe", "manspider.exe", "taskhound.exe",
+                 "gosecretsdump.exe", "donpapi.exe", "dumpbrowsersecrets.exe", "sessiongopher.ps1", "keethief.ps1",
+                 "sharphound.zip", "kslkatz.exe", "ksldump.exe", "pplblade.exe", "handlekatz.exe", "dumpert.exe",
+                 "pwdump.exe", "pwdump7.exe", "pwdump8.exe", "fgdump.exe", "gsecdump.exe", "wce.exe", "cachedump64.exe",
+                 "bulletspassview.exe", "dialupass.exe", "extpassword.exe", "iepv.exe", "operapassview.exe",
+                 "routerpassview.exe", "sniffpass.exe", "mspass.exe", "pspv.exe", "credentialsfileview.exe",
+                 "get-veeamcreds.ps1", "zerologon.exe", "nopac.exe", "petitpotam.exe",
+                 "juicypotato.exe", "juicypotatong.exe", "sweetpotato.exe", "printspoofer.exe", "printspoofer64.exe",
+                 "godpotato.exe", "godpotato-net4.exe", "sigmapotato.exe", "deadpotato.exe", "badpotato.exe",
+                 "roguepotato.exe", "fscan.exe", "fscan64.exe", "powercat.ps1", "tinymet.exe", "invoke-kerberoast.ps1",
+                 "invoke-sharefinder.ps1", "invoke-smbexec.ps1", "invoke-wmiexec.ps1", "invoke-tater.ps1", "winpwnage.exe", "powerup.ps1",
+                 "privesccheck.ps1", "group3r.exe", "krbrelayup.exe", "whisker.exe", "adfsdump.exe")),
     _rule("tool-blind", "traces", "Tool for switching off security software, by name",
           "A tool made to stop, blind or remove virus protection is, or was, on this drive. Ransomware crews run "
           "one of these just before the attack itself.",
@@ -106,7 +127,9 @@ RULES = [
           names=("dcontrol.exe", "defendercontrol.exe", "defender control.exe", "powertool64.exe", "powertool.exe",
                  "pchunter64.exe", "pchunter32.exe", "gmer.exe", "hrsword.exe", "tdsskiller.exe", "powerrun.exe",
                  "powerrun_x64.exe", "nsudo.exe", "nsudolg.exe", "backstab.exe", "edrsandblast.exe", "ydark.exe",
-                 "kdu.exe", "aukill.exe", "terminator.exe")),
+                 "kdu.exe", "aukill.exe", "terminator.exe", "realblindingedr.exe", "edrstartuphinder.exe", "s4killer.exe",
+                 "truesightkiller.exe", "edrsilencer.exe", "edr-freeze.exe", "defendnot.exe", "defendnot-loader.exe",
+                 "no-defender-loader.exe", "phantomkiller.exe", "poisonkiller.exe")),
     _rule("driver-abuse", "traces", "Driver that attackers bring with them, by name",
           "A signed driver with a known weakness. Attackers load one to switch off security software from inside "
           "Windows. Many also belong to overclocking and hardware tools.",
@@ -117,7 +140,16 @@ RULES = [
                  "rwdrv.sys", "hlpdrv.sys", "throttlestop.sys", "throttleblood.sys", "rentdrv2.sys", "nseckrnl.sys",
                  "dbutil_2_3.sys", "aswarpot.sys", "mhyprot2.sys", "mhyprot3.sys", "kprocesshacker.sys",
                  "wsftprm.sys", "viragt64.sys", "iqvw64e.sys", "winring0x64.sys", "capcom.sys", "gamedriverx64.sys",
-                 "stpm_old.sys", "stpm_new.sys", "googleapiutil64.sys")),
+                 "stpm_old.sys", "stpm_new.sys", "googleapiutil64.sys",
+                 # LOLDrivers' entries that name an attack, 2025 and 2026. Left out: names that real virus protection
+                 # uses for a driver it loads every day, such as csagent.sys, cyvrlpc.sys and ksld.sys.
+                 "amsdk.sys", "wamsdk.sys", "hwauidoos2ec.sys", "hnos2ec.sys", "monprocessex.sys", "bootrepair.sys",
+                 "imfforcedelete.sys", "360netmon.sys", "360netmon_wfp.sys", "ktapi.sys", "iodrv.sys", "xhunter1.sys",
+                 "enportv.sys", "tdevflt.sys", "isodrivep64.sys", "poisonx.sys", "gofly64.sys", "bdapiutil.sys",
+                 "bdapiutil64.sys", "k7rkscan.sys", "thelper.sys", "rspot.sys", "stprocessmonitor.sys",
+                 "processmonitordriver.sys", "pdfwkrnl.sys", "hwrwdrv.sys", "tfsysmon.sys", "tpwsav.sys", "biontdrv.sys",
+                 "probmon.sys", "ktgn.sys", "ktes.sys", "msqpq.sys", "burntcigar.sys", "avkiller.sys",
+                 "echo_driver.sys", "churchill_driver.sys", "crazyhunter.sys")),
     _rule("tool-scan", "ran", "Network scanning tool, by name",
           "A scanner used to find other machines and open shares is, or was, on this drive.",
           _NOT_RUN + " IT staff use these tools too.", _HASH, weight=3, clock="created",
@@ -130,7 +162,10 @@ RULES = [
           "PsExec.exe means it was on hand to be run from here.",
           "Which machine it came from or what it ran. IT staff use PsExec too.",
           "Read System event 7045 for the PSEXESVC service and Security event 4624 around the same time.",
-          weight=3, clock="created", names=("psexec.exe", "psexec64.exe", "psexesvc.exe", "paexec.exe", "remcomsvc.exe")),
+          weight=3, clock="created", names=("psexec.exe", "psexec64.exe", "psexesvc.exe", "paexec.exe", "remcomsvc.exe",
+                                             "remcom.exe", "csexec.exe", "csexecsvc.exe", "smbexec.exe", "wmiexec.exe",
+                                             "atexec.exe", "smbexec.py", "wmiexec.py", "atexec.py", "psexec.py",
+                                             "dcomexec.py")),
     _rule("pf-attack", "ran", "A known attack tool ran (Prefetch)",
           "Windows wrote a Prefetch file for a program with a known tool's name, so it ran on this machine.",
           _PREFETCH_CANNOT, _PECMD, weight=3, clock="created", times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",),
@@ -140,7 +175,9 @@ RULES = [
                       "masscan.exe", "ipscan.exe", "seatbelt.exe", "winpeas.exe", "kerbrute.exe", "netscan64.exe",
                       "rustscan.exe", "nbtscan.exe", "snaffler.exe", "sharpshares.exe", "azurehound.exe", "nxc.exe",
                       "netexec.exe", "crackmapexec.exe", "dcontrol.exe", "pchunter64.exe", "powertool64.exe",
-                      "gmer.exe", "tdsskiller.exe", "backstab.exe", "edrsandblast.exe")),
+                      "gmer.exe", "tdsskiller.exe", "backstab.exe", "edrsandblast.exe", "certify.exe", "certipy.exe",
+                      "sharpview.exe", "fscan.exe", "gosecretsdump.exe", "printspoofer.exe",
+                      "godpotato.exe", "juicypotatong.exe", "edrsilencer.exe", "defendnot-loader.exe", "manspider.exe")),
     _rule("pf-recon", "ran", "Commands used to look around ran (Prefetch)",
           "Built-in commands that show who is signed in, the domain and the machine ran here. "
           "Several first run within minutes of each other is a common early step of an intrusion.",
@@ -248,12 +285,15 @@ RULES = [
           "A dump of lsass holds the passwords and tickets of everyone signed in at the time.",
           "Who made it. Windows writes one itself when the process crashes.",
           "Treat the accounts signed in at that time as exposed. Check Defender and Sysmon logs for what made it.",
-          weight=3, clock="created", starts=("lsass",), ends=(".dmp",)),
+          weight=3, clock="created", names=("dumpert.dmp", "pplblade.dmp", "notlsass.zip", "livekd.dmp"),
+          starts=("lsass",), ends=(".dmp", ".zip", ".rar", ".7z")),
     _rule("hive-copy", "ran", "Saved copy of the password registry files",
           "SAM, SYSTEM and SECURITY saved under another name. Together they give up the local password hashes.",
           "Whether they left the machine.", "Treat local account passwords as exposed.", weight=3, clock="created",
           names=("sam.save", "system.save", "security.save", "sam.hiv", "system.hiv", "security.hiv",
-                 "sam.hive", "system.hive", "security.hive", "sam.bak", "system.bak", "security.bak")),
+                 "sam.hive", "system.hive", "security.hive", "sam.bak", "system.bak", "security.bak",
+                 "sam.export", "sam.sav", "system.sav", "security.sav", "sam.backup", "sam.out",
+                 "security.out", "ntds.out")),
     _rule("drive-copy", "ran", "A copy of a Windows drive, or part of one, is kept in a folder here",
           "The registry files, event logs or Prefetch files of a Windows machine are inside a user's or a program's "
           "folder. A backup, a virtual machine or an investigator's collection does this. So does an intruder "
@@ -266,6 +306,86 @@ RULES = [
           ends=(".pf", ".evtx"),
           where=("in/windows/system32/config", "in/users/*", "in/windows/system32/sru", "in/windows/prefetch",
                  "in/windows/system32/winevt/logs", "in/windows/appcompat/programs")),
+
+    _rule("ransom-note", "ran", "Ransom note, by name",
+          "A file with the name a ransomware crew gives its note. The encrypting program writes one in every folder it "
+          "has been through, so the first of them is about when it began and the last about when it stopped.",
+          "Which crew it was, or that every file here was reached. Crews change these names, and some use a name as "
+          "plain as README.txt, which is not listed.",
+          "Keep a copy of the note and one encrypted file: both help to say which program it was. Look at what ran in the "
+          "minutes before the first note, and see whether nomoreransom.org has a way to undo it.",
+          weight=3, clock="created", many=True, system="", times=("First note", "Last changed"),
+          names=("akira_readme.txt", "readme_safepay.txt", "readme-gentlemen.txt", "readme.blacksuit.txt",
+                 "!!!read_me_medusa!!!.txt", "criticalbreachdetected.pdf", "criticalbreachdetected.txt", "!__readme__!.txt",
+                 "8base_note.txt", "inc-readme.txt", "inc-readme.html", "conti_readme.txt", "clopreadme.txt",
+                 "ciopreadme.txt", "readme_c_i_0p.txt", "cactus.readme.txt", "blackbyterestore.txt", "ryukreadme.txt",
+                 "recovery_darkbit.txt", "h0lygh0st.html", "_locky_recover_instructions.txt", "@please_read_me@.txt",
+                 "#blackhunt_readme.html", "risen_note.txt", "risen_guide.hta", "yanluowang.txt",
+                 "!!!-restore-my-files-!!!.txt", "restore-my-files.txt", "help_decrypt.txt", "help_decrypt.html",
+                 "decrypt_instruction.txt", "decrypt_instructions.html", "decrypt-files.txt", "readme_to_decrypt.txt",
+                 "readme_for_decrypt.txt", "readme_for_unlock.txt", "how_decrypt.txt", "howtodecryptfiles.txt",
+                 "!!_files_encrypted_.txt", "#filesencrypted.txt", "files encrypted.txt", "unlock_my_files.txt",
+                 "your_files_are_encrypted.html", "your_files_are_encrypted.txt"),
+          starts=("how to decrypt", "how_to_decrypt", "how-to-decrypt", "how to recover your files", "how_to_recover_files",
+                  "how_to_recovery_files", "how to restore your files", "how_to_restore_your_files", "how_to_back_files",
+                  "how to back files", "readme-recover-", "readme_decrypt_"),
+          ends=(".txt", ".html", ".hta", ".log")),
+    _rule("encrypted-files", "ran", "Files with an ending that ransomware adds",
+          "Files here end the way a known ransomware program leaves them, such as .akira or .lockbit. The newest and the "
+          "oldest show how long it ran, and the count how far it got.",
+          "How many files were encrypted in all. Many crews, Qilin and The Gentlemen among them, make up an ending for each "
+          "victim, and those are not listed. An ordinary program can use one of these endings too.",
+          "Take the machine off the network if this is new, and leave it switched on: the key may still be in its memory. "
+          "Find the oldest of these files and read what ran just before it.",
+          weight=3, many=True, system="", times=("Created", "Encrypted"),
+          ends=(".akira", ".akiranew", ".powerranges", ".lockbit", ".blacksuit", ".royal_u", ".royal_w", ".basta", ".medusa",
+                ".mallox", ".hardbit", ".hardbit2", ".blackbyte", ".blackbytent", ".dragonforce_encrypted", ".elpaco-team",
+                ".safepay", ".interlock", ".1nt3rlock", ".rhysida", ".lynx", ".x2anylock", ".8base", ".play", ".flocked",
+                ".avos2", ".avoslinux", ".clop", ".cuba", ".babyk", ".ryk", ".ryuk", ".dharma", ".wncry", ".wncryt",
+                ".wncrypt", ".wnry")),
+    _rule("domain-map", "ran", "Map of the domain, made by a tool",
+          "BloodHound writes these: lists of every account, group, computer and right in the domain, used to find the way "
+          "to an administrator. The other names are the ones AdFind scripts give the same lists.",
+          "Who made it, or whether it left the network. Some security teams run BloodHound on their own domain.",
+          "Ask whether anyone was testing on that day. If not, treat the whole layout of the domain as known to them, and "
+          "look at what the account that made it did next.",
+          weight=3, clock="created", names=("ad_users.txt", "ad_computers.txt", "ad_group.txt", "ad_groups.txt", "ad_ous.txt",
+                                             "ad_subnets.txt", "trustdmp.txt"),
+          ends=("_bloodhound.zip", "_gpos.json", "_ous.json", "_ntauthstores.json", "_enterprisecas.json",
+                "_certtemplates.json", "_rootcas.json", "_aiacas.json"),
+          outside=("under/program files/windowsapps",)),
+    _rule("ticket-file", "creds", "Kerberos ticket saved as a file",
+          "A ticket is what a signed-in account shows to other machines in place of its password. Rubeus and Mimikatz save "
+          "them as .kirbi and Impacket as .ccache, so that they can be used from somewhere else.",
+          "That it was used, or is still good: a ticket lasts about ten hours, and one that was forged can last ten years.",
+          "The name usually says whose ticket it is. Sign that account out everywhere and change its password. For krbtgt, "
+          "change it twice.", weight=3, clock="created", ends=(".kirbi", ".ccache"), system=""),
+    _rule("double-ending", "ran", "Program named to look like a document",
+          "The name ends like a document and then like a program, such as invoice.pdf.exe. Windows hides the last part "
+          "unless it is told not to, so a person sees invoice.pdf.",
+          "That it was opened.", "Do not open it. Collect it, check its hash, and look for where it came from: a download, an "
+          "attachment or an archive made in the same minute.", weight=3, clock="created",
+          ends=tuple(d + p for d in (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".rtf", ".jpg", ".png")
+                     for p in (".exe", ".scr", ".com", ".pif", ".hta", ".vbs", ".vbe", ".bat", ".cmd"))),
+    _rule("borrowed-dll", "persist", "Part of Windows, kept beside a program in a data folder",
+          "A program looks for its parts in its own folder first. Intruders put a file with the name of a Windows part beside "
+          "an honest, signed program, which then loads theirs (DLL side-loading). Windows keeps the real ones in System32.",
+          "That it is harmful. Some games, and programs made to run with nothing installed, bring a copy of their own.",
+          "Look at the program beside it: one that has no business in this folder was brought along to do the loading. Check "
+          "the signature of both files.", weight=2, clock="created",
+          names=("version.dll", "cryptbase.dll", "cryptsp.dll", "wtsapi32.dll", "profapi.dll", "userenv.dll", "secur32.dll",
+                 "sspicli.dll", "netutils.dll", "iphlpapi.dll", "mswsock.dll", "dnsapi.dll", "msasn1.dll", "wbemcomn.dll",
+                 "wldp.dll", "samcli.dll", "logoncli.dll", "srvcli.dll", "slc.dll", "dui70.dll", "edputil.dll",
+                 "propsys.dll", "uxtheme.dll", "dwmapi.dll", "winhttp.dll", "wininet.dll", "urlmon.dll", "amsi.dll"),
+          where=("under/users/*/appdata", "under/users/*/downloads", "under/users/*/desktop", "under/users/*/documents",
+                 "under/users/public", "under/programdata", "under/perflogs", "under/windows/temp"),
+          outside=("under/windows/system32", "under/windows/syswow64", "under/windows/winsxs",
+                   "under/programdata/microsoft/windows/containers"), pack=3),
+    _rule("mock-windows", "persist", "Folder made to pass for the Windows folder",
+          "A folder called Windows with a space after its name. Windows drops the space when it checks whether a program may "
+          "have administrator rights without asking, so a program kept here gets them.",
+          "That it worked, or what ran.", "Nothing honest makes this folder. Collect what is in it, and look at what ran just "
+          "after it was made.", weight=3, clock="created", many=True, where=("under/windows ",)),
 
     # ---------------------------------------------------------- left the network
     _rule("rclone", "left", "rclone, a cloud copying tool",
@@ -282,7 +402,7 @@ RULES = [
           starts=_ran("rclone.exe", "megasync.exe", "megacmdserver.exe", "megaclient.exe", "winscp.exe",
                       "filezilla.exe", "pscp.exe", "psftp.exe", "restic.exe", "freefilesync.exe", "azcopy.exe",
                       "s5cmd.exe", "s3browser-win32.exe", "goodsync.exe", "cyberduck.exe", "megatools.exe",
-                      "storageexplorer.exe")),
+                      "storageexplorer.exe", "pcloud.exe", "stealbit.exe")),
     _rule("pf-archive", "left", "An archive tool ran (Prefetch)",
           "Packing many files into one archive is a common step before copying them out. "
           "7zG.exe is the right-click menu and 7z.exe the command line.",
@@ -294,7 +414,7 @@ RULES = [
           _NOT_RUN + " These are everyday tools in many offices.", _HASH, weight=2, clock="created",
           names=("megasync.exe", "megacmdserver.exe", "megaclient.exe", "winscp.exe", "filezilla.exe", "pscp.exe",
                  "psftp.exe", "restic.exe", "freefilesync.exe", "azcopy.exe", "s5cmd.exe", "s3browser-win32.exe",
-                 "s3browser-con.exe", "goodsync.exe", "cyberduck.exe", "megatools.exe")),
+                 "s3browser-con.exe", "goodsync.exe", "cyberduck.exe", "megatools.exe", "pcloud.exe", "stealbit.exe")),
     _rule("transfer-config", "left", "Saved settings of a file transfer program",
           "Which servers the program was pointed at. FileZilla's recentservers.xml and WinSCP.ini name them.",
           "What was sent.", "Collect the file and read the server names.", weight=2,
@@ -373,7 +493,23 @@ RULES = [
                  "zerotier-one_x64.exe", "ligolo-agent.exe", "wstunnel.exe", "revsocks.exe", "loclx.exe", "gost.exe",
                  "netbird.exe", "bomgar-scc.exe", "agentmon.exe", "ehorus_agent.exe", "remotepcservice.exe",
                  "g2svc.exe", "g2comm.exe", "todesk.exe", "awesun.exe", "aeroadmin.exe", "dwrcs.exe",
-                 "gotoresolveunattended.exe", "code-tunnel.exe")),
+                 "gotoresolveunattended.exe", "code-tunnel.exe", "code_tunnel.json",
+                 # LOLRMM's list and the Ransomware Tool Matrix: seen in intrusions, and not in the list above.
+                 "itsmagent.exe", "itsmservice.exe", "superops.exe", "xeoxagent.exe", "rport.exe", "sorillus.exe",
+                 "gotohttp.exe", "getscreen.exe", "anyviewer.exe", "sunloginclient.exe", "orayremoteservice.exe",
+                 "ltsvc.exe", "ltsvcmon.exe", "lmnoipserver.exe", "nhostsvc.exe", "komari-agent.exe", "remotely_agent.exe",
+                 "remotely_desktop.exe", "dcagentservice.exe", "rdpwinst.exe", "rdpconf.exe", "lmi_rescue.exe",
+                 "lmi_rescue_srv.exe", "rutview.exe", "pinggy.exe", "bore.exe", "zrok.exe", "iox.exe", "stowaway.exe",
+                 "ligolo-ng.exe", "rathole.exe", "velociraptor.exe", "ammyy_admin.exe", "rdp2tcp.exe",
+                 # Sold or written to look like an IT team's tool, and not one: LOLRMM lists them as malware.
+                 "trustconnectagent.exe", "docconnect.agent.exe", "rodexagent.exe", "remoteagentagent.exe",
+                 "lightrmmagentservice.exe")),
+    # The rest of them, from the one list in remote.py. Quiet: most are there because IT put them there.
+    _rule("remote-other", "remote", "Remote access software of the kind IT teams use, by name",
+          "A program for reaching or looking after this machine from elsewhere is on this drive. Most of the time it "
+          "is there because the IT team or a support firm put it there.",
+          _NOT_RUN + " It does not say who put it there, or whose account it reports to.", _WHOSE, clock="created",
+          names=(*remote.NAMES, *remote.PLACES), places=remote.PLACES),
     _rule("pf-remote", "remote", "A remote control tool ran (Prefetch)",
           "A remote control or tunnelling program ran on this machine.",
           _PREFETCH_CANNOT, _PECMD, weight=3, clock="created", times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",),
@@ -382,7 +518,16 @@ RULES = [
                       "supremo.exe", "aa_v3.exe", "tvnserver.exe", "winvnc.exe", "srservice.exe", "action1_agent.exe",
                       "simplehelpcustomer.exe", "logmein.exe", "ultraviewer_desktop.exe", "hoptodesk.exe",
                       "dwagent.exe", "zohomeeting.exe", "tacticalrmm.exe", "ninjarmmagent.exe", "rserver3.exe",
-                      "cloudflared.exe", "ligolo-agent.exe", "wstunnel.exe") + ["screenconnect.", "cloudflared-"]),
+                      "cloudflared.exe", "ligolo-agent.exe", "wstunnel.exe", "gotoresolveunattended.exe",
+                      "itsmagent.exe", "superops.exe", "xeoxagent.exe", "getscreen.exe", "gotohttp.exe", "rport.exe",
+                      "action1_remote.exe", "remotely_agent.exe", "velociraptor.exe",
+                      "code-tunnel.exe", "ammyy_admin.exe", "rdp2tcp.exe", "trustconnectagent.exe", "docconnect.agent.exe",
+                      "rodexagent.exe", "remoteagentagent.exe", "lightrmmagentservice.exe") + ["screenconnect.", "cloudflared-"]),
+    _rule("pf-remote-other", "remote", "Remote access software of the kind IT teams use ran (Prefetch)",
+          "Programs for reaching or looking after this machine from elsewhere ran on it, counted together. A small "
+          "one that a caller had someone open, and that was deleted afterwards, may be left only here.",
+          _PREFETCH_CANNOT + " It does not show who was at the other end.", _WHOSE, many=True, clock="created",
+          times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",), starts=_ran(*(name[:29] for name in remote.NAMES))),
     _rule("pf-quick-assist", "remote", "Quick Assist ran (Prefetch)",
           "Quick Assist lets someone else see or control this machine, and is part of Windows. Since 2024 callers "
           "pretending to be the help desk have talked people into opening it.",
@@ -799,7 +944,7 @@ RULES = [
     _rule("nix-startup", "persist", "System start-up and schedule files",
           "crontab and rc.local run commands on a schedule or at start-up. Last changed is the last edit.",
           "What was added, without the file.", "Collect the files and compare them with a clean copy.",
-          weight=2, system="linux", names=("crontab", "rc.local"), where=("in/etc",)),
+          weight=2, system="linux", names=("crontab", "rc.local"), where=("in/etc", "in/etc/rc.d")),
     _rule("preload", "persist", "Library forced into every program",
           "ld.so.preload makes every program load the libraries it lists. Most systems do not have the file, "
           "and rootkits use it to hide.",
@@ -812,7 +957,7 @@ RULES = [
     _rule("nix-accounts", "persist", "Account and sudo files",
           "Last changed is the last time an account, a password or a sudo rule changed.",
           "What changed, without the file.", "Collect the files and look for accounts nobody can explain.",
-          many=True, system="linux", names=("passwd", "shadow", "group", "sudoers"), where=("in/etc",)),
+          many=True, system="linux", names=("passwd", "shadow", "group", "sudoers", "doas.conf"), where=("in/etc",)),
     _rule("rsync", "left", "rsync server settings",
           "This machine can serve or receive files over rsync. The settings name the shared folders.",
           "What was copied.", "Collect the files and the rsync log.", system="linux",
@@ -825,6 +970,196 @@ RULES = [
           "Files viewed, edited or fetched, and commands typed into Python or a database client.",
           "Times for each line.", "Collect the files and read them.", many=True, system="linux",
           names=(".viminfo", ".lesshst", ".python_history", ".mysql_history", ".psql_history", ".wget-hsts")),
+    # ------------------------------------------------------------ Linux: tools, miners and ways to stay
+    _rule("nix-tool-attack", "ran", "Linux attack tool, by name",
+          "A file with the name of a known tool is, or was, on this drive: one that looks for a way to become root, takes "
+          "passwords, or lets somebody control the machine from outside.",
+          "That it ran, or who put it there. A security team testing this machine brings the same tools.",
+          "Collect the file and check its hash. Look for its name in the shell histories and the audit log.",
+          weight=3, clock="created", system="linux",
+          names=("linpeas.sh", "linpeas_fat.sh", "linpeas_small.sh", "linpeas_linux_amd64", "linpeas_linux_386",
+                 "linpeas_linux_arm64", "linpeas_linux_arm", "linenum.sh", "linux-exploit-suggester.sh",
+                 "linux-exploit-suggester-2.pl", "lse.sh", "pspy32", "pspy64", "pspy32s", "pspy64s", "pwnkit", "pwnkit.c",
+                 "dirtypipe", "dirtypipe.c", "traitor-amd64", "mimipenguin", "mimipenguin.sh", "mimipenguin.py", "deepce.sh",
+                 "bloodhound-python", "nxc-ubuntu-latest", "evil-winrm", "msfvenom", "msfconsole", "merlin-agent",
+                 "merlinagent-linux-x64", "merlinserver-linux-x64", "sliver-client", "sliver-server", "teamserver",
+                 "villain.py", "hoaxshell.py", "ps-empire", "gs-netcat", "fscan", "fscan_amd64", "bpfdos", "ebpfkit",
+                 "pidhide"),
+          outside=("under/usr/share/bash-completion",)),
+    _rule("nix-tool-scan", "ran", "Scanning or password guessing tool, by name",
+          "A program for finding other machines, open services or weak passwords is on this drive.",
+          "That it ran. Administrators use some of these every day.",
+          "Ask who installed it, and see whether it arrived in the days of the break-in.", clock="created", system="linux",
+          names=("nmap", "masscan", "zmap", "pnscan", "rustscan", "naabu", "nuclei", "hydra", "medusa", "ncrack", "hashcat",
+                 "sqlmap", "sqlmap.py", "nikto", "wpscan", "gobuster", "feroxbuster", "ffuf", "netdiscover", "autorecon",
+                 "crackmapexec", "netexec", "nxc"),
+          where=("in/usr/bin", "in/usr/local/bin", "in/usr/sbin", "in/opt", "in/opt/*", "under/tmp", "under/var/tmp", "in/root",
+                 "in/home/*", "in/usr/local/sbin")),
+    _rule("nix-tunnel", "remote", "Linux tunnelling tool, by name",
+          "A program that joins this machine to one outside, so that somebody can reach the network through it.",
+          "That it ran, or where it led. Developers use some of these too.",
+          "Collect the file and any settings beside it: they name the machine at the other end.",
+          clock="created", system="linux",
+          names=("chisel", "chisel_linux_amd64", "chisel_linux_arm64", "frpc", "frps", "frpc.ini", "frpc.toml", "frps.ini",
+                 "frps.toml", "ngrok", "ngrok.yml", "gost", "gost-linux-amd64", "iox", "revsocks", "rathole", "ligolo-agent",
+                 "ligolo-ng", "localtonet", "wstunnel", "stowaway", "linux_x64_agent"),
+          outside=("under/usr/share",)),
+    _rule("nix-miner", "ran", "Program that mines cryptocurrency, by name",
+          "A miner, or a file of a family of malware that brings one, is on this drive. Intruders install them on servers "
+          "they have broken into, and a miner is often the first sign that others got in the same way.",
+          "That it ran, or how it got here. Somebody may mine on purpose.",
+          "Collect it with its settings, which hold the address it pays to. Look at the cron jobs and services made in the "
+          "same minutes.", weight=3, clock="created", system="linux",
+          names=("xmrig", "xmrig-notls", "xmr-stak", "xmr-stak-rx", "xmrig-proxy", "cpuminer", "minerd", "ccminer", "nbminer",
+                 "cryptonight", "kinsing", "kdevtmpfsi", "kthreaddk")),
+    _rule("nix-rootkit", "traces", "Rootkit or hidden backdoor, by name",
+          "A file with the name of a known rootkit, or one that a known backdoor leaves behind. These hide files, programs "
+          "and connections from the people looking for them.",
+          "That it was loaded. A name can be a coincidence.",
+          "Do not trust what this machine says about itself. Collect its drive from outside, or its memory, and compare.",
+          weight=3, clock="created", system="linux",
+          names=("diamorphine.ko", "reptile.ko", "suterusu.ko", "adore-ng.ko", "rootkit.ko", "puma.ko", "libprocesshider.so",
+                 "processhider.c", "ebpfbackdoor", "triplecross", "haldrund.pid", "kdevrund.pid")),
+    _rule("nix-loose-module", "persist", "Kernel module in a folder anyone can write to",
+          "A .ko file is loaded into the heart of the system. Real ones live under /lib/modules.",
+          "That it was loaded. Somebody building a driver may have left it.",
+          "Collect the file and look for insmod or modprobe in the shell histories.", weight=2, clock="created", system="linux",
+          ends=(".ko",), where=("under/tmp", "under/var/tmp", "under/dev/shm", "in/root")),
+    _rule("nix-hidden-tmp", "ran", "Files in a hidden folder inside a temporary one",
+          "A folder whose name starts with a dot is not shown by an ordinary listing. Miners and intruders keep their tools in one.",
+          "That they are harmful. A few programs make one for themselves.",
+          "Collect the folder and check each program in it.", weight=2, clock="created", many=True, system="linux",
+          where=("under/tmp/.*", "under/var/tmp/.*"),
+          outside=("under/home", "under/users", "under/usr", "under/opt", "under/srv", "under/www", "under/var/lib", "under/tmp/.x11-unix", "under/tmp/.ice-unix", "under/tmp/.font-unix", "under/tmp/.xim-unix",
+                   "under/tmp/.test-unix", "under/tmp/.dotnet", "under/tmp/.mount_*", "under/tmp/.org.chromium.*",
+                   "under/tmp/.com.google.*")),
+    _rule("nix-shadow-copy", "creds", "Copy of the password file",
+          "A copy of passwd or shadow outside /etc. With shadow in hand, passwords can be guessed on another machine.",
+          "That it left this machine, or that a password was found. A backup can leave one too.",
+          "See whether it holds password hashes. If it does, change every password in it.", weight=3, clock="created",
+          system="linux", names=("shadow", "passwd", "shadow.txt", "passwd.txt", "shadow.bak", "unshadowed.txt", "unshadow.txt"),
+          where=("under/tmp", "under/var/tmp", "under/dev/shm", "in/home/*", "in/root", "under/var/www"),
+          outside=("in/etc",)),  # a system unpacked in a folder
+    _rule("nix-upload-code", "remote", "Program in a web site's upload folder",
+          "Folders for uploads should hold pictures and documents. A page of code there can be a web shell.",
+          "That it is harmful. Some add-ons keep code in their upload folder.",
+          "Read the file, and look for its name in the web server's logs.", weight=2, clock="created", system="linux",
+          ends=(".php", ".php5", ".phtml", ".phar", ".jsp", ".jspx", ".cgi", ".pl"), skip=("index.php",),
+          where=("under/wp-content/uploads", "under/var/www/html/uploads", "under/html/images", "under/var/www/html/upload")),
+    _rule("nix-ssh-rc", "persist", "Commands run at each SSH sign-in",
+          "sshrc, or a file called rc in an account's .ssh folder, runs at every SSH sign-in. Most machines have neither.",
+          "What it does, without the file.", "Read it, and ask the owner of the account.", weight=2, system="linux",
+          names=("rc", "environment", "sshrc"), where=("in/.ssh", "in/etc/ssh")),
+    _rule("nix-all-shells", "persist", "Files every account's shell runs",
+          "A line added to one of these runs whenever anyone opens a shell or signs in.",
+          "What was added. Updates change them too.", "Compare them with a clean machine of the same version.", many=True,
+          system="linux", names=("profile", "bash.bashrc", "bashrc", "bash.bash_logout", "environment", "zshrc", "zshenv", "zprofile"),
+          where=("in/etc", "in/etc/zsh")),
+    _rule("nix-init", "persist", "Old-style start-up scripts",
+          "Scripts here start with the machine. Newer systems still run them.",
+          "That one is harmful. Packages put most of them here.", "Read any that no package put there.", many=True, system="linux",
+          where=("in/etc/init.d", "in/etc/rc.d/init.d", "in/etc/init")),
+    _rule("nix-cron-daily", "persist", "Scripts run every hour, day, week or month",
+          "Every script in these folders runs as root on that schedule.",
+          "That one is harmful. Packages put some here.", "Read any that no package put there.", many=True, system="linux",
+          where=("in/etc/cron.hourly", "in/etc/cron.daily", "in/etc/cron.weekly", "in/etc/cron.monthly", "in/etc/crontabs",
+                 "in/etc/periodic/*")),
+    _rule("nix-generators", "persist", "Programs run before any service starts",
+          "systemd runs the programs in these folders first of all, as root. An ordinary system has none here: its own are in "
+          "/usr/lib.", "That one is harmful.", "Collect each one and check that a package owns it.", weight=2, system="linux",
+          where=("in/etc/systemd/system-generators", "in/usr/local/lib/systemd/system-generators",
+                 "in/etc/systemd/user-generators", "in/run/systemd/system-generators")),
+    _rule("nix-drop-ins", "persist", "Changes made to a service",
+          "A file here changes how an existing service starts. One line can make a trusted service run something else.",
+          "That it is harmful. Administrators set limits this way.", "Look for ExecStart, ExecStartPre and ExecStartPost.",
+          many=True, system="linux", ends=(".conf",), where=("in/etc/systemd/system/*.service.d",)),
+    _rule("nix-package-hooks", "persist", "Commands run by the package manager",
+          "Settings here can run a command each time something is installed or updated.",
+          "That one is harmful. Most systems have a few.", "Look for Pre-Invoke and Post-Invoke, and for plug-ins nobody can explain.",
+          many=True, system="linux", where=("in/etc/apt/apt.conf.d", "in/etc/dnf/plugins", "in/etc/yum/pluginconf.d")),
+    _rule("nix-network-hooks", "persist", "Scripts run when the network comes up",
+          "Scripts here run as root when a network connects.", "That one is harmful. Packages put some here.",
+          "Read any that no package put there.", many=True, system="linux",
+          where=("under/etc/networkmanager/dispatcher.d", "in/etc/network/if-up.d", "in/etc/network/if-pre-up.d",
+                 "under/etc/networkd-dispatcher")),
+    _rule("nix-git-hooks", "persist", "Commands run by git",
+          "A hook runs by itself when somebody commits, merges or fetches in that folder.",
+          "That it is harmful. Development teams use hooks to check their work.",
+          "Read each one. Look at who changed it last.", many=True, system="linux",
+          names=("pre-commit", "post-commit", "commit-msg", "prepare-commit-msg", "pre-push", "post-checkout", "post-merge",
+                 "post-rewrite", "pre-rebase", "pre-receive", "post-receive", "post-update", "applypatch-msg", "pre-applypatch"),
+          where=("in/.git/hooks",)),
+    # ------------------------------------------------------------ VMware ESXi
+    _rule("esxi-shell", "ran", "Commands typed on the ESXi host",
+          "Every command typed into the ESXi shell, with the time and the account. Ransomware crews stop the machines and "
+          "start their program from here.",
+          "Commands sent another way, such as from vCenter. The log is lost when the host restarts, unless it is kept on a disk.",
+          "Collect the log and its older copies. Match the number after the word shell with auth.log to see where the sign-in "
+          "came from.", many=True, system="esxi", starts=("shell.",),
+          where=("in/var/log", "in/var/run/log", "in/scratch/log", "in/vmfs/volumes/*/log")),
+    _rule("esxi-logs", "traces", "The ESXi host's own logs",
+          "hostd has sign-ins and what was done to each machine, vobd has SSH and the shell being switched on, and vmkernel "
+          "has the disks and drivers.",
+          "Anything older than the oldest log kept. Many hosts keep only a few days, or lose them at a restart.",
+          "Collect them all, with the older copies, before the host is restarted. Ask for the copy on the log server too.",
+          many=True, system="esxi",
+          starts=("hostd.", "vobd.", "vmkernel.", "vpxa.", "esxupdate.", "vmauthd.", "vmkwarning.", "vmksummary.", "rhttpproxy."),
+          where=("in/var/log", "in/var/run/log", "in/scratch/log", "in/vmfs/volumes/*/log")),
+    _rule("esxi-auth", "remote", "ESXi sign-in log",
+          "Sign-ins to the host itself over SSH and at its screen, and the failed ones, with the source address.",
+          "Sign-ins to the web page, which are in hostd.log.", "Collect it with its older copies.", many=True, system="esxi",
+          starts=("auth.",), where=("in/var/run/log", "in/scratch/log", "in/vmfs/volumes/*/log")),
+    _rule("esxi-startup", "persist", "Script the ESXi host runs at start-up",
+          "local.sh is one of the few files on a host that stays after a restart, and it runs at every start. Every host has one, "
+          "and a new one holds only comments.",
+          "What was added, without the file.", "Read it. Any line that is not a comment needs an explanation.", many=True,
+          system="esxi", where=("in/etc/rc.local.d",)),
+    _rule("esxi-backdoor", "persist", "Backdoor made for ESXi, by name and place",
+          "A known backdoor for ESXi keeps itself at this path, with a name chosen to look like a part of VMware. Another "
+          "file it changes is hostd-probe.sh.",
+          "That it is that backdoor, without reading it.",
+          "Collect it, and read /etc/rc.local.d/local.sh and /etc/vmware/rhttpproxy/endpoints.conf.", weight=3, clock="created",
+          system="esxi", names=("vmtools.py", "hostd-probe.sh.1"), where=("in/store/packages", "in/packages", "in/bin")),
+    _rule("esxi-config", "traces", "ESXi settings",
+          "The host's settings: its accounts and rights, firewall, SSH, the list of machines, and what its web address passes on.",
+          "What changed, without an older copy.",
+          "Compare with a backup. In endpoints.conf look for an address nobody can explain.", many=True, system="esxi",
+          names=("esx.conf", "vminventory.xml", "authorization.xml", "endpoints.conf", "vmsyslog.conf"),
+          where=("in/etc/vmware", "in/etc/vmware/hostd", "in/etc/vmware/rhttpproxy", "in/etc")),
+    _rule("esxi-packages", "persist", "What is installed on the ESXi host",
+          "One file for each package (VIB) on the host, with its maker, how far it is trusted and the day it was installed.",
+          "Programs put there without a package.",
+          "Look for one marked CommunitySupported, or from a maker nobody knows, and check with esxcli software vib signature verify.",
+          many=True, system="esxi", ends=(".xml",), where=("in/var/db/esximg/vibs", "in/var/db/payload")),
+    _rule("esxi-package-file", "persist", "Package for ESXi",
+          "A .vib file adds a program or a driver to an ESXi host. Intruders have used one to stay on a host.",
+          "That it was installed, or that it is harmful. Makers of hardware send their drivers this way.",
+          "Ask who brought it here and check who signed it.", clock="created", system="esxi", ends=(".vib",)),
+    _rule("esxi-datastore-program", "ran", "Script or program among the machines' disks",
+          "Storage for virtual machines holds their disks and settings. Intruders put their programs here because there is room "
+          "and it stays after a restart.",
+          "That it ran, or that it is harmful. Some administrators keep a backup script here.",
+          "Collect it and look for its name in shell.log.", weight=2, clock="created", system="esxi",
+          ends=(".sh", ".py", ".pl", ".elf", ".out"), where=("in/vmfs/volumes", "in/vmfs/volumes/*", "in/vmfs/volumes/*/*"),
+          outside=("in/vmfs/volumes/*/packages", "in/vmfs/volumes/*/locker", "in/vmfs/volumes/*/vmtools", "in/vmfs/volumes/*/store")),
+    _rule("esxi-encryptor", "ran", "Program that encrypts virtual machines, by name",
+          "A name that ransomware for ESXi has been given, in a folder such crews copy it to.",
+          "That it ran. The name alone proves nothing.",
+          "Keep a copy: it can hold the crew's name and how it was started. Look for it in shell.log.", weight=3, clock="created",
+          system="esxi", names=("encrypt", "encrypt.sh", "encryptor", "esxi_encrypt", "esxi_encryptor", "esxi_locker", "esxi.elf",
+                                "encryptor.elf", "encrypt.elf", "locker.elf"),
+          where=("in/tmp", "in/var/tmp", "in/scratch", "in/root", "in/vmfs/volumes", "in/vmfs/volumes/*", "in/vmfs/volumes/*/*")),
+    _rule("esxi-disk-renamed", "ran", "Virtual machines' files with another ending added",
+          "A machine's disk or settings with something after its own ending, such as server.vmdk.k3x9q. Ransomware for ESXi "
+          "leaves them like this, and many crews make up a new ending for each victim. The count shows how far it got.",
+          "That they are encrypted. Somebody may have renamed one by hand, though usually not many at once.",
+          "Do not restart or delete anything on this storage. Look at the start of one of the files, and find the oldest.",
+          weight=3, many=True, system="esxi", times=("Created", "Encrypted"), check="after-disk", where=("under/vmfs/volumes",)),
+    _rule("esxi-welcome", "traces", "Text and pages the ESXi host shows",
+          "The welcome text and the first page of the host's web address. Some ransomware puts its note here.",
+          "What changed, without the file.", "Read them. A date near the other findings is worth a look.", many=True,
+          system="esxi", names=("welcome", "index.html"), where=("in/etc/vmware", "in/usr/lib/vmware/hostd/docroot",
+                                                                  "in/usr/lib/vmware/hostd/docroot/ui")),
     # ------------------------------------------------------------ Linux, from the JWDFIR field notes
     _rule("nix-shell-start", "persist", "Files a shell runs when it starts",
           "A line added to one of these runs each time that account opens a shell or signs in. Intruders add a command, "
@@ -914,6 +1249,11 @@ NESTED = (r"^((?:[a-z]:\\)?(?:users\\[^\\]+|programdata|windows\\temp|\$recycle\
           r"(?:[a-z]\\)?(?:windows\\(?:system32|prefetch|appcompat|inf|tasks|temp)|users\\[^\\]+|programdata\\microsoft|\$recycle\.bin|inetpub)"
           r"|[a-z]\\(?:program files(?: \(x86\))?|programdata|windows))(?:\\|$)")
 
+# A virtual machine's file with an ending of somebody else's after its own. The endings left out are the ones that
+# backups, copies and checks add.
+AFTER_DISK = (r"\.(?:vmdk|vmx|vmxf|vmsd|vmsn|vmem|nvram|vswp|vhdx?|vdi|qcow2)\.(?!(?:.*\.)?(?:lck|lock|bak|bck|bkp|backup|old|orig|save|sav"
+              r"|disabled|gz|tgz|zip|xz|zst|bz2|7z|rar|tar|tmp|part|filepart|crdownload|md5|sha1|sha256|sig|txt|json|xml|log|copy|new|[\d_-]+)$).{2,80}$")
+
 # Files of a rule marked ``pack`` belong together when each arrived within this many seconds of the one before.
 TOGETHER = 300
 
@@ -936,7 +1276,7 @@ CALM = [
      "why": "It sits with an installed program that brings a driver like this. A driver an attacker brings is usually in a user, temporary or Windows folder."},
     # Files a rule finds by name alone, inside a copy of another drive.
     {"rules": ["ps-history", "anydesk", "teamviewer", "rclone", "transfer-config", "activity", "ssh-known", "ssh-keys", "ssh-private",
-               "firewall-log", "browser-firefox", "screenconnect", "remote-tools", "tool-transfer", "setup-passwords"],
+               "firewall-log", "browser-firefox", "screenconnect", "remote-tools", "remote-other", "tool-transfer", "setup-passwords"],
      "where": "", "files": 0, "copy": True, "why": "It is inside a copy of another drive that is kept in a folder here, so it is about that machine and not this one."},
 ]
 
@@ -968,18 +1308,23 @@ def table() -> dict:
     return {
         "cap": CAP,
         "nested": NESTED,
+        "after_disk": AFTER_DISK,
         "together": TOGETHER,
         "names": NAMES,
         "calm": CALM,
+        "remote": remote.table(),
         "questions": [{"id": q, "title": title, "ask": ask} for q, title, ask in QUESTIONS],
         "rules": [{**r, "where": _folders(r["where"]), "outside": _folders(r["outside"]), "skip_like": _alike(r["skip"])} for r in RULES],
     }
 
 
-def catalogue() -> dict:
-    """The table without the matching parts: what the page shows."""
+def catalogue(without: frozenset[str] = frozenset(), numbers: bool = True) -> dict:
+    """The table without the matching parts: what the page shows. ``without`` are the rules of a list that is switched
+    off (``threat_lists``), and ``numbers`` is whether the ATT&CK techniques are wanted."""
     shown = ("id", "question", "title", "shows", "cannot", "next", "weight", "clock", "many", "times", "system", "expect")
-    return {"cap": CAP, "questions": table()["questions"], "rules": [{k: r[k] for k in shown} for r in RULES]}
+    return {"cap": CAP, "questions": table()["questions"],
+            "rules": [{**{k: r[k] for k in shown}, "attack": attack.of(r["id"]) if numbers else []}
+                      for r in RULES if r["id"] not in without]}
 
 
 def when(rule: dict, created: str, modified: str, changed: str, born: str, accessed: str = "") -> str:
@@ -997,6 +1342,14 @@ def calm(rule: str, folder: str, files: int, flags: str = "") -> str:
     low = folder.lower()
     return next((why for rules, where, least, copy, why in _CALM
                  if rule in rules and files >= least and (not copy or "c" in flags) and where.search(low)), "")
+
+
+def tools(rule: str, folder: str, name: str, names: list[str]) -> str:
+    """The programs a finding of a rule from ``remote.py`` is about, by the names people know them by: a file name
+    such as ``konea.exe`` says nothing to most. Mirrored by ``toolsOf`` in the worker."""
+    if rule not in ("remote-other", "pf-remote-other"):
+        return ""
+    return ", ".join(dict.fromkeys(t for t in map(remote.tool_of, [folder + "\\" + name, *names]) if t))
 
 
 _STAMP = re.compile(r"(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?")
@@ -1049,6 +1402,7 @@ class Spotter:
         self.placed = placed
         self._any_place = re.compile("|".join(f"(?:{self.rules[i]['where']})" for i in placed))
         self._nested = re.compile(NESTED)
+        self._after_disk = re.compile(AFTER_DISK)
         self._here: dict[str, tuple[int, ...]] = {}
         self.found: dict[tuple, list] = {}
         self.examined = self.gone = 0
@@ -1075,7 +1429,7 @@ class Spotter:
         ended = self.by_end.get(low[dot:]) if dot >= 0 else None
         if not (named or ended or here):
             return  # nearly every file leaves here
-        hits = list(named or ())
+        hits = [i for i in named or () if remote.in_place(folder.lower(), low, self.rules[i]["places"])]
         hits += [i for i in ended or () if self._pattern(self.rules[i], low)]
         hits += [i for i in here if low in self.rules[i]["_names"] or self._pattern(self.rules[i], low)]
         if not hits:
@@ -1088,6 +1442,8 @@ class Spotter:
                     or (r["_outside"] and r["_outside"].search(path))):
                 continue
             if r["check"] == "backdated" and not (back and zero):
+                continue
+            if r["check"] == "after-disk" and not self._after_disk.search(low):
                 continue
             at = when(r, created, modified, changed, born, accessed)
             row = [i, folder, name, size, created, modified, changed, born, int(gone),

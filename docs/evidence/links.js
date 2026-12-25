@@ -727,7 +727,8 @@
       [/\brclone(?:\.exe)?\b/i, "rclone, which copies files to cloud storage"], [/\bmega(?:cmd|sync|tools|client)(?:\.exe)?\b|\bmega-(?:put|login|sync)\b/i, "a MEGA tool, which copies files to cloud storage"],
       [/\bazcopy(?:\.exe)?\b/i, "AzCopy, which copies files to cloud storage"], [/\b(?:winscp|pscp|psftp)(?:\.com|\.exe)?\b/i, "a tool that copies files to another computer"],
       [/\bngrok(?:\.exe)?\b/i, "ngrok, which tunnels out of a network"], [/\bplink(?:\.exe)?\b/i, "plink, which tunnels over SSH"],
-      [/\b(?:chisel|cloudflared|ligolo(?:-ng)?|frpc)(?:\.exe)?\b/i, "a tunnelling tool"],
+      [/\b(?:chisel|cloudflared|ligolo(?:-ng)?|frpc|zrok|rathole|pinggy|devtunnel|wstunnel)(?:\.exe)?\b/i, "a tunnelling tool"], [/\b(?:s5cmd|restic|stealbit)(?:\.exe)?\b/i, "a tool that copies files to another place"],
+      [/\b(?:mimikatz|rubeus|sharphound|azurehound|bloodhound|certify|certipy|lazagne|netexec|crackmapexec|secretsdump|seatbelt|winpeas|snaffler|powerview|privesccheck|adrecon|invoke-(?:mimikatz|kerberoast|bloodhound|sharefinder|dcsync)|get-adreplaccount)(?:\.exe|\.ps1)?\b/i, "a known attack tool"],
     ];
     const FETCHES = /\b(?:downloadstring|downloaddata|downloadfile|invoke-webrequest|invoke-restmethod|iwr|irm|curl|wget|start-bitstransfer|net\.webclient)\b|\bbitsadmin(?:\.exe)?\s[^|]*\/transfer|\bcertutil(?:\.exe)?\s[^|]*-urlcache/i;
     function worth(line) {

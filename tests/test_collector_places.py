@@ -42,9 +42,17 @@ TAKEN = [
 # Not collected on purpose. The collector's README says why.
 LEFT = [
     ("psexec-key", "C:\\Windows\\PSEXEC-DESK01-1A2B3C4D.key"),
+    ("remote-other", "C:\\Program Files (x86)\\Quest\\KACE\\konea.exe"),
     ("exchange-shell", EXCHANGE + "FrontEnd\\HttpProxy\\owa\\auth\\one.aspx"),
     ("cert-request-page", "C:\\inetpub\\wwwroot\\one.aspx.req"),
     ("outlook-opened", SAM + "AppData\\Local\\Microsoft\\Windows\\INetCache\\Content.Outlook\\AB12CD34\\invoice.docx"),
+    ("ransom-note", SAM + "Documents\\akira_readme.txt"),
+    ("encrypted-files", SAM + "Documents\\budget.xlsx.akira"),
+    ("domain-map", SAM + "Documents\\20260313_BloodHound.zip"),
+    ("ticket-file", SAM + "admin.kirbi"),
+    ("double-ending", SAM + "Downloads\\invoice.pdf.exe"),
+    ("borrowed-dll", SAM + "AppData\\Roaming\\Example\\version.dll"),
+    ("mock-windows", "C:\\Windows \\System32\\winsat.exe"),
     ("linux-inside", SAM + "AppData\\Local\\Packages\\Distro_x\\LocalState\\ext4.vhdx"),
 ]
 

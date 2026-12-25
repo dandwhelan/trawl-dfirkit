@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,64 @@ from backend.readers import ListingError, read_listing
 from tests.test_pii import _PiiTestBase
 
 ROOT = Path(__file__).resolve().parent.parent
+# The rules made from the public lists of attackers' tools and habits (THREAT-DATA.md): what each must find, and what
+# looks like it and must not be found.
+TELLING = {
+    "ransom-note": ["Share\\HR\\akira_readme.txt", "Users\\sam\\Desktop\\How To Restore Your Files.txt"],
+    "encrypted-files": ["Share\\HR\\pay 2024.xlsx.akira", "Share\\HR\\a.docx.LockBit"],
+    "domain-map": ["Users\\Public\\20240313101010_BloodHound.zip", "PerfLogs\\ad_computers.txt"],
+    "ticket-file": ["Users\\Public\\0-40e10000-admin@krbtgt.kirbi", "Temp\\administrator.ccache"],
+    "double-ending": ["Users\\sam\\Downloads\\Invoice.pdf.exe"],
+    "borrowed-dll": ["Users\\sam\\AppData\\Roaming\\Viewer\\version.dll", "ProgramData\\Updater\\WTSAPI32.dll"],
+    "mock-windows": ["Windows \\System32\\printui.exe"],
+    # Linux
+    "nix-tool-attack": ["tmp\\linpeas.sh", "home\\sam\\pspy64", "opt\\x\\gs-netcat"],
+    "nix-tool-scan": ["usr\\local\\bin\\masscan"],
+    "nix-tunnel": ["usr\\local\\bin\\chisel", "root\\frpc.toml"],
+    "nix-miner": ["var\\tmp\\kinsing", "home\\sam\\miner\\xmrig"],
+    "nix-rootkit": ["root\\src\\diamorphine.ko", "usr\\lib\\libprocesshider.so", "run\\haldrund.pid"],
+    "nix-loose-module": ["tmp\\b\\hide.ko"],
+    "nix-hidden-tmp": ["tmp\\.x\\run", "var\\tmp\\.cache-1\\deep\\a"],
+    "nix-shadow-copy": ["tmp\\shadow", "home\\sam\\unshadowed.txt"],
+    "nix-upload-code": ["var\\www\\html\\wp-content\\uploads\\2024\\03\\a.php"],
+    "nix-ssh-rc": ["home\\sam\\.ssh\\rc", "etc\\ssh\\sshrc"],
+    "nix-all-shells": ["etc\\bash.bashrc"],
+    "nix-init": ["etc\\init.d\\updater"],
+    "nix-cron-daily": ["etc\\cron.hourly\\sync"],
+    "nix-generators": ["etc\\systemd\\system-generators\\early"],
+    "nix-drop-ins": ["etc\\systemd\\system\\ssh.service.d\\override.conf"],
+    "nix-package-hooks": ["etc\\apt\\apt.conf.d\\99update"],
+    "nix-network-hooks": ["etc\\NetworkManager\\dispatcher.d\\90-up"],
+    "nix-git-hooks": ["srv\\app\\.git\\hooks\\post-merge"],
+    # VMware ESXi. A disk with an ending that is known as well belongs to both rules, and has a test of its own.
+    "esxi-shell": ["var\\log\\shell.log", "vmfs\\volumes\\5f1\\log\\shell.0.gz"],
+    "esxi-logs": ["var\\log\\hostd.log", "scratch\\log\\vobd.log"],
+    "esxi-auth": ["scratch\\log\\auth.log"],
+    "esxi-startup": ["etc\\rc.local.d\\local.sh"],
+    "esxi-backdoor": ["store\\packages\\vmtools.py", "bin\\hostd-probe.sh.1"],
+    "esxi-config": ["etc\\vmware\\esx.conf", "etc\\vmware\\rhttpproxy\\endpoints.conf"],
+    "esxi-packages": ["var\\db\\esximg\\vibs\\net-tools-1.xml"],
+    "esxi-package-file": ["vmfs\\volumes\\ds1\\iso\\update.vib"],
+    "esxi-datastore-program": ["vmfs\\volumes\\ds1\\a.sh", "vmfs\\volumes\\ds1\\web01\\run.elf"],
+    "esxi-encryptor": ["tmp\\encrypt", "vmfs\\volumes\\ds1\\esxi_encryptor"],
+    "esxi-disk-renamed": ["vmfs\\volumes\\ds1\\web01\\web01.vmdk.k3x9q", "vmfs\\volumes\\ds1\\web01\\web01-flat.vmdk.args",
+                          "vmfs\\volumes\\ds1\\web01\\web01.vmx.[help@example.com].id-22"],
+    "esxi-welcome": ["etc\\vmware\\welcome", "usr\\lib\\vmware\\hostd\\docroot\\ui\\index.html"],
+}
+ORDINARY = ["Share\\HR\\readme.txt", "Share\\HR\\How to restore a backup.docx", "Share\\HR\\akira.docx", "Share\\HR\\lockbit notes.pdf", "Share\\IT\\computers.txt",
+            "Share\\IT\\bloodhound guide.pdf", "Users\\sam\\Downloads\\setup.exe", "Users\\sam\\Downloads\\report.v2.pdf", "Program Files\\Viewer\\version.dll",
+            "Windows\\System32\\version.dll", "Windows\\WinSxS\\x\\wtsapi32.dll", "Windows\\System32\\printui.exe", "Share\\Windows notes\\a.txt",
+            # Linux
+            "usr\\share\\bash-completion\\completions\\nmap", "usr\\share\\bash-completion\\completions\\msfconsole", "tmp\\.X11-unix\\X0", "tmp\\.org.chromium.Chromium.a1\\x",
+            "home\\sam\\project\\tmp\\.cache\\a", "Users\\sam\\project\\tmp\\.cache\\a", "lib\\modules\\6.1\\kernel\\fs\\ext4.ko", "home\\sam\\notes\\passwd",
+            "var\\www\\html\\wp-content\\uploads\\2024\\03\\cat.jpg", "var\\www\\html\\wp-content\\uploads\\index.php", "home\\sam\\app\\environment",
+            "srv\\app\\.git\\hooks\\pre-commit.sample", "usr\\lib\\systemd\\system-generators\\systemd-fstab-generator", "usr\\share\\doc\\hydra",
+            # VMware ESXi
+            "vmfs\\volumes\\ds1\\web01\\web01.vmdk", "vmfs\\volumes\\ds1\\web01\\web01-000001-delta.vmdk", "vmfs\\volumes\\ds1\\web01\\web01.vmx.bak",
+            "vmfs\\volumes\\ds1\\web01\\web01.vmdk.2024-03-13", "vmfs\\volumes\\ds1\\web01\\web01.vmdk.old.gz", "vmfs\\volumes\\ds1\\web01\\vmware-1.log", "vmfs\\volumes\\ds1\\web01\\web01.vmx.lck",
+            "vmfs\\volumes\\5f1\\packages\\tool.py", "home\\sam\\encrypt", "home\\sam\\web01.vmdk.k3x9q", "bin\\hostd-probe.sh"]
+
+
 HEADER = ("EntryNumber,SequenceNumber,InUse,ParentEntryNumber,ParentSequenceNumber,ParentPath,FileName,Extension,FileSize,"
           "IsDirectory,IsAds,Created0x10,Created0x30,LastModified0x10,LastRecordChange0x10,LastAccess0x10\n")
 # folder, name, size, created, name written, last changed, last opened, still there
@@ -60,7 +119,7 @@ class CatalogueTests(unittest.TestCase):
                 self.assertIn(r["question"], questions)
                 self.assertIn(r["weight"], (1, 2, 3))
                 self.assertIn(r["clock"], ("created", "modified", "accessed", "born"))
-                self.assertIn(r["system"], ("", "windows", "linux"))
+                self.assertIn(r["system"], ("", "windows", "linux", "esxi"))
                 self.assertEqual(len(r["times"]), 2)
                 for field in ("title", "shows", "cannot", "next"):
                     self.assertTrue(r[field].strip(), field)
@@ -118,6 +177,45 @@ class CatalogueTests(unittest.TestCase):
         self.assertTrue(self.found((temp, "__PSScriptPolicyTest_stage2.ps1"), size=60))
         self.assertTrue(self.found((temp, "run.ps1")))
         self.assertIn("tool-scan", {r for r, _, _ in self.found(("Users\\sam\\Downloads", "netscan64.exe"))})
+
+    def test_the_signs_from_public_lists(self):
+        """On the server and on the website alike: every telling name gives its own finding, and nothing ordinary does."""
+        files = [f for names in TELLING.values() for f in names] + ORDINARY
+        wanted = {rule: len(names) for rule, names in TELLING.items()}
+        def counted(findings):
+            got = dict.fromkeys(TELLING, 0)
+            for f in findings:
+                if f["rule"] in got:
+                    got[f["rule"]] += f["files"]
+            return got
+        for name in ORDINARY:
+            with self.subTest(name):
+                self.assertEqual(set(), self.found(tuple(name.rsplit("\\", 1))))
+        spotter = artefacts.Spotter()
+        for f in files:
+            spotter.see(*f.rsplit("\\", 1), 5000, "2024-03-13 10:00:00", "2024-03-13 09:00:00")
+        self.assertEqual(wanted, counted(spotter.findings()))
+        if not shutil.which("node"):
+            self.skipTest("the website's half needs Node")
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "list.csv"
+            source.write_text("Folder,Name,Size,Modified,Created\n" + "".join("{},{},5000,2024-03-13 10:00:00,2024-03-13 09:00:00\n".format(*("C:\\" + f).rsplit("\\", 1)) for f in files), encoding="utf-8")
+            run = subprocess.run(["node", str(ROOT / "tests" / "worker_findings.js"), str(ROOT), str(source), "2024-03-13"],
+                                 capture_output=True, text=True, encoding="utf-8", timeout=120)
+        if run.returncode == 3:
+            self.skipTest("needs Node 20 or later")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(wanted, counted(json.loads(run.stdout)["findings"]))
+
+    def test_the_rules_for_every_system_work_on_a_unix_path(self):
+        """A note, a known ending and a key are looked for by name, so they are found on a Linux or an ESXi host too."""
+        rules_of = lambda *files: {rule for rule, _, _ in self.found(*files)}
+        self.assertEqual({"encrypted-files", "esxi-disk-renamed"}, rules_of(("vmfs\\volumes\\ds1\\web01", "web01-flat.vmdk.akira")))
+        self.assertEqual({"encrypted-files"}, rules_of(("vmfs\\volumes\\ds1\\web01", "web01.babyk")))
+        self.assertEqual({"ransom-note"}, rules_of(("vmfs\\volumes\\ds1", "akira_readme.txt")))
+        self.assertEqual({"ransom-note"}, rules_of(("vmfs\\volumes\\ds1\\web01", "How to Restore Your Files.html")))
+        self.assertEqual({"ssh-keys"}, rules_of(("etc\\ssh\\keys-root", "authorized_keys")))
+        self.assertEqual({"nix-startup"}, rules_of(("etc\\rc.d", "rc.local")))
 
     def test_what_looks_ordinary_is_kept_with_a_reason(self):
         self.assertIn("developer", artefacts.calm("portable-python", "Users\\sam\\code\\.venv\\Scripts", 1))

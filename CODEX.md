@@ -36,3 +36,6 @@ npm run build
   `overwrite`.
 - Schema expectations are validated in `backend/importer.py` using
   `validate_export_schema`.
+- Investigate's rules are in `backend/artefacts.py` (files) and `docs/worker.js`
+  (events), with their ATT&CK techniques in `backend/attack.py`. Read
+  `THREAT-DATA.md` before adding a name to them.

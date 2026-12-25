@@ -27,7 +27,7 @@ OUTPUT = ROOT / "docs" / "patterns.js"
 sys.path.insert(0, str(ROOT))
 
 # [kit
-from backend import artefacts, confidence, contents, listings, names, pii, readers, regions  # noqa: E402
+from backend import artefacts, attack, confidence, contents, listings, names, pii, readers, regions, threat_lists  # noqa: E402
 # kit]
 # pii: from backend import confidence, contents, listings, names, pii, readers, regions  # noqa: E402
 
@@ -103,6 +103,8 @@ def rules() -> dict:
         "confidence": confidence.table(),
         # [kit
         "artefacts": artefacts.table(),
+        "attack": attack.table(),
+        "lists": threat_lists.table(),  # the public lists that can be switched off
         # kit]
         "firstNames": sorted(names.FIRST_NAMES),
         "notSurnames": sorted(names._NOT_SURNAMES),

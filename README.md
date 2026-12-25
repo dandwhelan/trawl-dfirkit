@@ -5,7 +5,7 @@
 
 # Trawl DFIR Kit
 
-**Work out what happened on a Windows machine, in a browser tab.**
+**Work out what happened on a Windows machine, a Linux server or an ESXi host, in a browser tab.**
 
 Open <https://dandwhelan.github.io/trawl-dfirkit/> and drop in a collection (a zip or folder from Trawl's own collector, KAPE, CyLR or Velociraptor, or a `.tar.gz` from UAC) or a file list such as an `$MFT`. Trawl reads what the machine recorded, puts it on one time line, says what each record shows and what it cannot, and writes the report. Everything is read inside the tab and nothing is uploaded.
 
@@ -46,6 +46,7 @@ inside the tab, beside the file list:
 | PowerShell history | `ConsoleHost_history.txt` in each profile | The commands each account typed |
 | Browser history | `History` in any Chromium browser's profile (Chrome, Edge, Brave, Opera, Vivaldi and others), `places.sqlite` for Firefox and Tor | Downloads and where they came from, pages visited, searches |
 | Web server logs | IIS and HTTPERR, Apache, nginx, Tomcat and Exchange, wherever each is installed | Web shells, attacks and whether they were answered, passwords guessed, and large amounts sent out through the site |
+| Linux and ESXi logs | `auth.log` or `secure`, `audit.log` and shell histories on Linux; `shell.log`, `auth.log`, `hostd.log` and `vobd.log` on VMware ESXi; older copies too, also as `.gz` | Who signed in over SSH and how many wrong tries came first, the commands each account typed, new accounts, logs and protection switched off, virtual machines stopped or encrypted |
 | Remote tool logs | AnyDesk, TeamViewer, Splashtop, Supremo, UltraViewer, Remote Utilities, Ammyy, LogMeIn, Action1, Level, Atera, RustDesk, RealVNC, TightVNC, UltraVNC, OpenSSH, ngrok, Cloudflare Tunnel, Tailscale | Who connected and when, files sent, commands run from the tool's console, tunnels opened |
 | Settings files | `rclone.conf`, ScreenConnect, SimpleHelp, MeshAgent, NetSupport and RustDesk settings, `.rdp` files, SSH `known_hosts` and `authorized_keys`, FileZilla and WinSCP, `hosts` | Where a tool was set up to send to or who controls it, and saved connections |
 | Windows' own text logs | `setupapi.dev.log`, the PCA lists in `C:\Windows\appcompat\pca`, Defender's `MPLog`, `pfirewall.log`, crash reports, PowerShell transcripts | USB drives being set up, programs started from the desktop, what Defender checked and found, crashes of programs from odd folders |
@@ -176,8 +177,8 @@ from more than one machine, Trawl says so and opens none of them, because they
 would share one time line.
 
 For a UAC collection of a Linux machine the file list is its bodyfile, so it is
-every file on the machine. Trawl reads what it knows by name, such as web server
-logs and SSH's `known_hosts`, and leaves UAC's other output alone. Files over
+every file on the machine. Trawl also reads its sign-in logs, audit log and shell
+histories, and an ESXi host's own logs. It leaves UAC's other output alone. Files over
 8 MB that it does not read are listed but cannot be opened from a `.tar.gz`:
 unpack it and drop the folder to open those. A `.tar.gz` that was cut short opens
 with what came before the cut, and says so.
@@ -240,15 +241,55 @@ Two tools in the Toolkit work with or without a collection. **Field notes** is a
 index of all 425 notes, for the 13 systems the site covers, by the question you
 are asking. For a collection it says which of the files a note names you have.
 **Look up a code** says what an event number or logon type means. Each row opens
-the full note on the site. Trawl reads evidence from Windows, and a little from
-Linux, so for the other systems the notes are for looking up only.
+the full note on the site. Trawl reads evidence from Windows, Linux and VMware
+ESXi, so for the other systems the notes are for looking up only.
 
 These signs were tested on made-up records, not on logs from a break-in.
+
+### Signs from public threat lists
+
+Trawl's rules were compared with MITRE ATT&CK, Sigma, LOLBAS, LOLRMM, LOLDrivers,
+HijackLibs and the Ransomware Tool Matrix in December 2026. It now also finds:
+
+- **Ransomware**: its notes, and the endings it gives to files
+- **Attack tools**: about 200 more names, the services and pipes they make, saved
+  Kerberos tickets and maps of the domain
+- **Ordinary remote access software**: 143 programs that IT teams use, named quietly so
+  that you can ask whether each belongs. Malware sold as such a tool is named loudly
+- **Parts of Windows put to work**: certutil, mshta, regsvr32 and others told to
+  fetch or start something
+- **Ways back in**: files that Windows was told to load into its own programs,
+  hidden accounts, a borrowed `version.dll`
+- **Bad drivers by their hash**: 2,246 that LOLDrivers lists, found in Amcache and in
+  Sysmon's log even when somebody renamed them
+- **Linux servers and ESXi hosts**: commands that hand out a shell, clear a log, mine
+  cryptocurrency, or stop and encrypt virtual machines
+- **Protection and records switched off**: by a command or a setting, by a driver
+  Windows objected to, and what Defender stopped by behaviour
+
+**ATT&CK.** Each finding gives the technique it would be a sign of if an intruder
+did it. The case report has a table of them, and the findings CSV a column. A
+finding is not proof of a technique.
+
+The Report page also saves an **ATT&CK layer**, a small file that opens in MITRE's
+[ATT&CK Navigator](https://mitre-attack.github.io/attack-navigator/) and colours the
+techniques the findings point to. The colour is how strong the strongest finding is,
+not how likely it is that an intruder did it. It holds no names from the case, only the
+kinds of finding, how many and their days.
+
+**Settings** switches MITRE ATT&CK off and on, and the other public lists together or
+one by one. It is on the start page and at the top of an open case, and on the Settings
+page of the local app. A change counts at once. The page and the report say when a list
+was off, so that nobody reads it as "nothing found".
+
+[THREAT-DATA.md](THREAT-DATA.md) says what each list is, its licence, what was taken
+and left out, and how to go through them again. These signs too were only tested on
+made-up records.
 
 ## Investigate
 
 The **Triage | Investigate** switch at the top reads the same listing for signs
-of an intrusion. It looks for about 145 kinds of file that an investigator asks
+of an intrusion. It looks for 182 kinds of file that an investigator asks
 about, grouped by the question each one helps to answer:
 
 | Question | Examples |
@@ -261,8 +302,11 @@ about, grouped by the question each one helps to answer:
 | Passwords and keys | Chrome and Edge `Login Data`, `Cookies` and `Local State`, Firefox `logins.json`, Windows Credential Manager, cloud and SSH keys, password vaults |
 | Logs and traces | Event logs, Recycle Bin records, Defender detections, programs whose created time may have been set back |
 
-There are rules for Linux and NAS listings too: shell history, cron, systemd
-units, SSH keys and programs in `/dev/shm`.
+There are rules for Linux, NAS and ESXi too: guessed SSH passwords, commands that
+download and run something, miners, rootkits, cron jobs and services, SSH keys, and
+virtual machines switched off or encrypted. They were only tested on made-up logs.
+Many Linux logs give the machine's own local time, so their findings can be hours
+away from the others, and each one says so.
 
 Findings are drawn on a time line with one row for each question, or as one
 cluster for each question. The time line zooms from years down to a single
@@ -346,8 +390,9 @@ results. Its rules are generated from the Python ones:
 python3 tools/build_static.py
 ```
 
-It has no Settings page. The countries are chosen on the start page, under
-"Countries to look for", and remembered in that browser.
+It has no Settings page of its own. The countries are chosen on the start page, under
+"Countries to look for", and the public threat lists under **Settings** in the title
+bar. Both are remembered in that browser.
 
 ![The start page, with a made-up break-in to try](screenshots/start.jpg)
 
@@ -590,6 +635,7 @@ in.
 - **Compare two exports** — side-by-side diff showing added, removed, and resized paths, with a net-size-delta summary
 - **Settings** — edit, disable, or add PII patterns (label, category, severity, weighted score, keyword list) through the UI; "Rescan all" applies new rules to existing imports
 - **Countries** — tick the countries whose records could be in the data. Each adds its own terms and ID numbers (P45, Lohnabrechnung, CPF). Twelve countries are built in; see [Countries](#countries)
+- **Public threat lists** — switch MITRE ATT&CK and each of the other lists behind Investigate's findings on or off
 - **Tunable scoring** — change the weights behind the 0–100 score and the Medium and High thresholds in Settings; "Explain score" shows how likely each type of record (HR, payroll, health) is to be present, and the file browser shows the same for each folder
 - **Charts** — donut chart for file type distribution, horizontal bar chart for PII categories by weighted score
 - **Whole-drive listings** — import an `$MFT`, CSV, `dir` output or path list with millions of files at `/review.html`; filter the results by sensitivity, type of data, year and file type
@@ -743,6 +789,8 @@ Files that do not match this schema are rejected with a descriptive error messag
 | `PUT`    | `/api/pii-patterns/<id>` | Update (full) or toggle (`{enabled}`)     |
 | `DELETE` | `/api/pii-patterns/<id>` | Delete                                    |
 | `POST`   | `/api/pii-patterns/reset` | Reset patterns to builtin defaults       |
+| `GET`    | `/api/threat-lists`   | The public threat lists, and whether each is on |
+| `PUT`    | `/api/threat-lists`   | Set the lists that are off (`{"off": ["attack", "signs"]}`) |
 | `GET`    | `/api/regions`        | Countries, whether each is on, and its rule count |
 | `PUT`    | `/api/regions`        | Set the countries that are on (`{"enabled": ["GB", "DE"]}`) |
 | `GET`    | `/api/label-index`    | Every rule that is on, with its section, level and country |
@@ -890,6 +938,7 @@ Both numbers are for triage. They come from names alone and are not a compliance
 │   └── package.json
 ├── screenshots/              # Images for this README (made-up data)
 ├── CLAUDE.md                 # Agent / contributor guide
+├── THREAT-DATA.md            # Where the rules come from, and how to refresh them
 └── README.md
 ```
 
@@ -904,14 +953,21 @@ cd frontend && npm run lint           # ESLint
 ## Sources
 
 The names and places Trawl looks for were drawn from public work, checked and
-rewritten for this. No list is copied in whole.
+rewritten for this. No list is copied whole, except the driver hashes
+([their licence](docs/licences/apache-2.0.txt)). [THREAT-DATA.md](THREAT-DATA.md) says
+what was taken from the threat lists and how to go through them again.
 
 | Source | Licence | Used for |
 | ------ | ------- | -------- |
 | [JWDFIR](https://jwdfir.com) by Joseph Williams: the [field notes](https://jwdfir.com/field-notes/) and the [Windows event reference](https://jwdfir.com/tools/windows-event-reference/) | Used with the author's permission | Which record answers which question: the signs above, the Field notes and Look up a code tools, and the links on the **?** cards |
 | [LOLRMM](https://github.com/magicsword-io/LOLRMM) | Apache-2.0 | Remote access programs and where they keep their logs |
-| [LOLDrivers](https://github.com/magicsword-io/LOLDrivers) | Apache-2.0 | Drivers that attackers bring with them |
+| [LOLDrivers](https://github.com/magicsword-io/LOLDrivers) | Apache-2.0 | Drivers that attackers bring with them, by name and by hash |
 | [KapeFiles](https://github.com/EricZimmerman/KapeFiles) | MIT | Where records are kept |
 | [ForensicArtifacts](https://github.com/ForensicArtifacts/artifacts) | Apache-2.0 | Where records are kept |
 | [Ransomware Tool Matrix](https://github.com/BushidoUK/Ransomware-Tool-Matrix) | CC BY 4.0 | Which tools ransomware crews have used |
+| [MITRE ATT&CK](https://attack.mitre.org) | © 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation | The names and numbers of techniques |
+| [Sigma](https://github.com/SigmaHQ/sigma) and its rule authors | DRL 1.1 | Which commands, services, pipes and settings are telling, on Windows, Linux and ESXi. Its Linux rules are by Nasreddine Bencherchali, Florian Roth, oscd.community, Joseliyo Sanchez, Pawel Mazur, Ömer Günal and others |
+| [awesome-lists](https://github.com/mthcht/awesome-lists) by mthcht | MIT | Tool names, ransomware notes and endings, Defender's rule numbers |
+| [LOLBAS](https://github.com/LOLBAS-Project/LOLBAS) and [HijackLibs](https://github.com/wietze/HijackLibs) | GPL-3.0: read, not copied | Which parts of Windows are misused |
+| [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) | MIT | A second source for names |
 | [CISA advisories](https://www.cisa.gov/news-events/cybersecurity-advisories) and [The DFIR Report](https://thedfirreport.com) | Read, not copied | Which tools were seen in real cases |

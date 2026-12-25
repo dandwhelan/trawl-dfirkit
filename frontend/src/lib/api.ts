@@ -501,6 +501,33 @@ export async function saveScoring(
   return res.json();
 }
 
+// [kit
+// --- Threat lists ---
+
+export interface ThreatList {
+  id: string;
+  name: string;
+  what: string;
+  on: boolean;
+}
+
+export async function fetchThreatLists(): Promise<ThreatList[]> {
+  const res = await fetch(`${API_BASE}/threat-lists`);
+  if (!res.ok) throw new Error("Failed to load the threat lists");
+  return (await res.json()).lists;
+}
+
+export async function saveThreatLists(off: string[]): Promise<ThreatList[]> {
+  const res = await fetch(`${API_BASE}/threat-lists`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ off }),
+  });
+  if (!res.ok) throw new Error((await res.json()).error || "Failed to save the threat lists");
+  return (await res.json()).lists;
+}
+
+// kit]
 // --- Score explanation ---
 
 export async function fetchScoreExplanation(id: number): Promise<ScoreExplanation> {

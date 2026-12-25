@@ -68,6 +68,10 @@ function sourceFor(names, copied) {
     // [kit
     findings: () => call(`/api/listing/${listing.id}/findings`),
     learn: window.TRAWL_LEARN || {},
+    lists: {
+      get: async () => (await call("/api/threat-lists")).lists,
+      set: async (off) => (await call("/api/threat-lists", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ off }) })).lists,
+    },
     check: (o) => post("check", o),
     mark: (o) => post("mark", o),
     // kit]
