@@ -1430,7 +1430,7 @@ window.Explorer = (() => {
           bin ? el("p", { className: "small" }, `This is where the file was before it was deleted. Its record in the Recycle Bin is ${f.binned}, and the file itself is the $R file beside it.`) : "",
           f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
           f.names && f.names.length ? el("details", { className: "finding-names" }, el("summary", {}, event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
-          more > data.catalogue.cap && !r.many ? el("p", { className: "small" }, `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
+          more > data.catalogue.cap && !r.many ? el("p", { className: "small finding-cap" }, `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
           el("div", { className: "finding-body" },
             el("div", { className: "finding-main" },
               el("p", { className: "finding-shows" }, r.shows),
@@ -1458,7 +1458,7 @@ window.Explorer = (() => {
       // card is the same one: its parts are only moved, so nothing on it is lost.
       function foldUp() {
         const [shows, cannot, next] = [".finding-shows", "section.cannot", "section.next"].map((s) => finding.querySelector(s));
-        const headed = [...finding.children].filter((n) => n.matches(".set-aside, .finding-top, .finding-q, h3, .finding-when, .finding-dates, .finding-path, .finding-calm"));
+        const headed = [...finding.children].filter((n) => n.matches(".set-aside, .finding-top, .finding-q, h3, .finding-when, .finding-dates, .finding-path, .finding-calm, .finding-cap"));
         const rest = [...finding.children].filter((n) => !headed.includes(n));
         const tech = el("details", { className: "tech", open: !!inv.tech, ontoggle: (e) => { inv.tech = e.target.open; } }, el("summary", {}, "Technical details"), ...rest);
         finding.replaceChildren(...headed, el("div", { className: "plain-body" }, el("section", {}, el("h4", {}, "What this shows"), shows), cannot, next), tech);

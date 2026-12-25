@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-q0u0mN/9k/PcOsliB/BPtbvvWl9zvG6TiuLooYgxRVI=' 'sha256-XPy4eVxwlx/DSjI0ADp1oMZacTE/bpmtA6RmsFKfnNY=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-mNeLi1hps5C6oafEmhqUfFKdvTsaYdHHeLbj1QdP5RE=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-iHurrIQdw4sFj8R8snyGLlhg1/TVTufPOTWgkLFhxxs='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-msS4zTt1jS13h2vWguRAOPb/whPxMLsCVnBFmqVMr7w=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-mNeLi1hps5C6oafEmhqUfFKdvTsaYdHHeLbj1QdP5RE=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-FjjVqx9M/t8yAwAzV7QvvhnR30DUD4JuoVXxg1fmkl8='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -441,6 +441,47 @@ dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } 
 /* kit] */
 /* pii: @media (max-width:1560px) { .titlebar .brand small { max-width:clamp(0px, 100vw - 760px, 34ch); } } */
 /* pii: @media (max-width:920px) { .titlebar { gap:6px; } .titlebar .brand small { display:none; } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } } */
+/* [kit */
+/* The three views. The switch keeps its name where there is room for it. */
+.view-menu .menu-list [aria-pressed=true] { background:var(--pick); font-weight:600; } .view-menu .menu-list small { font-weight:400; }
+.titlebar > .view-menu > summary, .titlebar > .view-menu > summary > span { font-size:15px; } .titlebar > .view-menu > summary { gap:8px; padding:7px 11px; }
+@media (max-width:1660px) { .titlebar .brand small { max-width:clamp(0px, 100vw - 1170px, 34ch); } }
+@media (max-width:1180px) { .titlebar > .view-menu > summary, .titlebar > .view-menu > summary > span { font-size:0; gap:0; } .titlebar > .view-menu > summary { padding:9px 10px; } }
+/* Simple: a sentence or two, then what happened day by day. */
+.plain-head .notice { margin:10px 0 0; } .plain-sum { font-size:19px; line-height:1.45; margin:14px 0 6px; max-width:70ch; } .left-off { margin:0 0 4px; color:var(--soft); font-size:14px; max-width:80ch; }
+.inv-days > h3 { font-size:19px; margin-top:16px; } .inv-days h4 { margin:18px 0 6px; font-size:15px; color:var(--soft); } .inv-days ol { list-style:none; margin:0; padding:0; }
+.inv-days li.w3, .inv-days li.w2, .inv-days li.w1 { border:1px solid var(--line); border-radius:10px; margin-bottom:6px; background:var(--side); } .inv-days li.w3 { background:var(--raise); border-left:4px solid var(--ink); } .inv-days li.now { border-color:var(--accent); }
+.inv-days li > button { display:grid; grid-template-columns:4.6em auto minmax(0,1fr) auto; gap:0 12px; align-items:baseline; width:100%; padding:10px 14px; border-radius:9px; text-align:left; } .inv-days li > button:hover { background:var(--hover); }
+.inv-days .when { font-variant-numeric:tabular-nums; font-size:15px; } .inv-days .when small { display:block; } .inv-days .what { display:grid; overflow-wrap:anywhere; } .inv-days .what b { font-weight:500; } .inv-days li.w3 .what b { font-weight:700; font-size:17px; }
+.inv-days .tags { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 8px; } .inv-days .tags > * { margin:0; white-space:nowrap; }
+.inv-days .finding { margin:0 8px 8px; background:var(--side); }
+@container list (max-width:560px) { .inv-days li > button { grid-template-columns:auto auto minmax(0,1fr); padding:9px 10px; gap:0 8px; } .inv-days .tags { grid-column:3; justify-content:flex-start; margin-top:4px; } .inv-days .finding { margin:0 2px 4px; padding:10px 10px 14px; } }
+.plain-body { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; margin-top:12px; max-width:74ch; } .plain-body h4 { margin:0 0 6px; font-size:15px; } .plain-body .finding-shows { margin:0; }
+.plain-body section.cannot, .plain-body section.next { border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:12px 16px 14px; } .plain-body section p { margin:0; line-height:1.5; }
+.tech { margin-top:12px; border:1px solid var(--line); border-radius:10px; padding:0 14px; } .tech > summary { cursor:pointer; padding:10px 0; font-weight:650; color:var(--accent); } .tech[open] { padding-bottom:12px; }
+.tech .finding-body > div:empty, .tech .finding-body > aside:empty { display:none; }
+.more-downloads { margin-top:12px; border-top:1px solid var(--line); } .more-downloads summary { cursor:pointer; padding:10px 0 0; font-weight:650; color:var(--accent); } .takeaway .more-downloads li:first-child { border-top:0; }
+/* Expert: every finding in one table, and rows closer together. Nothing is smaller than 13px. */
+.view-expert .finding-q { flex-wrap:wrap; } .view-expert .finding-q .weight { white-space:nowrap; } .rule-id { margin-left:auto; } .rule-id code, .inv-table td.c-rule { font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; font-size:13px; }
+.inv-line { margin:12px 0 0; border:1px solid var(--line); border-radius:10px; padding:0 14px; } .inv-line > summary { cursor:pointer; padding:7px 0; font-weight:650; color:var(--accent); } .inv-line[open] { padding-bottom:10px; }
+.inv-table { margin-top:12px; } .table-top { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; margin-bottom:6px; } .table-top h3 { font-size:17px; } .table-top input { margin-left:auto; width:min(320px,100%); }
+.table-scroll { max-height:max(260px, 100vh - 520px); overflow:auto; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+.inv-table table { width:100%; border-collapse:collapse; font-size:13.5px; line-height:1.35; } .inv-table th { position:sticky; top:0; z-index:1; background:var(--side); text-align:left; font-size:13px; white-space:nowrap; border-bottom:1px solid var(--line); }
+.inv-table th button { padding:6px 8px; font-weight:650; width:100%; } .inv-table th[aria-sort=ascending] button::after { content:" \2191"; } .inv-table th[aria-sort=descending] button::after { content:" \2193"; }
+.inv-table td { padding:3px 8px; vertical-align:top; border-bottom:1px solid var(--line); overflow-wrap:anywhere; } .inv-table tbody tr { cursor:pointer; } .inv-table tbody tr:hover { background:var(--hover); } .inv-table tbody tr[aria-current=true] { background:var(--pick); }
+.inv-table td.c-when { white-space:nowrap; font-variant-numeric:tabular-nums; } .inv-table td.c-weight { white-space:nowrap; } .inv-table td.c-weight .weight { margin:0; font-size:13px; } .inv-table td.c-title { min-width:15em; } .inv-table td.c-title button { text-align:left; overflow-wrap:break-word; } .inv-table td.c-title .dot { display:inline-block; margin-right:6px; }
+.inv-table td.c-what { min-width:13em; max-width:28em; } .inv-table td.c-what span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; } .inv-table td.c-who { max-width:11em; } .inv-table td.c-record { min-width:10.5em; max-width:15em; } .inv-table td.c-mark { white-space:nowrap; } .inv-table td.c-attack { max-width:9em; overflow-wrap:break-word; } .inv-table td.c-rule { overflow-wrap:normal; white-space:nowrap; }
+@container list (max-width:760px) {
+  .table-scroll { max-height:60vh; } .inv-table table, .inv-table tbody, .inv-table tr, .inv-table td { display:block; }
+  .inv-table thead { display:block; position:sticky; top:0; z-index:1; background:var(--side); } .inv-table thead tr { display:flex; flex-wrap:wrap; } .inv-table th { position:static; border:0; }
+  .inv-table tbody tr { padding:8px 10px; border-bottom:1px solid var(--line); } .inv-table td, .inv-table td.c-what, .inv-table td.c-who, .inv-table td.c-record, .inv-table td.c-attack { border:0; padding:1px 0; max-width:none; min-width:0; white-space:normal; }
+  .inv-table td::before { content:attr(data-label) ": "; color:var(--soft); } .inv-table td.c-title::before, .inv-table td.c-weight::before, .inv-table td.none { display:none; } .inv-table td.c-what span { display:inline; } .table-top input { margin-left:0; width:100%; } .inv-table td.c-rule::before { font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; } .inv-table td.c-rule { white-space:normal; overflow-wrap:anywhere; }
+}
+/* One more button in the top bar: the others give it a little of their room, so the bar keeps its rows. */
+@media (min-width:761px) and (max-width:870px), (max-width:430px) { .titlebar > button:not(.home), .titlebar > .menu > summary, .titlebar > .view-menu > summary, .titlebar .look-flip { padding-left:5px; padding-right:5px; } .titlebar > .home { padding-left:6px; padding-right:6px; } .titlebar .look-more summary { padding-left:1px; padding-right:1px; } .titlebar .brand, .titlebar .to-home { gap:6px; } }
+.view-expert .inv-list li button { padding:2px 4px; font-size:14px; } .view-expert .inv-list li input { margin-top:5px; } .view-expert .finding { padding:10px 16px 14px; } .view-expert .story li { padding-top:2px; padding-bottom:2px; } .view-expert .finding-side section { padding:8px 12px 10px; margin-bottom:8px; } .view-expert .asks li { padding-top:5px; padding-bottom:5px; }
+.view-expert .weight, .view-expert .inv-from button i, .view-expert .finding-names, .view-expert .finding-names li, .view-expert .finding-main code { font-size:13px; }
+/* kit] */
 @media (max-width:1120px) { .explorer { --side-width:260px; } .pane-toggle span { display:none; } }
 @media (max-width:1020px) { .panes { grid-template-columns:var(--side-width) minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; } .details { grid-area:2/1/auto/-1; border-left:0; border-top:1px solid var(--line); max-height:34vh; } .big-art { display:none; } .landing { grid-template-columns:minmax(0,1fr); } .landing > :first-child { padding-top:0; } }
 @media (max-width:760px) {
@@ -614,6 +655,7 @@ window.Visuals = (() => {
     book: "M5 5.5A1.5 1.5 0 0 1 6.5 4H18v13H6.5A1.5 1.5 0 0 0 5 18.5zM5 18.5A1.5 1.5 0 0 0 6.5 20H18v-3M9 8h5",
     // [kit
     sliders: "M4 7h8M17 7h3M14.5 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4 17h3M12 17h8M9.5 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+    eye: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
     // kit]
     help: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM9.7 9.7a2.4 2.4 0 1 1 3.5 2.1c-.8.5-1.2 1-1.2 1.9M12 16.6h.01",
     more: "M5 12h.01M12 12h.01M19 12h.01",
@@ -1743,6 +1785,20 @@ window.Explorer = (() => {
   // [kit
   // How much an Investigate finding matters: artefacts.RULES gives each rule a weight.
   const WEIGHTS = { 3: "Look at first", 2: "Worth a look", 1: "Collect" };
+  // How much detail the page shows. The findings, their numbers and every download are the same in all three: only
+  // what is drawn changes, and the worker is never told which is chosen.
+  const DEPTHS = [["simple", "Simple", "What happened, in plain words"], ["analyst", "Analyst", "The time line and every record. This is how Trawl starts"], ["expert", "Expert", "Every finding in one table, with its rule and record"]];
+  const depthFrom = (value) => (DEPTHS.some(([id]) => id === value) ? value : "analyst");
+  function keptDepth() {
+    try { return depthFrom(localStorage.getItem("trawl-dfir-view")); } catch { return "analyst"; }
+  }
+  function keepDepth(value) {
+    try { localStorage.setItem("trawl-dfir-view", value); } catch { /* storage is off: it holds until the page closes */ }
+  }
+  // Whether Simple lists a finding. It never leaves out one of the two stronger kinds that does not look ordinary,
+  // nor one marked relevant. One set aside by hand is not listed, as in Analyst, and the page says how many.
+  const inSimple = (weight, calm, relevant, aside) => !!(relevant || (!aside && !calm && weight >= 2));
+  const TABLE_ROWS = 300;
   // kit]
   // The five labels, in the words of the written guide.
   const LABELS = [
@@ -1968,9 +2024,40 @@ window.Explorer = (() => {
       noteSigns();
     });
     const tune = source.lists ? el("button", { type: "button", title: "Settings", ariaLabel: "Settings", onclick: () => settings(source.lists, relist) }, icon("sliders"), el("span", {}, "Settings")) : "";
+    // The view: how much detail to show. ``chosenDepth`` is what was picked, which the tutorial leaves for a while.
+    let depth = source.findings ? keptDepth() : "analyst", chosenDepth = depth;
+    const depthMenu = source.findings ? menu("Analyst", "eye", DEPTHS.map(([id, name, about]) => [name, () => setDepth(id), about])) : "";
+    if (depthMenu) depthMenu.classList.add("view-menu");
+    function paintDepth() {
+      app.classList.toggle("view-simple", depth === "simple");
+      app.classList.toggle("view-expert", depth === "expert");
+      if (!depthMenu) return;
+      const at_ = DEPTHS.findIndex(([id]) => id === depth), summary = depthMenu.querySelector("summary");
+      summary.querySelector("span").textContent = DEPTHS[at_][1];
+      summary.title = summary.ariaLabel = `View: ${DEPTHS[at_][1]}. Choose how much detail to show`;
+      [...depthMenu.querySelector(".menu-list").children].forEach((b, i) => { b.ariaPressed = String(i === at_); });
+      // Simple has no Toolkit step, unless that is the page on show.
+      for (const b of modes ? modes.children : []) if (b.dataset.mode === "toolkit") b.hidden = depth === "simple" && at().place !== "toolkit";
+    }
+    // Draws the page that is open again. The finding that is open, the dates, the filters and the marks stay, and
+    // Back has no new step.
+    const setDepth = (next) => guard(async () => {
+      depthMenu.querySelector("summary").focus({ preventScroll: true });
+      chosenDepth = next;
+      keepDepth(next);
+      if (next === depth) return;
+      // Analyst and Expert always have a finding open, so Simple opens the same one.
+      if (depth !== "simple") inv.open = true;
+      depth = next;
+      inv.quick = inv.switched = true;
+      closeAbout();
+      paintViews();
+      await repaint();
+      note();
+    })();
     // kit]
     const app = el("div", { className: "explorer" },
-      el("header", { className: "titlebar" }, ...left,/*[kit*/ modes,/*kit]*/ el("span", { className: "gap" }),/*[kit*/ tune,/*kit]*/ help, Look.picker(), ...right),
+      el("header", { className: "titlebar" }, ...left,/*[kit*/ modes,/*kit]*/ el("span", { className: "gap" }),/*[kit*/ depthMenu, tune,/*kit]*/ help, Look.picker(), ...right),
       el("div", { className: "toolbar" }, toggle, back, forward, up, address, searchBox, detailsToggle),
       el("div", { className: "commands" }, views, options, barBox, banner),
       el("div", { className: "panes" }, side, edge, main, details), status);
@@ -2030,7 +2117,7 @@ window.Explorer = (() => {
       const from = Math.max(0, pos - 40);
       // [kit
       return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11).map(plainly), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand,
-        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q } };
+        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q, open: inv.open, sort: inv.sort } };
       // kit]
       // pii: return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand };
     }
@@ -2149,6 +2236,7 @@ window.Explorer = (() => {
       const now = at().place, apart = APART.has(now);
       app.classList.toggle("investigating", apart);
       if (modes) for (const b of modes.children) b.ariaPressed = String(b.dataset.mode === (apart ? now : "triage"));
+      paintDepth();
       // kit]
     }
 
@@ -2556,6 +2644,13 @@ window.Explorer = (() => {
         el("div", { className: "results-top" }, el("h2", {}, "How it works"), el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Close")),
         el("p", {}, "This page reads a list of file and folder names and marks the files whose names suggest personal data. No file is opened, so the results are a guide to what to check. They do not prove what a file holds."),
         el("p", {}, el("button", { type: "button", className: "main-button", onclick: () => startTour() }, /*[kit*/source.evidence ? "Start the tutorial" : /*kit]*/"Take the tour")),
+        // [kit
+        ...(source.findings ? [el("h3", {}, "Three views"),
+          el("p", {}, "The button with the view\u2019s name, at the top, changes how much detail you see. The findings are the same in all three, and so are the report and every download. Trawl remembers the one you choose in this browser."),
+          el("dl", {}, el("dt", {}, "Simple"), el("dd", {}, "What happened, day by day, in plain words. It lists what to look at first, what is worth a look and what you marked relevant. It says how many smaller signs it leaves out."),
+            el("dt", {}, "Analyst"), el("dd", {}, "The time line, the filters, the checklist and every record. This is how Trawl starts."),
+            el("dt", {}, "Expert"), el("dd", {}, "A table of every finding with its rule, record and ATT&CK numbers, which you can sort and filter. The time line is folded above it."))] : []),
+        // kit]
         el("h3", {}, "What the labels mean"),
         el("dl", {}, ...LABELS.flatMap(([s, about]) => [el("dt", {}, pill(s)), el("dd", {}, about)])),
         source.index ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => openIndex() }, "See what counts as High, Medium and Low")) : "",
@@ -2705,6 +2800,9 @@ window.Explorer = (() => {
       return found;
     }
     const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    // A day in full: "3 March 2026", and with ``named`` the day of the week before it.
+    const sayDay = (ms, named) => { const d = new Date(ms); return `${named ? WEEKDAY_NAMES[d.getUTCDay()] + " " : ""}${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+    const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const press = (box, keys, key) => [...box.children].forEach((b, i) => { b.ariaPressed = String(keys[i] === key); });
 
     async function investigate(mine) {
@@ -2732,11 +2830,26 @@ window.Explorer = (() => {
       const wanted = (it) => (isRelevant(it.f) || (!inv.relevant && (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f))));
       const onShow = (it) => wanted(it) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
       const files = (some) => new Set(some.map((it) => it.f)).size;
-      let shownNow = [], groups = new Map();
+      const simple = depth === "simple", expert = depth === "expert";
+      // Back in Analyst, a finding that was open is still shown, so the button that hides its kind is pressed for it.
+      const held_ = inv.switched && depth === "analyst" && items[inv.picked];
+      if (held_ && isAside(held_.f)) inv.aside = true;
+      if (held_ && held_.f.calm && !isRelevant(held_.f)) inv.calm = true;
+      inv.switched = false;
+      // The chosen records, and only the relevant ones where that is asked for.
+      const inFilters = (it) => (!inv.relevant || isRelevant(it.f)) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
+      const kept = (it) => inSimple(it.rule.weight, it.f.calm, isRelevant(it.f), isAside(it.f));
+      // What the card steps through. In Simple that is what it lists, and whatever else was opened from the
+      // checklist. In Expert it is every finding, as in its table.
+      const onWalk = (it) => (simple ? inFilters(it) && (kept(it) || (!!inv.open && it.index === inv.picked)) : expert ? inFilters(it) : onShow(it));
+      // ``shownNow`` is what Analyst shows, which the checklist is made from in every view.
+      let shownNow = [], walk = [], groups = new Map();
+      function rewalk() { walk = simple || expert ? items.map((_, i) => i).filter((i) => onWalk(items[i])) : shownNow; }
       function regroup() {
         shownNow = [];
         groups = new Map();
         items.forEach((it, i) => { if (!onShow(it)) return; shownNow.push(i); if (!groups.has(it.rule.id)) groups.set(it.rule.id, { rule: it.rule, q: it.q, at: [] }); groups.get(it.rule.id).at.push(i); });
+        rewalk();
       }
       // The filters: one press for each kind of record, as many as wanted. None pressed is everything.
       const records = Object.keys(RECORDS).filter((k) => k === "mft" || has[k]);
@@ -2800,20 +2913,23 @@ window.Explorer = (() => {
         paintDates();
         if (at_ >= 0) picker.querySelectorAll("button")[at_]?.focus();
         chart.only((i) => onShow(items[i]));
-        if (shownNow.length && !(items[inv.picked] && onShow(items[inv.picked]))) inv.picked = shownNow.find((i) => items[i].rule.weight === 3) ?? shownNow[0];
+        if (walk.length && !(items[inv.picked] && onWalk(items[inv.picked]))) { inv.picked = walk.find((i) => items[i].rule.weight === 3) ?? walk[0]; rewalk(); }
         chart.pick(inv.picked, false);
         paintFinding();
         paintList();
         paintNear();
+        paintHead();
+        paintDays();
+        paintTable();
         note();
       }
       regroup();
-      if (shownNow.length && !(items[inv.picked] && onShow(items[inv.picked]))) inv.picked = shownNow[0];
+      if (walk.length && !(items[inv.picked] && onWalk(items[inv.picked]))) { inv.picked = walk[0]; rewalk(); }
       const stageBox = el("div", { className: "inv-stage" }), range = el("span", { role: "status" }), finding = el("section", { className: "finding", ariaLabel: "The chosen finding" });
       const list = el("aside", { className: "inv-list", ariaLabel: "Checklist" });
       // Up close, the findings in view are also listed in the order they happened.
       const near = el("section", { className: "inv-near", ariaLabel: "Findings in view, in time order", hidden: true });
-      let inView = null, nearTimer = 0;
+      let inView = null, nearTimer = 0, drawn = false;
       // Up close: the findings in view and, from a collection, everything else its evidence saw, in the order it happened.
       const kinds = source.events ? records.filter((k) => k !== "mft") : [];
       inv.q = inv.q || "";
@@ -2832,19 +2948,45 @@ window.Explorer = (() => {
       const keepButton = el("button", { type: "button", className: "link", hidden: true }, "Keep only findings from this period");
       const crumbs = el("nav", { className: "inv-crumbs", ariaLabel: "Where on the time line" });
       const own = data.loose ? ", apart from those that say they are the machine's own local time" : "";
-      main.replaceChildren(top,
-        el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC" + own + "." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons below choose which records to look at${data.utc ? "" : "; their times are UTC" + own}.` : ""}`, explain("timestamps")),
+      // Simple and Expert say on this page what Evidence says about records that are missing.
+      let missing = [];
+      if ((simple || expert) && source.evidence) {
+        const read = await source.evidence();
+        if (mine !== turn) return;
+        const failed = (read.ready && read.failed.length) || 0, dropped = (read.ready && read.more.dropped) || 0;
+        const see = () => el("button", { type: "button", onclick: () => go({ place: "evidence", folder: at().folder }) }, "See Evidence");
+        missing = [failed ? el("p", { className: "notice" }, `${plural(failed, "file")} could not be read, so a finding can be missing. `, see()) : "",
+          dropped ? el("p", { className: "notice" }, `${num(dropped)} events were left out, as there were more than one tab can hold, so a finding can be missing. `, see()) : ""];
+      }
+      const warnings = [
         data.off && data.off.length ? el("p", { className: "notice" }, `Switched off in Settings, so not shown: ${data.off.join(", ")}. `, el("button", { type: "button", onclick: () => settings(source.lists, relist) }, "Settings")) : "",
-        data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "",
-        picker, dater, el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, crumbs, el("p", { className: "inv-range small" }, range, openedButton, keepButton), stageBox, near, finding), list), about);
+        data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "", ...missing];
+      const layout = () => el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, ...(simple ? [days] : expert ? [finding] : [crumbs, el("p", { className: "inv-range small" }, range, openedButton, keepButton), stageBox, near, finding])), list);
+      const head = el("div", { className: "plain-head" }), days = el("div", { className: "inv-days" });
+      // Expert: the time line, folded, then the table of every finding.
+      const line = expert ? el("details", { className: "inv-line", open: !!inv.lineOpen }, el("summary", {}, "Time line"), crumbs, el("p", { className: "inv-range small" }, range, openedButton, keepButton), stageBox, near) : null;
+      const table = expert ? findingsTable() : null;
+      if (simple) main.replaceChildren(top, head, ...warnings, layout(),
+        el("p", { className: "small" }, (data.evidence ? "Trawl has read names, sizes and times, and the records this machine keeps about itself. It has not opened any document." : "Trawl has read names, sizes and times only, not what is inside any file.")
+          + (data.utc ? ` Times are UTC, which may not be your own time${own}.` : " Times are as the listing gives them.")));
+      else main.replaceChildren(top,
+        el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC" + own + "." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons below choose which records to look at${data.utc ? "" : "; their times are UTC" + own}.` : ""}`, explain("timestamps")),
+        ...warnings,
+        picker, dater, ...(expert ? [line, table] : []), layout(), about);
       // Every finding is outside the chosen dates: there is nothing to draw, but the way back is still there.
       if (!items.length) {
         paintPicker();
         paintDates();
-        return main.querySelector(".inv-layout").replaceWith(el("p", { className: "empty" }, "No finding has a record in these dates. Choose other dates, or press All."));
+        paintHead();
+        line?.remove();
+        table?.remove();
+        return main.querySelector(".inv-layout").replaceWith(el("p", { className: "empty" }, simple ? "No finding has a record in these dates. Press Show everything above." : "No finding has a record in these dates. Choose other dates, or press All."));
       }
 
-      const chart = V.investigate(stageBox, {
+      // Simple has no time line. Everything that talks to one is left to do nothing.
+      let zooms, wider, closer, levels;
+      const LEVEL_KEYS = ["month", "day", "hour", "minute"], LEVEL_LENGTH = { month: 30 * 864e5, day: 864e5, hour: 36e5, minute: 6e4 };
+      const chart = simple ? { hasDates: false, only() {}, pick() {}, checked() {} } : V.investigate(stageBox, {
         questions, cells, days: data.days, opened: data.opened, changes: data.changes || [],
         marks: items.map((it) => ({ q: it.q, t: it.t, from: it.from, to: it.to, gone: !!it.f.gone, off: !onShow(it), weight: it.rule.weight, checked: !!data.checked[it.rule.id],
           tip: [it.rule.title, label(it) + (it.run ? " ran" : it.f.files > 1 ? " and " + num(it.f.files - 1) + " more" : it.f.event && it.f.event.n > 1 ? ", " + num(it.f.event.n) + " times" : ""), it.t === null ? "No date" : V.sayTime(it.t),
@@ -2875,7 +3017,8 @@ window.Explorer = (() => {
           if (inv.fresh) {
             inv.fresh = false;
             const first = items.findIndex((it) => it.rule.weight === 3 && onShow(it) && it.t !== null && it.t >= from && it.t <= to);
-            if (first >= 0 && first !== inv.picked) choose(first);
+            // With less motion asked for, the line is drawn at once, before the card can be: it is painted below.
+            if (first >= 0 && first !== inv.picked) { if (drawn) choose(first); else { inv.picked = first; rewalk(); } }
           }
           clearTimeout(nearTimer);
           nearTimer = setTimeout(paintNear, 150);
@@ -2886,16 +3029,16 @@ window.Explorer = (() => {
           openedButton.onclick = () => find({ opened: V.dayOf(Math.max(from, 0)) + ".." + V.dayOf(to) }, 0);
         },
       });
+      if (!simple) {
       if (!chart.hasDates) inv.view = "question";
       const span = inv.zoom === "custom" ? inv.span : null; // as close as it was left
       if (!inv.zoom || (inv.zoom === "custom" && !span)) inv.zoom = chart.start;
-      const zooms = V.choice("How much time to show", [["all", "Everything"], ["week", "Busiest week"], ["day", "Busiest day"]], inv.zoom, (k) => { inv.zoom = k; chart.zoom(k); });
-      const wider = el("button", { type: "button", ariaLabel: "Zoom out", title: "Zoom out", onclick: () => chart.wider() }, "\u2212");
-      const closer = el("button", { type: "button", ariaLabel: "Zoom in", title: "Zoom in", onclick: () => chart.closer() }, "+");
+      zooms = V.choice("How much time to show", [["all", "Everything"], ["week", "Busiest week"], ["day", "Busiest day"]], inv.zoom, (k) => { inv.zoom = k; chart.zoom(k); });
+      wider = el("button", { type: "button", ariaLabel: "Zoom out", title: "Zoom out", onclick: () => chart.wider() }, "\u2212");
+      closer = el("button", { type: "button", ariaLabel: "Zoom in", title: "Zoom in", onclick: () => chart.closer() }, "+");
       const steps = el("div", { className: "choice inv-zoom", role: "group", ariaLabel: "Zoom the time line" }, wider, closer);
       // How close to look, around the finding that is open when it is in view.
-      const LEVEL_KEYS = ["month", "day", "hour", "minute"], LEVEL_LENGTH = { month: 30 * 864e5, day: 864e5, hour: 36e5, minute: 6e4 };
-      const levels = V.choice("How close to look", [["month", "Month"], ["day", "Day"], ["hour", "Hour"], ["minute", "Minute"]], "", (k) => {
+      levels = V.choice("How close to look", [["month", "Month"], ["day", "Day"], ["hour", "Hour"], ["minute", "Minute"]], "", (k) => {
         const open = items[inv.picked], mid = open && open.t !== null && inView && open.t >= inView[0] && open.t <= inView[1] ? open.t : undefined;
         inv.zoom = "custom";
         chart.span(LEVEL_LENGTH[k], mid);
@@ -2903,7 +3046,7 @@ window.Explorer = (() => {
       const counts = [["days", "Files changed"], ...(data.changes?.length ? [["changes", "Journal changes"]] : []), ...(data.opened.length ? [["opened", "Sensitive files opened"]] : [])];
       if (!counts.some(([k]) => k === inv.series)) inv.series = "days";
       const under = V.choice("What to count underneath", counts, inv.series, (k) => { inv.series = k; chart.series(k); });
-      const tools = () => { zooms.hidden = steps.hidden = levels.hidden = under.hidden = crumbs.hidden = inv.view !== "time"; if (counts.length < 2) under.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = keepButton.hidden = near.hidden = true; } };
+      const tools = () => { zooms.hidden = steps.hidden = levels.hidden = under.hidden = crumbs.hidden = inv.view !== "time"; if (counts.length < 2 || (line && !line.open)) under.hidden = true; if (line && !line.open) zooms.hidden = steps.hidden = levels.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = keepButton.hidden = near.hidden = true; } };
       options.append(...(chart.hasDates ? [V.choice("How to arrange the findings", [["time", "By time"], ["question", "By question"]], inv.view, (k) => { inv.view = k; tools(); chart.show(k); })] : []), zooms, steps, levels, under);
       tools();
       chart.series(inv.series);
@@ -2912,16 +3055,29 @@ window.Explorer = (() => {
       inv.jump = 0;
       if (inv.quick) chart.show(inv.view, false); // the dates changed: no need to see it all arrive again
       else chart.open(inv.view);
+      // The arranging and zoom buttons go with the time line: hidden while it is folded away.
+      if (line) {
+        const bar = [...options.children];
+        const fold = () => { inv.lineOpen = line.open; for (const b of bar) b.hidden = !line.open; if (line.open) tools(); };
+        line.ontoggle = fold;
+        for (const b of bar) b.hidden = !line.open;
+      }
+      }
       inv.quick = false;
 
       function choose(i, scroll) {
         inv.picked = i;
+        inv.open = true;
+        inv.fresh = false; // one has been chosen, so the time line does not choose another
+        rewalk();
         chart.pick(i);
         paintFinding();
         paintList();
         paintNear();
+        paintDays();
+        paintNow();
         note();
-        if (scroll) stageBox.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        if (scroll) (simple || expert ? finding : stageBox).scrollIntoView({ block: "nearest", behavior: "smooth" });
       }
       const setCheck = (rule, on) => guard(async () => {
         data.checked = (await source.check({ rule: rule.id, on })).checked;
@@ -2934,7 +3090,7 @@ window.Explorer = (() => {
       // with the way back at the top. One marked relevant stays open, for a note.
       const setMark = (f, as, why = "") => guard(async () => {
         const held = finding.contains(document.activeElement) || list.contains(document.activeElement), key = document.activeElement?.dataset?.mark || "aside", on = as === "aside";
-        const place = shownNow.indexOf(inv.picked), next = shownNow.slice(place + 1).find((i) => items[i].f !== f) ?? shownNow.slice(0, Math.max(0, place)).reverse().find((i) => items[i].f !== f), stays = !on || inv.aside || isAside(f);
+        const place = walk.indexOf(inv.picked), next = walk.slice(place + 1).find((i) => items[i].f !== f) ?? walk.slice(0, Math.max(0, place)).reverse().find((i) => items[i].f !== f), stays = !on || (inv.aside && !simple) || isAside(f);
         Object.assign(data, await source.mark({ key: f.key, as, why }));
         readChoices();
         if (!data.findings.some(isRelevant)) inv.relevant = false;
@@ -2971,7 +3127,7 @@ window.Explorer = (() => {
       }
 
       function paintFinding() {
-        if (!shownNow.length) return finding.replaceChildren(justNow(), el("p", { className: "empty" }, inv.relevant ? "None of the findings you marked relevant are here. Press Relevant above to see the others." : items.some((it) => isAside(it.f)) ? "Nothing is left here. Press Not relevant above to see what was set aside."
+        if (!walk.length) return finding.replaceChildren(justNow(), el("p", { className: "empty" }, inv.relevant ? "None of the findings you marked relevant are here. Press Relevant above to see the others." : items.some((it) => isAside(it.f)) ? "Nothing is left here. Press Not relevant above to see what was set aside."
           : "None of the findings come from these records. The records themselves are in the Toolkit, and in the list above when the time line is zoomed in to three days or less."));
         const it = items[Math.min(inv.picked, items.length - 1)], f = it.f, r = it.rule, done = !!data.checked[r.id], more = data.totals[r.id] || 0;
         const times = r.times || ["Created", "Last changed"], event = f.event, record = f.source === "record";
@@ -2988,13 +3144,14 @@ window.Explorer = (() => {
         const tag = seenIn(f);
         // Some records give their reasons in one line. They read better as a list.
         const [said, whys] = event ? event.detail.split(/\. Why it stands out: /) : [""], reasons = whys ? whys.replace(/\.\s*$/, "").split("; ") : null;
-        const place = shownNow.indexOf(it.index), step = (by) => el("button", { type: "button", className: "step", disabled: shownNow[place + by] === undefined, onclick: () => choose(shownNow[place + by]) }, by < 0 ? "Previous" : "Next");
+        const place = walk.indexOf(it.index), step = (by) => el("button", { type: "button", className: "step", disabled: walk[place + by] === undefined, onclick: () => choose(walk[place + by]) }, by < 0 ? "Previous" : "Next");
         const mark = el("button", { type: "button", className: "main-button", ariaPressed: String(done), onclick: () => setCheck(r, !done) }, done ? icon("tick") : "", done ? "Checked" : "Mark as checked");
         const all = wholeOf(f), steps = storyOf(all, r), stamped = steps.map((x) => (x.t ? V.timeOf(x.t) : null)).filter((ms) => ms !== null);
         // Zoom the time line to the stretch this finding's records cover, with a little room either side.
         const onLine = stamped.length && chart.hasDates && inv.view === "time" ? el("button", { type: "button", className: "link", onclick: () => {
           const from = Math.min(...stamped), to = Math.max(...stamped), pad = Math.max(30 * 60e3, (to - from) * 0.1);
           inv.zoom = "custom";
+          if (line) line.open = true;
           chart.zoom([from - pad, to + pad]);
           stageBox.scrollIntoView({ block: "nearest", behavior: "smooth" });
         } }, "See it on the time line") : "";
@@ -3006,7 +3163,7 @@ window.Explorer = (() => {
             : [own === null ? "It has no date, so it is kept whichever dates you choose." : `It happened from ${clock(f.first)} to ${clock(f.when)}, which takes in your dates.`]));
         finding.replaceChildren(
           justNow(f),
-          el("div", { className: "finding-top" }, el("span", { className: "small" }, `${marks === "marks" ? "Mark" : "Finding"} ${num(place + 1)} of ${num(shownNow.length)}, in time order`), el("span", { className: "gap" }),
+          el("div", { className: "finding-top" }, el("span", { className: "small" }, `${simple ? "" : marks === "marks" ? "Mark " : "Finding "}${num(place + 1)} of ${num(walk.length)}, in time order`), el("span", { className: "gap" }),
             source.mark ? markButton(f, "relevant", "Relevant", "Relevant", "A true positive: part of what happened. " + (report ? "The report lists it first. " : "") + "Press again to take the mark off.") : "",
             source.mark ? markButton(f, "aside", "Not relevant", "Put back", away ? "Show it with the others again" : "A false positive, or nothing to do with this case. It is set aside, and can be put back.") : "", step(-1), step(1)),
           away || isRelevant(f) ? el("div", { className: "set-aside" + (away ? "" : " kept") }, el("p", {}, el("b", {}, away ? "Set aside as not relevant" : "Marked relevant"), " on " + clock(markOn(f)[0]) + " UTC. " + (!report ? `It stays ${away ? "set aside" : "marked"} for this listing until ${away ? "it is put back" : "you take the mark off"}.` : away ? "The report lists it apart from the others." : "The report lists it first.")), noteBox(f)) : "",
@@ -3028,7 +3185,7 @@ window.Explorer = (() => {
           bin ? el("p", { className: "small" }, `This is where the file was before it was deleted. Its record in the Recycle Bin is ${f.binned}, and the file itself is the $R file beside it.`) : "",
           f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
           f.names && f.names.length ? el("details", { className: "finding-names" }, el("summary", {}, event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
-          more > data.catalogue.cap && !r.many ? el("p", { className: "small" }, `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
+          more > data.catalogue.cap && !r.many ? el("p", { className: "small finding-cap" }, `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
           el("div", { className: "finding-body" },
             el("div", { className: "finding-main" },
               el("p", { className: "finding-shows" }, r.shows),
@@ -3046,6 +3203,20 @@ window.Explorer = (() => {
                 el("a", { href: `https://attack.mitre.org/techniques/${number.replace(".", "/")}/`, target: "_blank", rel: "noopener noreferrer" }, number), " " + name)))) : "",
               yourself(f, r))),
           el("div", { className: "finding-buttons" }, mark, onLine, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
+        if (simple) foldUp();
+        if (expert) {
+          finding.querySelector(".finding-q").append(el("span", { className: "rule-id" }, "Rule ", el("code", {}, r.id)));
+          for (const fold of finding.querySelectorAll("details")) fold.open = true;
+        }
+      }
+      // Simple keeps what a finding shows, what it cannot and what to do, and folds everything else into one. The
+      // card is the same one: its parts are only moved, so nothing on it is lost.
+      function foldUp() {
+        const [shows, cannot, next] = [".finding-shows", "section.cannot", "section.next"].map((s) => finding.querySelector(s));
+        const headed = [...finding.children].filter((n) => n.matches(".set-aside, .finding-top, .finding-q, h3, .finding-when, .finding-dates, .finding-path, .finding-calm, .finding-cap"));
+        const rest = [...finding.children].filter((n) => !headed.includes(n));
+        const tech = el("details", { className: "tech", open: !!inv.tech, ontoggle: (e) => { inv.tech = e.target.open; } }, el("summary", {}, "Technical details"), ...rest);
+        finding.replaceChildren(...headed, el("div", { className: "plain-body" }, el("section", {}, el("h4", {}, "What this shows"), shows), cannot, next), tech);
       }
       // What Trawl has already looked up about it, then what is left for a person to do, then the records to read.
       function nextOf(f, r) {
@@ -3122,7 +3293,7 @@ window.Explorer = (() => {
       // The story as a list. A long one shows its start and its end, with the middle one click away. A day is
       // written once, on the first step of that day.
       function storyList(steps, it) {
-        const hidden = inv.story !== it.index && steps.length > 10 ? steps.length - 8 : 0, shown = hidden ? [...steps.slice(0, 4), null, ...steps.slice(-4)] : steps;
+        const hidden = !expert && inv.story !== it.index && steps.length > 10 ? steps.length - 8 : 0, shown = hidden ? [...steps.slice(0, 4), null, ...steps.slice(-4)] : steps;
         const told = new Set();
         const help = (x) => { const id = x.row ? (x.row.learn && LEARN[x.row.learn] ? x.row.learn : SRC_LEARN[x.row.src]) : SRC_LEARN[x.src]; if (!LEARN[id] || told.has(id)) return ""; told.add(id); return explain(id); };
         let day = "";
@@ -3278,7 +3449,7 @@ window.Explorer = (() => {
         const by = new Map();
         items.forEach((it, i) => { if (!it.f.calm || it.run) return; const key = it.rule.id + "|" + it.f.calm; if (!by.has(key)) by.set(key, { it, i, n: 0 }); by.get(key).n++; });
         return el("details", { className: "absent" }, el("summary", {}, `Looks ordinary (${num(files(items.filter((it) => it.f.calm)))})`), el("p", { className: "small" }, "Left out of the time line because each has an everyday explanation. Press one to see it."),
-          el("ul", { className: "calm-list" }, ...[...by.values()].map((g) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { inv.calm = true; inv.picked = g.i; refilter(); choose(g.i, true); } }, g.it.rule.title + (g.n > 1 ? ` (${num(g.n)})` : "")), el("small", {}, g.it.f.calm)))));
+          el("ul", { className: "calm-list" }, ...[...by.values()].map((g) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { if (!simple && !expert) inv.calm = true; inv.picked = g.i; refilter(); choose(g.i, true); } }, g.it.rule.title + (g.n > 1 ? ` (${num(g.n)})` : "")), el("small", {}, g.it.f.calm)))));
       }
       function whyLine(f) {
         const line = el("small", {}, noteText(f));
@@ -3297,7 +3468,7 @@ window.Explorer = (() => {
       }
       // What was set aside by hand, each with its reason and a way back.
       function asideList() {
-        const mine = items.filter((it) => isAside(it.f) && !it.run), rows = mine.slice(0, 200).map((it) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { inv.aside = true; if (it.f.calm) inv.calm = true; inv.from.clear(); inv.picked = it.index; refilter(); choose(it.index, true); } }, it.rule.title + (label(it) ? ": " + label(it) : "")),
+        const mine = items.filter((it) => isAside(it.f) && !it.run), rows = mine.slice(0, 200).map((it) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { if (!simple && !expert) { inv.aside = true; if (it.f.calm) inv.calm = true; } inv.from.clear(); inv.picked = it.index; refilter(); choose(it.index, true); } }, it.rule.title + (label(it) ? ": " + label(it) : "")),
           whyLine(it.f), el("button", { type: "button", className: "link back", ariaLabel: "Put back: " + it.rule.title, onclick: () => setMark(it.f, "") }, "Put back")));
         return el("details", { className: "absent", open: inv.asideOpen, ontoggle: (e) => { inv.asideOpen = e.target.open; } }, el("summary", {}, `Not relevant (${num(mine.length)})`), el("p", { className: "small" }, "You set these aside. " + (report ? "The report lists them apart from the others." : "They stay set aside for this listing until they are put back.")),
           el("ul", { className: "calm-list" }, ...rows), mine.length > rows.length ? el("p", { className: "small" }, `And ${num(mine.length - rows.length)} more. Press Not relevant above to see them all.`) : "");
@@ -3331,11 +3502,146 @@ window.Explorer = (() => {
             el("p", { className: "small" }, data.partial ? "This listing is only part of the drive, so this says little." : "Not finding a name does not prove it was never there: files are renamed and deleted."),
             ...questions.flatMap((q) => { const mine = absent.filter((r) => r.question === q.id); return mine.length ? [el("h4", {}, q.title), el("ul", {}, ...mine.map((r) => el("li", {}, r.title)))] : []; })) : "");
       }
+      // ------------------------------------------------------ Simple
+
+      // The summary, what is left out and how many, and any dates or filters that were set in another view.
+      function paintHead() {
+        if (!simple) return;
+        const said = inv.from.size ? `Only findings in these records are shown: ${[...inv.from].map((k) => RECORDS[k]).join(", ")}.` : "";
+        const narrowed = [within ? `Only findings with a record from ${inv.dates.from ? V.sayTime(V.timeOf(inv.dates.from), false) : "the start"} to ${inv.dates.to ? V.sayTime(V.timeOf(inv.dates.to), false) : "the end"} are shown.` : "", said,
+          inv.relevant ? "Only the findings you marked relevant are shown." : ""].filter(Boolean);
+        const clear = narrowed.length ? el("p", { className: "notice" }, narrowed.join(" ") + " ", el("button", { type: "button", onclick: () => {
+          inv.from.clear();
+          inv.relevant = false;
+          if (inv.dates) setDates(null, ".inv-days button");
+          else refilter();
+        } }, "Show everything")) : "";
+        const mine = items.filter((it) => inFilters(it)), listed = mine.filter(kept);
+        const first = files(listed.filter((it) => it.rule.weight === 3 && !it.f.calm)), look = files(listed.filter((it) => it.rule.weight === 2 && !it.f.calm)), others = files(listed) - first - look;
+        const when = listed.map((it) => it.t).filter((t) => t !== null), from = when.length ? sayDay(Math.min(...when), false) : "", to = when.length ? sayDay(Math.max(...when), false) : "";
+        const counts = [first ? `${plural(first, "thing")} to look at first` : "", look ? (first ? `${num(look)} worth a look` : `${plural(look, "thing")} worth a look`) : "", others ? `${num(others)} more you marked relevant` : ""].filter(Boolean);
+        const sum_ = counts.length ? `${counts.join(" and ")}${from ? (from === to ? `, on ${from}` : `, from ${from} to ${to}`) : ""}. No one of them is proof by itself.`
+          : "Nothing here is marked to look at first or worth a look. That does not prove that nothing happened.";
+        // What is not listed, counted as findings, so it matches the other views.
+        const gone = mine.filter((it) => !kept(it)), ordinary_ = files(gone.filter((it) => it.f.calm && !isAside(it.f))), small = files(gone.filter((it) => !it.f.calm && !isAside(it.f))), away = files(gone.filter((it) => isAside(it.f)));
+        const out = [small ? plural(small, "smaller sign") : "", ordinary_ ? `${num(ordinary_)} that ${ordinary_ === 1 ? "looks" : "look"} ordinary` : ""].filter(Boolean);
+        head.replaceChildren(clear, el("p", { className: "plain-sum" }, sum_),
+          out.length ? el("p", { className: "left-off" }, `${out.join(" and ")} ${small + ordinary_ === 1 ? "is" : "are"} not shown. `,
+            el("button", { type: "button", className: "link", onclick: () => { if (ordinary_) inv.calm = true; setDepth("analyst"); } }, `Show ${small + ordinary_ === 1 ? "it" : "them"} in Analyst`)) : "",
+          away ? el("p", { className: "left-off" }, `${num(away)} you marked not relevant ${away === 1 ? "is" : "are"} not shown. The checklist lists ${away === 1 ? "it" : "them"} under Not relevant.`) : "");
+      }
+      // What happened, day by day: one row for each kind of finding on a day, with its card under the one opened.
+      function paintDays() {
+        if (!simple) return;
+        const had = days.contains(document.activeElement) ? document.activeElement : null, row_ = had?.dataset.row, markAt = had?.dataset.mark;
+        const by = new Map();
+        for (const i of walk) {
+          const it = items[i], day = it.t === null ? "" : V.dayOf(it.t), key = day + "|" + it.rule.id;
+          if (!by.has(key)) by.set(key, { day, key, at: [] });
+          by.get(key).at.push(i);
+        }
+        const clockAt = (t) => V.sayTime(t).slice(-5);
+        const rowOf = (g) => {
+          const mine = g.at.map((i) => items[i]), it = mine[0], r = it.rule, open = !!inv.open && g.at.includes(inv.picked);
+          const found = [...new Set(mine.map((x) => x.f))], many = found.reduce((n, f) => n + (f.files || 1), 0), runs = mine.filter((x) => x.run).length;
+          const names = [...new Set(found.map((f) => f.name || (f.event && (f.event.who || f.event.what)) || ""))].filter(Boolean), who = it.f.event && it.f.name && it.f.event.who;
+          const times = many > 1 ? `${num(many)} of them` : it.f.event && it.f.event.n > 1 ? `${num(it.f.event.n)} times` : runs > 1 ? `ran ${num(runs)} times` : "";
+          // Something that happened over several days is listed on the last, so say when it began.
+          const began = it.from !== null && it.t !== null && V.dayOf(it.from) !== g.day ? `first on ${V.sayTime(it.from, false)}` : "";
+          const until = it.t !== null && clockAt(mine[mine.length - 1].t) !== clockAt(it.t) ? "to " + clockAt(mine[mine.length - 1].t) : "";
+          const tags = [found.some(isRelevant) ? "Relevant" : "", found.every(isAside) ? "Not relevant" : "", found.every((f) => f.calm) ? "Looks ordinary" : "", r.weight < 2 && !found.some(isRelevant) ? "Smaller sign" : ""].filter(Boolean);
+          const button = el("button", { type: "button", ariaExpanded: String(open), onclick: () => {
+            const top_ = button.getBoundingClientRect().top;
+            if (open) { inv.open = false; rewalk(); paintDays(); note(); } else choose(g.at[0]);
+            // What was pressed stays where it was, though a card above it may have closed.
+            const again = days.querySelector(`[data-row="${g.key}"]`);
+            if (again) { main.scrollTop += again.getBoundingClientRect().top - top_; again.focus({ preventScroll: true }); }
+          } },
+            el("span", { className: "when" }, it.t === null ? "" : clockAt(it.t), until ? el("small", {}, until) : ""),
+            el("i", { className: "dot q" + it.q, title: questions[it.q].title }),
+            el("span", { className: "what" }, el("span", { className: "sr" }, questions[it.q].title + ": "), el("b", {}, r.title),
+              el("small", {}, [names.length ? names.slice(0, 2).join(", ") + (names.length > 2 ? ` and ${num(names.length - 2)} more` : "") : "", who || "", times, began].filter(Boolean).join(" \u00b7 "))),
+            el("span", { className: "tags" }, ...tags.map((t) => el("span", { className: "gone-tag" }, t)), r.weight >= 2 ? el("span", { className: "weight w" + r.weight }, WEIGHTS[r.weight]) : ""));
+          button.dataset.row = g.key;
+          return el("li", { className: "w" + r.weight + (open ? " now" : "") }, button, open ? finding : "");
+        };
+        const byDay = new Map();
+        for (const g of by.values()) { if (!byDay.has(g.day)) byDay.set(g.day, []); byDay.get(g.day).push(g); }
+        days.replaceChildren(el("h3", {}, "What happened, day by day"), walk.length ? "" : finding,
+          ...[...byDay].map(([day, rows]) => el("section", {}, el("h4", {}, day ? sayDay(Date.parse(day), true) : "No date"), el("ol", {}, ...rows.map(rowOf)))));
+        // Moving the card takes the keyboard's place with it, so give it back.
+        if (had && !app.contains(document.activeElement)) (row_ ? days.querySelector(`[data-row="${row_}"]`) : markAt ? finding.querySelector(`[data-mark="${markAt}"]`) : had.isConnected ? had : null)?.focus({ preventScroll: true });
+      }
+
+      // ------------------------------------------------------ Expert
+
+      // Every finding in one table: the chosen dates and records hold, and the ones that look ordinary or were set
+      // aside are in it, each marked.
+      function findingsTable() {
+        const box = el("section", { className: "inv-table" });
+        const rules = new Map(data.catalogue.rules.map((r) => [r.id, r]));
+        const accounts = (f) => (f.event ? f.event.who || "" : [...new Set((f.said || []).map((x) => x.who).filter(Boolean))].join(", "));
+        const markWords = (f) => [isRelevant(f) ? "Relevant" : "", isAside(f) ? "Not relevant" : "", f.calm ? "Ordinary" : ""].filter(Boolean).join(", ");
+        const COLUMNS = [["when", "Time", (it) => (it.f.when || "").slice(0, 19).replace("T", " ")], ["weight", "Strength", (it) => WEIGHTS[it.rule.weight]], ["title", "Title", (it) => it.rule.title],
+          ["what", "File or command", (it) => (it.f.event && it.f.event.command) || (it.f.name ? (it.f.folder ? it.f.folder + "\\" : "") + it.f.name : label(it))], ["who", "Account", (it) => accounts(it.f)],
+          ["record", "Record", (it) => { const f = it.f, seen_ = [...seenBy(f)].map((k) => RECORDS[k] || k).join(", "); return f.event && f.event.by && f.event.by !== seen_ ? `${seen_}: ${f.event.by}` : seen_; }],
+          ["attack", "ATT&CK", (it) => (rules.get(it.f.rule).attack || []).map(([number]) => number).join(" ")], ["rule", "Rule", (it) => it.f.rule], ["mark", "Mark", (it) => markWords(it.f)]];
+        if (!inv.sort || !COLUMNS.some(([k]) => k === inv.sort.by)) inv.sort = { by: "when", desc: false };
+        const filter_ = el("input", { type: "search", placeholder: "Filter the table", ariaLabel: "Filter the table of findings", value: inv.tq || "", oninput: () => { inv.tq = filter_.value; inv.rows = TABLE_ROWS; box.fill(); } });
+        const count = el("span", { className: "small", role: "status" }), headRow = el("tr", {}), body = el("tbody"), more = el("p", {});
+        const headings_ = COLUMNS.map(([key, words]) => {
+          const b = el("button", { type: "button", onclick: () => { inv.sort = { by: key, desc: inv.sort.by === key ? !inv.sort.desc : key === "weight" }; box.fill(); note(); } }, words);
+          const th = el("th", { scope: "col", className: "c-" + key }, b);
+          headRow.append(th);
+          return [key, th];
+        });
+        box.fill = () => {
+          const q = (inv.tq || "").trim().toLowerCase(), all = items.filter((it) => !it.run && inFilters(it)).map((it) => [it, COLUMNS.map(([, , say_]) => say_(it))]);
+          const rows = q ? all.filter(([, cells_]) => cells_.join("\n").toLowerCase().includes(q)) : all;
+          const col = COLUMNS.findIndex(([k]) => k === inv.sort.by), way = inv.sort.desc ? -1 : 1;
+          const keyOf = ([it, cells_]) => (inv.sort.by === "weight" ? it.rule.weight : cells_[col].toLowerCase());
+          // Ones with nothing in the column are last whichever way it is sorted, and equal ones stay in time order.
+          rows.sort((a, b) => { const x = keyOf(a), y = keyOf(b); return (x === "") - (y === "") || (x < y ? -way : x > y ? way : a[0].index - b[0].index); });
+          for (const [key, th] of headings_) th.ariaSort = key === inv.sort.by ? (inv.sort.desc ? "descending" : "ascending") : "none";
+          const held = body.contains(document.activeElement) ? document.activeElement.dataset.i : null, most = inv.rows || TABLE_ROWS;
+          body.replaceChildren(...rows.slice(0, most).map(([it, cells_]) => {
+            const tr = el("tr", { onclick: (e) => { if (!e.target.closest("button") && !String(getSelection())) choose(it.index, true); } }, ...COLUMNS.map(([key, words], n) => {
+              const inside = key === "title" ? [el("button", { type: "button", onclick: () => choose(it.index, true) }, el("i", { className: "dot q" + it.q, title: questions[it.q].title }), el("span", { className: "sr" }, questions[it.q].title + ": "), cells_[n])]
+                : key === "weight" ? [el("span", { className: "weight w" + it.rule.weight }, cells_[n])] : key === "what" ? [el("span", { title: cells_[n] }, ...cells_[n].split(/(?<=\\)/).flatMap((part, i) => (i ? [el("wbr"), part] : [part])))] : [cells_[n] || (key === "when" ? "No date" : "")];
+              const td = el("td", { className: "c-" + key + (cells_[n] ? "" : " none") }, ...inside);
+              td.dataset.label = words;
+              return td;
+            }));
+            tr.dataset.i = it.index;
+            tr.querySelector("button").dataset.i = it.index;
+            return tr;
+          }));
+          count.textContent = `${num(rows.length)}${rows.length === all.length ? "" : " of " + num(all.length)} ${all.length === 1 ? "finding" : "findings"}${data.utc ? ". Times are UTC" : ""}`;
+          more.replaceChildren(...(rows.length > most ? [el("button", { type: "button", className: "link", onclick: () => { inv.rows = most + TABLE_ROWS; box.fill(); } }, `Show ${num(Math.min(TABLE_ROWS, rows.length - most))} more`), ` ${num(rows.length - most)} are not on show yet.`]
+            : rows.length ? [] : ["No finding matches."]));
+          paintNow();
+          if (held !== null) body.querySelector(`button[data-i="${held}"]`)?.focus({ preventScroll: true });
+        };
+        box.append(el("div", { className: "table-top" }, el("h3", {}, "Every finding"), count, filter_), el("div", { className: "table-scroll", tabIndex: 0, role: "region", ariaLabel: "Table of findings" }, el("table", {}, el("thead", {}, headRow), body)), more);
+        return box;
+      }
+      function paintTable() { if (table) table.fill(); }
+      // Marks the row of the finding that is open, without drawing the table again.
+      function paintNow() {
+        if (!table) return;
+        const f = items[inv.picked]?.f;
+        for (const tr of table.querySelectorAll("tbody tr")) tr.ariaCurrent = String(items[tr.dataset.i].f === f);
+      }
+
       paintPicker();
       paintDates();
       paintFinding();
       paintList();
       chart.pick(inv.picked, false);
+      drawn = true;
+      paintHead();
+      paintDays();
+      paintTable();
     }
 
     // ------------------------------------------------------------- toolkit
@@ -3348,7 +3654,7 @@ window.Explorer = (() => {
       kit = window.Toolkit.page({ node: kit, V, source, state: at().tk || {}, explain, say,
         go: (tk, replace) => go({ place: "toolkit", folder: at().folder, tk }, replace),
         findFile: ({ name }) => find({ q: name }, 0),
-        showTime: (t) => { inv.view = "time"; inv.jump = t * 1000; go({ place: "investigate", folder: at().folder }); } });
+        showTime: (t) => { inv.view = "time"; inv.jump = t * 1000; if (depth === "simple") { depth = chosenDepth = "analyst"; keepDepth(depth); } inv.lineOpen = true; go({ place: "investigate", folder: at().folder }); } });
       if (kit !== was || main.firstChild !== kit || main.childNodes.length > 1) main.replaceChildren(kit);
     }
 
@@ -3439,7 +3745,7 @@ window.Explorer = (() => {
         el("div", { className: "ev-q" }, el("b", {}, question, learn ? explain(learn) : ""), el("small", {}, title)),
         el("div", { className: "ev-a" }, el("span", {}, words), small ? el("small", {}, small) : ""),
         el("div", { className: "ev-end" }, el("span", { className: "ev-pill" }, state === "read" ? "Read" : state === "waiting" ? "Not read" : state === "none" ? "None to collect" : "Not here"),
-          tool && hasKit ? el("button", { type: "button", className: "link", onclick: () => openTool({ tool }) }, "Open") : ""));
+          tool && hasKit && depth !== "simple" ? el("button", { type: "button", className: "link", onclick: () => openTool({ tool }) }, "Open") : ""));
       // Why a kind is not here, when that can be told: this Windows does not keep it, the collector looked and found
       // none, or the drive's own file list has none. Otherwise, how many the drive has that were not collected.
       const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history"], NIX_ONLY = data.nix;
@@ -3512,10 +3818,13 @@ window.Explorer = (() => {
       if (report.ai) items.splice(1, 0, ["AI export", "plain text", "The key findings and their full time line, to paste into an AI chat. Names can be swapped for stand-ins first.", report.ai, "Make the text"]);
       const item = ([title, format, words, run, press], i) => el("li", {}, el("div", {}, el("b", {}, title), el("small", {}, format), el("span", {}, words)),
         el("button", { type: "button", className: i ? "" : "main-button", onclick: run }, press || "Download"));
+      // Simple keeps the report and the AI export out, and folds the other downloads into one.
+      const rows = items.map(item), out = depth === "simple" ? (report.ai ? 2 : 1) : rows.length;
       main.replaceChildren(top, el("div", { className: "ev-layout report-layout" },
         el("div", { className: "ev-main" }, el("p", { className: "report-eyebrow" }, "Report preview"), sheet),
         el("aside", { className: "ev-side" },
-          el("section", { className: "takeaway" }, el("h3", {}, "Download the case"), el("p", {}, "Made in this browser. Each file opens without Trawl."), el("ul", {}, ...items.map(item))),
+          el("section", { className: "takeaway" }, el("h3", {}, "Download the case"), el("p", {}, "Made in this browser. Each file opens without Trawl."), el("ul", {}, ...rows.slice(0, out)),
+            rows.length > out ? el("details", { className: "more-downloads" }, el("summary", {}, "More downloads"), el("ul", {}, ...rows.slice(out))) : ""),
           review ? el("section", { className: "takeaway" }, el("h3", {}, "Save your review"), el("p", {}, "Your ticks, marks, notes and dates in one small file. Load it with the same collection to carry on, on this computer or another."),
             el("div", { className: "review-buttons" }, el("button", { type: "button", onclick: review.save }, "Save review"), el("button", { type: "button", onclick: review.load }, "Load review"))) : "",
           el("section", { className: "plain" }, el("h3", {}, "Treat these like the evidence"), el("p", {}, "All but the ATT&CK layer hold file names, account names and times from the machine. Nothing is sent anywhere unless you send it.")),
@@ -3637,6 +3946,8 @@ window.Explorer = (() => {
       // [kit
       // The five steps move about, so where someone was, or ``after``, is opened at the end.
       const five = which === "steps", home = five ? after || at() : null;
+      // The five steps talk about the time line and the Toolkit, so they are shown in Analyst.
+      if (five && depth !== "analyst") { depth = "analyst"; inv.quick = true; paintViews(); await guard(repaint)(); }
       // kit]
       // [kit
       if (!five) {
@@ -3674,7 +3985,7 @@ window.Explorer = (() => {
         { part: () => status.querySelector(".legend"), title: "What the colours mean", text: "High, Medium and Low mean a rule matched the name. No match means nothing in the name points to personal data, though the file could still hold some. Click a label to list its files." },
         { part: () => [...app.querySelectorAll(".titlebar .menu")].find((m) => m !== help && m.querySelector("summary").textContent.includes("Download")), title: "Take it with you", text: "Download saves the files on show, or a summary of every folder, as a spreadsheet." },
         // [kit
-        { part: () => modes, title: "Investigate", text: "Switch here to read the same listing for signs of an intrusion: tools that ran, remote access, saved passwords and more, on a time line with a checklist." + (source.evidence ? " Evidence lists what else was read with it, such as the change journal and Prefetch, and what would add more." : "") },
+        { part: () => modes, title: "Investigate", text: "Switch here to read the same listing for signs of an intrusion: tools that ran, remote access, saved passwords and more, " + (depth === "simple" ? "day by day" : "on a time line") + " with a checklist." + (source.evidence ? " Evidence lists what else was read with it, such as the change journal and Prefetch, and what would add more." : "") },
         // kit]
         { part: () => help, title: "That is the tour", text: "Run it again from Help at any time. \u201CHow it works\u201D there has the same in writing." },
       ].filter((s) => seen(s.part()));
@@ -3768,6 +4079,8 @@ window.Explorer = (() => {
         showSide(wasOpen);
         if (closing || !app.isConnected) return;
         // [kit
+        // Back to the view that was chosen.
+        if (depth !== chosenDepth) { depth = chosenDepth; inv.quick = true; paintViews(); if (!(home && stayed)) guard(repaint)(); }
         if (home && stayed) go(home, true);
         // kit]
         help.querySelector("summary").focus({ preventScroll: true });
@@ -3997,7 +4310,7 @@ window.Explorer = (() => {
   // ``toured`` is for the start page, which offers the tutorial too. The last is for the tests: how a finding's records are read.
   // kit]
   // pii: // ``toured`` is for the start page, which offers the tour too.
-  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName }/*kit]*/ };
+  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName, inSimple, depthFrom }/*kit]*/ };
 })();
 </script>
 <script>// Generated by tools/build_static.py from the Python source. Do not edit.

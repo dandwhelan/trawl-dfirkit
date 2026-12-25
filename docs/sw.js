@@ -8,13 +8,13 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "b36d3dfef7ccd7099d2f3eb9d17b9ab5a6b95f8c188c4938e3ba7b748175c936";
+const VERSION = "6fd58f9fa3a0380bbbd66a4f7cec65937a027bc71899109c899b958c283412dc";
 const FILES = [
   ["index.html", "b9c0b15dc246ab0ea2dbce279965a9d15139dcbe9b7b09358c4c46bec3b1bad6"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
   ["icons/maskable-512.png", "11bf25e23d2fca4b3dcf3cecd466c6f05ac5920bf87a2efc33a73a7b88a72b49"],
   ["manifest.webmanifest", "1dd4545eb89c1b9dc82a2e74ccb74f6e4ca19cd5fdc700fb0e3c7192c27fefd6"],
-  ["explorer.css", "887babac841dc38b058fc47cb27c862e5860d7f4d54ee7cf3935a090b161c71b"],
+  ["explorer.css", "1638d5ab1f4cfedf3203003357b42fbe19d1df40d40f826ea155f18357e6925f"],
   ["toolkit.css", "d652aae4169c7f2295f537a02ba83898768c70e91552d9ecb589a577fa746012"],
   ["remember.css", "0bb6ffc2a95aa86f912870fb3473104235c18aa801a8a38a765aac324c124923"],
   ["preview.css", "0a934d0d04b2994b65fd1797a7be42ce115258e2d7bbc541f2533581bc8cd3f8"],
@@ -23,10 +23,10 @@ const FILES = [
   ["patterns.js", "1b68479c0af216eeccc73e663baf3a550abd27494e22be957fc8de961039ff25"],
   ["worker.js", "98d78b8b5869b390baa1a7c49a1a947c529dbd3b1a61d1c778b6e3d5074fe511"],
   ["unpack.js", "8137fe928256ee4912e7d10441e2646151db3808d36ca23db01bfa82a28ed94e"],
-  ["visuals.js", "ab4bb498dffd93f3dc3ac96207f04fb5bbef5a5f73bc6e938ae2e8a188314552"],
+  ["visuals.js", "6e58efca00cf9a209c6f6d8b9ef09e12245c9ba1f5871a3d86870f2c1718624b"],
   ["targets.js", "639f9d7f27a300cdcc71c53e94c65fd999ac1cd7680c70ebf7e44878495e9079"],
   ["toolkit.js", "b1b056bbfc818b3328b51106c26e60a8a37af113172bb417a7cc958fed286aff"],
-  ["explorer.js", "5cfcb8795c70971fc34a3234003a75a0c65a71313f6e99ad03a466b0529f9cd6"],
+  ["explorer.js", "9ac4b8cd3b758d2d77876bd682e44038f6ffc213f130bb025670459aa54cafbc"],
   ["learn.js", "e3f8b6c806d95300de58e9b67aed90fc04b07b185d97f5cb80571ff50481b0a3"],
   ["fieldnotes.js", "f1b4a43fcd3b408bbfeeeeae7cecabd69566151e0a3647110cf1a14e30da745e"],
   ["hashes.js", "5831b49931deb190c084b31c19fac295f4de9dd54000c1caa576524be34924e4"],
@@ -47,11 +47,11 @@ const FILES = [
   ["evidence/linux.js", "a5ef8bdc79cacbe61c899dfdabc2044b67a0370569c0a04410fb8b3fc3977ecc"],
   ["evidence/linux.make.js", "ac4f1f0eb8a25c33e9a960f69b2b1ff28e5fa2ac79e30b881bf421f60133820f"],
   ["sample.js", "49f322952a788ff01b5dde15451ee4b24e555f7cf2ca15205fc73a9b376f088e"],
-  ["remember.js", "9b2e3dd8a24e9089cbb95657b69b188158595fe40ed947813ce1a2b769c12381"],
+  ["remember.js", "95f1a0f6d7f17d4d031b9fc7e8b7627096495db156e95f760f56c7f564ecfd5a"],
   ["preview.js", "f16e47ced754473d656b9ba6b4b89aaf6a7f5ce6a687e98fad7d077378c5c0ec"],
   ["install.js", "138ab8fe3d13462cd9abc5a22c4cdc90699c8b84646922f366e28ffa7c380e96"],
   ["app.js", "e0793f218e5fbc2ba4d843e3fb689eb137d6c73e7ddfac1653a2d701700202a3"],
-  ["offline.js", "994ea1803c907d8eae7cefee69381afe3ebfa1ff9d5b6c6d3bc674eafc1db09f"],
+  ["offline.js", "0b6aaf137f64cf3a7bb6faba5678574ca7ca246f7ceb9de1ed447154e2cd7b64"],
   ["icons/icon-192.png", "998de2ce64fc87af470764f2e4b129766f45f3d02871ba5a28739098671945b3"],
   ["icons/icon-512.png", "19736dc3fe4ef9ff5f4ba3fca6b6f141470d82ec0d98e3bcf72d27a7b0a10a80"],
   ["licences/apache-2.0.txt", "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"]
