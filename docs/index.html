@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="explorer.css">
 <link rel="stylesheet" href="toolkit.css">
 <link rel="stylesheet" href="remember.css">
+<link rel="stylesheet" href="home.css">
 <link rel="stylesheet" href="preview.css">
 <link rel="stylesheet" href="install.css">
 <link rel="stylesheet" href="analyst.css">
@@ -32,54 +33,80 @@
     <p><button id="cancel" type="button" class="second-button">Cancel</button></p>
   </div>
 </div>
-<main id="start" class="start">
+<main id="start" class="start home">
   <header>
     <span class="brand" id="brand">Trawl DFIR Kit</span>
     <button id="how" type="button" class="link">How it works</button>
     <button id="settings" type="button" class="link">Settings</button>
-    <a href="https://github.com/dandwhelan/trawl-dfirkit" target="_blank" rel="noopener noreferrer">Code on GitHub</a>
+    <a href="https://github.com/dandwhelan/trawl-dfirkit" target="_blank" rel="noopener noreferrer">GitHub</a>
   </header>
-  <div id="keep" class="keep" hidden></div>
   <section id="carry" class="carry" aria-label="Carry on where you were" hidden></section>
   <section class="landing">
     <div>
       <h1>Work out what happened on a machine</h1>
-      <p class="lead">Drop in a collection or a file list. Trawl puts what the machine recorded on one time line, says what each record shows and what it cannot, and writes the report.</p>
-      <label class="dropzone" for="file"><span id="drop-art"></span><span><b>Drop a listing or a collection here, or choose files</b><small>A listing is a $MFT, CSV, JSON, <code>dir /s</code> output or a list of paths. A collection is a zip or folder from Trawl's own collector, KAPE, CyLR or Velociraptor, or a <code>.tar.gz</code> from UAC: the registry, event logs, browser history, the logs of Linux and VMware ESXi and more are read too.</small><input id="file" type="file" class="sr" multiple><input id="more" type="file" class="sr" multiple tabindex="-1" aria-hidden="true">
+      <p class="lead">Drop in a collection from Windows, Linux or VMware ESXi. Trawl puts its records on one time line, explains what stands out and writes the report.</p>
+      <label class="dropzone" for="file"><span id="drop-art"></span><span><b>Drop a collection or a file list here</b><small>or click to choose files. Nothing is uploaded.</small><input id="file" type="file" class="sr" multiple><input id="more" type="file" class="sr" multiple tabindex="-1" aria-hidden="true">
 <input id="review" type="file" class="sr" accept=".json,application/json" tabindex="-1" aria-hidden="true"></span></label>
-      <div class="under">
-        <button id="demo-investigate" type="button" class="second-button" aria-expanded="false" aria-controls="stories">See a made-up break-in</button>
-        <button id="demo" type="button" class="second-button">Try made-up business files</button>
+      <details class="fold">
+        <summary>What it opens, and options</summary>
+        <dl>
+          <dt>Collections</dt><dd>A zip or folder from Trawl's collector, KAPE, CyLR or Velociraptor, or a <code>.tar.gz</code> from UAC</dd>
+          <dt>File lists</dt><dd>A $MFT, CSV, JSON, <code>dir /s</code> output or a list of paths</dd>
+        </dl>
         <label class="check"><input id="deleted" type="checkbox"> Include deleted records ($MFT only)</label>
-      </div>
-      <div id="stories" class="stories" hidden></div>
-      <p id="ai-note" class="small">There is also an optional AI review of a case. It needs the copy of Trawl on your own computer: <a href="https://github.com/dandwhelan/trawl-dfirkit#ai-review" target="_blank" rel="noopener noreferrer">how to set it up</a>.</p>
-      <details class="countries">
-        <summary>Countries to look for: <b id="countries-now"></b></summary>
-        <p>General English terms are always on. Tick the countries whose records could be in the listing. Each adds its own terms and ID numbers.</p>
-        <div id="countries"></div>
+        <details class="countries">
+          <summary>Look for personal data from: <b id="countries-now"></b></summary>
+          <p>General English terms are always on. Each country adds its own terms and ID numbers.</p>
+          <div id="countries"></div>
+        </details>
       </details>
     </div>
-    <div class="show"><div class="show-top"><b>A made-up break-in: what mattered, 3 to 5 March</b></div><div id="show"></div></div>
+    <div class="show">
+      <h2>A made-up <span class="whole">break-in</span>, as Trawl tells it</h2>
+      <div id="show"></div>
+      <div class="show-end">
+        <button id="demo-story" type="button" class="second-button">Open this break-in</button>
+        <button id="demo-investigate" type="button" class="link" aria-expanded="false" aria-controls="stories">Pick another</button>
+      </div>
+    </div>
+    <div id="stories" class="stories" hidden><button id="demo" type="button" class="link">Try made-up business files</button></div>
   </section>
-  <section>
-    <h2>How to collect from a machine</h2>
-    <p><a href="https://github.com/dandwhelan/trawl-dfirkit/tree/main/collector" target="_blank" rel="noopener noreferrer">Trawl's collector</a> gathers the records this page reads into one zip. At the end it lists what is still set to run on the machine, and why each stands out. It only reads. KAPE, CyLR, Velociraptor and UAC collections open here too.</p>
-    <h3 class="sub">Only have a drive or a share?</h3>
-    <p>A file list is enough to start. Type your Windows folder, then copy a command. They list names, sizes and dates. They do not open or change any files.</p>
+  <section class="collect">
+    <div class="collect-say">
+      <span id="collect-art"></span>
+      <h2>Collect from a Windows machine</h2>
+      <p>Trawl's own collector gathers the records this page reads into one zip, and lists what is still set to run on the machine. It only reads, and uploads nothing.</p>
+      <div class="collect-get">
+        <a class="collect-button" href="https://github.com/dandwhelan/trawl-dfirkit/releases/latest/download/trawl-collect.exe" rel="noopener noreferrer">Download the collector</a>
+        <a href="https://github.com/dandwhelan/trawl-dfirkit/releases/latest/download/Collect-Trawl.ps1" rel="noopener noreferrer">or the PowerShell script</a>
+      </div>
+      <p class="collect-small">7 MB, nothing to install. For Windows 10, Server 2016 and later. It is not signed, so Windows may warn you.</p>
+    </div>
+    <ol class="collect-steps">
+      <li><h3>Put it on a USB drive</h3><p>That keeps the zip off the drive you are collecting from.</p></li>
+      <li><h3>Run it from an administrator prompt</h3><div class="collect-run"><code id="collect-line">trawl-collect.exe -out E:\case</code><button id="collect-copy" type="button">Copy</button></div></li>
+      <li><h3>Drop the zip on this page</h3><p>Collections from KAPE, CyLR, Velociraptor and UAC open here too.</p></li>
+      <li class="collect-all"><a href="https://github.com/dandwhelan/trawl-dfirkit/tree/main/collector" target="_blank" rel="noopener noreferrer">Everything it collects, and its options</a></li>
+    </ol>
+  </section>
+  <details class="fold lists">
+    <summary>Only have a drive or a share? Make a file list with one command</summary>
+    <p>Type your Windows folder, then copy a command. They list names, sizes and dates, and do not open or change any files.</p>
     <div id="ways"></div>
-  </section>
-  <section>
-    <h2>What happens to your file</h2>
-    <ul class="steps">
-      <li><h3>It stays in this tab</h3><p id="stays">Your file is read inside this browser tab. Nothing here sends it anywhere: the page's security policy tells the browser to refuse network requests from its scripts.</p></li>
-      <li><h3>Kept so you can carry on</h3><p>So that a refresh does not lose your place, this tab keeps the folder, filters, ticks, checked findings and marked findings, anything typed into a search or as a note, any collected file open in the Toolkit, and the name, size and date of what you opened. In Chrome and Edge the browser can also keep a pointer to the file, so it can read it again. The last ten things you opened are also listed on the start page for seven days, with their names, where you were, what you ticked and what you marked, but not what you typed. It never keeps a copy of a file you open or what is in it.<!-- [kit --> The one exception is rules of your own, and only if you tick "Keep these rules in this browser".<!-- kit] --> To keep your ticks, marks and notes for longer, press Save review: that makes a file only you have.</p></li>
-      <li><h3>How to clear it</h3><p>Press <button id="clear" type="button" class="link">Clear what Trawl keeps</button>, here or in the Help menu, before you leave a machine other people use. Forget this takes one listing off the list. Anything older than seven days is cleared the next time this page is opened. Unpacking a zip leaves no files behind, but the zip itself and anything you downloaded are yours to delete.</p></li>
-      <li><h3>Mind the machine</h3><p>That policy cannot protect you from browser extensions, page translation, online spell checkers or a changed copy of this page. For client data, use a copy of the page and a machine you trust.</p></li>
-      <li><h3>No upload limit</h3><p>Nothing is uploaded, so the limit is this computer's memory. The largest tested are a 1.3 GB raw $MFT and an 800 MB CSV of 1.3 million files. JSON stops at 250 MB.</p></li>
-      <li><h3>Names, sizes and dates only</h3><p>No document is opened. Personal data is judged from file and folder names, and Investigate also reads sizes, dates and the deleted records in a $MFT. From a collection it reads the records that Windows, Linux, VMware ESXi and other programs keep about the machine, such as the registry, event logs, shell histories, browser history and web server logs. It shows passwords and keys in them as "(hidden)". None of this proves what is inside a file, and a file with no match may still hold personal data.</p></li>
+  </details>
+  <section class="yours">
+    <h2>Your files stay with you</h2>
+    <ul class="facts">
+      <li><h3>Read in this tab</h3><p id="stays">Nothing is uploaded. The page's security policy stops its scripts sending your files anywhere.</p></li>
+      <li><h3>It keeps your place, not your files</h3><p>Ticks and notes survive a refresh. The last ten things you opened stay listed by name for seven days.</p></li>
+      <li><h3>You can clear it</h3><p>Press <button id="clear" type="button" class="link">Clear what Trawl keeps</button> before you leave a computer other people use.</p></li>
     </ul>
+    <p><a class="second-button" href="privacy.html">Read more about your files</a></p>
   </section>
+  <footer id="home-end">
+    <p id="ai-note" class="small">There is also an optional AI review of a case, in the copy of Trawl on your own computer: <a href="https://github.com/dandwhelan/trawl-dfirkit#ai-review" target="_blank" rel="noopener noreferrer">how to set it up</a>.</p>
+    <div id="keep" class="keep" hidden></div>
+  </footer>
 </main>
 <noscript><p>This page needs JavaScript.</p></noscript>
 <script src="patterns.js"></script>

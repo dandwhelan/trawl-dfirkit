@@ -300,7 +300,7 @@ Frontend (`frontend/src/`):
   its `steps` (what "The story" button tells) and `tell()`, which writes the
   files it left on top of `server()`, the ordinary machine. `file(id)` builds
   one, the same every time; with no id it is the long one, which has every kind
-  of finding. "See a made-up break-in" lists them and opens the chosen one on
+  of finding. "Pick another" on the start page lists them and opens the chosen one on
   Investigate (`start: "investigate"` in `Explorer.open`). A new kind of rule
   is worth a file or two there. Keep it made up.
 - The time line zooms (`scale`, `move` in `V.investigate`): the wheel when it
@@ -333,16 +333,21 @@ Frontend (`frontend/src/`):
   finding is `yourself()`, made from the same words.
 - The website can be kept on a computer and used with no internet (never call this an
   "offline copy", which is the HTML file of one listing). `docs/sw.js` keeps the files;
-  `docs/install.js` has the line on the start page (`#keep`), and `app.js` tells it
+  `docs/install.js` has the line at the foot of the start page (`#keep`; a new version is said at the top), and `app.js` tells it
   whether a case is open (`tellInstall`). Nothing is registered or stored before a yes.
   `tools/build_static.py` (`keeping`) writes the file list and SHA-256s into `sw.js` and
   the size into `install.js`: run it after any change under `docs/`. It takes what
-  `index.html` loads, `offline.js`, the icons and the licences (`kept_files`); a file a
+  `index.html` loads, `privacy.html`, `offline.js`, the icons and the licences (`kept_files`); a file a
   script loads by name later has to be added there. Hashes are of LF bytes
   (`.gitattributes`). Install is all or nothing, only `trawl-dfir-app-` caches are
   touched (PII Check shares the address), and it takes over only when the page asks,
   never with a case open. The page's policy still has `connect-src 'none'`.
   `tests/test_install.py`.
+- The start page is `docs/index.html` with `docs/home.css` and the example in `docs/preview.{js,css}`, which only the
+  kit has; what both sites share of it stays in `web/explorer.css`. Keep it short: what Trawl does, where to drop a
+  file, the collector, three facts about files. The long words about files are `docs/privacy.html`. The lines of the
+  example are steps of the "paste" story in `docs/sample.js`: change both. The Windows versions and the size said
+  beside the collector's download have to match `collector/README.md` and the release.
 - `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar
   and bodyfiles. `docs/app.js` puts it into the worker as `TRAWL_OPEN`; an
   offline copy has none, so the worker checks `OPEN` first. `sourcesOf` lays out
