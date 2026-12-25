@@ -16,14 +16,18 @@ REAL = ("j.example", "s.sample", "svc_backup", "FS01", "WS21", "WS22", "Example 
 
 @unittest.skipUnless(NODE, "needs Node")
 class AiExportTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        done = subprocess.run([NODE, str(ROOT / "tests" / "worker_ai.js"), str(ROOT), "full"], capture_output=True, text=True, timeout=120)
+    @staticmethod
+    def run_worker(story: str) -> dict:
+        done = subprocess.run([NODE, str(ROOT / "tests" / "worker_ai.js"), str(ROOT), story], capture_output=True, text=True, timeout=120)
         if done.returncode == 3:
             raise unittest.SkipTest("needs Node 20 or later")
         if done.returncode:
             raise AssertionError(done.stderr)
-        cls.got = json.loads(done.stdout)
+        return json.loads(done.stdout)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.got = cls.run_worker("full")
 
     def body(self, which: str) -> str:
         text = self.got[which]["text"]
@@ -58,6 +62,15 @@ class AiExportTests(unittest.TestCase):
         self.assertRegex(self.got["hidden"]["text"], r"Users\\ACCOUNT-\d+\\")
         # The accounts every Windows has name nobody.
         self.assertIn("Administrator", self.got["hidden"]["text"])
+
+    def test_names_with_signs_in_them_are_hidden_too(self):
+        """Most Windows computers have a hyphen in their name, and an account can have nearly any sign."""
+        got = self.run_worker("signs")
+        for name in ("mary-ann.example", "o'neil+test", "a(b)[c]"):
+            with self.subTest(name):
+                self.assertIn(name, got["plain"]["text"])
+                self.assertNotIn(name, got["hidden"]["text"])
+                self.assertIn(name, dict(got["hidden"]["key"]).values())
 
     def test_the_key_is_given_apart_and_is_the_same_each_time(self):
         key = dict(self.got["hidden"]["key"])

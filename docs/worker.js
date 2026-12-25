@@ -4356,7 +4356,7 @@ window.JEB_WORKER = function jebWorker() {
     // A name of two letters is only looked for where a name stands, or every "it" would go. The longest come first, so "ann.lee-admin" is not read as "ann.lee". Taken in parts, as a server can have thousands.
     long.sort((a, b) => b.length - a.length);
     const tests = [];
-    for (let i = 0; i < long.length; i += 500) tests.push(new RegExp("(?<![\\p{L}\\p{N}])(?:" + long.slice(i, i + 500).map((x) => (x.length < 3 ? "(?:(?<=[\\\\/])|^)" : "") + x.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&") + (x.length < 3 ? "(?=[\\\\/]|$)" : "")).join("|") + ")(?![\\p{L}\\p{N}])", "giu"));
+    for (let i = 0; i < long.length; i += 500) tests.push(new RegExp("(?<![\\p{L}\\p{N}])(?:" + long.slice(i, i + 500).map((x) => (x.length < 3 ? "(?:(?<=[\\\\/])|^)" : "") + x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&") + (x.length < 3 ? "(?=[\\\\/]|$)" : "")).join("|") + ")(?![\\p{L}\\p{N}])", "giu"));
     const clean = (v) => {
       let out = String(v);
       out = out.replace(MAIL, (x) => give("EMAIL", x)).replace(SID, (x) => give("SID", x));

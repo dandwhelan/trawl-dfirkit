@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-q0u0mN/9k/PcOsliB/BPtbvvWl9zvG6TiuLooYgxRVI=' 'sha256-lDKGAfb/CzxzTf8KWuDOE4L7f2PEaEVru64w4/Er0O0=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-S1ZYaXOwGQoLS+WsgCP3wIW0PJStxNdlO9AdYI7saow=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-iHurrIQdw4sFj8R8snyGLlhg1/TVTufPOTWgkLFhxxs='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-q0u0mN/9k/PcOsliB/BPtbvvWl9zvG6TiuLooYgxRVI=' 'sha256-lDKGAfb/CzxzTf8KWuDOE4L7f2PEaEVru64w4/Er0O0=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-XFE5x4cQuMxdc1x8icf3fcN47Sa7Vj1V2Ple3cNCJZ0=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-iHurrIQdw4sFj8R8snyGLlhg1/TVTufPOTWgkLFhxxs='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8370,7 +8370,7 @@ window.JEB_WORKER = function jebWorker() {
     // A name of two letters is only looked for where a name stands, or every "it" would go. The longest come first, so "ann.lee-admin" is not read as "ann.lee". Taken in parts, as a server can have thousands.
     long.sort((a, b) => b.length - a.length);
     const tests = [];
-    for (let i = 0; i < long.length; i += 500) tests.push(new RegExp("(?<![\\p{L}\\p{N}])(?:" + long.slice(i, i + 500).map((x) => (x.length < 3 ? "(?:(?<=[\\\\/])|^)" : "") + x.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&") + (x.length < 3 ? "(?=[\\\\/]|$)" : "")).join("|") + ")(?![\\p{L}\\p{N}])", "giu"));
+    for (let i = 0; i < long.length; i += 500) tests.push(new RegExp("(?<![\\p{L}\\p{N}])(?:" + long.slice(i, i + 500).map((x) => (x.length < 3 ? "(?:(?<=[\\\\/])|^)" : "") + x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&") + (x.length < 3 ? "(?=[\\\\/]|$)" : "")).join("|") + ")(?![\\p{L}\\p{N}])", "giu"));
     const clean = (v) => {
       let out = String(v);
       out = out.replace(MAIL, (x) => give("EMAIL", x)).replace(SID, (x) => give("SID", x));
