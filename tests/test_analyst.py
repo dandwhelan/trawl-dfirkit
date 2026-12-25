@@ -365,7 +365,8 @@ class TheMoney(Program):
 
     def test_an_answer_is_only_as_long_as_can_be_paid_for(self):
         self.question(most=0.1, max_tokens=30000)
-        self.assertLess(self.fake.asked[0][2]["max_tokens"], 0.1 / analyst.DEAREST["output"] * 1e6)
+        # Both the model that was asked and one that takes over from it could have to be paid.
+        self.assertLess(self.fake.asked[0][2]["max_tokens"], 0.1 / (analyst.MODELS[MODEL]["output"] + analyst.DEAREST["output"]) * 1e6)
         self.question(run="r2", most=1, max_tokens=4000)
         self.assertEqual(self.fake.asked[1][2]["max_tokens"], 4000)
 
@@ -374,13 +375,13 @@ class TheMoney(Program):
         self.fake.answers = [(200, {}, answer([{"type": "text", "text": "x"}], usage=big)) for _ in range(20)]
         spent, tight = 0, []
         for _ in range(20):
-            last, _ = self.question(most=0.5, max_tokens=10000)
+            last, _ = self.question(most=0.9, max_tokens=10000)
             if last["type"] == "error":
                 break
             spent = last["run"]
             tight.append(last["tight"])
         self.assertEqual((last["kind"], last["cost"]), ("limit", 0))
-        self.assertLessEqual(spent, 0.5)
+        self.assertLessEqual(spent, 0.9)
         self.assertEqual((tight[0], tight[-1]), (False, True))  # it was told before the end
         # Another review has its own money, but not more than the program may spend altogether.
         self.fake.answers = [(200, {}, answer([{"type": "text", "text": "x"}], usage=big)) for _ in range(20)]
@@ -388,6 +389,21 @@ class TheMoney(Program):
             pass
         self.assertLessEqual(self.server.purse.spent, 1.0)
         self.assertGreater(self.server.purse.spent, 0.7)
+
+    def test_two_models_paid_for_one_answer_stay_within_it(self):
+        for model in analyst.MODELS:
+            body = {"model": model, "system": "", "tools": [], "messages": ["x" * 50000], "max_tokens": 10**9}
+            longest = analyst.affordable(body, 1.0)
+            tokens = 50000 / analyst.LETTERS
+            attempts = [{"type": t, "model": m, "input_tokens": 0, "cache_creation_input_tokens": tokens, "output_tokens": longest} for t, m in (("message", model), ("fallback_message", OTHER))]
+            self.assertLessEqual(analyst.cost_of({"model": OTHER, "usage": {"iterations": attempts}}), 1.0)
+
+    def test_an_ordinary_quick_look_is_not_hurried(self):
+        purse, answer = analyst.Purse(10), analyst.Answer()
+        answer.letters = 4000
+        body = {"model": MODEL, "system": "x" * 3000, "tools": [], "messages": ["x" * 60000]}  # the longest first message there is
+        self.assertFalse(purse.tight(body, answer, 0.85))
+        self.assertTrue(purse.tight(body, answer, 0.5))
 
     def test_a_long_question_that_cannot_be_paid_for_is_not_sent(self):
         last, _ = self.question(messages=[{"role": "user", "content": "x" * 2000000}])

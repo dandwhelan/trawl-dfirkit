@@ -164,12 +164,19 @@ def request_for(asked: dict, room: float) -> dict:
     return body
 
 
+def worst(letters: int, model: str) -> tuple[float, float]:
+    """Dollars at the very most: for reading so many letters, and for each token of the answer.
+
+    When the model that was asked declines part-way, another goes on, and both are paid. So both are counted, the
+    second at the dearest price there is, and nothing is counted on to be read from the cache."""
+    price = MODELS[model]
+    return letters / LETTERS * (price["kept"] + DEAREST["kept"]) / 1e6, (price["output"] + DEAREST["output"]) / 1e6
+
+
 def affordable(body: dict, room: float) -> int:
-    """The longest answer that cannot go past ``room``, taking every price as the dearest of any model that may answer."""
-    letters = len(json.dumps([body["system"], body["tools"], body["messages"]], ensure_ascii=False))
-    reading = letters / LETTERS * DEAREST["kept"] / 1e6
-    # On a long conversation nearly all of it is read again from the cache. That is not counted on: if it has gone, the full price is paid.
-    left = int((room - reading) / DEAREST["output"] * 1e6)
+    """The longest answer that cannot go past ``room``, whatever happens."""
+    reading, writing = worst(len(json.dumps([body["system"], body["tools"], body["messages"]], ensure_ascii=False)), body["model"])
+    left = int((room - reading) / writing)
     if left < LEAST_ANSWER:
         raise Refused("limit", "What is left of the money allowed for this is not enough for another question.")
     return min(body["max_tokens"], left)
@@ -367,9 +374,12 @@ class Purse:
         return {"cost": round(cost, 6), "run": round(self.runs.get(run, 0.0), 6), "spent": round(self.spent, 6)}
 
     def tight(self, body: dict, answer: Answer, room: float) -> bool:
-        """Whether only a question or two more would be allowed, so that the page can ask for the ending while it still can."""
-        letters = len(json.dumps(body["messages"], ensure_ascii=False)) + answer.letters + 16000  # and what the next look gives
-        return room < 2 * (letters / LETTERS * DEAREST["kept"] + 4000 * DEAREST["output"]) / 1e6
+        """Whether only two or three more questions would be allowed, so that the page can ask for the ending while it still can."""
+        look, last = 16000, 3000  # letters that the next look can give, and tokens for the ending
+        letters = len(json.dumps([body["system"], body["tools"], body["messages"]], ensure_ascii=False)) + answer.letters + look
+        reading, writing = worst(letters, body["model"])
+        usual = (letters * DEAREST["again"] + look * DEAREST["kept"]) / LETTERS / 1e6 + last * DEAREST["output"] / 1e6
+        return room < reading + last * writing + 2 * usual
 
 
 TYPES = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json", ".ico": "image/x-icon"}

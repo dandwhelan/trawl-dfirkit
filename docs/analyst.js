@@ -11,8 +11,8 @@ window.TrawlAnalyst = (() => {
   // ``usual`` is how many questions a review of that size tends to take and ``grow`` what each adds, in tokens. They
   // are only used to guess the cost.
   const SIZES = {
-    quick: { name: "Quick look", what: "Is anything set to stay on this machine, and a first idea of what happened.", rounds: 6, effort: "low", max_tokens: 8000, most: 0.5, usual: [2, 4], grow: 3000, out: 1500 },
-    depth: { name: "In depth", what: "Follows leads through the records: how somebody got in, what they ran, what they took and whether they can come back.", rounds: 40, effort: "medium", max_tokens: 16000, most: 3, usual: [8, 20], grow: 3500, out: 1800 },
+    quick: { name: "Quick look", what: "Is anything set to stay on this machine, and a first idea of what happened.", rounds: 6, effort: "low", max_tokens: 8000, most: 1, usual: [2, 4], grow: 3000, out: 1500 },
+    depth: { name: "In depth", what: "Follows leads through the records: how somebody got in, what they ran, what they took and whether they can come back.", rounds: 40, effort: "medium", max_tokens: 16000, most: 5, usual: [8, 20], grow: 3500, out: 1800 },
     full: { name: "Everything", what: "Goes through every kind of record this case has, one after another, then answers the same questions.", rounds: 120, effort: "high", max_tokens: 24000, most: 10, usual: [20, 50], grow: 3500, out: 2000 },
   };
   const SYSTEM = [
@@ -119,7 +119,7 @@ window.TrawlAnalyst = (() => {
   // is something new to show. It always gives back what it has, and says how it ended.
   async function review({ ask, send = post, size, model, modelName = "", most, hide = true, scope = null, signal = null, questions, changed = () => {}, result = null }) {
     const s = SIZES[size];
-    const r = Object.assign(result || {}, { size, model, modelName: modelName || model, most, hide, scope: scope ? { from: scope.from || "", to: scope.to || "" } : null, claims: [], areas: [], finish: null, cost: 0, rounds: 0, other: "", ended: "", why: "", doing: "Getting the records ready", looked: new Set(), when: new Date().toISOString().slice(0, 19).replace("T", " ") + " UTC" });
+    const r = Object.assign(result || {}, { size, model, modelName: modelName || model, most, hide, scope: scope ? { from: scope.from || "", to: scope.to || "" } : null, claims: [], areas: [], finish: null, cost: 0, rounds: 0, other: "", ended: "", why: "", doing: "Getting the records ready", looked: new Set(["findings"]), when: new Date().toISOString().slice(0, 19).replace("T", " ") + " UTC" });
     const stopped = () => !!(signal && signal.aborted), halt = () => { if (stopped()) throw new DOMException("Stopped", "AbortError"); };
     const end = (ended, why = "") => { r.ended = ended; r.why = why; };
     const worker = async (type, args) => { halt(); const got = await ask(type, args); halt(); return got; };
@@ -228,11 +228,13 @@ window.TrawlAnalyst = (() => {
       out.push("This review is not finished. " + r.why);
       out.push(r.claims.length ? "What it had recorded is below. What it had not looked at may matter as much." : "It recorded nothing before it ended. That does not mean there is nothing to find.");
     } else if (!r.claims.length) out.push("It recorded no claims. That does not mean that nothing happened.");
-    const left = r.size === "full" ? r.areas.filter((a) => !a.done) : r.ended !== "done" ? r.areas.filter((a) => !r.looked.has(a.id)) : [];
+    // The strongest findings were in the first message. A quick look was never meant to open the rest.
+    const left = r.size === "full" ? r.areas.filter((a) => !a.done) : r.size === "depth" && r.ended !== "done" ? r.areas.filter((a) => !r.looked.has(a.id)) : [];
     if (left.length) out.push((r.size === "full" ? "Areas not gone through: " : "Not opened with its tools: ") + left.map((a) => a.name).join(", ") + ".");
     return out;
   }
-  const facts = (r) => [`${SIZES[r.size].name}. Model: ${r.modelName}. Started ${r.when}. Cost: ${money(r.cost)}.`,
+  const facts = (r) => [`${SIZES[r.size].name}. Model: ${r.modelName}. Started ${r.when}. Cost: ${money(r.cost)}${r.ended === "stopped" ? ", and whatever the question that was stopped came to" : ""}.`,
+    ...(r.size === "quick" ? ["A quick look starts from Trawl\u2019s strongest findings and what is set to stay on the machine. It does not go through the other records."] : []),
     ...(r.other ? [`Part of it was answered by another model, ${r.other}, because the first declined.`] : []),
     ...(r.scope ? [`Limited to the dates ${r.scope.from || "the start"} to ${r.scope.to || "the end"}.`] : []),
     r.hide ? "Names were swapped for stand-ins before sending, and put back here." : "Names were sent as they are.",

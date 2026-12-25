@@ -5382,7 +5382,7 @@ window.JEB_WORKER = function jebWorker() {
       return `[${ref}] ` + [...words, ...extra.map(([label, v]) => label + " " + v)].join(" | ").slice(0, 1400);
     };
     // The rows are one page already, so the list is told where it starts.
-    return aiList([`${view.title}: ${aiNum(view.total)} rows${contains ? " match" : ""}, sorted by ${view.sort}, ${view.desc ? "largest or newest first" : "smallest or oldest first"}.`, ...(view.notes || [])].join("\n"), view.rows, line, skip, AI_ROWS, view.total, 0);
+    return aiList([`${view.title}: ${aiNum(view.total)} rows${contains ? " match" : ""}, sorted by ${view.sort}, ${view.desc ? "largest or newest first" : "smallest or oldest first"}.`, ...(view.notes || []).map((x) => say(x, 400))].join("\n"), view.rows, line, skip, AI_ROWS, view.total, 0);
   }
 
   function evidenceTool() {

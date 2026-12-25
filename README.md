@@ -420,7 +420,34 @@ Trawl's and it can be wrong. It cannot change a finding, a mark or a file.
 It needs the copy of Trawl on your own computer and your own Anthropic key. The public website has no way to do it:
 its security policy refuses every network request from its scripts, and it sends nothing.
 
-<!-- how to start it: written with analyst.py -->
+**Starting it.** You need Python 3.9 or later and this repository on your computer. In its folder:
+
+```bash
+python3 analyst.py        # on Windows: py analyst.py
+```
+
+The first time, it asks for your Anthropic API key, which you make at <https://platform.claude.com>. Then it opens
+Trawl in your browser. The address has a new start key every time, so use the one it prints. Leave the window open
+while you work, and press Ctrl+C to close it.
+
+| Option | What it does |
+| ------ | ------------ |
+| `--set-key` | Put in a key, or another one |
+| `--forget-key` | Take the key out of the settings file |
+| `--limit 5` | The most it may spend, in dollars, until it is closed. It is $10 if you say nothing |
+| `--port 9000` | Another port than 8377 |
+| `--no-browser` | Print the address and do not open it |
+
+**Your key** is kept in `~/.config/trawl-dfir/ai.json` (on Windows `%APPDATA%\trawl-dfir\ai.json`), apart from this
+repository and from every setting you can share. On Linux and macOS only your account can read it. With no key in the
+file, `ANTHROPIC_API_KEY` is used. The page never gets the key, and only the program sends it, only to Anthropic.
+
+**The money.** Before each question the program works out the most it could cost, and does not send one that could go
+past what you allowed. Because of that a review can end a little before the amount is used up. The prices are in
+`backend/ai_models.json` and can go out of date, so set a limit in your Anthropic account as well.
+
+**If Claude declines.** Its safety filter can refuse records of an attack. Another Claude model then takes over where
+Anthropic allows it, and the result says so. If none does, the review ends and keeps what it had.
 
 **Using it.** Open a case, then press "AI review" on Investigate or on the Report page. Choose how far to go:
 

@@ -193,6 +193,10 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(len(self.got["ends"]["rounds"]["requests"]), 6)
         for words in ("This review is not finished.", "Not opened with its tools: "):
             self.assertIn(words, self.got["copied"])
+        quick = self.got["quick"]
+        self.assertIn("It does not go through the other records.", quick)
+        self.assertNotIn("Not opened with its tools", quick, "it was never meant to")
+        self.assertIn("whatever the question that was stopped came to", quick)
 
     def test_a_declined_turn_and_one_thrown_away_are_never_sent_back(self):
         for name, marker in (("refusal", "declined-turn-marker"), ("schema", "thrown-away-marker")):

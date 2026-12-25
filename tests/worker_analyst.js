@@ -170,7 +170,8 @@ const shape = (got) => JSON.stringify({ findings: got.findings, relevant: got.re
     out.other = await play([said([{ type: "fallback" }, call(...finish(), "f")], "tool_use", { other: "Another one" })]);
     const hostile = out.done.result;
     out.saved = A.asPage({ ...hostile, looked: new Set(), claims: [{ ...hostile.claims[0], title: "<script>alert(1)</script>", text: "\"><img src=x onerror=alert(2)>" }] }, "<b>case</b>");
-    out.copied = A.asText({ ...out.ends.limit.result, looked: new Set() }, "case");
+    out.copied = A.asText({ ...out.ends.limit.result, size: "depth", looked: new Set() }, "case");
+    out.quick = A.asText(out.ends.stopped.result, "case");
     out.tools = ["quick", "depth", "full"].map((size) => A.tools(size, questions));
     out.same = before === shape(await ask("findings", {})) && csvBefore === await (await ask("csv", { kind: "findings" })).text();
     process.stdout.write(JSON.stringify(out), () => process.exit(0));
