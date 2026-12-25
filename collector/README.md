@@ -504,6 +504,11 @@ File times inside the zip are UTC. The zip format cannot hold a date before
   - saved Kerberos tickets (`.kirbi`, `.ccache`) and maps of the domain
     (`*_BloodHound.zip`): the first can still be used to sign in, the second
     describes the whole network.
+- The programs and logs of some 140 ordinary remote access programs that Investigate
+  only names (`backend/remote.py`). Each keeps its log in a place of its own and most
+  of those places are not known for certain. The file listing, the registry, the event
+  logs and Prefetch say that such a program is there. If one of them does not belong,
+  fetch its folder from `Program Files` or `ProgramData` by hand.
 - Group Policy files other than scripts and `ScheduledTasks.xml`.
 - Veeam's logs of single jobs: only the service's own log and the audit folder.
 - No saved sign-ins of AI assistants (`.credentials.json`, `oauth_creds.json`),

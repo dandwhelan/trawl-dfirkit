@@ -106,7 +106,8 @@ window.JEB_WORKER = function jebWorker() {
         for (const name of r.names) put(byName, name, i);
         for (const ext of new Set(r.ends.map((end) => end.slice(end.lastIndexOf("."))))) put(byEnd, ext, i);
       });
-      A = { rules, byName, byEnd, placed, nested: new RegExp(R.artefacts.nested), calm: R.artefacts.calm.map((c) => ({ ...c, rx: new RegExp(c.where) })), any: new RegExp(placed.map((i) => "(?:" + rules[i].where + ")").join("|")) };
+      const quiet = R.artefacts.remote, called = new Map(quiet.flatMap((x) => x.words.map((w) => [w, x.tool])));
+      A = { rules, byName, byEnd, placed, remoteFiles: new Map(quiet.flatMap((x) => x.files.map((f) => [f, x.tool]))), remoteWords: called, remoteRx: new RegExp("\\b(?:" + [...called.keys()].sort((a, b) => b.length - a.length).join("|") + ")\\b"), nested: new RegExp(R.artefacts.nested), calm: R.artefacts.calm.map((c) => ({ ...c, rx: new RegExp(c.where) })), any: new RegExp(placed.map((i) => "(?:" + rules[i].where + ")").join("|")) };
     }
     // kit]
     index = new Map();
@@ -423,6 +424,8 @@ window.JEB_WORKER = function jebWorker() {
   }
   // A name a rule says it does not mean. One with a random part is only meant when the file is small.
   const skips = (r, low, size = 0) => r.skipSet.has(low) || (!!r.skipLike && size <= 1024 && r.skipLike.test(low));
+  // Whether a plain name is in a folder it means something in. As remote.in_place.
+  const inPlace = (r, folder, low) => { const places = r.places[low]; return !places || !!folder && places.some((p) => ("\\" + folder.toLowerCase() + "\\" + low).endsWith("\\" + p)); };
   // The folder that holds what looks like a drive, for a folder inside one.
   const rootOf = (folder) => { const m = A.nested.exec(folder.toLowerCase()); return m ? m[1] : ""; };
   // The rules a name in a folder could be about, or null. The evidence readers ask this too.
@@ -435,7 +438,7 @@ window.JEB_WORKER = function jebWorker() {
     }
     const named = A.byName.get(low), dot = low.lastIndexOf("."), ended = dot >= 0 ? A.byEnd.get(low.slice(dot)) : undefined;
     if (!named && !ended && !here.length) return null; // nearly every file leaves here
-    const hits = new Set(named || NO_RULES);
+    const hits = new Set((named || NO_RULES).filter((i) => inPlace(A.rules[i], folder, low)));
     if (ended) for (const i of ended) if (fits(A.rules[i], low)) hits.add(i);
     for (const i of here) if (A.rules[i].nameSet.has(low) || fits(A.rules[i], low)) hits.add(i);
     return hits.size ? hits : null;
@@ -1898,6 +1901,21 @@ window.JEB_WORKER = function jebWorker() {
   const TOOLS = "anydesk|teamviewer|screenconnect|connectwise control|splashtop|atera|rustdesk|logmein|gotoassist|goto resolve|ammyy|netsupport|remote utilities|remote manipulator|tightvnc|ultravnc|realvnc|vnc server|supremo|ultraviewer|dwagent|dwservice|hoptodesk|simplehelp|mesh ?agent|meshcentral|tactical ?rmm|tactical agent|fleetdeck|action1|syncro|pulseway|ninjarmm|ninjaone|zoho ?assist|zohomeeting|radmin|litemanager|aeroadmin|awesun|todesk|getscreen|isl ?(?:light|online|alwayson)|remotepc|superops|pdq connect|pdqconnectagent|centrastage|parsec|nomachine|chrome remote desktop|rclone|megasync|megacmd|megatools|winscp|filezilla|azcopy|s5cmd|s3 ?browser|goodsync|restic|cyberduck|freefilesync|ngrok|cloudflared|tailscale|zerotier|netbird|twingate|ligolo|frpc|wstunnel|proxifier|localxpose|chisel|plink|putty|advanced ip scanner|advanced port scanner|angry ip scanner|nmap|rustscan|masscan|netscan|softperfect|psexec|mimikatz|lazagne|rubeus|sharphound|bloodhound|azurehound|snaffler|kerbrute|nanodump|netexec|crackmapexec|adfind|procdump|pchunter|powertool|gmer|defender ?control|edrsandblast|7z\\d{4}|certipy|sharpview|sharpgpoabuse|manspider|donpapi|gosecretsdump|seatbelt|winpeas|fscan|juicypotato(?:ng)?|godpotato|sweetpotato|sigmapotato|printspoofer|krbrelayup|edrsilencer|edr freeze|defendnot|realblindingedr|backstab|xeox(?:agent)?|itarian|gotohttp|anyviewer|sunlogin(?:client)?|velociraptor|gotoresolve\\w*|rathole|stowaway|zrok|pcloud|stealbit";
   const TOOL_NAMES = new RegExp("\\b(?:" + TOOLS + ")\\b", "i");
   // A downloaded file's name has dots, dashes and underscores where the words end.
+  // The ordinary remote access programs of backend/remote.py. Which one a file or its Prefetch file belongs to, as
+  // remote.tool_of; and which one an installed program or a service is called, unless a louder rule knows the name.
+  function remoteOf(path) {
+    const low = path.toLowerCase(), name = low.slice(low.lastIndexOf("\\") + 1);
+    if (name.endsWith(".pf")) { const exe = name.slice(0, Math.max(0, name.lastIndexOf("-"))); for (const [file, tool] of A.remoteFiles) if (file.slice(0, 29) === exe) return tool; return ""; }
+    const known = A.remoteFiles.get(name);
+    if (known) return known;
+    for (const [file, tool] of A.remoteFiles) if (file.includes("\\") && ("\\" + low).endsWith("\\" + file)) return tool;
+    return "";
+  }
+  function remoteName(e) {
+    if ((e.kind !== "installed" || e.src === "tools") && e.kind !== "service" && e.kind !== "service-installed") return "";
+    const m = A.remoteRx.exec(e.detail.slice(0, 400).split(/, by |: starts |, runs as /)[0].toLowerCase().replace(/[^a-z0-9]+/g, " "));
+    return m && !TOOL_NAMES.test((e.what + " " + e.detail.slice(0, 400) + " " + e.name).replace(/[_.\-]+/g, " ")) ? A.remoteWords.get(m[0]) : "";
+  }
   const toolFile = (e) => TOOL_NAMES.test((e.name + " " + e.host).replace(/[_.\-]+/g, " "));
   const RUNS_OR_PACKS = /\.(?:exe|msi|msix|dll|scr|com|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|lnk|iso|img|vhd|vhdx|zip|7z|rar|cab|jar|py|appx|appinstaller)$/i;
   const SHARE_SITES = /(?:^|\.)(?:mega\.nz|mega\.io|transfer\.sh|gofile\.io|file\.io|anonfiles\.com|wetransfer\.com|we\.tl|pastebin\.com|paste\.ee|temp\.sh|catbox\.moe|pixeldrain\.com|sendspace\.com|mediafire\.com|dropmefiles\.com|filebin\.net|easyupload\.io|bashupload\.com|0x0\.st|oshi\.at|ufile\.io|krakenfiles\.com|workupload\.com|uguu\.se|send\.cm|filetransfer\.io|swisstransfer\.com|fromsmash\.com|termbin\.com|rentry\.co|privatebin\.net|webhook\.site|ngrok\.io|ngrok\.app|ngrok-free\.app|trycloudflare\.com|pinggy\.link|loca\.lt|serveo\.net|devtunnels\.ms|bublup\.com|tempsend\.com|transfert-my-files\.com|privatlab\.com|qaz\.im|tmpfiles\.org|bayfiles\.com|limewire\.com|share\.riseup\.net|pcloud\.com|backblazeb2\.com|wasabisys\.com|storjshare\.io|localhost\.run|lhr\.life|zrok\.io|bore\.pub|portmap\.io|playit\.gg|pinggy\.io)$/i;
@@ -2147,6 +2165,12 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Who installed it or whether it was used. Many are ordinary tools for IT staff.",
       next: "Ask whether IT put it there. Then look for it in Prefetch, UserAssist and SRUM to see if and when it ran.",
       pick: (e) => e.kind === "installed" && TOOL_NAMES.test(e.what + " " + e.detail + " " + e.name) && (e.detail || e.name || e.what) },
+    // One finding for each program. What is said of one the file list has is on that finding instead (settle).
+    { id: "ev-remote-other", question: "remote", weight: 1, needs: "registry logs", learn: "registry", title: "Remote access software of the kind IT teams use was installed",
+      shows: "The list of installed programs, or a service, has the name of a program for reaching or looking after this machine from elsewhere. Most of the time it is there because the IT team or a support firm put it there.",
+      cannot: "Who installed it, whether anyone used it, or whose account it reports to.",
+      next: "Ask who installed it and when, and whether the account or server it reports to is the company's own. An intruder likes a tool the company already has, because nobody looks twice at it. One the IT team does not know comes first.",
+      pick: (e) => !e.placed && remoteName(e) },
     { id: "ev-process", question: "ran", weight: 2, needs: "logs", learn: "process", title: "A command worth reading was run",
       shows: "The log of programs starting has a command that downloads, hides what it does, changes virus protection, clears records or names a known tool.",
       cannot: "That it worked. Windows only writes these records when that kind of logging is turned on, so their absence means nothing.",
@@ -2815,6 +2839,19 @@ window.JEB_WORKER = function jebWorker() {
     };
     for (const e of X.events) if (!e.again && e.kind !== "network-use") note(e); // ``again`` is a program's own record, said once below; so is an hour of SRUM
     for (const g of X.programs) note(g);
+    // A remote access program's line in the list of installed programs has no file name. It goes with the program's files.
+    const quiet = new Map();
+    for (const row of L.spots.values()) {
+      if (A.rules[row.rule].id !== "remote-other" || row.source === "bin" || rootOf(row.folder)) continue; // not a file in a copy of another drive
+      const tool = remoteOf(row.folder + "\\" + row.name);
+      quiet.set(tool, [...(quiet.get(tool) || []), row]);
+    }
+    if (quiet.size) for (const e of X.events) {
+      const rows = quiet.get(remoteName(e));
+      if (!rows) continue;
+      e.placed = true;
+      for (const row of rows) if (!(row.said || (row.said = [])).includes(e)) { if (row.said.length < SAID_A_FINDING) row.said.push(e); else row.saidMore = (row.saidMore || 0) + 1; }
+    }
     for (const row of L.spots.values()) {
       if (row.source !== "record") continue;
       let first = Infinity, last = 0;
@@ -3938,6 +3975,8 @@ window.JEB_WORKER = function jebWorker() {
     const low = folder.toLowerCase(), why = A.calm.find((c) => c.rules.includes(rule) && files >= c.files && (!c.copy || flags.includes("c")) && c.rx.test(low));
     return why ? why.why : "";
   }
+  // The programs a finding of a rule from backend/remote.py is about. As artefacts.tools.
+  const toolsOf = (rule, folder, name, names) => (rule === "remote-other" || rule === "pf-remote-other" ? [...new Set([folder + "\\" + name, ...names].map(remoteOf).filter(Boolean))].join(", ") : "");
   // The folder that things unpacked together share: the program's own folder, as near as the path shows it.
   const packOf = (folder) => { const parts = folder.toLowerCase().replace(/^[a-z]:\\/, "").split("\\"); return parts.slice(0, parts[0] === "programdata" ? (["microsoft", "package cache"].includes(parts[1]) ? 3 : 2) : ["programs", "temp", "packages", "microsoft"].includes(parts[4]) ? 6 : 5).join("\\"); };
   function groupsOf(rule, rows) {
@@ -3984,6 +4023,7 @@ window.JEB_WORKER = function jebWorker() {
           const row = { id: found.length + 1, rule: rule.id, folder: r.folder, name: r.name, size: r.size, created: r.created, modified: r.modified,
             changed: r.changed, born: r.born, accessed: r.accessed, gone: r.gone, flags: r.flags, when: r.at,
             files: group.length, first: group.length > 1 && dated.length ? dated.reduce((a, b) => (b < a ? b : a)) : "", names: group.slice(1, R.artefacts.names + 1).map((x) => x.folder + "\\" + x.name), folder_seq: r.seq, calm: calmOf(rule.id, r.folder, group.length, r.flags) };
+          row.tool = toolsOf(row.rule, row.folder, row.name, row.names);
           if (E) {
             const task = rule.id === "tasks" || rule.id === "task-softwareprotection" ? E.tasks.get((r.folder + "\\" + r.name).toLowerCase().replace(/^[a-z]:\\/, "")) : null;
             if (task) {
@@ -4083,11 +4123,11 @@ window.JEB_WORKER = function jebWorker() {
       const where = (f) => (f.source === "journal" ? "Change journal" : f.source === "bin" ? "Recycle Bin" : f.source === "event" ? f.event.by : f.source === "record" ? [...new Set(f.said.map((x) => x.by))].join(", ") : "File list");
       const told = (x) => [x.t, x.by + ":", x.what, x.who ? "(" + x.who + ")" : "", x.detail].filter(Boolean).join(" ");
       if (kind === "findings") {
-        write(["Question", "Finding", "Strength", "Checked", "Marked", "Note", "In the chosen dates", "Folder", "File", "Size (bytes)", "When", "Created", "Last changed", "Last opened", "State", "Seen in",
+        write(["Question", "Finding", "Strength", "Checked", "Marked", "Note", "In the chosen dates", "Folder", "File", "Program", "Size (bytes)", "When", "Created", "Last changed", "Last opened", "State", "Seen in",
           "Times run", "Last runs", "In the change journal", "Other records", "Where to look", "Shows", "Cannot show", "Next", "ATT&CK"]);
         for (const f of got.findings) {
           const r = rules.get(f.rule), kept = got.relevant[f.key], away = got.aside[f.key];
-          write([questions.get(r.question), r.title, strength[r.weight], got.checked[r.id] ? "Yes" : "", kept ? "Relevant" : away ? "Not relevant" : "", (kept || away || ["", ""])[1], scope ? (scope.at[f.id] === undefined ? "No" : "Yes") : "", f.folder, f.name, f.source === "journal" ? "" : f.size, f.when, f.created, f.modified, f.accessed,
+          write([questions.get(r.question), r.title, strength[r.weight], got.checked[r.id] ? "Yes" : "", kept ? "Relevant" : away ? "Not relevant" : "", (kept || away || ["", ""])[1], scope ? (scope.at[f.id] === undefined ? "No" : "Yes") : "", f.folder, f.name, f.tool || "", f.source === "journal" ? "" : f.size, f.when, f.created, f.modified, f.accessed,
             f.source === "bin" ? "In the Recycle Bin" : f.source === "record" ? "Not in the file list" : f.gone ? "Deleted" : "", where(f) + (f.log && !f.source ? ", change journal" : "") + (f.ran ? ", Prefetch" : ""),
             f.ran ? f.ran.count : "", f.ran ? f.ran.runs.join("; ") : "", f.log ? f.log.events.map(([t, what, other]) => t + " " + what + (other ? " (" + other + ")" : "")).join("; ") : "",
             f.event ? [f.event.what, f.event.who ? "(" + f.event.who + ")" : "", f.event.detail, f.event.n > 1 ? `${f.event.n} times, first ${f.first}` : ""].filter(Boolean).join(" ") : f.said ? f.said.map(told).join("; ") : "",
@@ -4237,7 +4277,7 @@ window.JEB_WORKER = function jebWorker() {
     };
     const kept = (f) => !!whole.relevant[f.key], given = whole.findings.filter((f) => !whole.aside[f.key] && (!scope || kept(f) || scope.at[f.id] !== undefined));
     const plain = given.filter((f) => f.calm && !kept(f)), live = given.filter((f) => !f.calm || kept(f));
-    const pathOf = (f) => (f.folder ? f.folder + "\\" : "") + f.name, inDates = (stamp) => !scope || ((!scope.from || stamp.slice(0, 10) >= scope.from) && (!scope.to || stamp.slice(0, 10) <= scope.to));
+    const pathOf = (f) => (f.folder ? f.folder + "\\" : "") + f.name, named = (f) => pathOf(f) + (f.tool ? " (" + f.tool + ")" : ""), inDates = (stamp) => !scope || ((!scope.from || stamp.slice(0, 10) >= scope.from) && (!scope.to || stamp.slice(0, 10) <= scope.to));
 
     // ---- the time line: every moment a finding has in any record, each said once
     const moments = new Map();
@@ -4306,7 +4346,7 @@ window.JEB_WORKER = function jebWorker() {
     put("");
 
     const mark = (f) => (whole.relevant[f.key][1] ? ` Note: ${say(whole.relevant[f.key][1], 1000)}` : ""), marked = live.filter(kept);
-    if (marked.length) { put("## Marked relevant by the investigator", ""); for (const f of marked) put(`- ${f.when || "no date"} | ${rules.get(f.rule).title} | ${say(pathOf(f) || f.event.what)}.${mark(f)}`); put(""); }
+    if (marked.length) { put("## Marked relevant by the investigator", ""); for (const f of marked) put(`- ${f.when || "no date"} | ${rules.get(f.rule).title} | ${say(named(f) || f.event.what)}.${mark(f)}`); put(""); }
 
     // What was found, by question and by kind: what each kind shows, and its first few.
     const byRule = new Map();
@@ -4320,7 +4360,7 @@ window.JEB_WORKER = function jebWorker() {
         for (const r of mine) {
           const some = byRule.get(r.id);
           rows.push(`- ${r.title} (${n(some.length)})`, `  Shows: ${r.shows}`, `  Cannot show: ${r.cannot}`, ...(r.attack.length ? [`  ATT&CK, if an intruder did it: ${r.attack.map((x) => x.join(" ")).join("; ")}`] : []));
-          for (const f of some.slice(0, each)) rows.push(`  * ${f.when || "no date"} | ${say(f.event ? [f.event.what, pathOf(f), f.event.who, f.event.detail].filter(Boolean).join(", ") : pathOf(f))}`);
+          for (const f of some.slice(0, each)) rows.push(`  * ${f.when || "no date"} | ${say(f.event ? [f.event.what, pathOf(f), f.event.who, f.event.detail].filter(Boolean).join(", ") : named(f))}`);
           if (some.length > each) rows.push(`  * and ${n(some.length - each)} more`);
         }
         rows.push("");
@@ -4379,7 +4419,7 @@ window.JEB_WORKER = function jebWorker() {
     const path = (f) => (f.folder ? f.folder + "\\" : "") + f.name;
     const state = (f) => (f.event ? f.event.by : f.source === "record" ? "Not in the file list" : f.source === "journal" ? "Only in the change journal" : f.source === "bin" ? "Recycle Bin record" : f.gone ? "Deleted record" : "");
     const technique = ([number, name]) => "<a href=\"https://attack.mitre.org/techniques/" + number.replace(".", "/") + "/\" rel=\"noopener noreferrer\">" + number + "</a> " + esc(name);
-    const what = (f) => (f.name ? path(f) : "") + (f.event ? (f.name ? ". " : "") + f.event.what + (f.event.who ? ", " + f.event.who : "") + (f.event.detail ? ", " + f.event.detail : "") : "");
+    const what = (f) => (f.name ? path(f) : "") + (f.tool ? " (" + f.tool + ")" : "") + (f.event ? (f.name ? ". " : "") + f.event.what + (f.event.who ? ", " + f.event.who : "") + (f.event.detail ? ", " + f.event.detail : "") : "");
 
     put("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n",
       "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Trawl case report: ", esc(name), "</title>\n<style>\n",

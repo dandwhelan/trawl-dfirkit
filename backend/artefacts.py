@@ -15,6 +15,7 @@ A rule matches on the lower-cased name and folder:
 * ``outside``: folders, written the same way, that it must not be in.
 * ``skip``: names it does not mean. In one with ``?``, each ``?`` is one letter or digit, and only a file of a
   kilobyte or less is meant: a name alone is easy to copy.
+* ``places``: for a name too plain to mean anything by itself, the ends of the paths where it does.
 
 A copy of a Windows drive kept inside a user's folder (a collection, a backup, a
 lab) has every one of these files too. They say nothing about this machine, so a
@@ -32,7 +33,7 @@ import calendar
 import re
 from collections import defaultdict
 
-from . import attack
+from . import attack, remote
 
 # The most findings kept for one rule. The newest are kept.
 CAP = 200
@@ -58,6 +59,9 @@ _PREFETCH_CANNOT = ("What the program did or who ran it. Windows keeps about 1,0
                     "the oldest, and servers usually keep none.")
 _PECMD = "Parse the Prefetch folder with PECmd for the run count and the last eight run times."
 _HASH = "Collect the file and check its hash. Look for a Prefetch file and an Amcache entry with the same name."
+_WHOSE = ("Ask who installed it and when, and whether the account or server it reports to is the company's own. An "
+          "intruder likes a tool the company already has, because nobody looks twice at it. One the IT team does not "
+          "know comes first.")
 _EVTX = "Collect the log and read it with EvtxECmd or Event Viewer."
 _CHROMIUM = ("under/google/chrome/user data", "under/microsoft/edge/user data",
              "under/bravesoftware/brave-browser/user data")
@@ -70,7 +74,7 @@ _NOT_TAKEN = ("That it was read or copied. Last opened is only the latest time, 
 
 def _rule(id: str, question: str, title: str, shows: str, cannot: str, next: str, *, names=(), starts=(), ends=(),
           where=(), outside=(), skip=(), min_size=0, check="", weight=1, clock="modified", many=False,
-          times=("Created", "Last changed"), system="windows", expect=False, needs_folder=False, pack=0) -> dict:
+          times=("Created", "Last changed"), system="windows", expect=False, needs_folder=False, pack=0, places=None) -> dict:
     return {"id": id, "question": question, "title": title, "shows": shows, "cannot": cannot, "next": next,
             "names": list(names), "starts": list(starts), "ends": list(ends), "where": list(where),
             "outside": list(outside), "skip": list(skip), "min_size": min_size, "check": check, "weight": weight,
@@ -78,7 +82,9 @@ def _rule(id: str, question: str, title: str, shows: str, cannot: str, next: str
             # A record that gives a name and no folder says nothing for this rule.
             "needs_folder": needs_folder,
             # This many findings under one folder are one finding: something was unpacked there.
-            "pack": pack}
+            "pack": pack,
+            # A plain name in ``names``, and the only places it counts in.
+            "places": places or {}}
 
 
 def _ran(*programs: str) -> list[str]:
@@ -495,6 +501,12 @@ RULES = [
                  "remotely_desktop.exe", "dcagentservice.exe", "rdpwinst.exe", "rdpconf.exe", "lmi_rescue.exe",
                  "lmi_rescue_srv.exe", "rutview.exe", "pinggy.exe", "bore.exe", "zrok.exe", "iox.exe", "stowaway.exe",
                  "ligolo-ng.exe", "rathole.exe", "velociraptor.exe")),
+    # The rest of them, from the one list in remote.py. Quiet: most are there because IT put them there.
+    _rule("remote-other", "remote", "Remote access software of the kind IT teams use, by name",
+          "A program for reaching or looking after this machine from elsewhere is on this drive. Most of the time it "
+          "is there because the IT team or a support firm put it there.",
+          _NOT_RUN + " It does not say who put it there, or whose account it reports to.", _WHOSE, clock="created",
+          names=(*remote.NAMES, *remote.PLACES), places=remote.PLACES),
     _rule("pf-remote", "remote", "A remote control tool ran (Prefetch)",
           "A remote control or tunnelling program ran on this machine.",
           _PREFETCH_CANNOT, _PECMD, weight=3, clock="created", times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",),
@@ -507,6 +519,11 @@ RULES = [
                       "itsmagent.exe", "superops.exe", "xeoxagent.exe", "getscreen.exe", "gotohttp.exe", "rport.exe",
                       "action1_remote.exe", "remotely_agent.exe", "velociraptor.exe",
                       "code-tunnel.exe") + ["screenconnect.", "cloudflared-"]),
+    _rule("pf-remote-other", "remote", "Remote access software of the kind IT teams use ran (Prefetch)",
+          "Programs for reaching or looking after this machine from elsewhere ran on it, counted together. A small "
+          "one that a caller had someone open, and that was deleted afterwards, may be left only here.",
+          _PREFETCH_CANNOT + " It does not show who was at the other end.", _WHOSE, many=True, clock="created",
+          times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",), starts=_ran(*(name[:29] for name in remote.NAMES))),
     _rule("pf-quick-assist", "remote", "Quick Assist ran (Prefetch)",
           "Quick Assist lets someone else see or control this machine, and is part of Windows. Since 2024 callers "
           "pretending to be the help desk have talked people into opening it.",
@@ -1060,7 +1077,7 @@ CALM = [
      "why": "It sits with an installed program that brings a driver like this. A driver an attacker brings is usually in a user, temporary or Windows folder."},
     # Files a rule finds by name alone, inside a copy of another drive.
     {"rules": ["ps-history", "anydesk", "teamviewer", "rclone", "transfer-config", "activity", "ssh-known", "ssh-keys", "ssh-private",
-               "firewall-log", "browser-firefox", "screenconnect", "remote-tools", "tool-transfer", "setup-passwords"],
+               "firewall-log", "browser-firefox", "screenconnect", "remote-tools", "remote-other", "tool-transfer", "setup-passwords"],
      "where": "", "files": 0, "copy": True, "why": "It is inside a copy of another drive that is kept in a folder here, so it is about that machine and not this one."},
 ]
 
@@ -1095,6 +1112,7 @@ def table() -> dict:
         "together": TOGETHER,
         "names": NAMES,
         "calm": CALM,
+        "remote": remote.table(),
         "questions": [{"id": q, "title": title, "ask": ask} for q, title, ask in QUESTIONS],
         "rules": [{**r, "where": _folders(r["where"]), "outside": _folders(r["outside"]), "skip_like": _alike(r["skip"])} for r in RULES],
     }
@@ -1122,6 +1140,14 @@ def calm(rule: str, folder: str, files: int, flags: str = "") -> str:
     low = folder.lower()
     return next((why for rules, where, least, copy, why in _CALM
                  if rule in rules and files >= least and (not copy or "c" in flags) and where.search(low)), "")
+
+
+def tools(rule: str, folder: str, name: str, names: list[str]) -> str:
+    """The programs a finding of a rule from ``remote.py`` is about, by the names people know them by: a file name
+    such as ``konea.exe`` says nothing to most. Mirrored by ``toolsOf`` in the worker."""
+    if rule not in ("remote-other", "pf-remote-other"):
+        return ""
+    return ", ".join(dict.fromkeys(t for t in map(remote.tool_of, [folder + "\\" + name, *names]) if t))
 
 
 _STAMP = re.compile(r"(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?")
@@ -1200,7 +1226,7 @@ class Spotter:
         ended = self.by_end.get(low[dot:]) if dot >= 0 else None
         if not (named or ended or here):
             return  # nearly every file leaves here
-        hits = list(named or ())
+        hits = [i for i in named or () if remote.in_place(folder.lower(), low, self.rules[i]["places"])]
         hits += [i for i in ended or () if self._pattern(self.rules[i], low)]
         hits += [i for i in here if low in self.rules[i]["_names"] or self._pattern(self.rules[i], low)]
         if not hits:
