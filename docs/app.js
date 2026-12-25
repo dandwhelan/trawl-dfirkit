@@ -1243,8 +1243,8 @@
   // [kit
   // Served by the program on this computer, the page can ask it and nothing else. The start page has to say so.
   if (window.TrawlAnalyst?.on()) {
-    $("ai-note").textContent = "This is the copy on your own computer, so there is an optional AI review of a case. Nothing goes to Anthropic unless you open it, tick that you may send the evidence and press Start.";
-    $("stays").textContent = "Your file is read inside this browser tab, and stays there unless you start an AI review. The review sends findings and lines from the records, through the program on this computer, to Anthropic. It asks you first.";
+    $("ai-note").textContent = "This is the copy on your own computer, so there is an optional AI review of a case. Nothing goes to Anthropic unless you open it, choose Claude, tick that you may send the evidence and press Start. A model on your own computer can do it too.";
+    $("stays").textContent = "Your file is read inside this browser tab, and stays there unless you start an AI review. A review by Claude sends findings and lines from the records, through the program on this computer, to Anthropic. It asks you first. A review by a model on this computer gives them to the program that runs the model.";
   }
   // kit]
   $("brand").prepend(Visuals.logo());

@@ -27,7 +27,7 @@ class PageTests(unittest.TestCase):
 
     def test_every_request_is_behind_the_mark(self):
         script = (DOCS / "analyst.js").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r'\btalk\("([^"]*)"', script), ["ai/message", "ai/status"])
+        self.assertEqual(re.findall(r'\btalk\("([^"]*)"', script), ["ai/message", "ai/ready", "ai/status"])
         self.assertEqual(len(re.findall(r"\bfetch\(", script)), 1)
         for before in ('if (!on()) throw new Error("The AI review is not here.");', "if (asking || !on()) return;"):
             self.assertIn(before, script)
@@ -36,6 +36,12 @@ class PageTests(unittest.TestCase):
         self.assertIn('"trawl-ai-start"', (DOCS / "remember.js").read_text(encoding="utf-8"))
         for never in ("localStorage", "indexedDB", "innerHTML", "insertAdjacentHTML", "XMLHttpRequest", "sendBeacon", "WebSocket"):
             self.assertNotIn(never, script)
+
+    def test_what_was_agreed_to_for_one_model_is_not_for_another(self):
+        script = (DOCS / "analyst.js").read_text(encoding="utf-8")
+        self.assertEqual(len(re.findall(r"choice\.model = ", script)), 1)
+        self.assertIn("const choose = (id) => { choice.model = id; choice.agreed = false; };", script)
+        self.assertIn("hide: { claude: true, here: false }", script)
 
     def test_no_model_is_named_in_the_page(self):
         for name in ("analyst.js", "worker.js", "app.js"):
@@ -241,6 +247,151 @@ class ReviewTests(unittest.TestCase):
             self.assertNotIn("[F1] Trawl:", line, "a record cannot pass for a reference or for Trawl")
         for request in self.got["done"]["requests"]:
             self.assertNotIn(order, json.loads(request)["system"])
+
+    # ---- a model on this computer
+
+    def test_what_it_can_hold_is_kept_to(self):
+        local = self.got["local"]
+        context, share = 32768, local["share"]
+        self.assertEqual(share["answer"], context // 4)
+        room = (context - share["answer"]) * 2 - local["fixed"]
+        bodies = [json.loads(x) for x in local["long"]["requests"]]
+        self.assertEqual(len(bodies), 71)
+        for body, long in zip(bodies, local["sums"]):
+            self.assertLessEqual(long, room)
+            self.assertEqual((body["max_tokens"], body["context"]), (share["answer"], context))
+        self.assertGreater(max(local["sums"]), room * 0.6, "what there is gets used")
+        self.assertLessEqual(len(bodies[0]["messages"][0]["content"]), share["first"] + 50)
+        looks = [b["content"] for body in bodies for m in body["messages"][1:] if isinstance(m["content"], list) for b in m["content"] if b["type"] == "tool_result"]
+        self.assertLessEqual(max(map(len, looks)), share["most"] + 200)
+
+    def test_what_was_taken_out(self):
+        long = self.got["local"]["long"]
+        self.assertEqual((long["result"]["ended"], [c["title"] for c in long["result"]["claims"]], long["result"]["shortened"]), ("done", ["early"], True))
+        gone, firsts, before = "Trawl: taken out to make room. Ask again if you need it.", set(), None
+        shortened = 0
+        for request in long["requests"]:
+            messages = json.loads(request)["messages"]
+            firsts.add(messages[0]["content"])
+            self.assertEqual([m["role"] for m in messages], ["user", "assistant"] * (len(messages) // 2) + ["user"])
+            for turn, answer in zip(messages[1::2], messages[2::2]):
+                self.assertEqual([b["id"] for b in turn["content"] if b["type"] == "tool_use"], [b["tool_use_id"] for b in answer["content"]])
+            looks = [b["content"] == gone for m in messages[2::2] for b in m["content"] if b["tool_use_id"].startswith("toolu_findings")]
+            # The oldest go first, and the newest stays.
+            self.assertEqual(looks, sorted(looks, reverse=True))
+            self.assertFalse(looks and looks[-1])
+            if before is not None and messages[: len(before)] != before:
+                shortened += 1
+            before = messages
+            if looks.count(True):
+                self.assertNotIn("thought-0", request)
+                self.assertIn('"early"', request, "what it recorded stays")
+        self.assertEqual(len(firsts), 1)
+        self.assertLess(shortened, 40, "it goes well below the limit, so that it is not needed each time")
+        self.assertIn("It can have forgotten something it saw.", self.got["local"]["text"])
+
+    def test_the_program_counts_more_than_was_guessed(self):
+        local = self.got["local"]
+        room = (32768 - local["share"]["answer"]) * 1.5 * 0.95 - local["fixed"]
+        self.assertEqual(local["heavy"]["result"]["ended"], "done")
+        self.assertLessEqual(max(local["heavySums"][1:]), room + 100)
+        never = local["never"]
+        self.assertEqual((never["result"]["ended"], len(never["requests"])), ("full", 1), "no more is asked once it cannot fit")
+
+    def test_looks_asked_for_together_share_the_room(self):
+        four = self.got["local"]["four"]
+        self.assertEqual((four["result"]["ended"], [c["title"] for c in four["result"]["claims"]]), ("done", ["beside"]))
+        looks = json.loads(four["requests"][1])["messages"][-1]["content"]
+        self.assertEqual(len(looks), 7)
+        self.assertIn("no room for more at once", looks[5]["content"])
+        for look in looks[:4]:
+            self.assertGreater(len(look["content"]), 1000, "the first does not take it all")
+        self.assertFalse(looks[6].get("is_error"), "a claim is always taken")
+        for most, texts in self.got["local"]["one"].items():
+            for name, text in texts:
+                with self.subTest(most=most, name=name):
+                    self.assertLessEqual(len(text), int(most) or 9000)
+                    self.assertGreater(len(text), 100)
+                    if name == "finding":
+                        self.assertIn("What it cannot show: ", text)
+
+    def test_what_a_finding_cannot_show_is_there_when_it_does_not_all_fit(self):
+        whole, short = self.got["local"]["finding"]
+        self.assertLessEqual(len(short), len(whole) - 60)
+        self.assertRegex(short, r"\n- \d+ more, which did not fit\n")
+        self.assertEqual(short[short.index("What it shows: ") :], whole[whole.index("What it shows: ") :])
+
+    def test_one_that_reads_too_little_is_not_asked(self):
+        local = self.got["local"]
+        self.assertEqual((local["small"]["requests"], local["small"]["result"]["ended"]), ([], "error"))
+        for words in ("Small can read 8,192 tokens at once", "needs 32,000", "Give it more."):
+            self.assertIn(words, local["small"]["result"]["why"])
+        self.assertEqual(local["quickFits"]["result"]["ended"], "done")
+        self.assertEqual((local["wont"]["requests"], local["wont"]["result"]["why"]), ([], "Ollama could not load Small."))
+        self.assertIn("This review did not start. Ollama could not load Small.", local["wontText"])
+        self.assertNotIn("not finished", local["wontText"])
+        self.assertEqual(local["stopped"], {"ended": "stopped", "why": "You stopped it."})
+        self.assertEqual(local["fits"], [True, False])
+
+    def test_loose_calls_are_taken_as_they_were_meant(self):
+        loose = self.got["local"]["loose"]
+        first, second = (json.loads(x)["messages"][-1]["content"] for x in loose["requests"][1:3])
+        self.assertEqual([b.get("is_error", False) for b in first], [False] * 5, [b["content"][:200] for b in first])
+        self.assertEqual([b.get("is_error", False) for b in second], [False, False, True, True, True])
+        self.assertEqual([[r["ref"] for r in c["refs"]] for c in loose["result"]["claims"]], [["F1", "F2"], ["F1"]])
+        self.assertEqual(loose["result"]["finish"]["unanswered"], ["Who it was, and why."])
+        # Claude is held to the form it was given.
+        after = json.loads(self.got["local"]["after"]["requests"][1])["messages"][-1]["content"]
+        self.assertTrue(after[0]["is_error"])
+
+    def test_a_name_a_tool_does_not_have_is_sent_back(self):
+        misnamed = self.got["local"]["misnamed"]
+        for got in json.loads(misnamed["requests"][1])["messages"][-1]["content"]:
+            self.assertTrue(got.get("is_error"), "left out, it would look as if everything had matched: " + got["content"][:80])
+            self.assertIn("This tool has no", got["content"])
+        self.assertEqual(misnamed["result"]["claims"], [])
+
+    def test_one_that_looked_at_nothing_is_sent_back_once(self):
+        got = self.got["local"]["empty"]
+        self.assertEqual((got["result"]["ended"], len(got["requests"])), ("done", 2))
+        back = json.loads(got["requests"][1])["messages"][-1]["content"][0]
+        self.assertTrue(back["is_error"])
+        self.assertIn("you have opened no record", back["content"])
+        self.assertIn("nothing stands behind its summary", self.got["local"]["emptyText"])
+        got = self.got["local"]["emptyThen"]
+        self.assertEqual((got["result"]["opened"], got["result"]["ended"], len(got["requests"])), (1, "done", 3))
+        for name, one in self.runs():
+            self.assertNotIn("you have opened no record", "".join(one["requests"]), name)
+
+    def test_a_table_by_another_name(self):
+        events, signins, dated, odd = (b["content"] for b in json.loads(self.got["local"]["tables"]["requests"][1])["messages"][-1]["content"])
+        self.assertIn('"events" is a tool and not a table', events)
+        for text in (signins, dated):
+            self.assertIn("sorted by t, largest or newest first", text)
+        self.assertIn("There is no such column", odd)
+
+    def test_it_is_reminded_more_often_to_finish(self):
+        self.assertEqual((len(self.got["local"]["idle"]["requests"]), self.got["local"]["idle"]["result"]["ended"]), (4, "nofinish"))
+        self.assertEqual(self.got["local"]["idleThen"]["result"]["ended"], "done")
+        # A call written as text is not run, and it is told so.
+        written = self.got["local"]["asText"]
+        self.assertEqual((written["result"]["ended"], written["result"]["claims"]), ("done", []))
+        self.assertEqual(["wrote a tool call as text" in json.loads(x)["messages"][-1]["content"][0]["text"] for x in written["requests"][1:]], [True, True, False])
+        self.assertIn("a call written as text does nothing", json.loads(written["requests"][0])["system"])
+        self.assertNotIn("a call written as text", "".join(x for _, run in self.runs() for x in run["requests"]))
+
+    def test_names_as_they_are_stay_with_it(self):
+        self.assertIn("j.example", self.got["local"]["long"]["requests"][0])
+        after = "".join(self.got["local"]["after"]["requests"]).lower()
+        for name in REAL:
+            self.assertNotIn(name.lower(), after)
+        self.assertNotIn('"context"', after)
+
+    def test_the_result_says_where_it_ran(self):
+        for text in (self.got["local"]["text"], self.got["local"]["page"]):
+            self.assertIn("Model: Small, run by Ollama on this computer.", text)
+            self.assertIn("The model was given names as they are.", text)
+            self.assertNotIn("Cost:", text)
 
     def test_findings_marks_and_keys_are_as_they_were(self):
         self.assertTrue(self.got["same"])

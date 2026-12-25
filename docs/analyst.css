@@ -21,6 +21,7 @@
 .ai-choices input[type="number"] { width:8em; margin-left:6px; }
 .ai-note, .ai-left { display:block; margin-top:4px; }
 .ai-sent { border:1px solid var(--line); border-left:5px solid var(--medium); border-radius:12px; background:var(--panel); padding:2px 18px 8px; }
+.ai-sent.here { border-left-color:var(--accent); }
 .ai-agree { align-items:flex-start; margin:16px 0 4px; } .ai-agree input { margin-top:4px; flex:none; } .ai-agree small { display:block; }
 .ai-go { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; } .ai-start:disabled { opacity:.5; cursor:default; }
 dialog.ai-first pre { white-space:pre-wrap; overflow-wrap:anywhere; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; font-size:12.5px; line-height:1.45; max-height:44vh; overflow:auto; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--side); color:var(--ink); margin:10px 0; }
