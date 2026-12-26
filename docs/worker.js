@@ -2287,12 +2287,19 @@ window.JEB_WORKER = function jebWorker() {
   // Each needs the telling part as well as the program: an address, a script, or a way of starting something else.
   const PROXIES = new RegExp([
     String.raw`\bcertutil(?:\.exe)?"?\s.{0,120}-(?:urlcache|verifyctl)\b.{0,200}(?:https?|ftp):`, String.raw`\bcertutil(?:\.exe)?"?\s.{0,60}-decode(?:hex)?\s`, String.raw`\bbitsadmin(?:\.exe)?"?\s.{0,120}\/(?:transfer|addfile)\b.{0,200}https?:`, String.raw`\bbitsadmin(?:\.exe)?"?\s.{0,60}\/setnotifycmdline\b`,
-    String.raw`\bmshta(?:\.exe)?"?\s+"?(?:https?:|javascript:|vbscript:|\\\\|(?:[a-z]:)?\\(?:users|programdata|temp|windows\\temp)\\[^\r\n"]{0,240}\.hta\b)`, String.raw`\bregsvr32(?:\.exe)?"?\s.{0,120}\/i:"?(?:https?:|\\\\)`, String.raw`\brundll32(?:\.exe)?"?\s.{0,60}(?:javascript:|dfshim\.dll,\s*shopenverbapplication\s|pcwutl\.dll,\s*launchapplication|zipfldr\.dll,\s*routethecall|(?:ie)?advpack\.dll,\s*(?:launchinfsection|registerocx)|shell32\.dll,\s*shellexec_rundll|shdocvw\.dll,\s*openurl\b|(?:shell32\.dll,\s*)?control_rundll\s+"?(?![a-z]:\\windows\\(?:system32|syswow64)\\)(?:[a-z]:\\|\\\\)[^\r\n"]{0,240}\.cpl\b|davclnt\.dll,\s*davsetcookie\s.{0,60}https?:|https?:|\\\\[\w.-]+@)`,
-    String.raw`\bexplorer(?:\.exe)?"?\s+\/root,\s*"?[^\r\n"]{1,240}\.exe\b`, String.raw`\bmsxsl(?:\.exe)?"?\s.{0,120}(?:https?:\/\/|(?:[a-z]:)?\\users\\)`, String.raw`\bnetsh(?:\.exe)?"?\s+i\w*\s+p\w*\s+a\w*\s+v(?:4tov4|4tov6|6tov4|6tov6|\b)\s.{0,160}\blisten\w*=`,
+    String.raw`\bmshta(?:\.exe)?"?\s+"?(?:https?:|javascript:|vbscript:|\\\\)`, String.raw`\bregsvr32(?:\.exe)?"?\s.{0,120}\/i:"?(?:https?:|\\\\)`, String.raw`\brundll32(?:\.exe)?"?\s.{0,60}(?:javascript:|dfshim\.dll,\s*shopenverbapplication\s|pcwutl\.dll,\s*launchapplication|zipfldr\.dll,\s*routethecall|(?:ie)?advpack\.dll,\s*(?:launchinfsection|registerocx)|shell32\.dll,\s*shellexec_rundll|davclnt\.dll,\s*davsetcookie\s.{0,60}https?:|https?:|\\\\[\w.-]+@)`,
     String.raw`\bcmstp(?:\.exe)?"?\s.{0,80}\\(?:users|programdata|temp|perflogs)\\\S*\.inf`, String.raw`\bodbcconf(?:\.exe)?"?\s.{0,60}\bregsvr\b`, String.raw`\bmavinject\d*(?:\.exe)?"?\s+\d+\s+\/injectrunning`, String.raw`\bcertoc(?:\.exe)?"?\s.{0,40}(?:-loaddll\s|-getcacaps\s+"?https?:)`, String.raw`\bmsdt(?:\.exe)?"?\s.{0,200}(?:ms-msdt:|it_browseforfile=)`,
     String.raw`\bsyncappvpublishingserver(?:\.exe|\.vbs)?"?\s.{0,40};`, String.raw`\bforfiles(?:\.exe)?"?\s.{0,80}\/m\s+\w+\.exe\s.{0,20}\/c\s`, String.raw`\bpcalua(?:\.exe)?"?\s+-a\s+"?(?:https?:|\\\\|[a-z]:\\(?:users|programdata|perflogs|windows\\temp)\\)`, String.raw`\bmsiexec(?:\.exe)?"?\s(?=.{0,200}[\/-]q).{0,200}(?:https?:\/\/|[\/-]y\s)`,
     String.raw`\bwmic(?:\.exe)?"?\s.{0,120}\/format:\s*"?https?:`, String.raw`\bwmic(?:\.exe)?"?\s.{0,120}\/node:.{0,120}\bprocess\b.{0,20}\bcall\s+create`, String.raw`\bmpcmdrun(?:\.exe)?"?\s.{0,40}-downloadfile\b`, String.raw`\bdesktopimgdownldr(?:\.exe)?"?\s.{0,40}\/lockscreenurl:`, String.raw`\b(?:ieexec|presentationhost|imewdbld|hh|installutil|msbuild|appinstaller)(?:\.exe)?"?\s.{0,40}https?:`,
     String.raw`\bmsbuild(?:\.exe)?"?\s.{0,200}\\(?:programdata\\(?!jenkins\\)[^\s"]{1,200}\.xml|(?:perflogs|windows\\temp|users\\public)\\[^\s"]{1,200}\.(?:xml|\w*proj|targets))\b`, String.raw`\bfinger(?:\.exe)?"?\s+\S*@\S+`, String.raw`\bcurl(?:\.exe)?"?\s.{0,300}https?:.{0,300}(?:\|\s*(?:cmd|powershell|pwsh)\b|-o\s+"?\S+\.(?:exe|dll|ps1|bat|cmd|hta|vbs|js|msi)\b.{0,40}&)`, String.raw`\bconhost(?:\.exe)?"?\s+--headless\s`, String.raw`\bssh(?:\.exe)?"?\s.{0,120}\b(?:proxycommand|localcommand)\s*=\s*"?\S*(?:cmd|powershell|pwsh|mshta|rundll32|wscript|cscript|msiexec|curl)`].join("|"), "i");
+  // Extra proxy patterns kept apart from PROXIES so ev-sent-command never loses a command it already owns.
+  const MORE_PROXIES = new RegExp([
+    String.raw`\bmshta(?:\.exe)?"?\s+"?(?:[a-z]:)?\\(?:users|programdata|temp|windows\\temp)\\[^\r\n"]{0,240}\.hta\b`,
+    String.raw`\brundll32(?:\.exe)?"?\s.{0,60}(?:shdocvw\.dll,\s*openurl\b|(?:shell32\.dll,\s*)?control_rundll\s+"?(?![a-z]:\\windows\\(?:system32|syswow64)\\)(?:[a-z]:\\|\\\\)[^\r\n"]{0,240}\.cpl\b)`,
+    String.raw`\bexplorer(?:\.exe)?"?\s+\/root,\s*"?[^\r\n"]{1,240}\.exe\b`,
+    String.raw`\bmsxsl(?:\.exe)?"?\s.{0,120}(?:https?:\/\/|(?:[a-z]:)?\\users\\)`,
+    String.raw`\bnetsh(?:\.exe)?"?\s+i\w*\s+p\w*\s+a\w*\s+v(?:4tov4|4tov6|6tov4|6tov6|\b)\s.{0,160}\blisten\w*=`,
+  ].join("|"), "i");
   // What an attack tool calls the service it makes, unless it is told otherwise, and what such a service is given to run.
   const TOOL_SERVICE = /^(?:btobto|krbscm|csexecsvc|remcomsvc|remcom service|winexesvc|paexec-.*|pwdump\w*|gsecdump\w*|cachedump\w*|dumpsvc|fgexec|servpw|wce ?service|metsvc(?:-server)?|meterpreter\w*|sliver(?: implant)?|uacbypassedservice|svchighpriv|svceasysystem|winpwnage|zznetsvc|mimikatz\w*|mimidrv)$/i;
   const TOOL_SERVICE_RUNS = /__output\s+2\^?>\^?&1|\becho\s.{0,200}\\\\\.\\pipe\\|^\\\\(?:127\.0\.0\.1|localhost)\\(?:admin|[a-z])\$\\|%comspec%.{0,40}\bstart\b.{0,40}\bpowershell|\bpowershell(?:\.exe)?"?\s(?=.{0,80}-w\w*\s+h).{0,120}-e\w*\s+[a-z0-9+\/=]{20,}/i;
@@ -2307,7 +2314,7 @@ window.JEB_WORKER = function jebWorker() {
   const SHELL_HOST = /^(?:cmd|powershell|pwsh|wscript|cscript|mshta)\.exe$/i;
   const ODD_PARENT = /started by (?:[^,]*\\)?(smss|winlogon|osk|sethc|utilman|wuauclt|ftp)\.exe\b/i;
   const oddParent = (e) => {
-    if (e.kind !== "process" || !SHELL_HOST.test(e.name) || !fresh(e) || PROXIES.test(saidBy(e)) || BLINDS.test(saidBy(e)) || SENDS.test(saidBy(e)) || servedBy(e)) return "";
+    if (e.kind !== "process" || !SHELL_HOST.test(e.name) || !fresh(e) || PROXIES.test(saidBy(e)) || MORE_PROXIES.test(saidBy(e)) || BLINDS.test(saidBy(e)) || SENDS.test(saidBy(e)) || servedBy(e)) return "";
     const m = ODD_PARENT.exec(e.detail);
     if (m) return m[1].toLowerCase() + " -> " + e.name.toLowerCase();
     if (/started by (?:[^,]*\\)?wmiprvse\.exe\b/i.test(e.detail) && /\\127\.0\.0\.1\\admin\$/i.test(saidBy(e))) return "wmiprvse -> " + e.name.toLowerCase();
@@ -2961,7 +2968,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A program that comes with Windows, such as certutil, mshta or regsvr32, was told to download, unpack or run something else. Intruders do this because these programs are already here and are trusted.",
       cannot: "That it is harmful. Some installers and administrators' scripts do the same.",
       next: "Read the address or the file it names, and find what arrived in the same minute. Then see what started it.",
-      pick: (e) => fresh(e) && PROXIES.test(saidBy(e)) && !BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) },
+      pick: (e) => fresh(e) && (PROXIES.test(saidBy(e)) || (MORE_PROXIES.test(saidBy(e)) && !SENDS.test(saidBy(e)))) && !BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) },
     { id: "ev-defender-rule", question: "ran", weight: 2, needs: "logs", learn: "defender", title: "Defender stopped something because of what it did",
       shows: "One of Defender's rules about behaviour was broken, such as an Office program starting another one or a web shell being written. The rule says what was tried, whatever the file was called.",
       cannot: "That it was an attack. These rules also stop ordinary software, and some only write it down and let it happen: read whether it says blocked.",
