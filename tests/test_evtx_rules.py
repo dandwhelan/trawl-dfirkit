@@ -165,6 +165,27 @@ class EvtxRuleTests(unittest.TestCase):
         self.assertTrue(any("WmiPrvSE.exe" in d for d in details))
         self.assertTrue(any("mmc.exe -Embedding" in d for d in details))
 
+    def test_ev_powershell_joined_call_and_lookalikes(self):
+        ps4104 = lambda dt, text: {"id": 4104, "t": self.T + dt, "provider": "Microsoft-Windows-PowerShell",
+            "data": {"MessageNumber": 1, "MessageTotal": 1, "ScriptBlockText": text, "ScriptBlockId": f"id-{dt}"}}
+        events = [
+            # Telling: & running a name joined from quoted pieces
+            ps4104(0, "$d='tmp'; &('ne'+'w-'+'item') $env:TEMP\\work -ItemType Directory"),
+            # Telling: . running a name joined from double-quoted pieces
+            ps4104(5, '.("in" + "voke-item") $env:TEMP\\work\\run.exe'),
+            # Lookalike 1: ordinary string concatenation without & or . call
+            ps4104(10, "$p = 'C:\\Users\\sam\\' + 'report.txt'; Get-Item $p"),
+            # Lookalike 2: method call on an object with concatenated string args
+            ps4104(15, "$helper.Open('part1' + 'part2')"),
+            # Lookalike 3: & calling a single quoted path
+            ps4104(20, "& 'C:\\Program Files\\Example\\tool.exe' --version"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-PowerShell%4Operational.evtx", "Microsoft-Windows-PowerShell/Operational", events) if f["rule"] == "ev-powershell"]
+        self.assertEqual(len(got), 2, got)
+        cmds = [f["command"] for f in got]
+        self.assertTrue(any("&('ne'+'w-'+'item')" in c for c in cmds))
+        self.assertTrue(any('.("in" + "voke-item")' in c for c in cmds))
+
 
 if __name__ == "__main__":
     unittest.main()

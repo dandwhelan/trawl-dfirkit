@@ -2081,6 +2081,7 @@ window.JEB_WORKER = function jebWorker() {
   const oddService = (e) => (e.name && ODD_PLACE.test(e.folder + "\\") && !/^programdata\\microsoft\\/i.test(e.folder + "\\")) ||
     /\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl)(?:\.exe)?\b/i.test(e.command || e.name);
   const PS_WORTH = /-e(?:nc|ncodedcommand)?\s+[a-z0-9+\/=]{20,}|downloadstring|downloadfile|invoke-webrequest|start-bitstransfer|\biwr\b|\biex\b|invoke-expression|frombase64string|add-mppreference|set-mppreference|amsiutils|wevtutil\s+cl|clear-eventlog|vssadmin|shadowcopy|\b(?:rclone|ngrok|plink|mimikatz|rubeus|sharphound|psexec)\b|net1?\s+(?:user|localgroup)\b.*\/add|-windowstyle\s+hidden|bypass/i;
+  const PS_JOINED_CALL = /(?:^|[\s;|({])[&.]\s*\(\s*(?:'[^'\r\n]{1,40}'|"[^"\r\n]{1,40}")\s*\+\s*(?:'[^'\r\n]{1,40}'|"[^"\r\n]{1,40}")/;
   // Whether a command is worth reading. Setting the execution policy for one script is what every guide says to
   // do, so it does not count by itself. An encoded command is judged by what it says once decoded, and the script
   // Windows makes for its own Defender commands names every setting there is without changing one.
@@ -2672,7 +2673,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "PowerShell ran a command that downloads, hides what it does, changes virus protection, clears records or names a known tool.",
       cannot: "That it worked. The log has what was run, not what came back.",
       next: "Read the whole script in the PowerShell log, event 4104. If it is encoded, decode the Base64 and read that.",
-      pick: (e) => e.kind === "powershell" && worth(e) && !stronger(e) && saidBy(e).slice(0, 160) },
+      pick: (e) => e.kind === "powershell" && (worth(e) || (/\bevent 4104\b/i.test(e.from) && !OWN_MODULE.test(saidBy(e)) && PS_JOINED_CALL.test(saidBy(e)))) && !stronger(e) && saidBy(e).slice(0, 160) },
     { id: "ev-usb", question: "devices", weight: 2, needs: "registry tools", learn: "usb", title: "A USB storage device was plugged in",
       shows: "A USB drive was connected to this machine. The registry keeps its make, model and serial number.",
       cannot: "What was copied to or from it. Look for shortcuts and jump lists that point at its drive letter.",
