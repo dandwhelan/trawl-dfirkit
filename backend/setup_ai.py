@@ -29,7 +29,7 @@ NEED = 8000  # tokens a quick look has to read at once, as NEEDS in docs/analyst
 DEEP = 32000  # and the other two sizes
 CONTEXT = 8192  # what a model that is not in the table is set to
 LEAST = min(m["memory_gb"] for m in MODELS)
-CPU_MOST = 6  # memory_gb: with no graphics card a larger model takes an hour or more, and only this one was tried
+CPU_MOST = 6  # memory_gb: with no graphics card a larger model takes an hour or more, and only this one was tried without
 SMALLEST = 2e9  # bytes: a model that was already there and is smaller opens no records worth the name
 OLLAMA_DISK = 4  # GB, what Ollama's documentation says to allow for it on Windows
 SPARE = 1  # GB to leave free on the disk
@@ -603,7 +603,7 @@ def set_up(given: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="setup_ai.py", description="Sets up a model on this computer for Trawl's AI review, and starts it.")
     parser.add_argument("--check", action="store_true", help="say what is here and what would be done, and change nothing")
-    parser.add_argument("--model", metavar="NAME", help="use this model of Ollama's library, such as qwen3:8b")
+    parser.add_argument("--model", metavar="NAME", help="use this model of Ollama's library, such as qwen3.5:9b")
     parser.add_argument("--yes", action="store_true", help="do not ask before installing, downloading or removing")
     parser.add_argument("--no-start", action="store_true", help="set up, and do not start Trawl")
     parser.add_argument("--remove", action="store_true", help="take off the models this downloaded or made")
@@ -611,7 +611,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-browser", action="store_true", help="print Trawl's address and do not open it")
     given = parser.parse_args(argv)
     if given.model is not None and not good_name(given.model):
-        print(f"Not the name of a model in Ollama's library on this computer: {given.model[:100]!r}. It has to be like qwen3:8b.", file=sys.stderr)
+        print(f"Not the name of a model in Ollama's library on this computer: {given.model[:100]!r}. It has to be like qwen3.5:9b.", file=sys.stderr)
         return 1
     try:
         return remove(given.yes) if given.remove else set_up(given)
