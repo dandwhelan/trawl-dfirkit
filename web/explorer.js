@@ -469,6 +469,9 @@ window.Explorer = (() => {
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
+      // [kit
+      if (source.searchCase && !here.folder.seq) { search.placeholder = "Search the whole case"; search.ariaLabel = "Search findings, records and file names"; }
+      // kit]
       search.value = place === "find" ? at().filters.q : "";
       paintViews();
       banner.hidden = !source.ticked();
@@ -823,6 +826,10 @@ window.Explorer = (() => {
     // Files from this folder and below, with filters.
     async function results(mine) {
       const now = at(), f = now.filters, { cells, likely = [], forms = [] } = await source.cells({ folder: now.folder });
+      // [kit
+      // Words by themselves are looked for in the records too. A filter is only about files.
+      const everywhere = f.q && source.searchCase && Object.entries(f).every(([k, v]) => k === "q" || v === "" || !v) ? await source.searchCase({ q: f.q }) : null, records = everywhere && everywhere.ready ? everywhere : null;
+      // kit]
       if (mine !== turn) return;
       const groups = [...new Set([...likely.map((c) => c[0]), f.category].filter(Boolean))].sort();
       const formName = (FORM_KINDS.find(([k]) => k === f.form) || ["", ""])[1];
@@ -843,7 +850,10 @@ window.Explorer = (() => {
       const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), opened,
         f.level && (f.level === "under" ? "left out by the confidence bar" : SURE[f.level].toLowerCase() + " confidence"), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
       main.replaceChildren(
-        el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
+        el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), /*[kit*/ records ? "" : /*kit]*/ total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
+        // [kit
+        ...(records ? [caseFound(records), el("div", { className: "results-top case-files" }, el("h3", {}, "Names in the file list"), total)] : []),
+        // kit]
         el("p", { className: "small" }, f.direct ? "Directly in " : "In ", el("b", {}, where), f.direct ? ". " : " and everything below. ",
           now.folder ? el("button", { type: "button", className: "link", onclick: () => go({ ...now, folder: 0, filters: { ...f, direct: false } }) }, "Look in all files") : ""),
         el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Group", "category", groups.map((x) => [x, x])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
@@ -860,6 +870,27 @@ window.Explorer = (() => {
       total.textContent = known !== null ? plural(known, "file") : place.querySelector(".more") ? "First " + num(got()) + " shown. Scroll for more." : plural(got(), "file");
       if (!got()) place.append(el("tr", {}, el("td", { colSpan: 4, className: "empty" }, "No files match.")));
     }
+
+    // [kit
+    // Where the words turned up besides the file list: the findings first, then each list of the Toolkit that has them.
+    function caseFound(got) {
+      const { findings: hits, lists, q, missed } = got, marked = (words) => window.Toolkit.marked(words, q);
+      const row = (r) => el("li", {}, r.t ? el("time", {}, V.sayTime(r.t * 1000)) : "", el("span", {}, ...marked(r.title), r.near ? el("small", {}, ...marked(r.near)) : ""));
+      const found = hits.rows.map((h, i) => el("li", { hidden: i >= 8 }, h.when ? el("time", {}, V.sayTime(V.timeOf(h.when))) : "", el("span", {}, el("button", { type: "button", className: "link", onclick: () => openFound(h.key) }, ...marked(h.title)),
+        h.aside ? el("span", { className: "weight" }, "Not relevant") : h.calm ? el("span", { className: "weight" }, "Looks ordinary") : h.weight === 3 ? el("span", { className: "weight w3" }, "Look at first") : "", h.what ? el("small", {}, ...marked(h.what)) : ""))), hidden = found.slice(8);
+      const more = el("button", { type: "button", className: "link", onclick: () => { for (const li of hidden) li.hidden = false; hidden[0].querySelector("button").focus(); more.remove(); } }, `Show all ${num(hits.rows.length)}`);
+      const says = [hits.total ? plural(hits.total, "finding") : "", lists.length ? plural(lists.length, "list") + " of records" : ""].filter(Boolean).join(" and ");
+      return el("section", { className: "case-found", ariaLabel: "In the findings and records" },
+        el("p", { role: "status" }, says ? "Found in " + says + ". " : "Not in any finding or record Trawl read. ", el("button", { type: "button", className: "link", onclick: () => main.querySelector(".case-files").scrollIntoView({ block: "start" }) }, "Go to the file names")),
+        hits.total ? el("div", { className: "case-list" }, el("h3", {}, "Findings ", el("span", {}, num(hits.total))),
+          el("ul", {}, ...found), hidden.length ? more : "",
+          hits.total > hits.rows.length ? el("p", { className: "small" }, `Only the first ${num(hits.rows.length)} are listed. Use a longer word to narrow them.`) : "") : "",
+        ...lists.map((l) => el("div", { className: "case-list" }, el("h3", {}, el("button", { type: "button", className: "link", onclick: () => openTool({ ...l.go }) }, l.name), " ", el("span", {}, num(l.total))),
+          el("ul", {}, ...l.rows.map(row)), l.total > l.rows.length ? el("button", { type: "button", className: "link", ariaLabel: `Show all ${num(l.total)} in ${l.name}`, onclick: () => openTool({ ...l.go }) }, `Show all ${num(l.total)}`) : "")),
+        el("p", { className: "small" }, "One record can be in more than one list. Not searched: the inside of documents, and files Trawl does not read. The change journal is searched by file name only.",
+          missed ? ` ${plural(missed, "table")} of what was running could not be searched.` : ""));
+    }
+    // kit]
 
     async function hot(mine) {
       const now = at(), { folders } = await source.hot({ folder: 0, severity: now.severity });
@@ -2365,7 +2396,7 @@ window.Explorer = (() => {
         { part: () => views, list: true, title: "Other ways to look", text: "The same folder as tiles or charts. Bubbles and Blocks show where the files are, Years shows when they were last changed, and Types lists what the names suggest." },
         { part: () => barBox, list: true, title: "Confidence", text: "How sure a match has to be before it counts. Slide it to the right to leave the weakest matches out of every total, chart and download. The columns show how many matches there are at each strength." },
         { part: () => details, list: true, title: "Details", text: "The folder or file you picked. Click a colour in the bar, a type, or a row under \u201CHow likely each type is here\u201D to list the files behind it." },
-        { part: () => searchBox, title: "Search", text: "Type part of a name and press Enter. The results can be narrowed by sensitivity, group, type of data, date and file type." },
+        { part: () => searchBox, title: "Search", text: /*[kit*/ (source.searchCase ? "With a collection open this looks in the findings and every record too, so an address, an account or a command works as well as a file name. " : "") + /*kit]*/ "Type part of a name and press Enter. The results can be narrowed by sensitivity, group, type of data, date and file type." },
         { part: () => status.querySelector(".legend"), title: "What the colours mean", text: "High, Medium and Low mean a rule matched the name. No match means nothing in the name points to personal data, though the file could still hold some. Click a label to list its files." },
         { part: () => [...app.querySelectorAll(".titlebar .menu")].find((m) => m !== help && m.querySelector("summary").textContent.includes("Download")), title: "Take it with you", text: "Download saves the files on show, or a summary of every folder, as a spreadsheet." },
         // [kit

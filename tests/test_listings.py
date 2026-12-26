@@ -199,6 +199,9 @@ class StoreTests(_PiiTestBase):
         self.assertEqual(copied[0]["counts"], [1, 0, 0, 0, 0])
         self.assertEqual(len(listings.files(self.conn, lid, {"q": "sick_"})["files"]), 1)
         self.assertEqual(len(listings.files(self.conn, lid, {"q": "%"})["files"]), 0)
+        for whole in ("share\\hr\\example, jane sick", "C:\\share\\hr\\Example, Jane sick_note.pdf"):
+            self.assertEqual(len(listings.files(self.conn, lid, {"q": whole})["files"]), 1, whole)
+        self.assertEqual(len(listings.files(self.conn, lid, {"q": "hr\\sick"})["files"]), 0)
 
     def test_replace_keeps_reviews_and_children_inherit(self):
         lid = self.load()
