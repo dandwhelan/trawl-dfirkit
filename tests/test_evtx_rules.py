@@ -10,11 +10,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run_evtx_worker(log_name: str, channel: str, events: list[dict]) -> list[dict]:
-    """Build a synthetic .evtx file in memory, load it in docs/worker.js, and return standing non-log findings."""
+def run_evtx_worker(log_name: str, channel: str, events: list[dict], include_calm: bool = False) -> list[dict]:
+    """Build a synthetic .evtx file in memory, load it in docs/worker.js, and return non-log findings."""
     script = r'''
 const path = require("path");
-const root = process.argv[1], logName = process.argv[2], channel = process.argv[3], evList = JSON.parse(process.argv[4]);
+const root = process.argv[1], logName = process.argv[2], channel = process.argv[3], evList = JSON.parse(process.argv[4]), incCalm = process.argv[5] === "1";
 global.window = {}; global.self = global;
 for (const n of ["patterns.js", "worker.js", "unpack.js", "hashes.js", "fieldnotes.js"]) try { require(path.join(root, "docs", n)); } catch {}
 require(path.join(root, "docs/evidence/evtx.js"));
@@ -37,12 +37,13 @@ global.postMessage = (d) => {
 (async () => {
   await new Promise((ok) => { loaded = ok; window.JEB_WORKER(); global.onmessage({ data: { type: "load", files, rules, includeDeleted: false } }); });
   const got = await ask("findings", {});
-  const out = got.findings.filter((f) => !f.calm && (f.event || !/\.evtx$/i.test(f.name || "")))
-    .map((f) => ({ rule: f.rule, key: f.key, what: f.event ? f.event.what : "", detail: f.event ? f.event.detail : "", command: f.event ? f.event.command : "" }));
+  const ruleMap = new Map(got.catalogue.rules.map((r) => [r.id, r]));
+  const out = got.findings.filter((f) => (incCalm || !f.calm) && (f.event || !/\.evtx$/i.test(f.name || "")))
+    .map((f) => ({ rule: f.rule, weight: ruleMap.get(f.rule).weight, calm: !!f.calm, key: f.key, what: f.event ? f.event.what : "", detail: f.event ? f.event.detail : "", command: f.event ? f.event.command : "" }));
   process.stdout.write(JSON.stringify(out), () => process.exit(0));
 })().catch((e) => { console.error(e); process.exit(1); });
 '''
-    res = subprocess.run(["node", "-e", script, str(ROOT), log_name, channel, json.dumps(events)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    res = subprocess.run(["node", "-e", script, str(ROOT), log_name, channel, json.dumps(events), "1" if include_calm else "0"], capture_output=True, text=True, encoding="utf-8", timeout=60)
     if res.returncode != 0:
         raise RuntimeError(res.stderr)
     return json.loads(res.stdout)
@@ -99,6 +100,26 @@ class EvtxRuleTests(unittest.TestCase):
         self.assertEqual(len(got), 4)
         self.assertIn("test signing", by_rule["ev-boot-options"]["detail"].lower())
         self.assertIn("DC01$", by_rule["ev-anon-computer-password"]["detail"])
+
+    def test_anon_computer_password_calm_only_during_domain_setup(self):
+        krbtgt = {"id": 4720, "t": self.T, "provider": "Microsoft-Windows-Security-Auditing",
+            "data": {"SubjectUserSid": "S-1-5-7", "SubjectUserName": "ANONYMOUS LOGON", "SubjectDomainName": "NT AUTHORITY",
+                     "TargetUserName": "krbtgt", "TargetDomainName": "EXAMPLE", "TargetSid": "S-1-5-21-1-2-3-502"}}
+        pw = lambda dt: {"id": 4742, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",
+            "data": {"SubjectUserSid": "S-1-5-7", "SubjectUserName": "ANONYMOUS LOGON", "SubjectDomainName": "NT AUTHORITY",
+                     "TargetUserName": "DC01$", "TargetDomainName": "EXAMPLE", "TargetSid": "S-1-5-21-1-2-3-1000", "PasswordLastSet": "3/10/2026 9:00:30 AM"}}
+        # 1. Domain setup alone (within 10 minutes of krbtgt) is ordinary
+        setup_only = [f for f in run_evtx_worker("Security.evtx", "Security", [krbtgt, pw(30)], include_calm=True) if f["rule"] == "ev-anon-computer-password"]
+        self.assertEqual(len(setup_only), 1)
+        self.assertTrue(setup_only[0]["calm"])
+        # 2. Same computer account changed again 200 days later stays a standing finding
+        later = [f for f in run_evtx_worker("Security.evtx", "Security", [krbtgt, pw(30), pw(200 * 86400)], include_calm=True) if f["rule"] == "ev-anon-computer-password"]
+        self.assertEqual(len(later), 1)
+        self.assertFalse(later[0]["calm"])
+        # 3. Anonymous change with no krbtgt creation stays a standing finding
+        no_krbtgt = [f for f in run_evtx_worker("Security.evtx", "Security", [pw(30)], include_calm=True) if f["rule"] == "ev-anon-computer-password"]
+        self.assertEqual(len(no_krbtgt), 1)
+        self.assertFalse(no_krbtgt[0]["calm"])
 
     def test_ev_proxy_additions_and_lookalikes(self):
         proc = lambda dt, img, cmd: {"id": 4688, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",

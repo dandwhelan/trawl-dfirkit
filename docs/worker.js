@@ -2178,11 +2178,15 @@ window.JEB_WORKER = function jebWorker() {
     return { bySid, byName, noSid, krbtgt };
   }
   // Active Directory promotes a new domain as ANONYMOUS LOGON, creating krbtgt and filling the built-in groups within seconds.
+  const nearKrbtgt = (t) => (createdIdx || buildCreatedIndex(E.more.events)).krbtgt.some((k) => Math.abs(t - k) <= 600);
   const byDomainSetup = (e) => {
     if (e.src !== "logs" || (e.kind !== "account" && e.kind !== "group") || !/^(?:NT AUTHORITY\\)?ANONYMOUS LOGON$/i.test(e.who || "")) return "";
-    const idx = createdIdx || buildCreatedIndex(E.more.events);
-    const near = idx.krbtgt.some((t) => Math.abs(e.t - t) <= 600);
-    return near ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
+    return nearKrbtgt(e.t) ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
+  };
+  const anonPwByDomainSetup = (g) => {
+    const items = g.all || [g.e];
+    return items.every((e) => e.src === "logs" && e.kind === "anon-computer-pw" && nearKrbtgt(e.t))
+      ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
   };
   // Windows 7's own built-in Active Setup entry for shell32.dll. Every event in the group must match both key and command.
   const BUILTIN_ACTIVE_SETUP_FROM = /(?:^|, )(?:Wow6432Node\\)?Microsoft\\Active Setup\\Installed Components\\\{89820200-ECBD-11cf-8B85-00AA005B4340\}, StubPath$/i;
@@ -3057,7 +3061,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "ANONYMOUS LOGON changed a computer account's password in the Security log. That is the mark of Zerologon and similar attacks against a domain controller.",
       cannot: "Which machine sent the request: look for anonymous network sign-ins in the same seconds.",
       next: "Check for DCSync or domain administrator activity straight after this time, and verify the domain controller is patched.",
-      pick: (e) => e.kind === "anon-computer-pw" && (e.detail || e.who).toLowerCase() },
+      pick: (e) => e.kind === "anon-computer-pw" && (e.detail || e.who).toLowerCase(), calm: anonPwByDomainSetup },
     { id: "ev-renamed-many", question: "ran", weight: 3, needs: "journal", learn: "journal", title: "Many documents were given the same new ending within minutes",
       shows: "The change journal has documents of several kinds, one after another, getting the same extra ending. That is what encryption by ransomware looks like, also when nobody has heard of the ending. The time is when the run began.",
       cannot: "That the files were encrypted, which program did it, or how many it reached before the journal begins. Some programs that move or protect files rename them in the same way. A program that gives each file an ending of its own, or a whole new name, is not seen here.",
@@ -3148,7 +3152,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const r of EV_RULES) {
       if (!wanted(r) || isOff(r.id)) continue;
       rules.push(r);
-      createdIdx = r.id === "ev-account" ? buildCreatedIndex(X.events) : null;
+      createdIdx = r.id === "ev-account" || r.id === "ev-anon-computer-password" ? buildCreatedIndex(X.events) : null;
       const nix = r.needs.split(" ").includes("linux"); // a rule about Windows never sees a Linux event
       const groups = new Map();
       for (const e of r.byHash ? X.known : X.events) {
