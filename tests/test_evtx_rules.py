@@ -365,6 +365,19 @@ class EvtxRuleTests(unittest.TestCase):
         got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-reg-persist"]
         self.assertEqual(len(got), 2, got)
 
+    def test_sysmon_sam_trusts_only_full_path_system32_lsass(self):
+        reg13 = lambda dt, img: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": "SetValue", "User": "NT AUTHORITY\\SYSTEM", "Image": img,
+                     "TargetObject": "HKLM\\SAM\\SAM\\Domains\\Account\\Users\\000001F5\\F", "Details": "Binary Data"}}
+        events = [
+            # Ordinary: real System32\lsass.exe
+            reg13(0, "C:\\Windows\\System32\\lsass.exe"),
+            # Hostile lookalike: another binary named lsass.exe in Temp
+            reg13(5, "C:\\Users\\sam\\AppData\\Local\\Temp\\lsass.exe"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-reg-persist"]
+        self.assertEqual(len(got), 1, got)
+
 
 if __name__ == "__main__":
     unittest.main()

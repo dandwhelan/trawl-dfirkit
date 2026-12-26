@@ -494,7 +494,7 @@
         if (/\\user shell folders\\common startup$/i.test(target) && /^%(?:allusersprofile|programdata)%\\microsoft\\windows\\start menu\\programs\\startup$/i.test(val)) return null;
         return { what: "Persistence registry value changed", who: d.User || "", path: img, command: val, detail: line(target, has(val) && "set to " + flat(val).slice(0, 140)), as: "sysmon-persist" };
       }
-      if (e.id === 13 && SYSMON_SAM_F.test(target) && !/(?:^|\\)lsass\.exe$/i.test(img)) {
+      if (e.id === 13 && SYSMON_SAM_F.test(target) && !/^c:\\windows\\system32\\lsass\.exe$/i.test(img)) {
         return { what: "Local account SAM record changed outside lsass.exe", who: d.User || "", path: img, detail: target, as: "sysmon-persist" };
       }
       return null;
