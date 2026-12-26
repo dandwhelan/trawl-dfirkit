@@ -88,7 +88,7 @@ def _shut(connected: socket.socket | None) -> None:
         pass
 
 
-def _json(place: Place, path: str, body: dict | None = None, within: float = 4) -> tuple[int, dict]:
+def _json(place: Place, path: str, body: dict | None = None, within: float = 4, method: str = "") -> tuple[int, dict]:
     """The status and the object that came back, or 0 when nothing sensible did in time. http.client knows no proxies
     and follows no redirects, so this goes nowhere else."""
     if within <= 0:
@@ -101,7 +101,7 @@ def _json(place: Place, path: str, body: dict | None = None, within: float = 4) 
         ends = threading.Timer(within, _shut, (line.sock,))
         ends.daemon = True
         ends.start()
-        line.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "trawl"})
+        line.request(method or ("GET" if body is None else "POST"), path, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "trawl"})
         got = line.getresponse()
         raw = got.read(MOST + 1)
         out = json.loads(raw) if raw and len(raw) <= MOST else {}

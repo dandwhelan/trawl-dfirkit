@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "331c1c5288efd3a6d90b44e7c1034c33ca100ff230d241e7e3e71ac4e4bb701b";
+const VERSION = "0b80fec1395d83f9b55ad3306a82c5722755f06811f4b0acf750ddaaf739574c";
 const FILES = [
   ["index.html", "94e0bc2904461dd33344bae9d18cda3926a9d4d7d1e7d9af19ac44e07f9defbb"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -54,7 +54,7 @@ const FILES = [
   ["remember.js", "e9bd2c4914672048f167d07c7a3d3316f349949b80aae7391d8645e9fde3c50b"],
   ["preview.js", "cbbfc891f1ecbc0aeb8ebaf3cdeb957d672ac83b4ff473cc6e4d09479d8b7088"],
   ["install.js", "14ea487e022503103501495efd83e793c96a057ef6b6eb169cde5a54c7f75f59"],
-  ["news.js", "d69be995c70e9c227640575d3258f90a6f15cc91c9ba6ab19b1d60b6fca6b6a7"],
+  ["news.js", "0b734e8c27f0005c10974e79a126f59069d13defc658320faa61000f555e8549"],
   ["analyst.js", "538c177acb0cf85bf9663cea3775eb335af5e77ba8659cad756a3181b0e1bbf5"],
   ["app.js", "0d5226b4881fe937ef02423d69e538762fb5785f8cc61340fd3ecceba4de48bb"],
   ["privacy.html", "30eea7cfd29c54e7545ad03cf1300b712d20afdcd64dba06ef3b65f5109a548f"],

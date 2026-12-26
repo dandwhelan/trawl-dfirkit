@@ -452,7 +452,46 @@ It can be either of these:
 Both need the copy of Trawl on your own computer. The public website has no way to do it: its security policy refuses
 every network request from its scripts, and it sends nothing.
 
-**Starting it.** You need Python 3.9 or later and this repository on your computer. In its folder:
+### A model on your own computer, with one file
+
+This gets Trawl, [Ollama](https://ollama.com) and a model that fits your computer, and opens the AI review. Download
+the file, read it if you like (it is short), then run it. On Windows, in PowerShell:
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/dandwhelan/trawl-dfirkit/main/Install-TrawlAI.ps1 -OutFile Install-TrawlAI.ps1 -UseBasicParsing
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\Install-TrawlAI.ps1
+```
+
+On Linux and macOS:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/dandwhelan/trawl-dfirkit/main/install-trawl-ai.sh
+sh install-trawl-ai.sh
+```
+
+It looks at your computer first. If a model that Trawl can use is already there, it uses it and downloads none.
+Otherwise it shows everything it would install and download, how large it is and where it goes, and asks once.
+Ollama comes from `winget` on Windows, Homebrew on macOS and [Ollama's own install script](https://ollama.com/install.sh)
+on Linux, which asks for your password. Without those, it sends you to Ollama's download page. The models it chooses
+from are in `backend/local_models.json`, from 2.5 GB to 19 GB. Only the smallest has been tried by us, and it is the
+one you get without a graphics card. Run the same file again to start Trawl.
+
+Trawl is put in `%LOCALAPPDATA%\Trawl-DFIR-Kit`, or `~/.local/share/trawl-dfir-kit`. Python 3.9 or later is needed:
+on Windows it offers to install it. From a copy of this repository, `python3 setup_ai.py` does the same.
+
+| Option | What it does |
+| ------ | ------------ |
+| `--check` | Say what is there and what would be done, and change nothing |
+| `--model qwen3:8b` | Use this model of Ollama's library. With too little memory for it you are warned and asked, not stopped |
+| `--yes` | Do not ask |
+| `--no-start` | Set up, and do not open Trawl |
+| `--remove` | Take off the models it downloaded or set up, and say how to take off Ollama |
+| `--port 9000`, `--no-browser` | As for `analyst.py`, below |
+| `-Update` (Windows), `--update` (Linux, macOS) | Download Trawl again. The copy from before is kept beside it |
+
+### Starting it yourself
+
+You need Python 3.9 or later and this repository on your computer. In its folder:
 
 ```bash
 python3 analyst.py        # on Windows: py analyst.py
@@ -478,7 +517,7 @@ list of running programs.
 repository and from every setting you can share. On Linux and macOS only your account can read it. With no key in the
 file, `ANTHROPIC_API_KEY` is used. The page never gets the key, and only the program sends it, only to Anthropic.
 
-**A model on your own computer.** Start Ollama, LM Studio or llama.cpp's server (`llama-server`, with `--jinja`), then
+**A model you set up yourself.** Start Ollama, LM Studio or llama.cpp's server (`llama-server`, with `--jinja`), then
 open the AI review: the models it finds are in the list, under "On this computer". Only an address on this computer is
 ever asked, never through a proxy, and your key does not go with it.
 

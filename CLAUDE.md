@@ -99,6 +99,12 @@ Backend (split from the old `app.py` monolith):
 - `backend/space.py` — what is kept on this computer, and deleting it.
 - `backend/analyst.py` — the AI review's own small server, started with `analyst.py`. Apart from the rest of the backend.
 - `backend/local_ai.py` — finds and asks the programs on this computer that run models (Ollama, LM Studio, llama.cpp).
+- `backend/setup_ai.py` — `setup_ai.py`: one command from nothing to the AI review with a local model. It shows the
+  whole plan and asks once, installs Ollama only by winget, brew or Ollama's Linux script, and writes down what it
+  downloaded or made (`ai-setup.json` beside the AI settings) so `--remove` touches nothing else. The models are in
+  `backend/local_models.json`. A model Ollama would give under 8,000 tokens gets a second name, `trawl-…`, with `num_ctx` set.
+  `Install-TrawlAI.ps1` and `install-trawl-ai.sh` only get Python and the kit: keep them small, choices go in the Python.
+  `.github/workflows/ai-install.yml` runs both for real when one of these files changes, and checks the names and sizes of the models.
 - `import_listing.py` — command-line import for large listings.
 - `web/explorer.{js,css}`, `web/visuals.js` — the file browser and its charts,
   shared by the listings page and the browser-only version. They get data from a
