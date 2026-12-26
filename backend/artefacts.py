@@ -1462,7 +1462,7 @@ class Spotter:
         back = bool(created and born and created < born)
         for i in dict.fromkeys(hits):
             r = self.rules[i]
-            if r["id"] == "misplaced" and (not path or _UNKNOWN_PATH.match(path)):
+            if r["id"] == "misplaced" and _UNKNOWN_PATH.match(path):
                 continue
             if (low in r["_skip"] or (r["_skip_like"] and size < r["skip_max"] and (not r["_skip_where"] or r["_skip_where"].search(path)) and r["_skip_like"].search(low)) or size < r["min_size"]
                     or (r["_outside"] and r["_outside"].search(path))):
