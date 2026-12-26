@@ -76,6 +76,30 @@ class EvtxRuleTests(unittest.TestCase):
         self.assertIn("lsass.exe", by_rule["ev-lsass-exit"]["detail"])
         self.assertIn("xp_cmdshell", by_rule["ev-sql-blocked"]["detail"])
 
+    def test_security_log_dsrm_sid_history_boot_and_anon_computer_pw(self):
+        events = [
+            # Telling: 4794 DSRM password change attempt
+            {"id": 4794, "t": self.T, "provider": "Microsoft-Windows-Security-Auditing", "data": {"SubjectUserName": "admin", "SubjectDomainName": "EXAMPLE", "Status": "0x0"}},
+            # Telling: 4765 SID history added
+            {"id": 4765, "t": self.T + 10, "provider": "Microsoft-Windows-Security-Auditing", "data": {"SubjectUserName": "admin", "SubjectDomainName": "EXAMPLE", "TargetUserName": "j.example", "TargetDomainName": "EXAMPLE", "TargetSid": "S-1-5-21-1-2-3-1105", "SidList": "S-1-5-21-1-2-3-512"}},
+            # Telling: 4826 with test signing on
+            {"id": 4826, "t": self.T + 20, "provider": "Microsoft-Windows-Security-Auditing", "data": {"SubjectUserSid": "S-1-5-18", "LoadOptions": "-", "TestSigning": "%%1842", "KernelDebug": "%%1843", "DisableIntegrityChecks": "%%1843"}},
+            # Ordinary lookalike: 4826 normal boot (all off)
+            {"id": 4826, "t": self.T + 25, "provider": "Microsoft-Windows-Security-Auditing", "data": {"SubjectUserSid": "S-1-5-18", "LoadOptions": "-", "TestSigning": "%%1843", "KernelDebug": "%%1843", "DisableIntegrityChecks": "%%1843"}},
+            # Telling: 4742 ANONYMOUS LOGON changed computer password
+            {"id": 4742, "t": self.T + 30, "provider": "Microsoft-Windows-Security-Auditing", "data": {"SubjectUserSid": "S-1-5-7", "SubjectUserName": "ANONYMOUS LOGON", "SubjectDomainName": "NT AUTHORITY", "TargetUserName": "DC01$", "TargetDomainName": "EXAMPLE", "TargetSid": "S-1-5-21-1-2-3-1000", "PasswordLastSet": "3/10/2026 9:00:30 AM"}},
+            # Ordinary lookalike 1: 4742 normal computer account password rotation by machine itself
+            {"id": 4742, "t": self.T + 35, "provider": "Microsoft-Windows-Security-Auditing", "data": {"SubjectUserSid": "S-1-5-18", "SubjectUserName": "DC01$", "SubjectDomainName": "EXAMPLE", "TargetUserName": "DC01$", "TargetDomainName": "EXAMPLE", "TargetSid": "S-1-5-21-1-2-3-1000", "PasswordLastSet": "3/10/2026 9:00:35 AM"}},
+            # Ordinary lookalike 2: 4742 ANONYMOUS LOGON with no password change
+            {"id": 4742, "t": self.T + 40, "provider": "Microsoft-Windows-Security-Auditing", "data": {"SubjectUserSid": "S-1-5-7", "SubjectUserName": "ANONYMOUS LOGON", "SubjectDomainName": "NT AUTHORITY", "TargetUserName": "DC01$", "TargetDomainName": "EXAMPLE", "TargetSid": "S-1-5-21-1-2-3-1000", "PasswordLastSet": "-"}},
+        ]
+        got = run_evtx_worker("Security.evtx", "Security", events)
+        by_rule = {f["rule"]: f for f in got}
+        self.assertEqual(sorted(by_rule), ["ev-anon-computer-password", "ev-boot-options", "ev-dsrm-password", "ev-sid-history"])
+        self.assertEqual(len(got), 4)
+        self.assertIn("test signing", by_rule["ev-boot-options"]["detail"].lower())
+        self.assertIn("DC01$", by_rule["ev-anon-computer-password"]["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

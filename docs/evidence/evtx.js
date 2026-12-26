@@ -185,6 +185,18 @@
     const signedInAs = (d) => ({ what: "Signed in with other credentials", who: subject(d), path: has(d.ProcessName) ? d.ProcessName : "",
       detail: line("as " + account(d.TargetDomainName, d.TargetUserName), has(d.TargetServerName) && d.TargetServerName !== "localhost" && "to " + d.TargetServerName, address(d.IpAddress) && "from " + address(d.IpAddress)) });
     const accountChange = (what) => (d) => ({ what, who: subject(d), detail: list(account(d.TargetDomainName, d.TargetUserName), d.TargetSid) });
+    const dsrmPassword = (d) => ({ what: "Directory restore password change tried", who: subject(d), detail: has(d.Status) && !/^0x0$/i.test(d.Status) ? "Status " + d.Status : "" });
+    const sidHistory = (d) => ({ what: "SID history added to an account", who: subject(d), detail: list(account(d.TargetDomainName, d.TargetUserName), d.TargetSid, has(d.SidList) && "added " + flat(d.SidList)) });
+    const ON_4826 = /^(?:%%1842|1|true|yes)$/i;
+    function bootOptions(d) {
+      const opts = String(d.LoadOptions || ""), flags = [];
+      if (ON_4826.test(d.TestSigning || "") || /\bTESTSIGNING\b/i.test(opts)) flags.push("test signing");
+      if (ON_4826.test(d.KernelDebug || "") || /\bDEBUG\b/i.test(opts)) flags.push("kernel debugging");
+      if (ON_4826.test(d.DisableIntegrityChecks || "") || /\bNOINTEGRITYCHECKS\b/i.test(opts)) flags.push("integrity checks off");
+      return flags.length ? { what: "Windows started with boot protections lowered", who: subject(d), detail: line(flags.join(", "), has(opts) && "options: " + flat(opts)) } : null;
+    }
+    const anonComputerPassword = (d) => ((/^ANONYMOUS LOGON$/i.test(d.SubjectUserName || "") || /^S-1-5-7$/i.test(d.SubjectUserSid || "")) && has(d.PasswordLastSet)
+      ? { what: "Computer account password changed anonymously", who: subject(d) || "ANONYMOUS LOGON", detail: list(account(d.TargetDomainName, d.TargetUserName), d.TargetSid) } : null);
     const addedToGroup = (d) => ({ what: "Added to a group", who: subject(d),
       detail: (has(d.MemberName) ? d.MemberName : d.MemberSid || "An account") + " added to " + (account(d.TargetDomainName, d.TargetUserName) || d.TargetSid || "a group") });
     function programStarted(d) {
@@ -500,6 +512,10 @@
       ["Security", [4729, 4733, 4757], "", "group", removedFromGroup],
       ["Security", 4740, "", "lockout", lockedOut],
       ["Security", 4741, "", "computer-account", madeComputer],
+      ["Security", 4742, "", "anon-computer-pw", anonComputerPassword],
+      ["Security", 4765, "", "sid-history", sidHistory],
+      ["Security", 4794, "", "dsrm-password", dsrmPassword],
+      ["Security", 4826, "", "boot-options", bootOptions],
       ["Security", 4768, "", "ticket", ticketAsked],
       ["Security", 4769, "", "ticket", serviceTicket],
       ["Security", 4771, "", "logon-failed", kerberosFailed],
