@@ -484,6 +484,7 @@
         return { what: "User Account Control registry hijack written", who: d.User || "", path: img, command: val, detail: line(target, has(val) && "set to " + flat(val).slice(0, 140)), as: "sysmon-uac" };
       }
       if (SYSMON_DEF_REG.test(target) && ((e.id === 13 && ZERO_VAL.test(val)) || (e.id === 12 && /^delete/i.test(type)))) {
+        if (e.id === 12 && /\\enablescriptblocklogging$/i.test(target) && /^c:\\windows\\system32\\svchost\.exe$/i.test(img)) return null;
         return { what: "A Windows protection setting was turned off", who: d.User || "", path: img, detail: line(target, e.id === 12 ? type : "set to " + val), as: "sysmon-def-off" };
       }
       if (e.id === 13 && SYSMON_PERS_REG.test(target)) {

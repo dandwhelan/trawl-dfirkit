@@ -314,6 +314,23 @@ class EvtxRuleTests(unittest.TestCase):
         got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-defense-off"]
         self.assertEqual(len(got), 3, got)
 
+    def test_sysmon_scriptblock_delete_by_svchost_only_ordinary(self):
+        reg = lambda eid, dt, etype, img, val="": {"id": eid, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": etype, "User": "NT AUTHORITY\\SYSTEM", "Image": img,
+                     "TargetObject": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging\\EnableScriptBlockLogging", "Details": val}}
+        events = [
+            # Ordinary: policy refresh by System32\svchost.exe deleting the value
+            reg(12, 0, "DeleteValue", "C:\\Windows\\System32\\svchost.exe"),
+            # Hostile 1: System32\svchost.exe setting it to 0
+            reg(13, 5, "SetValue", "C:\\Windows\\System32\\svchost.exe", "DWORD (0x00000000)"),
+            # Hostile 2: lookalike svchost.exe in Temp deleting it
+            reg(12, 10, "DeleteValue", "C:\\Users\\sam\\AppData\\Local\\Temp\\svchost.exe"),
+            # Hostile 3: reg.exe deleting it
+            reg(12, 15, "DeleteValue", "C:\\Windows\\System32\\reg.exe"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-defense-off"]
+        self.assertEqual(len(got), 3, got)
+
     def test_sysmon_reg_persist_and_lookalikes(self):
         reg13 = lambda dt, img, target, val: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
             "data": {"EventType": "SetValue", "User": "EXAMPLE\\sam", "Image": img, "TargetObject": target, "Details": val}}
