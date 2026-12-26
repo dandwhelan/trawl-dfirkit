@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-6JEGgMCUNP/m9q7Ui35zrkEWlcnT3bTvXWmLSwvKM3Y=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-gCoVrKzeECwJesPvawyxOmOuHvEXKzoUJ5y4xVSvfZA=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5987,7 +5987,7 @@ window.JEB_WORKER = function jebWorker() {
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
     bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null,
-    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), dropped: 0, zone: null } });
+    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), portable: new Set(), dropped: 0, zone: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
   // stored secrets, is left out on purpose and never read.
@@ -6444,6 +6444,7 @@ window.JEB_WORKER = function jebWorker() {
         detail: [x.when, x.hidden && "hidden", x.off && "turned off"].filter(Boolean).join("; ").slice(0, 400), from: whole(where.folder, where.name), sent: 0, received: 0, path: s.path });
     }
     for (const name of got.computers || []) if (X.computers.size < 500) X.computers.add(text(name, 255));
+    for (const name of got.portable || []) if (X.portable.size < 2000) { const clean = text(name, 255).trim().toLowerCase().replace(/\\+$/, ""); if (clean) X.portable.add(clean); }
     for (const a of got.accounts || []) {
       if (!a || !a.sid || !(a.name || a.folder)) continue;
       const sid = String(a.sid).toUpperCase(), name = text(a.name || a.folder, 80), old = X.logged.get(sid);
@@ -6466,7 +6467,7 @@ window.JEB_WORKER = function jebWorker() {
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "", bare: !!p && p.bare,
         detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), began: e.first > 0 ? Math.floor(e.first) : 0,
-        ...(s.kind === "links" && e.kind === "opened" && /^[abd-z]:\\/i.test(e.path || "") ? { away: true } : {}),
+        ...(s.kind === "links" && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
         ...(s.kind === "weblog" ? { path: s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0 } : s.kind === "linux" ? { path: s.path, sign: text(e.sign, 30) } : {}) });
     }
     for (const g of got.programs || []) {
@@ -6753,6 +6754,13 @@ window.JEB_WORKER = function jebWorker() {
   };
   // The same program under another version number is one program.
   const programOf = (e) => (e.folder + "\\" + e.name).toLowerCase().replace(/\\(?:app-)?\d+(?:\.\d+)+[^\\]*(?=\\)|\\[0-9a-f]{8,}(?=\\)/g, "\\*");
+  // A fixed-drive shortcut counts as opened from a USB drive only when Windows Portable Devices lists its label or letter as USB.
+  const isKnownUsbDrive = (e) => {
+    if (!e.drive || e.drive === "c:" || !E.more.portable || !E.more.portable.size) return false;
+    if (E.more.portable.has(e.drive)) return true;
+    const m = /\bdrive label ([^;,]+)/i.exec(e.detail || "");
+    return !!(m && E.more.portable.has(m[1].trim().toLowerCase()));
+  };
   // Programs whose work is to send, by name. Browsers and sync tools only up to a point: they can also carry data away.
   const usualSender = (g) => {
     const name = g.e.name.toLowerCase(), safe = USUAL_SERVICE.test(g.e.folder + "\\");
@@ -7242,7 +7250,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A shortcut or jump list on this machine points at a file on a removable drive, a CD or DVD, or another machine's share.",
       cannot: "That the file was copied. It shows the file was opened from there, with the drive's label and serial number.",
       next: "Match the drive's serial number to the USB drives in the registry. Sensitive names on a removable drive are worth a call.",
-      pick: (e) => e.kind === "opened" && (e.src === "links") && (/(?:removable drive|network share|cd or dvd)/i.test(e.detail) || (e.away && /\bdrive label\b/i.test(e.detail))) && (e.folder + "\\" + e.name).toLowerCase() },
+      pick: (e) => e.kind === "opened" && (e.src === "links") && (/(?:removable drive|network share|cd or dvd)/i.test(e.detail) || isKnownUsbDrive(e)) && (e.folder + "\\" + e.name).toLowerCase() },
     { id: "ev-browsed-away", question: "devices", weight: 2, needs: "registry", learn: "shellbags", title: "A folder on a USB drive or a network share was browsed",
       shows: "File Explorer remembers this account opening a folder that is not on the machine's own drive. It keeps the record after the drive is unplugged.",
       cannot: "Which files were opened or copied. Only the newest folder in each branch has the time it was opened.",

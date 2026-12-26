@@ -25,7 +25,7 @@ const loadPoints = [
   { t: T + 63, kind: "load-point", what: "Run once for each account as it signs in", who: "", path: "C:\\Windows\\SysWOW64\\regsvr32.exe", command: "regsvr32.exe /s /n /i:U shell32.dll", detail: "Active Setup, {11111111-2222-3333-4444-555555555555}", from: "SOFTWARE, Microsoft\\Active Setup\\Installed Components\\{11111111-2222-3333-4444-555555555555}, StubPath" },
   { t: T + 64, kind: "load-point", what: "Run once for each account as it signs in", who: "", path: "evil.dll", command: "regsvr32.exe /s /n /i:U evil.dll", detail: "Active Setup, {89820200-ECBD-11cf-8B85-00AA005B4340}", from: "SOFTWARE, Microsoft\\Active Setup\\Installed Components\\{89820200-ECBD-11cf-8B85-00AA005B4340}, StubPath" },
 ];
-global.TRAWL_READ.registry = { read: () => ({ what: "made up", records: 1, machine, events: [...loadPoints, ...tidy.map((c, i) => ({ t: T + 20 + i, kind: "autostart", what: "Set to start once", who: "sam", path: cmd, command: `${cmd} /q /c ${c}`, detail: "Once " + i, from: "NTUSER.DAT" })), ...starts.map((p, i) => ({ t: T + i, kind: "autostart", what: "Starts at sign-in", who: "sam", path: p, command: `"${p}" --hidden`, detail: "Run key " + i, from: "NTUSER.DAT" }))] }) };
+global.TRAWL_READ.registry = { read: () => ({ what: "made up", records: 1, machine, portable: ["Authorized USB", "F:\\"], events: [...loadPoints, ...tidy.map((c, i) => ({ t: T + 20 + i, kind: "autostart", what: "Set to start once", who: "sam", path: cmd, command: `${cmd} /q /c ${c}`, detail: "Once " + i, from: "NTUSER.DAT" })), ...starts.map((p, i) => ({ t: T + i, kind: "autostart", what: "Starts at sign-in", who: "sam", path: p, command: `"${p}" --hidden`, detail: "Run key " + i, from: "NTUSER.DAT" }))] }) };
 const senders = [["C:\\Users\\Public\\teams.exe", 4e9, 1], ["C:\\Program Files\\Zoom\\bin\\zoom.exe", 4e9, 1], ["C:\\Program Files\\Zoom\\bin\\slack.exe", 60e9, 1], ["C:\\ProgramData\\sync.exe", 4e9, 200]];
 global.TRAWL_READ.srum = { read: () => ({ what: "made up", records: 1, events: senders.flatMap(([p, sent, hours]) => Array.from({ length: hours }, (_, i) => ({ t: T + i * 3600, kind: "network-use", what: "Sent", who: "sam", path: p, sent: sent / hours, received: 1000, detail: "", from: "SRUDB.dat" }))) }) };
 const sites = ["https://evil.blob.core.windows.net/a.exe", "https://storage.googleapis.com/b.exe", "https://download.microsoft.com/c.exe",
@@ -34,9 +34,11 @@ const sites = ["https://evil.blob.core.windows.net/a.exe", "https://storage.goog
 const made = [["setup", "WORKGROUP\\WIN-1A2B3C4D5E6$", 0], ["first", "MINWINPC$", 1], ["now", "WORKGROUP\\PC-7$", 2], ["person", "PC-7\\sam", 3], ["later", "WORKGROUP\\WIN-1A2B3C4D5E6$", 40 * 86400], ["like it", "WORKGROUP\\WIN-1A2B3C4D5E6", 4]];
 const opened = [
   ["E:\\RM#1\\proposal.docx", "Drive label Authorized USB, serial 5C75-4D3E"],
+  ["F:\\Secret\\by_letter.docx", "Drive label Other, serial 7777-8888"],
   ["D:\\de\\archive.zip", "On a CD or DVD (label EXAMPLE CD, serial E297-F1A5)"],
   ["E:\\Secret\\plan.docx", "On a removable drive (label USB, serial 1111-2222)"],
-  ["C:\\Users\\sam\\notes.docx", "Drive label OS, serial CA0C-7A48"],
+  ["D:\\Docs\\internal.docx", "Drive label Data, serial 1234-5678"],
+  ["C:\\Users\\sam\\notes.docx", "Drive label Authorized USB, serial CA0C-7A48"],
   ["D:\\Data\\local.docx", "Drive serial 9999-8888"],
 ];
 const realLinks = global.TRAWL_READ.links;

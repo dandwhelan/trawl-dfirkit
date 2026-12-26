@@ -77,8 +77,32 @@ class OrdinaryTests(unittest.TestCase):
     def test_opened_away_catches_labelled_usb_and_discs(self):
         from backend.listings import _finding_key
         got = {f["name"]: f["key"] for f in self.got["findings"] if f["rule"] == "ev-opened-away"}
-        self.assertEqual(sorted(got), ["archive.zip", "plan.docx", "proposal.docx"])
+        self.assertEqual(sorted(got), ["archive.zip", "by_letter.docx", "plan.docx", "proposal.docx"])
         self.assertEqual(got["plan.docx"], _finding_key("ev-opened-away", "secret\\plan.docx"))
+        self.assertNotIn("internal.docx", got)
+        self.assertNotIn("notes.docx", got)
+        self.assertNotIn("local.docx", got)
+
+    def test_registry_reads_only_usb_portable_devices(self):
+        script = r'''
+const path = require("path"), root = process.argv[1];
+global.window = {}; global.self = global;
+require(path.join(root, "docs/evidence/registry.js"));
+require(path.join(root, "docs/evidence/registry.make.js"));
+const reg = new Function("return (" + window.TRAWL_READERS.registry.toString() + ")()")();
+const make = window.TRAWL_MAKERS.registry();
+const bytes = make.hive({ keys: {
+  "Microsoft\\Windows NT\\CurrentVersion\\ProfileList": {},
+  "Microsoft\\Windows Portable Devices\\Devices\\SWD#WPDBUSENUM#_??_USBSTOR#DISK&VEN_EX&PROD_USB#1234&0#{53F56307-B6BF-11D0-94F2-00A0C91EFB8B}": { values: { FriendlyName: "Example USB" } },
+  "Microsoft\\Windows Portable Devices\\Devices\\SWD#WPDBUSENUM#_??_USBSTOR#DISK&VEN_EX&PROD_USB#5678&0#{53F56307-B6BF-11D0-94F2-00A0C91EFB8B}": { values: { FriendlyName: "F:\\" } },
+  "Microsoft\\Windows Portable Devices\\Devices\\SWD#WPDBUSENUM#_??_SCSI#DISK&VEN_MSFT&PROD_VIRTUAL#9999&0#{53F56307-B6BF-11D0-94F2-00A0C91EFB8B}": { values: { FriendlyName: "Data" } },
+} });
+const got = reg.read(bytes, { name: "SOFTWARE", folder: "Windows\\System32\\config" });
+process.stdout.write(JSON.stringify(got.portable || []), () => process.exit(0));
+'''
+        res = subprocess.run(["node", "-e", script, str(ROOT)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(sorted(json.loads(res.stdout)), ["Example USB", "F:\\"])
 
     def test_services_counted_together_are_all_named(self):
         (f,) = [f for f in self.got["findings"] if f["rule"] == "ev-service-usual"]
