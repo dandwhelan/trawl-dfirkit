@@ -577,6 +577,10 @@ Frontend (`frontend/src/`):
   log source goes in `SERVICES` or `CATEGORIES`, a Security record that stands
   in for a Sysmon one in `VIEWS`. SigmaHQ's rules are not ours to copy in (DRL
   1.1), so `tests/test_sigma.py` makes its own.
+- An account's number becomes a name in `orderMore`: from the registry, or else from the event logs (`whose`,
+  `E.more.logged`). A finding's `key` is made from the words of its events, so whatever is changed there has to keep the
+  old words in the event's `was`, which `eventFindings` gives to `pick`. The account a Security line is about, not the one
+  that did it, is `accountIn`; a finding says it first (`told`). `tests/test_accounts.py`.
 - Which record a finding came from is `chipOf` in the worker and `seenBy` in
   `web/explorer.js`; the Investigate filters are drawn from it (`paintPicker`).
 - `calm` on a finding is why it looks ordinary: `CALM` in

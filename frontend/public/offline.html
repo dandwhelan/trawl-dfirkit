@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-B5Yk8mr50Ggvfv2OOOL6fR1rwD4T4qaxuGehR8sHG+k=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-QnkuaG2CX05IrTXKiqeS0t9vw0F4R2CRwI62W4dkZz0=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5987,7 +5987,7 @@ window.JEB_WORKER = function jebWorker() {
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
     bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null,
-    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), computers: new Set(), dropped: 0, zone: null } });
+    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), dropped: 0, zone: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
   // stored secrets, is left out on purpose and never read.
@@ -6441,7 +6441,13 @@ window.JEB_WORKER = function jebWorker() {
         detail: [x.when, x.hidden && "hidden", x.off && "turned off"].filter(Boolean).join("; ").slice(0, 400), from: whole(where.folder, where.name), sent: 0, received: 0, path: s.path });
     }
     for (const name of got.computers || []) if (X.computers.size < 500) X.computers.add(text(name, 255));
-    for (const a of got.accounts || []) if (a && a.sid && (a.name || a.folder)) X.accounts.set(String(a.sid).toUpperCase(), text(a.name || a.folder, 80));
+    for (const a of got.accounts || []) {
+      if (!a || !a.sid || !(a.name || a.folder)) continue;
+      const sid = String(a.sid).toUpperCase(), name = text(a.name || a.folder, 80), old = X.logged.get(sid);
+      if (!(a.t > 0)) X.accounts.set(sid, name);
+      // From an event, with its time: the newest name counts, whichever order the logs came in.
+      else if (old ? a.t > old.t || (a.t === old.t && name < old.name) : X.logged.size < 20000) X.logged.set(sid, { name, t: a.t });
+    }
     if (got.zone && Number.isFinite(got.zone.bias) && Math.abs(got.zone.bias) <= 900) X.zone = { bias: Math.round(got.zone.bias), name: text(got.zone.name, 80) };
     for (const f of got.machine || []) {
       if (X.machine.length >= 300 || !f || X.machine.some((m) => m.label === f.label && m.value === f.value)) continue;
@@ -6479,15 +6485,42 @@ window.JEB_WORKER = function jebWorker() {
     muicache: ["MuiCache", ""], task: ["Scheduled task", ""], pca: ["PCA", "Started from the desktop"], mplog: ["Defender's log", ""] };
   const byName = (g) => (BY[g.by] ? BY[g.by][0] : g.by || SAID_BY[g.src]);
 
+  // Whose number an account's number is: as the registry says, or else as the event logs do.
+  const WINDOWS_OWN = { "S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE" };
+  const inRegistry = (sid) => E.more.accounts.get(sid.toUpperCase()) || WINDOWS_OWN[sid.toUpperCase()] || "";
+  const whose = (sid) => inRegistry(sid) || (E.more.logged.get(sid.toUpperCase()) || { name: "" }).name;
+
+  // The account that a line of the Security log is about, which is not the one that did it. The line of a group can have
+  // the account as the directory writes it: "CN=Sample\\, Sam,CN=Users,DC=example".
+  function accountIn(e) {
+    if (e.src !== "logs" || (e.kind !== "account" && e.kind !== "group")) return null;
+    const one = /^(.+), (S-1-[\d-]+)$/.exec(e.detail), put = /^(.+?) (added to|removed from) (.+)$/.exec(e.detail);
+    if (e.kind === "account") return one && { name: one[1], raw: "", number: one[2], how: "", group: "" };
+    if (!put) return null;
+    const cn = /^CN=((?:\\.|[^,\\])+)/i.exec(put[1]), number = /^(.+) \((S-1-[\d-]+)\)$/.exec(put[1]);
+    return { name: cn ? cn[1].replace(/\\(.)/g, "$1") : number ? number[1] : put[1], raw: cn ? cn[1] : "", full: put[1], number: number ? number[2] : "", how: put[2], group: put[3] };
+  }
+
   // After every file is read: account numbers become names, a program's last run becomes an event, and the
   // events go in time order.
   function orderMore() {
     const X = E.more;
-    const KNOWN = { "S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE" };
-    const named = (who) => (/^S-1-/i.test(who) ? X.accounts.get(who.toUpperCase()) || KNOWN[who.toUpperCase()] || who : who);
+    // The key of a finding is made from its events' words, and must stay what it was before the logs were asked for
+    // names. So what they changed is kept in ``was``.
+    const named = (it) => {
+      if (!/^S-1-/i.test(it.who)) return;
+      const old = inRegistry(it.who) || it.who, now = whose(it.who) || it.who;
+      if (now !== old) it.was = { ...it.was, who: old };
+      it.who = now;
+    };
     const ended = (words) => (words ? words.replace(/[.\s]*$/, ". ") : "");
     for (const e of X.events) {
-      e.who = named(e.who);
+      named(e);
+      // Windows puts an account in a group by its number alone.
+      if (e.src === "logs" && e.kind === "group" && !(e.was && e.was.detail)) {
+        const old = e.detail, m = /^(S-1-5-21-[\d-]+)( (?:added to|removed from) .*)$/.exec(old), name = m && whose(m[1]);
+        if (name) { e.detail = `${name} (${m[1]})${m[2]}`; e.was = { ...e.was, detail: old }; }
+      }
       // A time the machine wrote as its own clock showed it. With the registry's time zone it becomes UTC.
       if (!e.local) continue;
       if (X.zone) { e.t += X.zone.bias * 60; if (e.began) e.began += X.zone.bias * 60; e.detail = ended(e.detail) + "Written in the machine's local time and turned into UTC with the time zone in its registry."; }
@@ -6497,10 +6530,10 @@ window.JEB_WORKER = function jebWorker() {
       e.loose = !X.zone; // still the machine's own clock: nothing may call it UTC
     }
     for (const g of X.programs) {
-      g.who = named(g.who);
+      named(g);
       const ran = BY[g.by] && BY[g.by][1];
       if (ran && g.last) X.events.push({ t: g.last, src: g.src, kind: "ran", what: ran, who: g.who, folder: g.folder, name: g.name, detail: `${byName(g)}${g.count ? `, ${g.count.toLocaleString("en-GB")} times in all` : ""}. This is the last time.`,
-        from: g.from, command: "", sent: 0, received: 0, again: true });
+        from: g.from, command: "", sent: 0, received: 0, again: true, ...(g.was ? { was: g.was } : {}) });
       if (g.by === "amcache" && g.first && !g.bare) X.events.push({ t: g.first, src: g.src, kind: "seen", what: g.driver ? "Listed by Windows as a driver" : "Recorded by Windows as a program", who: "", folder: g.folder, name: g.name,
         detail: g.driver ? "Amcache. The time is when the entry was last written, not when the driver was loaded." : "Amcache. The time is when the entry was written, usually soon after the program first ran or was installed.",
         from: g.from, command: "", sent: 0, received: 0, again: true, ...(g.listed ? { plain: true } : {}) });
@@ -7007,7 +7040,14 @@ window.JEB_WORKER = function jebWorker() {
       shows: "An account was made, switched on, had its password reset or was put in a group. Intruders make accounts so they can come back.",
       cannot: "Why. Help desks do the same things every day.",
       next: "Check who did it and whether there is a ticket for it. An account made minutes after a strange sign-in is worth a call.",
-      pick: (e) => (e.kind === "account" || e.kind === "group") && e.src !== "registry" && (e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail)) },
+      pick: (e) => (e.kind === "account" || e.kind === "group") && e.src !== "registry" && (e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail)),
+      // The event names who did it. The finding is about the account that it was done to, so it says that one first.
+      told: (e) => {
+        const it = accountIn(e), by = e.who ? "by " + e.who : "by an account it does not name";
+        if (!it) return null;
+        if (!it.how) return { who: it.name, detail: `Done ${by}. Account number ${it.number}` };
+        return { who: it.name, detail: `${it.how[0].toUpperCase() + it.how.slice(1)} ${it.group} ${by}.${it.number ? " Account number " + it.number : it.full !== it.name ? " Written there as " + it.full : ""}` };
+      } },
     { id: "ev-account-local", question: "persist", weight: 1, needs: "registry", learn: "accounts", title: "A local account on this machine",
       shows: "The machine's own list of accounts has this one, with when it was made, when its password was last set and when it last signed in.",
       cannot: "Who made it. Administrator, Guest and a few others are made when Windows is installed. Accounts of a domain are not in this list.",
@@ -7490,7 +7530,7 @@ window.JEB_WORKER = function jebWorker() {
       const groups = new Map();
       for (const e of r.byHash ? X.known : X.events) {
         if (e.src === "linux" && (!nix || e.again)) continue;
-        const key = r.pick(e);
+        const key = r.pick(e.was ? { ...e, ...e.was } : e);
         if (!key) continue;
         let g = groups.get(key);
         if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, e, head: null, who: new Set() });
@@ -7515,11 +7555,11 @@ window.JEB_WORKER = function jebWorker() {
         const many = r.many && g.n > 1 && g.fresh;
         const what = r.total ? `Sent ${sizeText(g.sent)}, received ${sizeText(g.received)}, over ${g.n.toLocaleString("en-GB")} ${g.n === 1 ? "hour" : "hours"}` : many ? `${g.n.toLocaleString("en-GB")} ${r.many}` : e.what;
         const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
-        const kept = many ? g.fresh : e, newest = kept.name ? (r.names ? kept.who || "no account name" : kept.name) : kept.who || "no account name";
+        const told = (!many && r.told && r.told(e)) || {}, kept = many ? g.fresh : e, newest = kept.name ? (r.names ? kept.who || "no account name" : kept.name) : kept.who || "no account name";
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
         found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
-          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who, detail: many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
+          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who: told.who || who, detail: told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
             ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
       }
     }
@@ -8087,8 +8127,8 @@ window.JEB_WORKER = function jebWorker() {
     { id: "journal", group: "What changed", name: "Change journal", what: "Every file made, renamed, changed or deleted over the last days or weeks. It still names files that are gone.", unit: "changes", learn: "journal", made: "change journal ($J)",
       n: () => (E.journal ? E.journal.kept - E.journal.dropped : 0), view: journalView },
     { id: "bin", group: "What changed", name: "Recycle Bin", what: "What was deleted from the desktop, when, and where it had been.", unit: "files", learn: "bin", made: "Recycle Bin records ($I files)", kinds: ["bin"],
-      n: () => E.bin.length, table: () => ({ rows: E.bin, sort: "t", time: (r) => r.at, text: (r) => r.path, cols: [["t", "Deleted", "time", (r) => r.at], ["path", "It was", "path", (r) => r.path], ["size", "Size", "size", (r) => r.size], ["who", "Account", "text", (r) => E.more.accounts.get(r.sid.toUpperCase()) || r.sid]],
-        facets: [["type", "Type", (r) => typeOf(r.path)], ["who", "Account", (r) => E.more.accounts.get(r.sid.toUpperCase()) || r.sid]], more: (r) => [{ label: "Record", value: r.file }, { label: "The file itself, if it is still there", value: r.file.replace(/^\$I/i, "$R") }],
+      n: () => E.bin.length, table: () => ({ rows: E.bin, sort: "t", time: (r) => r.at, text: (r) => r.path, cols: [["t", "Deleted", "time", (r) => r.at], ["path", "It was", "path", (r) => r.path], ["size", "Size", "size", (r) => r.size], ["who", "Account", "text", (r) => whose(r.sid) || r.sid]],
+        facets: [["type", "Type", (r) => typeOf(r.path)], ["who", "Account", (r) => whose(r.sid) || r.sid]], more: (r) => [{ label: "Record", value: r.file }, { label: "The file itself, if it is still there", value: r.file.replace(/^\$I/i, "$R") }],
         way: (r) => { const p = cleanPath(r.path.replace(/^[a-z]:/i, "")), cut = p.lastIndexOf("\\"); return { t: r.at, folder: p.slice(0, Math.max(0, cut)), name: p.slice(cut + 1) }; } }) },
     { id: "signins", group: "Who was here", name: "Sign-ins and accounts", what: "Who signed in, from where, who failed to, and accounts that were made or changed.", unit: "events", learn: "logon", made: "Security event log or auth.log",
       n: () => count(E.more.events, (e) => SIGNED.has(e.kind)), table: () => eventTable((e) => SIGNED.has(e.kind), [eventCells.t, eventCells.what, eventCells.who, eventCells.host, eventCells.detail], [eventFacets.what, eventFacets.who, ["host", "Other end", (e) => e.host || addressOf(e.detail)], eventFacets.from]) },
@@ -9557,9 +9597,12 @@ window.JEB_WORKER = function jebWorker() {
     for (const path of L.paths) { const x = /^(?:[a-z]:\\)?(?:users|documents and settings|home)[\\/]([^\\/]+)/i.exec(path); if (x) account(x[1]); }
     if (E) {
       for (const name of E.more.accounts.values()) account(name);
+      for (const one of E.more.logged.values()) account(one.name);
       const hosts = new Set();
       for (const e of E.more.events) {
         account(e.who); if (e.host) hosts.add(e.host);
+        const it = accountIn(e);
+        if (it && it.raw) { add("ACCOUNT", it.name); add("ACCOUNT", it.raw); } else if (it) for (const name of it.name.split(" became ")) account(name);
         // The number a remote control program knows the other computer by: "From AnyDesk number 731900245".
         const other = /^(?:From|To) [A-Z][\w ]{2,20} number (\d{6,14})\b/.exec(e.detail); if (other && !of.has(other[1])) { give("REMOTE", other[1]); long.push(other[1]); }
       }
@@ -9829,7 +9872,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const e of E.more.events) { look(e.folder + "\\"); look(e.command); look(e.decoded); look(e.detail); }
     for (const g of E.more.programs) look(g.folder + "\\");
     for (const pf of E.prefetch) { inPath(pf.path); for (const p of pf.outside) inPath(p); }
-    for (const rec of E.bin) { inPath(rec.path); account(E.more.accounts.get(rec.sid.toUpperCase())); }
+    for (const rec of E.bin) { inPath(rec.path); account(whose(rec.sid)); }
     for (const s of E.sources) inPath(s.path);
     for (const x of E.tasks.values()) { account(x.runsAs); look(x.command); }
     for (const l of E.more.lists) for (const r of l.rows) look(r.text);

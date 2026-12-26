@@ -611,7 +611,7 @@
       const names = new Map(), templates = new Map();              // of the block being read, by where they are in it
       const vAt = new Int32Array(VALUES), vLen = new Int32Array(VALUES), vType = new Uint8Array(VALUES); // the values an event gives its template
       const el = new Array(DEEP + 1), as = new Array(DEEP + 1), body = new Array(DEEP + 1), many = new Array(DEEP + 1), kids = new Uint8Array(DEEP + 1);
-      const ids = new Map(), channels = new Map(), origins = new Map(), machines = new Set(), events = [];
+      const ids = new Map(), channels = new Map(), origins = new Map(), machines = new Set(), met = new Map(), events = [];
       const memory = { sessions: new Map(), blocks: new Map(), hosts: new Map(), ready: new Set(), late: [], hashes: new Map() }; // what one event needs to know of another
       let b = carry, size = 0;                                       // the block being read and how much of it there is
       let stage = 0, need = 44, have = 0, headSize = 4096;           // 0 the header, 1 the blocks, 2 not an event log
@@ -976,6 +976,13 @@
         if (!rT) stamp(p + 16);
       }
       const number = (p) => u32(p + 12) * 4294967296 + u32(p + 8);
+      // Whose number an account's number is, as a sign-in or a change to an account says it. The newest name is kept.
+      const NAMED = new Set([4624, 4720, 4722, 4724, 4725, 4726]);
+      function meet(sid, name) {
+        if (!has(name) || !/^S-1-(?:5-21|12-1)-[\d-]+$/i.test(sid || "") || /\$$/.test(name)) return;
+        const old = met.get(sid);
+        if (old ? rT >= old.t : met.size < 5000) met.set(sid, { name: name.slice(0, 80), t: rT });
+      }
       function record(p, len) {
         parse(p, len);
         records++;
@@ -987,6 +994,7 @@
         const list = rows(rChannel, rId);
         if (!list && !each) return;
         const e = { provider: rProvider, id: rId, t: rT, channel: rChannel, computer: rComputer, sid: rSid, data: named(pairs || []) };
+        if (rChannel === "Security" && NAMED.has(rId)) meet(rId === 4624 ? e.data.TargetUserSid : e.data.TargetSid, e.data.TargetUserName);
         if (each) each(Object.assign({ record: number(p), level: rLevel, frac: rFrac, values: pairs || [] }, e));
         if (!list || !rT) return;
         for (const row of list) {
@@ -1081,6 +1089,7 @@
         if (dropped) notes.push(count(dropped) + " older events were left out of the time line. The newest " + count(KEEP) + " are kept.");
         return { what: logName(channel || (records ? "" : String(fileName).replace(/\.evtx$/i, "").replace(/%4/g, "/").replace(/^the event log$/, ""))),
           records, from: oldest, to: newest, notes, events, computers: [...machines],
+          ...(met.size ? { accounts: [...met].map(([sid, a]) => ({ sid, name: a.name, t: a.t })) } : {}),
           counts: [...ids].sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, 40),
           ...(memory.hashes.size ? { hashes: [...memory.hashes.values()].map(({ id, ...one }) => ({ ...one, from: origin(id) })) } : {}) };
       }
