@@ -414,6 +414,71 @@ class EvtxRuleTests(unittest.TestCase):
         # Type 10 RDP stays under ev-rdp-outside
         self.assertEqual(len([f for f in got if f["rule"] == "ev-rdp-outside"]), 1)
 
+    def test_ev_task_psexec_and_password_hiding(self):
+        xml = lambda cmd, args: (
+            '<?xml version="1.0" encoding="UTF-16"?>'
+            '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">'
+            '<RegistrationInfo><Date>2026-03-10T09:00:00</Date><Author>EXAMPLE\\admin</Author><URI>\\Job</URI></RegistrationInfo>'
+            f'<Actions><Exec><Command>{cmd}</Command><Arguments>{args}</Arguments></Exec></Actions></Task>'
+        )
+        t4698 = lambda dt, name, cmd, args: {
+            "id": 4698, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",
+            "data": {"SubjectUserName": "admin", "SubjectDomainName": "EXAMPLE", "TaskName": name, "TaskContent": xml(cmd, args)},
+        }
+        events = [
+            # Telling 1: remote list + password with -p
+            t4698(0, "\\RemoteRun", "C:\\Users\\admin\\Downloads\\SysinternalsSuite\\PsExec.exe",
+                  "-accept-eula \\\\Desktop-001,Desktop-002 -c -d -u admin -p SuperSecret99 -realtime C:\\Temp\\run.exe"),
+            # Telling 2: single IP + /p: password
+            t4698(10, "\\RemoteIp", "C:\\Program Files\\Sysinternals\\PsExec64.exe",
+                  "\\\\10.0.0.5 -u EXAMPLE\\admin /p:AnotherPass42 cmd.exe"),
+            # Telling 3: host list file (@hosts.txt) and wildcard (\\*)
+            t4698(20, "\\RemoteList", "C:\\Tools\\PsExec.exe", "@C:\\Temp\\hosts.txt -s cmd.exe"),
+            t4698(30, "\\RemoteAll", "C:\\Tools\\PaExec.exe", "\\\\* -s cmd.exe"),
+            # Ordinary / non-matching lookalikes: local only, localhost, loopback, UNC binary path, non-PsExec task, wrapper
+            t4698(40, "\\LocalPsExec", "C:\\Tools\\PsExec.exe", "-s -i cmd.exe"),
+            t4698(50, "\\Localhost", "C:\\Tools\\PsExec.exe", "\\\\localhost cmd.exe"),
+            t4698(60, "\\Loopback", "C:\\Tools\\PsExec.exe", "\\\\127.0.0.1 cmd.exe"),
+            t4698(70, "\\UncBinary", "C:\\Tools\\PsExec.exe", "-s \\\\fileserver\\share\\tool.exe"),
+            t4698(80, "\\NormalTask", "C:\\Program Files\\Example\\update.exe", "/quiet"),
+            t4698(90, "\\NotepadMention", "C:\\Windows\\System32\\notepad.exe", "C:\\Tools\\PsExec.exe \\\\Desktop-001"),
+        ]
+        got = run_evtx_worker("Security.evtx", "Security", events)
+        px = [f for f in got if f["rule"] == "ev-task-psexec"]
+        self.assertEqual(len(px), 4, px)
+        for f in px:
+            self.assertEqual(f["weight"], 3)
+            blob = json.dumps(f)
+            self.assertNotIn("SuperSecret99", blob)
+            self.assertNotIn("AnotherPass42", blob)
+        # Also verify links.js task XML path hides passwords and fires ev-task-psexec
+        task_xml = xml("C:\\Users\\admin\\Downloads\\PsExec.exe",
+                       "-accept-eula \\\\Desktop-001 -u admin -p LinkTaskSecret88 C:\\Temp\\a.exe")
+        script = r'''
+const path = require("path"), root = process.argv[1], xml = process.argv[2];
+global.window = {}; global.self = global;
+for (const n of ["patterns.js", "worker.js", "unpack.js", "hashes.js", "fieldnotes.js"]) try { require(path.join(root, "docs", n)); } catch {}
+require(path.join(root, "docs/evidence/links.js"));
+global.TRAWL_READ = { links: new Function("return (" + window.TRAWL_READERS.links.toString() + ")()")() };
+const R = window.JEB_RULES, on = new Set(R.defaultRegions), keep = (x) => !x.region || on.has(x.region);
+const rules = { ...R, patterns: R.patterns.filter(keep), detectors: R.detectors.filter(keep), folderDetectors: R.folderDetectors.filter(keep) };
+const files = [{ file: new File([xml], "Job"), path: "C/Windows/System32/Tasks/Job" }];
+let id = 0, loaded; const w = new Map();
+const ask = (type, a) => new Promise((ok, no) => { w.set(++id, [ok, no]); global.onmessage({ data: { ...a, type, id } }); });
+global.postMessage = (d) => { if (d.type === "error") throw Error(d.message); if (d.type === "done") loaded(d); if (d.id && w.has(d.id)) { const [ok, no] = w.get(d.id); w.delete(d.id); d.error ? no(Error(d.error)) : ok(d.result); } };
+(async () => {
+  await new Promise((ok) => { loaded = ok; window.JEB_WORKER(); global.onmessage({ data: { type: "load", files, rules, includeDeleted: false } }); });
+  const got = await ask("findings", {});
+  const hits = got.findings.filter((f) => f.rule === "ev-task-psexec" || f.rule === "ev-task");
+  process.stdout.write(JSON.stringify(hits), () => process.exit(0));
+})();
+'''
+        res = subprocess.run(["node", "-e", script, str(ROOT), task_xml], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        link_hits = json.loads(res.stdout)
+        self.assertEqual(sorted(f["rule"] for f in link_hits), ["ev-task", "ev-task-psexec"])
+        self.assertNotIn("LinkTaskSecret88", json.dumps(link_hits))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -269,6 +269,7 @@ RULES = {
     "ev-service-odd": ("T1543.003",),
     "ev-attack-service": ("T1569.002", "T1021.002"),
     "ev-attack-pipe": ("T1559", "T1071"),
+    "ev-task-psexec": ("T1053.005", "T1569.002", "T1021.002"),
     "ev-task": ("T1053.005",),
     "ev-autostart": ("T1547.001",),
     "ev-load-point": ("T1547", "T1546", "T1556"),

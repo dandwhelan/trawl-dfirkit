@@ -2149,6 +2149,15 @@ window.JEB_WORKER = function jebWorker() {
   const usualTask = (e) => /^"?(?:c:\\windows|%windir%|%systemroot%)\\explorer\.exe"? \/nouaccheck$/i.test((e.command || "").trim()) || (USUAL_SERVICE.test(e.folder + "\\") || !!usualApp(e)) && !SCRIPTED.test(e.command || e.name) && !RUNS_ANYTHING.test(e.name) && !ARGUMENT_WORTH.test((e.command || "").replace(/^\s*(?:"[^"]*"|\S+)/, "")) && !toolFile(e);
   // A task worth a finding of its own: a script, a program out of its place, or one of the above given work to do.
   const oddTask = (e) => odd(e) || (!!e.name && (!!e.folder || /^\s*"?[a-z]:\\[^\\]+$/i.test(e.command || "")) && !USUAL_SERVICE.test(e.folder + "\\") && !usualApp(e)) || (RUNS_ANYTHING.test(e.name) && /\s\S/.test((e.command || "").trim().replace(/^(?:"[^"]*"|\S+)/, "")) );
+  const PSEXEC_TASK_BIN = /^(?:p[as]exec(?:64)?)(?:\.exe)?$/i;
+  const PSEXEC_REMOTE_ARG = /(?:^|\s)(?:\\\\(?!(?:localhost|127\.0\.0\.1|\.)(?:[\s,"']|$))(?:\*|[a-z0-9_.-]+(?:,[a-z0-9_.-]+)*)(?=[\s"']|$)|@(?:"[^"\r\n]+"|[^\s"']+))/i;
+  const taskPsexec = (e) => {
+    if (e.kind !== "task") return false;
+    const cmd = (e.command || "").trim(), q = /^"([^"]+)"/.exec(cmd);
+    const exe = q ? q[1] : (/^[^\r\n]*?\.(?:exe|com|bat|cmd|ps1|vbs|js|hta|msi)(?=\s|$)/i.exec(cmd) || [cmd.split(/\s/)[0]])[0];
+    if (!PSEXEC_TASK_BIN.test(exe.split("\\").pop())) return false;
+    return PSEXEC_REMOTE_ARG.test(cmd.slice(q ? q[0].length : exe.length));
+  };
   // Programs that put themselves in a data folder. The whole path has to fit, down to the program's own name.
   const USUAL_APP = new RegExp(("^(?:users/[^/]+/appdata/(?:" + ["discord", "slack", "githubdesktop"].map((x) => `local/${x}/(?:app-[\\d.]+/)?(?:update|${x})`).join("|")
     + "|(?:local|roaming)/spotify/spotify(?:migrator|launcher)?|local/microsoft/onedrive/(?:[\\d.]+/)?(?:onedrive\\w*|filecoauth|filesynchelper|microsoft\\.sharepoint)|local/microsoft/teams/(?:current/|stage/)?(?:update|teams)"
@@ -2689,6 +2698,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "When it was added. The time is when the service's registry key last changed, and an update changes it too.",
       next: "Open SYSTEM in Registry Explorer and read the service's ImagePath. Then find the file it names and check when it arrived.",
       pick: (e) => e.kind === "service" && oddService(e) && (e.folder + "\\" + e.name + " " + e.command.slice(0, 80)), calm: (g) => usualApp(g.e) },
+    { id: "ev-task-psexec", question: "persist", weight: 3, needs: "logs tasks", learn: "tasks", title: "A scheduled task runs PsExec against other computers",
+      shows: "A scheduled task is set up to run PsExec (or PAExec) against one or more other computers, or a list of computers. Any password in the command is hidden.",
+      cannot: "Whether it succeeded or who placed the file there. IT staff occasionally schedule PsExec tasks too.",
+      next: "Check who registered the task and which computers it targets. Inspect those computers for PSEXESVC and the program the task pushed.",
+      pick: (e) => taskPsexec(e) && ((e.from || "").split(",")[0] + " " + (e.detail || "").split(";")[0]).toLowerCase() },
     { id: "ev-task", question: "persist", weight: 2, needs: "logs tasks", learn: "tasks", title: "A scheduled task runs a script, or a program from an unusual folder",
       shows: "A task is set to run something by itself: a script host such as PowerShell, a program that can be told to run anything, or one kept where programs do not normally live.",
       cannot: "That it is harmful. Updaters for some ordinary software look the same.",
