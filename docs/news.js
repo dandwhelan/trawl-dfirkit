@@ -1,0 +1,182 @@
+// What's new: the list behind the button at the top right of the start page, and the button and the box.
+//
+// To announce something, add a line of data below, under its date (a new date goes at the top):
+//   { kind: "new" | "better" | "fixed", name: "A short name", words: "One plain sentence: what somebody can now do and where." }
+// ``collector`` is the version published that day, or a list of them. Text only: it is never read as HTML.
+"use strict";
+
+window.TRAWL_NEWS = [
+  { date: "2026-12-25", collector: ["0.4.0", "0.5.0", "0.6.0"], items: [
+    { kind: "new", name: "What's new", words: "The button at the top right of the start page lists what has been added, improved and fixed." },
+    { kind: "new", name: "Three views of Investigate", words: "Simple tells what happened in plain words, Analyst is the time line and Expert is one table." },
+    { kind: "new", name: "AI review", words: "In the copy you run yourself with analyst.py, Claude can read a case and say what it thinks happened, naming its records." },
+    { kind: "new", name: "AI on your own computer", words: "The AI review can use a model run by Ollama, LM Studio or llama.cpp, so that Trawl sends nothing out." },
+    { kind: "better", name: "Small local models", words: "A quick look by a model on your computer is asked one short question at a time." },
+    { kind: "new", name: "AI claims in the report", words: "The case report puts an AI's claims in a part of their own, and you can untick any of them." },
+    { kind: "new", name: "Made-up names are pointed out", words: "An AI claim naming a file, address or time that the AI was never shown says so beside it." },
+    { kind: "new", name: "Your own Sigma rules", words: "Press Your rules on Investigate or in Settings to run Sigma rules over a case's Windows event logs." },
+    { kind: "new", name: "Find a rule pack", words: "Your rules lists six free packs of Sigma rules, with who made each, its licence and where to download it." },
+    { kind: "new", name: "Linux and ESXi logs", words: "Sign-ins, shell histories and ESXi's own logs are read and checked for signs of an attack." },
+    { kind: "new", name: "MITRE ATT&CK", words: "Each finding gives the technique it would be a sign of, on its card, in the report and in the CSV." },
+    { kind: "new", name: "ATT&CK Navigator layer", words: "The Report page saves a small file that colours those techniques in MITRE's ATT&CK Navigator." },
+    { kind: "new", name: "More signs from public lists", words: "Investigate knows more ransomware, attack tools, ways back in and switched-off protection." },
+    { kind: "new", name: "Remote access programs", words: "143 ordinary remote access programs are named quietly, so you can ask whether each belongs." },
+    { kind: "new", name: "Bad drivers by hash", words: "A listed weak or harmful driver is found in Amcache or Sysmon records even if somebody renamed it." },
+    { kind: "new", name: "Settings", words: "Switch MITRE ATT&CK and the other public lists off and on, from the start page or an open case." },
+    { kind: "new", name: "Works with no internet", words: "Press Keep it on this computer, at the foot of the start page, to open Trawl offline." },
+    { kind: "better", name: "A shorter start page", words: "Where to drop a file and the collector are up front, and a page says what happens to your files." },
+    { kind: "better", name: "Linux wording and times", words: "Advice on Linux and ESXi names their own records, and local times are no longer called UTC." },
+    { kind: "better", name: "Ordinary findings apart", words: "The report and the findings CSV list what looks ordinary apart, with the reason." },
+    { kind: "fixed", name: "AI export and hyphens", words: "With names hidden, it no longer stops at an account or computer with a hyphen in its name." },
+    { kind: "new", name: "Collector 0.6.0", words: "It is the same collector as 0.5.0 with a new number, so there is no need to replace it." },
+    { kind: "new", name: "The collector asks you", words: "Started without switches, it asks what to collect, from which drives and where to save." },
+    { kind: "new", name: "Several drives", words: "The collector can take every disk in the computer, or the ones you name, with a zip for each." },
+    { kind: "new", name: "Older servers", words: "The collector has programs for Windows Server 2008 to 2012 R2, not yet tried on a real one, and its script runs on PowerShell 2.0." },
+    { kind: "new", name: "Still set to run, as a CSV", words: "Beside the zip the collector writes a CSV of everything set to start by itself, and the website opens it." },
+    { kind: "better", name: "Safe Mode", words: "The collector works around services that are off in Safe Mode, and notes that the machine was in it." },
+    { kind: "fixed", name: "Who was signed in", words: "The 32-bit collector on 64-bit Windows now records who was signed in." },
+  ] },
+  { date: "2026-12-24", collector: "0.3.0", items: [
+    { kind: "new", name: "Trawl DFIR Kit", words: "The forensic tools are a site of their own; Trawl PII Check is the one for personal data only." },
+    { kind: "new", name: "The collector is published", words: "Download it from the start page to gather a Windows machine's records into one zip." },
+    { kind: "new", name: "Still set to run", words: "The collector and the Evidence page list what starts by itself and looks out of place." },
+    { kind: "new", name: "More from servers", words: "The collector also takes DHCP, DNS, SQL Server, Veeam and Exchange command logs, among others." },
+    { kind: "new", name: "Server access logs", words: "Windows Server's access logs show which account used the server, from which address." },
+    { kind: "new", name: "Web server logs", words: "IIS, Apache, nginx, Tomcat and Exchange logs are read for web shells and attacks." },
+    { kind: "new", name: "More remote tool logs", words: "The logs of many more remote control and tunnelling tools are read." },
+    { kind: "new", name: "Toolkit", words: "Each kind of record opens as a tool of its own, with search, filters and saving, on a shared line of days." },
+    { kind: "new", name: "Open any collected file", words: "In the Toolkit, step through a registry hive, read an event log whole or open a browser database." },
+    { kind: "new", name: "Field notes", words: "The Toolkit has Joseph Williams' JWDFIR field notes and a look-up for event codes and logon types." },
+    { kind: "new", name: "Signs from the field notes", words: "Investigate looks for stolen passwords, moves to other machines, ways back in and covering up." },
+    { kind: "new", name: "AI export", words: "On the Report page, save the case as plain text for an AI assistant, with names hidden." },
+    { kind: "new", name: "Archives inside archives", words: "A collection zipped a second time by Windows, and a UAC .tar.gz, open as they are." },
+    { kind: "new", name: "Choose the dates", words: "Keep Investigate to the last 7, 30 or 90 days, or to dates of your own." },
+    { kind: "new", name: "Relevant and not relevant", words: "Mark a finding either way, with a note; the findings CSV and the website's report follow your marks." },
+    { kind: "new", name: "Save review", words: "Save your ticks, marks and notes to a small file, and load it again here or on another computer." },
+    { kind: "new", name: "Opened before", words: "The start page lists the last ten things you opened, for seven days." },
+    { kind: "new", name: "Clear what Trawl keeps", words: "See and delete what is kept on your computer, from the start page or the Help menu." },
+    { kind: "new", name: "First visit tutorial", words: "How it works shows the five steps on a made-up break-in." },
+    { kind: "new", name: "Light, dark and shades", words: "A button at the top goes between light and four dark shades." },
+    { kind: "new", name: "Home button", words: "Press Home or the logo to get back to the start page without closing what is open." },
+    { kind: "better", name: "Large drives", words: "The progress bar keeps moving while names are checked, and the page says how much memory is needed." },
+    { kind: "better", name: "Narrow screens", words: "The title bar and the Investigate options take less room on a phone." },
+    { kind: "fixed", name: "Offline copies", words: "They open again; a copy that would not open has to be downloaded again." },
+    { kind: "fixed", name: "Firewall event log", words: "It was never opened because of its file name, and now it is read." },
+  ] },
+  { date: "2026-12-23", items: [
+    { kind: "new", name: "Investigate", words: "Signs of an intrusion on one time line, with what each does and does not show, and a checklist." },
+    { kind: "new", name: "Evidence from a collection", words: "Drop in a zip or folder, and its change journal, Prefetch and Recycle Bin are read." },
+    { kind: "new", name: "More kinds of evidence", words: "Registry, event logs, SRUM, shortcuts, tasks, PowerShell and browser history and tool logs are read." },
+    { kind: "new", name: "One story for each finding", words: "A finding shows what happened in order, and which questions are still open." },
+    { kind: "new", name: "Report", words: "Save a case report, a time line and the findings from the browser." },
+    { kind: "new", name: "Explanations", words: "The ? beside a kind of record says what it shows, what it cannot and how to check it yourself." },
+    { kind: "new", name: "Made-up break-ins", words: "Try seven of them from the start page, with no files of your own." },
+    { kind: "better", name: "Time line zoom", words: "Zoom from years down to a single minute." },
+    { kind: "new", name: "Country rules", words: "Tick the countries whose records could be there; twelve are built in, and only the UK is on at first." },
+    { kind: "new", name: "Score weights", words: "In the local app, change how the score is worked out and see why it is what it is." },
+    { kind: "new", name: "What is likely in a folder", words: "A folder's details show how likely each type of record is, and what its files may hold." },
+    { kind: "new", name: "Confidence bar", words: "A slider in Triage leaves out weak matches, and each match says why it scored what it did." },
+    { kind: "new", name: "File type and group filters", words: "Narrow search results to one kind of file or one kind of personal data." },
+    { kind: "new", name: "What counts as High or Low", words: "The Help menu lists every rule and the words it looks for." },
+    { kind: "new", name: "Offline copy", words: "Download a listing's results as one HTML file that opens with no server or internet." },
+    { kind: "new", name: "Tour and guide", words: "The Help menu walks you through the page, or explains it in writing." },
+    { kind: "better", name: "Folders and side panels", words: "Lists show the whole folder path, and both side panels can be closed." },
+    { kind: "better", name: "The name is Trawl", words: "JSON Export Browser was renamed, as it now reads many kinds of list." },
+    { kind: "fixed", name: "Chainsaw CSV", words: "A Chainsaw $MFT CSV now lists the files themselves, not many empty rows." },
+    { kind: "fixed", name: "Type filter in the local app", words: "A slow reply can no longer show one file type's files under another's heading." },
+  ] },
+  { date: "2026-12-22", items: [
+    { kind: "new", name: "Website", words: "Open a file list or a raw $MFT in the browser; it is read in the tab and not uploaded." },
+    { kind: "new", name: "Whole-drive listings", words: "Triage millions of files from MFTECmd, CSV, dir output, a text list or JSON." },
+    { kind: "new", name: "File browser", words: "Folders, list and tiles, with Bubbles, Blocks, Dots, Years and Types views." },
+    { kind: "new", name: "Choose folders and record decisions", words: "Untick folders to leave them out, download CSVs, and in the local app keep a log of decisions." },
+    { kind: "new", name: "UK personal data rules", words: "Payroll, HR, tax, health, motor trade and finance words, and names of people and vehicles." },
+    { kind: "new", name: "Listing commands", words: "Copy one command to make a file list without opening any file." },
+    { kind: "new", name: "Access key", words: "The local app can ask for a shared key when others can reach it." },
+  ] },
+  { date: "2026-04-27", items: [
+    { kind: "new", name: "Local app", words: "Import JSON file lists, browse them as a tree and see which names point to personal data." },
+    { kind: "new", name: "Compare and search", words: "In the local app, compare two imports and search across all of them." },
+    { kind: "new", name: "Your own rules for names", words: "In the local app's Settings, add, change or switch off the words it looks for." },
+    { kind: "new", name: "Local folder import", words: "Make and import a list of a folder, and all below it, from the local app." },
+    { kind: "new", name: "Deep scan", words: "The local app can also look inside small text files and at the names in a zip." },
+    { kind: "new", name: "Trash", words: "A deleted import goes to Trash, from where it can be restored." },
+    { kind: "new", name: "Updates from Settings", words: "A copy made with git can check for a new version and apply it." },
+  ] },
+];
+
+// The button and the box. Only the start page has the header they go in.
+(() => {
+  const KEY = "trawl-dfir-news-seen";
+  const NEWS = window.TRAWL_NEWS;
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const KINDS = { new: "New", better: "Better", fixed: "Fixed" };
+  const newest = `${NEWS[0].date} ${NEWS[0].items.length}`;
+  let looked = false; // storage may be off, and then this page still remembers
+
+  // Is there anything newer than the newest entry this browser has seen?
+  const fresh = () => {
+    if (looked) return false;
+    let seen = "";
+    try { seen = localStorage.getItem(KEY) || ""; } catch { /* storage is off */ }
+    const [date = "", count = "0"] = seen.split(" ");
+    return NEWS[0].date > date || (NEWS[0].date === date && NEWS[0].items.length > Number(count));
+  };
+  const see = () => {
+    looked = true;
+    try { localStorage.setItem(KEY, newest); } catch { /* storage is off */ }
+  };
+
+  const make = (tag, props = {}, ...kids) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...kids);
+    return node;
+  };
+  const megaphone = () => {
+    const SVG = "http://www.w3.org/2000/svg", icon = document.createElementNS(SVG, "svg"), path = document.createElementNS(SVG, "path");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("class", "icon");
+    icon.setAttribute("aria-hidden", "true");
+    path.setAttribute("d", "M4 9.5h3.5L18 4.5v14L7.5 14H4zM7.5 14L9 20h3l-1.5-5M21 9v5");
+    icon.append(path);
+    return icon;
+  };
+
+  const day = (date) => { const [y, m, d] = date.split("-").map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
+  const collectors = (made) => {
+    const list = [].concat(made || []);
+    if (!list.length) return "";
+    return "Collector " + (list.length > 1 ? list.slice(0, -1).join(", ") + " and " + list.at(-1) : list[0]);
+  };
+  const lines = (items) => make("ul", {}, ...items.map((item) => make("li", {},
+    make("span", { className: "news-kind news-" + item.kind, textContent: KINDS[item.kind] }),
+    make("span", {}, make("b", { textContent: item.name }), item.words))));
+  const heading = (tag, entry, ...more) => make(tag, {}, make("span", { className: "news-date", textContent: day(entry.date) }),
+    ...[collectors(entry.collector)].filter(Boolean).map((words) => make("span", { className: "news-note", textContent: words })), ...more);
+
+  // The newest two dates are open; the older ones are folded away.
+  function show(button) {
+    const list = make("div", { className: "news-list" }, ...NEWS.map((entry, i) => i < 2
+      ? make("section", {}, heading("h3", entry), lines(entry.items))
+      : make("details", {}, heading("summary", entry, make("span", { className: "news-note", textContent: `${entry.items.length} changes` })), lines(entry.items))));
+    const box = make("dialog", { className: "story news" });
+    const close = make("button", { type: "button", className: "main-button", textContent: "Close", onclick: () => box.close() });
+    box.setAttribute("aria-label", "What's new");
+    box.append(make("h2", { textContent: "What's new" }), list, close);
+    box.addEventListener("close", () => { box.remove(); button.focus(); });
+    document.body.append(box);
+    box.showModal();
+  }
+
+  // look.js adds its button when the page has loaded, and was asked first, so this one ends up after it.
+  addEventListener("DOMContentLoaded", () => {
+    const header = document.querySelector("#start > header");
+    if (!header) return;
+    const dot = make("span", { className: "news-dot" }, make("span", { className: "sr", textContent: "(something new)" }));
+    const button = make("button", { type: "button", id: "news", className: "news-button", title: "What's new" },
+      megaphone(), make("span", { className: "news-word", textContent: "What's new" }));
+    if (fresh()) button.append(dot);
+    button.addEventListener("click", () => { see(); dot.remove(); show(button); });
+    header.append(button);
+  });
+})();

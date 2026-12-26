@@ -74,12 +74,12 @@ class PageTest(unittest.TestCase):
         known = set(re.findall(r'"([\w-]+)"', re.search(r"SETTINGS = \[(.*?)\]", (DOCS / "remember.js").read_text(encoding="utf-8"))[1]))
         used = set()
         # [kit
-        for name in ("app.js", "explorer.js", "look.js", "toolkit.js", "install.js"):
+        for name in ("app.js", "explorer.js", "look.js", "toolkit.js", "install.js", "news.js"):
         # kit]
         # pii: for name in ("app.js", "explorer.js", "look.js"):
             script = (DOCS / name).read_text(encoding="utf-8")
             if "localStorage" in script:
-                used |= set(re.findall(r'"((?:jeb|trawl|trawl-dfir)-(?:countries|tour-offered|look|shade|lists-off|app-offered|view))"', script))
+                used |= set(re.findall(r'"((?:jeb|trawl|trawl-dfir)-(?:countries|tour-offered|look|shade|lists-off|app-offered|view|news-seen))"', script))
                 self.assertLessEqual(set(re.findall(r'localStorage\.setItem\("([^"]+)"', script)), known)
         self.assertEqual(used - {"trawl-look"}, known - {"trawl-look"})
 

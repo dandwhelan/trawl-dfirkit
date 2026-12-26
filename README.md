@@ -551,6 +551,9 @@ It has no Settings page of its own. The countries are chosen on the start page, 
 "What it opens, and options", and the public threat lists under **Settings** in the title
 bar. Both are remembered in that browser.
 
+**What's new**, at the top right of the start page, lists what has been added, improved
+and fixed, with a dot when there is something you have not seen.
+
 ![The start page: where to drop a collection, beside a made-up break-in to try](screenshots/start.jpg)
 
 ## Keeping Trawl on a computer, to use with no internet

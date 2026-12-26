@@ -348,6 +348,11 @@ Frontend (`frontend/src/`):
   file, the collector, three facts about files. The long words about files are `docs/privacy.html`. The lines of the
   example are steps of the "paste" story in `docs/sample.js`: change both. The Windows versions and the size said
   beside the collector's download have to match `collector/README.md` and the release.
+- "What's new" on the start page is `docs/news.js` (the kit's own): the list is `TRAWL_NEWS` at its top, with the
+  button and the box under it. Every change a user of the website, the collector or the local app can notice adds a
+  line there in the same pull request: `kind` (`new`, `better`, `fixed`), a short `name` and one plain sentence,
+  `words`, under its date, newest first. A published collector goes in `collector` beside the date. Text only, never
+  HTML. What was seen is `trawl-dfir-news-seen`. `tests/test_news.py`.
 - `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar
   and bodyfiles. `docs/app.js` puts it into the worker as `TRAWL_OPEN`; an
   offline copy has none, so the worker checks `OPEN` first. `sourcesOf` lays out
