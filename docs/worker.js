@@ -3059,7 +3059,7 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Whether it was part of a planned Active Directory migration.",
       next: "Check who added it and which account received it. Outside a planned domain migration, treat the target account as compromised.",
       pick: (e) => e.kind === "sid-history" && (e.detail || e.who).toLowerCase() },
-    { id: "ev-boot-options", question: "traces", weight: 3, needs: "logs", learn: "driver-check", title: "Windows started with boot protections lowered",
+    { id: "ev-boot-options", question: "traces", weight: 2, needs: "logs", learn: "driver-check", title: "Windows started with boot protections lowered",
       shows: "Windows started with test signing, kernel debugging or driver integrity checks turned off. Attackers lower these boot settings so unsigned drivers can load.",
       cannot: "Who changed the boot configuration, or when. Driver developers sometimes turn test signing on for a test machine.",
       next: "Check bcdedit commands in the hours before this start and look for new or unsigned drivers loaded afterwards.",

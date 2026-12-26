@@ -99,6 +99,7 @@ class EvtxRuleTests(unittest.TestCase):
         self.assertEqual(sorted(by_rule), ["ev-anon-computer-password", "ev-boot-options", "ev-dsrm-password", "ev-sid-history"])
         self.assertEqual(len(got), 4)
         self.assertIn("test signing", by_rule["ev-boot-options"]["detail"].lower())
+        self.assertEqual(by_rule["ev-boot-options"]["weight"], 2)
         self.assertIn("DC01$", by_rule["ev-anon-computer-password"]["detail"])
 
     def test_anon_computer_password_calm_only_during_domain_setup(self):
