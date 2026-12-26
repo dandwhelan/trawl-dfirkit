@@ -16,7 +16,7 @@ class FieldNotesTests(unittest.TestCase):
     def setUpClass(cls):
         run = ("global.window = {}; for (const f of ['docs/fieldnotes.js', 'web/learn.js']) require(process.argv[1] + '/' + f);"
                "process.stdout.write(JSON.stringify([window.TRAWL_NOTES, window.TRAWL_LEARN]))")
-        cls.notes, cls.learn = json.loads(subprocess.run([NODE, "-e", run, str(ROOT)], capture_output=True, text=True, check=True).stdout)
+        cls.notes, cls.learn = json.loads(subprocess.run([NODE, "-e", run, str(ROOT)], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
         cls.pages = {(at, row["id"]) for row in cls.notes["rows"] for at in row["in"]}
 
     def test_every_record_can_be_found_and_opened(self):

@@ -1186,5 +1186,5 @@ window.Toolkit = (() => {
     latest = now;
     return now.update(ctx);
   }
-  return { page };
+  return { page, marked };
 })();

@@ -114,7 +114,7 @@ def ready() -> bool:
     node = shutil.which("node")
     if not node:
         return False
-    version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip().lstrip("v")
+    version = subprocess.run([node, "--version"], capture_output=True, text=True, encoding="utf-8").stdout.strip().lstrip("v")
     return int(version.split(".")[0] or 0) >= 20
 
 

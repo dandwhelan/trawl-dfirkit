@@ -56,7 +56,7 @@ class PageTests(unittest.TestCase):
 class ReviewTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        done = subprocess.run([NODE, str(ROOT / "tests" / "worker_analyst.js"), str(ROOT)], capture_output=True, text=True, timeout=240)
+        done = subprocess.run([NODE, str(ROOT / "tests" / "worker_analyst.js"), str(ROOT)], capture_output=True, text=True, encoding="utf-8", timeout=240)
         if done.returncode == 3:
             raise unittest.SkipTest("needs Node 20 or later")
         if done.returncode:

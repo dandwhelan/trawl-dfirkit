@@ -439,6 +439,10 @@ Frontend (`frontend/src/`):
   is sent as `tool`. One file is opened by its reader's `look(bytes, where)`;
   files that hold passwords or keys (`SECRET`) never are.
   `tests/test_toolkit.py` runs it all on a made-up break-in.
+- The top search box is `searchCase` in the worker and `caseFound` in `web/explorer.js` (the website only). It asks every
+  list of `TOOLKIT` with its own `text`, so a new tool is searched by itself, and each number has to be what that list
+  shows when it is opened with the same words (tested). A path is searched as one line, folder and name together
+  (`pathAnd`), without its drive (`withoutDrive`); `listings._file_filter` does the same for the names of files.
 - The Toolkit's look-up tools (`notes`, `codes`: `ref: true`) read `docs/fieldnotes.js`,
   an index of the JWDFIR field notes (Joseph Williams, https://jwdfir.com, used
   with permission; keep the credit in the README). `tools/field_notes.py <folder of

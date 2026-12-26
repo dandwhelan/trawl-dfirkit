@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-uJUh0TLYtJbFxEcAMssytHimoERcTaQ1M4ok4GhSn2U=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-mqw7/4uCIujY7L3Ih5nhYI9VXRVsjMQw2uMB6twtCXE=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-IqkpsUoT+cr8o0wpSbXN7EDAS1c6PTksD3nLXDg7Vzw=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-X6MLFETBUomwdKawc4WMZ7bGTMYlGkGOk1N/oV+dlyc=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -2243,6 +2243,9 @@ window.Explorer = (() => {
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
+      // [kit
+      if (source.searchCase && !here.folder.seq) { search.placeholder = "Search the whole case"; search.ariaLabel = "Search findings, records and file names"; }
+      // kit]
       search.value = place === "find" ? at().filters.q : "";
       paintViews();
       banner.hidden = !source.ticked();
@@ -2597,6 +2600,10 @@ window.Explorer = (() => {
     // Files from this folder and below, with filters.
     async function results(mine) {
       const now = at(), f = now.filters, { cells, likely = [], forms = [] } = await source.cells({ folder: now.folder });
+      // [kit
+      // Words by themselves are looked for in the records too. A filter is only about files.
+      const everywhere = f.q && source.searchCase && Object.entries(f).every(([k, v]) => k === "q" || v === "" || !v) ? await source.searchCase({ q: f.q }) : null, records = everywhere && everywhere.ready ? everywhere : null;
+      // kit]
       if (mine !== turn) return;
       const groups = [...new Set([...likely.map((c) => c[0]), f.category].filter(Boolean))].sort();
       const formName = (FORM_KINDS.find(([k]) => k === f.form) || ["", ""])[1];
@@ -2617,7 +2624,10 @@ window.Explorer = (() => {
       const names = [f.severity === "" ? "" : NAMES[f.severity] + " sensitivity", f.category, f.rule, formName.toLowerCase(), f.year && (f.year === "none" ? "no date" : "last changed in " + f.year), f.filetype && (FILE_KINDS.find(([k]) => k === f.filetype) || ["", ""])[1].toLowerCase(), opened,
         f.level && (f.level === "under" ? "left out by the confidence bar" : SURE[f.level].toLowerCase() + " confidence"), f.q && "\u201C" + f.q + "\u201D"].filter(Boolean).join(", ");
       main.replaceChildren(
-        el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
+        el("div", { className: "results-top" }, el("h2", {}, names ? names[0].toUpperCase() + names.slice(1) : "All files"), /*[kit*/ records ? "" : /*kit]*/ total, el("button", { type: "button", onclick: () => openFolder(now.folder) }, icon("close"), "Close results")),
+        // [kit
+        ...(records ? [caseFound(records), el("div", { className: "results-top case-files" }, el("h3", {}, "Names in the file list"), total)] : []),
+        // kit]
         el("p", { className: "small" }, f.direct ? "Directly in " : "In ", el("b", {}, where), f.direct ? ". " : " and everything below. ",
           now.folder ? el("button", { type: "button", className: "link", onclick: () => go({ ...now, folder: 0, filters: { ...f, direct: false } }) }, "Look in all files") : ""),
         el("div", { className: "filters" }, pick("Sensitivity", "severity", V.LEVELS.map((s) => [s, NAMES[s]])), pick("Group", "category", groups.map((x) => [x, x])), pick("Type of data", "rule", rules.map((x) => [x, x])), pick("Last changed", "year", [...years.map((y) => [y, y]), ["none", "No date"]]),
@@ -2634,6 +2644,27 @@ window.Explorer = (() => {
       total.textContent = known !== null ? plural(known, "file") : place.querySelector(".more") ? "First " + num(got()) + " shown. Scroll for more." : plural(got(), "file");
       if (!got()) place.append(el("tr", {}, el("td", { colSpan: 4, className: "empty" }, "No files match.")));
     }
+
+    // [kit
+    // Where the words turned up besides the file list: the findings first, then each list of the Toolkit that has them.
+    function caseFound(got) {
+      const { findings: hits, lists, q, missed } = got, marked = (words) => window.Toolkit.marked(words, q);
+      const row = (r) => el("li", {}, r.t ? el("time", {}, V.sayTime(r.t * 1000)) : "", el("span", {}, ...marked(r.title), r.near ? el("small", {}, ...marked(r.near)) : ""));
+      const found = hits.rows.map((h, i) => el("li", { hidden: i >= 8 }, h.when ? el("time", {}, V.sayTime(V.timeOf(h.when))) : "", el("span", {}, el("button", { type: "button", className: "link", onclick: () => openFound(h.key) }, ...marked(h.title)),
+        h.aside ? el("span", { className: "weight" }, "Not relevant") : h.calm ? el("span", { className: "weight" }, "Looks ordinary") : h.weight === 3 ? el("span", { className: "weight w3" }, "Look at first") : "", h.what ? el("small", {}, ...marked(h.what)) : ""))), hidden = found.slice(8);
+      const more = el("button", { type: "button", className: "link", onclick: () => { for (const li of hidden) li.hidden = false; hidden[0].querySelector("button").focus(); more.remove(); } }, `Show all ${num(hits.rows.length)}`);
+      const says = [hits.total ? plural(hits.total, "finding") : "", lists.length ? plural(lists.length, "list") + " of records" : ""].filter(Boolean).join(" and ");
+      return el("section", { className: "case-found", ariaLabel: "In the findings and records" },
+        el("p", { role: "status" }, says ? "Found in " + says + ". " : "Not in any finding or record Trawl read. ", el("button", { type: "button", className: "link", onclick: () => main.querySelector(".case-files").scrollIntoView({ block: "start" }) }, "Go to the file names")),
+        hits.total ? el("div", { className: "case-list" }, el("h3", {}, "Findings ", el("span", {}, num(hits.total))),
+          el("ul", {}, ...found), hidden.length ? more : "",
+          hits.total > hits.rows.length ? el("p", { className: "small" }, `Only the first ${num(hits.rows.length)} are listed. Use a longer word to narrow them.`) : "") : "",
+        ...lists.map((l) => el("div", { className: "case-list" }, el("h3", {}, el("button", { type: "button", className: "link", onclick: () => openTool({ ...l.go }) }, l.name), " ", el("span", {}, num(l.total))),
+          el("ul", {}, ...l.rows.map(row)), l.total > l.rows.length ? el("button", { type: "button", className: "link", ariaLabel: `Show all ${num(l.total)} in ${l.name}`, onclick: () => openTool({ ...l.go }) }, `Show all ${num(l.total)}`) : "")),
+        el("p", { className: "small" }, "One record can be in more than one list. Not searched: the inside of documents, and files Trawl does not read. The change journal is searched by file name only.",
+          missed ? ` ${plural(missed, "table")} of what was running could not be searched.` : ""));
+    }
+    // kit]
 
     async function hot(mine) {
       const now = at(), { folders } = await source.hot({ folder: 0, severity: now.severity });
@@ -4141,7 +4172,7 @@ window.Explorer = (() => {
         { part: () => views, list: true, title: "Other ways to look", text: "The same folder as tiles or charts. Bubbles and Blocks show where the files are, Years shows when they were last changed, and Types lists what the names suggest." },
         { part: () => barBox, list: true, title: "Confidence", text: "How sure a match has to be before it counts. Slide it to the right to leave the weakest matches out of every total, chart and download. The columns show how many matches there are at each strength." },
         { part: () => details, list: true, title: "Details", text: "The folder or file you picked. Click a colour in the bar, a type, or a row under \u201CHow likely each type is here\u201D to list the files behind it." },
-        { part: () => searchBox, title: "Search", text: "Type part of a name and press Enter. The results can be narrowed by sensitivity, group, type of data, date and file type." },
+        { part: () => searchBox, title: "Search", text: /*[kit*/ (source.searchCase ? "With a collection open this looks in the findings and every record too, so an address, an account or a command works as well as a file name. " : "") + /*kit]*/ "Type part of a name and press Enter. The results can be narrowed by sensitivity, group, type of data, date and file type." },
         { part: () => status.querySelector(".legend"), title: "What the colours mean", text: "High, Medium and Low mean a rule matched the name. No match means nothing in the name points to personal data, though the file could still hold some. Click a label to list its files." },
         { part: () => [...app.querySelectorAll(".titlebar .menu")].find((m) => m !== help && m.querySelector("summary").textContent.includes("Download")), title: "Take it with you", text: "Download saves the files on show, or a summary of every folder, as a spreadsheet." },
         // [kit
@@ -8368,7 +8399,7 @@ window.JEB_WORKER = function jebWorker() {
     return { from, step, n, before };
   }
   function tableView(t, ask) {
-    const q = (ask.q || "").toLowerCase(), from = ask.from || 0, to = ask.to || Infinity, offset = Math.max(0, ask.offset || 0), limit = Math.min(2000, Math.max(1, ask.limit || 200));
+    const q = withoutDrive(ask.q || "").toLowerCase(), from = ask.from || 0, to = ask.to || Infinity, offset = Math.max(0, ask.offset || 0), limit = Math.min(2000, Math.max(1, ask.limit || 200));
     const facets = (t.facets || []).map(([id, label, of, words]) => ({ id, label, of, words, want: new Set((ask.filters && ask.filters[id]) || []), counts: new Map() }));
     const found = [], times = [];
     for (const row of t.rows) {
@@ -8403,7 +8434,9 @@ window.JEB_WORKER = function jebWorker() {
     host: ["host", "Other end", "text", (e) => e.host || addressOf(e.detail)],
   };
   const eventFacets = { what: ["what", "What happened", (e) => e.what], who: ["who", "Account", (e) => e.who], from: ["from", "Read from", (e) => e.from.split(/,| \(/)[0]] };
-  const eventTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.events.filter(wanted), cols, facets, time: (e) => e.t, sort: "t", text: (e) => [e.what, e.folder, e.name, e.who, e.detail, e.command, e.decoded, e.host].join("\n"),
+  const pathAnd = (folder, name) => (folder && name ? folder + "\\" + name : folder || name);
+  const eventText = (e) => [e.what, pathAnd(e.folder, e.name), e.who, e.detail, e.command, e.decoded, e.host].join("\n");
+  const eventTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.events.filter(wanted), cols, facets, time: (e) => e.t, sort: "t", text: eventText,
     more: (e) => [{ label: "Command", value: e.command, type: "code" }, { label: "Decoded", value: e.decoded, type: "code" }, { label: "Other end", value: e.host }, { label: "Sent", value: e.sent, type: "size" }, { label: "Received", value: e.received, type: "size" },
       { label: "First", value: e.began, type: "time" }, { label: "Read in", value: e.from }],
     way: (e) => ({ folder: e.folder, name: e.name, t: e.t, ...(e.path && E.byPath.has(e.path) ? { open: e.path } : {}) }), ...more });
@@ -8411,7 +8444,7 @@ window.JEB_WORKER = function jebWorker() {
     last: ["last", "Last time", "time", (g) => g.last], first: ["first", "First time", "time", (g) => g.first], name: ["name", "Program", "text", (g) => g.name], count: ["count", "Times", "number", (g) => g.count || ""],
     who: ["who", "Account", "text", (g) => g.who], folder: ["folder", "Folder", "path", (g) => g.folder], by: ["by", "Record", "text", (g) => byName(g)],
   };
-  const programTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.programs.filter(wanted), cols, facets, time: (g) => g.last || g.first, sort: cols[0][0], text: (g) => [g.name, g.folder, g.who, ...g.facts.map((f) => f.value)].join("\n"),
+  const programTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.programs.filter(wanted), cols, facets, time: (g) => g.last || g.first, sort: cols[0][0], text: (g) => [pathAnd(g.folder, g.name), g.who, ...g.facts.map((f) => f.value)].join("\n"),
     more: (g) => [...g.facts, { label: "Sent", value: g.sent, type: "size" }, { label: "Received", value: g.received, type: "size" }, { label: "Read in", value: g.from }], way: (g) => ({ folder: g.folder, name: g.name, t: g.last || g.first }), ...more });
   // The tool that shows an event best.
   const toolOf = (e) => (e.kind === "known-driver" ? (e.src === "registry" ? "amcache" : "logs") : isCommand(e) ? "commands" : SIGNED.has(e.kind) ? "signins" : DRIVES.has(e.kind) ? "drives" : e.src === "tasks" || e.kind === "service" || e.kind === "autostart" ? "starts" : isOpened(e) ? "opened" : e.kind === "network-use" ? "network" : e.src === "browser" ? "browser" : e.src === "tools" ? "remote" : e.src === "weblog" ? "web" : e.src === "journal" ? "journal" : e.src === "logs" ? "logs" : "");
@@ -8473,7 +8506,7 @@ window.JEB_WORKER = function jebWorker() {
       n: () => count(E.more.events, (e) => e.src === "browser"), table: () => eventTable((e) => e.src === "browser", [eventCells.t, eventCells.what, ["page", "Page, file or search", "text", (e) => (e.name ? e.name + ". " : "") + e.detail], ["host", "Site", "text", (e) => e.host], eventCells.who, ["browser", "Browser", "text", (e) => e.browser]],
         [["kind", "Kind", (e) => e.what], ["browser", "Browser", (e) => e.browser], ["who", "Account", (e) => e.who], ["profile", "Profile", (e) => e.profile], ["host", "Site", (e) => e.host]]) },
     { id: "network", group: "In and out", name: "Data sent by each program", what: "How much each program sent and received over the last month or two, from SRUM.", unit: "programs", learn: "srum", made: "SRUDB.dat", kinds: ["srum"],
-      n: () => sentBy().length, table: () => ({ rows: sentBy(), sort: "sent", time: (g) => g.last, text: (g) => g.name + "\n" + g.folder + "\n" + g.who, cols: [["sent", "Sent", "size", (g) => g.sent], ["received", "Received", "size", (g) => g.received], ["name", "Program", "text", (g) => g.name], ["who", "Account", "text", (g) => g.who], ["hours", "Hours", "number", (g) => g.n], ["last", "Last time", "time", (g) => g.last], ["folder", "Folder", "path", (g) => g.folder]],
+      n: () => sentBy().length, table: () => ({ rows: sentBy(), sort: "sent", time: (g) => g.last, text: (g) => pathAnd(g.folder, g.name) + "\n" + g.who, cols: [["sent", "Sent", "size", (g) => g.sent], ["received", "Received", "size", (g) => g.received], ["name", "Program", "text", (g) => g.name], ["who", "Account", "text", (g) => g.who], ["hours", "Hours", "number", (g) => g.n], ["last", "Last time", "time", (g) => g.last], ["folder", "Folder", "path", (g) => g.folder]],
         facets: [["who", "Account", (g) => g.who], ["place", "Folder", (g) => placeName(g.folder + "\\")]], more: (g) => [{ label: "First time", value: g.first, type: "time" }, { label: "Most in one record", value: `${sizeText(g.most)} sent, ${stampOf(g.mostAt)} UTC` }], way: (g) => ({ folder: g.folder, name: g.name, t: g.mostAt }) }) },
     { id: "drives", group: "In and out", name: "USB drives and shares", what: "Drives that were plugged in and shared folders that were used.", unit: "records", learn: "usb", made: "registry hives",
       n: () => count(E.more.events, (e) => DRIVES.has(e.kind)), table: () => eventTable((e) => DRIVES.has(e.kind), [eventCells.t, eventCells.what, eventCells.detail, eventCells.who, ["src", "Record", "text", (e) => SAID_BY[e.src]]], [eventFacets.what, ["src", "Record", (e) => SAID_BY[e.src]]]) },
@@ -8636,6 +8669,51 @@ window.JEB_WORKER = function jebWorker() {
     if (!t) throw new ListingError("There is no such tool.");
     if (!E && !t.ref) return { title: t.name, columns: [], rows: [], total: 0, filters: [], notes: ["This is a file list by itself. Open a collection to use this tool."] };
     return { ...(t.view ? (t.n() ? t.view(ask) : { columns: [], rows: [], total: 0, filters: [] }) : tableView(t.table(), ask)), title: t.name };
+  }
+
+  // ---- searching the whole case
+  // What was typed, in the findings, in every Toolkit list and in what was running when the collection was made. Each list
+  // is counted as it is when it is opened with the same words, so a number here is the number of rows there. The names in
+  // the file list are searched beside it, by ``files``.
+  const SHOWN = 3, FOUND = 500, MOST_LIVE = 8 * 1024 ** 2, LIVE_FILES = 60;
+  async function searchCase({ q: typed = "" }) {
+    const q = withoutDrive(typed), low = q.toLowerCase();
+    if (!E || low.length < 2) return { ready: false };
+    const has = (words) => words.toLowerCase().includes(low);
+    // The part of a long text that has the words in it.
+    const near = (words) => { const at = words.toLowerCase().indexOf(low), from = Math.max(0, at - 60); return (from ? "\u2026" : "") + words.slice(from, at + q.length + 120).replace(/\s+/g, " ") + (words.length > at + q.length + 120 ? "\u2026" : ""); };
+    const shown = (view) => view.rows.slice(0, SHOWN).map((r) => {
+      const cells = r.cells.filter((c, i) => typeof c === "string" && c && c !== "Not known" && view.columns[i].type !== "time"), title = [...new Set(cells)].join(" \u00b7 ");
+      const where = has(title) ? "" : [...(r.more || []).map((m) => m.value), pathAnd(r.folder || "", r.name || "")].find((v) => typeof v === "string" && has(v)) || "";
+      return { t: r.t || 0, title: title.length > 220 ? (has(title.slice(0, 220)) || !has(title) ? title.slice(0, 219) + "\u2026" : near(title)) : title, near: where ? near(where) : "" };
+    });
+    const whole = findings(), rules = new Map(whole.ready ? whole.catalogue.rules.map((r) => [r.id, r]) : []);
+    const textOf = (f) => { const e = f.event || {}; return [titled(rules.get(f.rule)), pathAnd(f.folder, f.name), ...(f.names || []), e.what, e.who, e.detail, e.command, e.decoded, e.host, ...(f.said || []).flatMap((x) => [x.who, x.detail, x.command])].filter((x) => typeof x === "string" && x).join("\n"); };
+    const found = whole.ready ? whole.findings.filter((f) => has(textOf(f))) : [], rank = (f) => (whole.aside[f.key] ? 20 : f.calm ? 10 : 0) - rules.get(f.rule).weight;
+    found.sort((a, b) => rank(a) - rank(b) || (a.when < b.when ? 1 : a.when > b.when ? -1 : 0));
+    // Many lists are made of the same events, so whether one has the words is only worked out once.
+    const events = new Set(E.more.events.filter((e) => has(eventText(e)))), lists = [];
+    for (const t of TOOLKIT) {
+      if (t.ref || t.id === "live" || t.id === "collected" || !t.n()) continue; // those two list files by name
+      let view;
+      if (t.view) view = t.view({ q, limit: SHOWN });
+      else { const table = t.table(); view = tableView({ ...table, facets: [], rows: table.rows.filter(table.text === eventText ? (e) => events.has(e) : (r) => has(table.text(r))) }, { limit: SHOWN, uncut: true }); }
+      if (view.total) lists.push({ go: { tool: t.id, q }, group: t.group, name: t.name, unit: t.unit, total: view.total, rows: shown(view) });
+    }
+    // What was running is in tables of its own, which are small.
+    const live = E.sources.filter((s) => s.kind === "live" && opens(s) && s.size <= MOST_LIVE), held = E.open;
+    let missed = E.sources.filter((s) => s.kind === "live" && s.size > 0).length - Math.min(live.length, LIVE_FILES);
+    E.open = [];
+    try {
+      for (const s of live.slice(0, LIVE_FILES)) {
+        try {
+          const view = await look({ path: s.path, q, limit: SHOWN }), text = view.text ? view.text.split(/\r?\n/).filter(has) : [];
+          if (view.text ? text.length : view.columns.length && view.total) lists.push({ go: { tool: "live", path: s.path, q }, group: "The machine", name: "Running when collected: " + s.name, unit: view.text ? "lines" : "rows", total: view.text ? text.length : view.total, rows: view.text ? text.slice(0, SHOWN).map((x) => ({ t: 0, title: near(x), near: "" })) : shown(view) });
+        } catch { missed++; }
+      }
+    } finally { if (E) E.open = held; }
+    return { ready: true, q, missed, findings: { total: found.length, rows: found.slice(0, FOUND).map((f) => ({ key: f.key, title: titled(rules.get(f.rule)), weight: rules.get(f.rule).weight, calm: !!f.calm, aside: !!whole.aside[f.key], when: f.when,
+      what: ((e) => [e ? e.what : "", pathAnd(f.folder, f.name), e ? e.who : ""].filter(Boolean).join(" \u00b7 ").slice(0, 300))(f.event) })) }, lists };
   }
 
   // ---- opening one file
@@ -9295,13 +9373,18 @@ window.JEB_WORKER = function jebWorker() {
     }) };
   }
 
+  // What was typed, without the drive in front of a path: most records and many lists have the path and not the drive.
+  const withoutDrive = (q) => q.trim().replace(/^[a-z]:\\(?=.)/i, "");
+
   // Positions in L.sorted that pass the filters. Kept for paging.
   function matches(f) {
     const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc, f.opened, f.level]);
     if (L.cache && L.cache.key === key) return L.cache.found;
     const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
-    const q = f.q.toLowerCase();
+    const q = withoutDrive(f.q).toLowerCase();
     const inPath = q ? L.paths.map((p) => p.toLowerCase().includes(q)) : null;
+    // A whole path: the end of it is in the name, and the start in the folder. As listings._file_filter.
+    const cut = q.lastIndexOf("\\"), tail = q.slice(cut + 1), ends = cut >= 0 ? L.paths.map((p) => p.toLowerCase().endsWith(q.slice(0, cut))) : null;
     const found = new Int32Array(to - from), last = new Date().getUTCFullYear() + 1;
     // Last opened between two days, as "2024-03-13..2024-03-14".
     let openFrom = 0, openTo = 0;
@@ -9327,7 +9410,7 @@ window.JEB_WORKER = function jebWorker() {
       if (f.evidence === "name" && L.evidence.a[i] !== 1 && L.evidence.a[i] !== 3) continue;
       if (f.evidence === "folder" && L.evidence.a[i] !== 2) continue;
       if (f.filetype && (kindOf.get(splitExt(L.names.get(i))[1]) || "other") !== f.filetype) continue;
-      if (q && !inPath[L.folder.a[i]] && !L.names.get(i).toLowerCase().includes(q)) continue;
+      if (q && !inPath[L.folder.a[i]] && !L.names.get(i).toLowerCase().includes(q) && !(ends && ends[L.folder.a[i]] && L.names.get(i).toLowerCase().startsWith(tail))) continue;
       found[n++] = i;
     }
     L.cache = { key, found: inOrder(found.subarray(0, n), f.sort, f.desc) };
@@ -11271,7 +11354,7 @@ window.JEB_WORKER = function jebWorker() {
   // kit]
 
   // [kit
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiAgain, aiClaims, aiPassed, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, searchCase, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiAgain, aiClaims, aiPassed, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
   // kit]
   // pii: const operations = { folders, map, cells, hot, files, csv, tick, pack, review, restore, bar, choices };
 
