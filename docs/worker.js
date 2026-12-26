@@ -2074,6 +2074,18 @@ window.JEB_WORKER = function jebWorker() {
   const outside = (e) => { const a = addressOf(e.detail); return !!a && !PRIVATE.test(a); };
   const cameFrom = (e) => addressOf(e.src === "linux" ? e.host : e.detail); // in a Linux detail an address can be part of a command
   const outsideHost = (e) => { const a = addressOf(e.host); return !!a && !PRIVATE.test(a); };
+  const netOutside = (e) => e.src === "logs" && e.kind === "logon" && e.what === "Signed in over the network" && /\bevent 4624\b/i.test(e.from)
+    && outside(e) && !!e.who && !/^(?:[^\\]+\\)?ANONYMOUS LOGON$/i.test(e.who) && !/\$$/.test(e.who);
+  let failedByIp = null;
+  function buildFailedByAddress(events) {
+    const m = new Map();
+    for (const e of events) {
+      if (e.src !== "logs" || e.kind !== "logon-failed") continue;
+      const ip = addressOf(e.detail).toLowerCase();
+      if (ip) m.set(ip, (m.get(ip) || 0) + 1);
+    }
+    return m;
+  }
   const ODD_PLACE = /^(?:users\\|programdata\\|windows\\temp(?:\\|$)|windows\\tasks(?:\\|$)|temp(?:\\|$)|perflogs(?:\\|$)|\$recycle\.bin\\|\\\\)/i;
   const SCRIPTED = /\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl|msiexec)(?:\.exe)?\b/i;
   const odd = (e) => (e.name && ODD_PLACE.test(e.folder + "\\")) || SCRIPTED.test(e.command || e.name);
@@ -2598,6 +2610,17 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That the person was who the account says. An intruder already inside moves between machines this way.",
       next: "Ask whether this account is expected to use Remote Desktop here, and from that machine. Then look at the machine it came from.",
       pick: (e) => rdpIn(e) && !outside(e) && !LOOPBACK.test(addressOf(e.detail)) && (e.who + " from " + (addressOf(e.detail) || "an address not given")), lead: signedIn },
+    { id: "ev-net-outside", question: "remote", weight: 3, needs: "logs", learn: "logon", title: "Network sign-in from an internet address",
+      shows: "An account completed a Windows network sign-in (event 4624, logon type 3) from a public internet address.",
+      cannot: "What was done in the session, or whether the address belongs to a legitimate user behind a gateway or VPN.",
+      next: "Check whether the account should sign in from that address, and look for failed sign-ins before it and Remote Desktop or file-share use right after.",
+      pick: (e) => netOutside(e) && (e.who.toLowerCase() + " from " + addressOf(e.detail).toLowerCase()),
+      told: (e) => {
+        const ip = addressOf(e.detail), n = failedByIp ? (failedByIp.get(ip.toLowerCase()) || 0) : 0;
+        if (!n) return null;
+        const tail = `The same address also had ${n.toLocaleString("en-GB")} failed ${n === 1 ? "sign-in" : "sign-ins"}.`;
+        return { detail: e.detail ? `${e.detail.replace(/\.$/, "")}. ${tail}` : tail };
+      } },
     { id: "ev-server-outside", question: "remote", weight: 3, needs: "ual", learn: "ual", title: "An account reached this server from an internet address",
       shows: "Windows Server counted an account using one of its roles, such as file sharing, from a public internet address.",
       cannot: "What was done, or that it was the account's owner. Behind a VPN or a gateway the address is that device, not the person.",
@@ -3175,6 +3198,7 @@ window.JEB_WORKER = function jebWorker() {
       if (!wanted(r) || isOff(r.id)) continue;
       rules.push(r);
       createdIdx = r.id === "ev-account" || r.id === "ev-anon-computer-password" ? buildCreatedIndex(X.events) : null;
+      failedByIp = r.id === "ev-net-outside" ? buildFailedByAddress(X.events) : null;
       const nix = r.needs.split(" ").includes("linux"); // a rule about Windows never sees a Linux event
       const groups = new Map();
       for (const e of r.byHash ? X.known : X.events) {
@@ -3214,6 +3238,7 @@ window.JEB_WORKER = function jebWorker() {
       }
     }
     createdIdx = null;
+    failedByIp = null;
     for (const r of LIST_RULES) {
       if (!have.has(r.needs) || isOff(r.id)) continue;
       rules.push(r);

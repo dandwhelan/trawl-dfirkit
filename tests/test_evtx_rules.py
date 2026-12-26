@@ -378,6 +378,42 @@ class EvtxRuleTests(unittest.TestCase):
         got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-reg-persist"]
         self.assertEqual(len(got), 1, got)
 
+    def test_ev_net_outside_and_lookalikes(self):
+        logon = lambda dt, user, domain, ip, ltype=3, sid="S-1-5-21-1-2-3-1001": {
+            "id": 4624, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",
+            "data": {"TargetUserName": user, "TargetDomainName": domain, "TargetUserSid": {"type": "sid", "value": sid},
+                     "LogonType": str(ltype), "IpAddress": ip, "WorkstationName": "WK01"},
+        }
+        fail = lambda dt, user, ip: {
+            "id": 4625, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",
+            "data": {"TargetUserName": user, "TargetDomainName": "EXAMPLE", "LogonType": "3", "IpAddress": ip,
+                     "WorkstationName": "WK01", "Status": "0xc000006d", "SubStatus": "0xc000006a"},
+        }
+        events = [
+            # Failed sign-ins from the public address before success
+            *[fail(i, "admin", "203.0.113.7") for i in range(5)],
+            # Telling: two type-3 sign-ins for j.example from 203.0.113.7 -> one grouped finding
+            logon(10, "j.example", "EXAMPLE", "203.0.113.7"),
+            logon(20, "j.example", "EXAMPLE", "203.0.113.7"),
+            # Telling: second account from same public address -> second finding
+            logon(30, "admin", "EXAMPLE", "203.0.113.7", sid="S-1-5-21-1-2-3-500"),
+            # Ordinary / excluded: private, loopback, ANONYMOUS LOGON, computer account, and RDP (type 10)
+            logon(40, "j.example", "EXAMPLE", "10.0.0.15"),
+            logon(45, "j.example", "EXAMPLE", "192.168.1.5"),
+            logon(50, "j.example", "EXAMPLE", "127.0.0.1"),
+            logon(55, "ANONYMOUS LOGON", "NT AUTHORITY", "203.0.113.7", sid="S-1-5-7"),
+            logon(60, "WS01$", "EXAMPLE", "203.0.113.7", sid="S-1-5-21-1-2-3-1000"),
+            logon(65, "j.example", "EXAMPLE", "203.0.113.7", ltype=10),
+        ]
+        got = run_evtx_worker("Security.evtx", "Security", events)
+        net = [f for f in got if f["rule"] == "ev-net-outside"]
+        self.assertEqual(len(net), 2, net)
+        for f in net:
+            self.assertEqual(f["weight"], 3)
+            self.assertIn("5 failed sign-ins", f["detail"])
+        # Type 10 RDP stays under ev-rdp-outside
+        self.assertEqual(len([f for f in got if f["rule"] == "ev-rdp-outside"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
