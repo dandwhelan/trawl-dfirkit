@@ -282,6 +282,23 @@ class EvtxRuleTests(unittest.TestCase):
         got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-defense-off"]
         self.assertEqual(len(got), 3, got)
 
+    def test_sysmon_reg_persist_and_lookalikes(self):
+        reg13 = lambda dt, img, target, val: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": "SetValue", "User": "EXAMPLE\\sam", "Image": img, "TargetObject": target, "Details": val}}
+        events = [
+            # Telling: Winlogon Shell hijack, Startup redirect, unnamed Run value, SAM F edit by non-lsass
+            reg13(0, "C:\\Users\\sam\\AppData\\Local\\Temp\\drop.exe", "HKU\\S-1-5-21-1-2-3-1000\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\Shell", "explorer.exe, C:\\Users\\sam\\AppData\\Roaming\\stay.exe"),
+            reg13(5, "C:\\Windows\\System32\\reg.exe", "HKU\\S-1-5-21-1-2-3-1000\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\Startup", "C:\\Users\\Public\\start"),
+            reg13(10, "C:\\Users\\sam\\AppData\\Local\\Temp\\drop.exe", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\", "C:\\Users\\Public\\stay.exe"),
+            reg13(15, "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\MSBuild.exe", "HKLM\\SAM\\SAM\\Domains\\Account\\Users\\000001F5\\F", "Binary Data"),
+            # Lookalikes: default Winlogon Shell, named Run entry, lsass editing SAM F
+            reg13(20, "C:\\Windows\\System32\\winlogon.exe", "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\Shell", "explorer.exe"),
+            reg13(25, "C:\\Program Files\\Example\\setup.exe", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\ExampleApp", "\"C:\\Program Files\\Example\\app.exe\""),
+            reg13(30, "C:\\Windows\\System32\\lsass.exe", "HKLM\\SAM\\SAM\\Domains\\Account\\Users\\000001F5\\F", "Binary Data"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-reg-persist"]
+        self.assertEqual(len(got), 4, got)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: "0.7.0", items: [
+    { kind: "new", name: "Sysmon sign-in and SAM registry checks", words: "Sysmon registry events now flag changes to Winlogon Shell or Userinit, redirected Startup folders, unnamed Run values and SAM edits outside lsass.exe." },
     { kind: "new", name: "Sysmon protection-off registry checks", words: "Sysmon registry events now flag turning off UAC, PowerShell script block logging or PowerShell constrained language mode." },
     { kind: "new", name: "Sysmon UAC-bypass registry checks", words: "Sysmon registry events now flag writes to per-user handlers and environment keys used to bypass User Account Control." },
     { kind: "better", name: "Code injection from scripts and IIS", words: "Sysmon remote-thread injection findings now also include PowerShell, script hosts, mshta and IIS worker processes." },
