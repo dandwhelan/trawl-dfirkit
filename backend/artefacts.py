@@ -1276,6 +1276,9 @@ CALM = [
      "why": "Many files under one folder arrived within minutes of each other with this pattern, which is what unpacking an installer or an archive leaves."},
     {"rules": ["driver-abuse"], "where": r"^(?:[a-z]:\\)?program files(?: \(x86\))?\\(?:msi afterburner|msi|rivatuner statistics server|evga|asus|gigabyte|asrock|cpuid|techpowerup|openhardwaremonitor|fancontrol|process hacker 2|systeminformer|dell|hp|lenovo|intel|amd)(?:\\|$)", "files": 0,
      "why": "It sits with an installed program that brings a driver like this. A driver an attacker brings is usually in a user, temporary or Windows folder."},
+    {"rules": ["ntds-copy"],
+     "where": r"^(?:[a-z]:\\)?windows\\winsxs\\(?:amd64|x86|wow64|arm64)_microsoft-windows-(?:d\.\.rvices|directoryservices)-domain-files_31bf3856ad364e35_\d+\.\d+\.\d+\.\d+_none_[0-9a-f]{16}$",
+     "files": 0, "why": "Windows keeps a blank Active Directory template file here in the WinSxS component store when the AD DS role is installed."},
     # Files a rule finds by name alone, inside a copy of another drive.
     {"rules": ["ps-history", "anydesk", "teamviewer", "rclone", "transfer-config", "activity", "ssh-known", "ssh-keys", "ssh-private",
                "firewall-log", "browser-firefox", "screenconnect", "remote-tools", "remote-other", "tool-transfer", "setup-passwords"],

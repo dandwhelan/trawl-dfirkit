@@ -227,6 +227,13 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(artefacts.calm("driver-abuse", "Program Files\\x", 1), "")
         self.assertIn("installed program", artefacts.calm("driver-abuse", "Program Files (x86)\\MSI Afterburner", 1))
         self.assertEqual(artefacts.calm("driver-abuse", "Users\\Public", 1), "")
+        self.assertIn("WinSxS", artefacts.calm("ntds-copy", r"C:\Windows\WinSxS\amd64_microsoft-windows-d..rvices-domain-files_31bf3856ad364e35_6.3.9600.16384_none_8bc96e4517571480", 1))
+        self.assertIn("WinSxS", artefacts.calm("ntds-copy", r"Windows\WinSxS\amd64_microsoft-windows-directoryservices-domain-files_31bf3856ad364e35_10.0.20348.1_none_0123456789abcdef", 1))
+        for bad in (r"C:\Windows\System32", r"C:\Windows\WinSxS",
+                    r"C:\Windows\WinSxS\amd64_custom-pkg_0000000000000000_1.0.0.0_none_0123456789abcdef",
+                    r"C:\Users\Public\Windows\WinSxS\amd64_microsoft-windows-d..rvices-domain-files_31bf3856ad364e35_6.3.9600.16384_none_8bc96e4517571480",
+                    r"C:\Windows\WinSxS\amd64_microsoft-windows-d..rvices-domain-files_31bf3856ad364e35_6.3.9600.16384_none_8bc96e4517571480\sub"):
+            self.assertEqual(artefacts.calm("ntds-copy", bad, 1), "", bad)
         self.assertEqual(artefacts.calm("backdated", "ProgramData\\tools", 5), "")  # five are five findings
         self.assertIn("unpacking", artefacts.calm("backdated", "ProgramData\\tools", 6))
         rules = {r["id"] for r in artefacts.RULES}

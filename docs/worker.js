@@ -2163,6 +2163,22 @@ window.JEB_WORKER = function jebWorker() {
     const near = E.more.events.some((k) => k.src === "logs" && k.kind === "account" && k.what === "Account created" && /(?:^|\\)krbtgt$/i.test(((accountIn(k) || {}).name) || "") && Math.abs(e.t - k.t) <= 600);
     return near ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
   };
+  // Windows 7's own built-in Active Setup entry for shell32.dll. Every event in the group must match both key and command.
+  const BUILTIN_ACTIVE_SETUP_FROM = /(?:^|, )(?:Wow6432Node\\)?Microsoft\\Active Setup\\Installed Components\\\{89820200-ECBD-11cf-8B85-00AA005B4340\}, StubPath$/i;
+  const BUILTIN_ACTIVE_SETUP_CMD = /^regsvr32\.exe \/s \/n \/i:U shell32\.dll$/i;
+  const usualLoadPoint = (g) => {
+    const items = g.all || [g.e];
+    return items.every((e) => e.what === "Run once for each account as it signs in" && BUILTIN_ACTIVE_SETUP_FROM.test(e.from) && BUILTIN_ACTIVE_SETUP_CMD.test((e.command || "").trim()))
+      ? "This is Windows' built-in Active Setup entry for shell32.dll." : "";
+  };
+  // On Windows 7, WinDefend logs Event 7036 stopped during normal shutdowns and starts. Only calm when every event in the group is one.
+  const isWin7 = () => E.more.machine.some((m) => (m.label === "Windows" && /\bwindows 7\b/i.test(m.value)) || (m.label === "Windows version" && /^6\.1\b/.test(m.value)));
+  const win7DefenderStop = (g) => {
+    if (!isWin7()) return "";
+    const items = g.all || [g.e];
+    const ok = items.every((e) => e.kind === "service-stopped" && e.what === "Protection service stopped" && /^windows defender$/i.test(e.detail) && /\bevent 7036\b/i.test(e.from) && E.more.events.some((p) => p.kind === "power" && Math.abs(e.t - p.t) <= 300));
+    return ok ? "On Windows 7, Windows Defender stops like this during a normal shutdown or start." : "";
+  };
   // Windows removes its temporary setup account, defaultuser0, after the first sign-in on the day it was installed.
   const defaultUserRemoved = (e) => {
     if (e.src !== "logs") return "";
@@ -2607,7 +2623,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Windows Defender's protection was switched off, or a folder, file type or program was put on its list of things not to scan.",
       cannot: "Who did it, from the registry alone. Some software asks for an exclusion when it installs.",
       next: "See what is in the excluded place. Tools are often dropped into a folder right after it is excluded.",
-      pick: (e) => (e.kind === "defender-off" || e.kind === "defender-exclusion" || (e.kind === "service-stopped" && !guarded(e))) && (e.what + " " + e.detail) },
+      pick: (e) => (e.kind === "defender-off" || e.kind === "defender-exclusion" || (e.kind === "service-stopped" && !guarded(e))) && (e.what + " " + e.detail), calm: win7DefenderStop },
     { id: "ev-defender-found", question: "ran", weight: 3, needs: "logs", learn: "defender", title: "Windows Defender found something",
       shows: "Defender reported a threat by name, with the file it was in.",
       cannot: "That it was stopped, or that it was the only one. A tool that was caught is often followed by one that was not.",
@@ -2911,7 +2927,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A setting that Windows reads at start-up, at sign-in or as programs start names a file that did not come with it. Some of these files are handed every password as people sign in.",
       cannot: "That it is harmful, or when it was added. A few honest products do this: password rules, smart cards, VPNs and virtual desktops.",
       next: "Find the file, check who signed it and when it arrived. One that is not signed, or that nobody can name, should be collected and its hash looked up.",
-      pick: (e) => e.kind === "load-point" && (e.what + " " + e.folder + "\\" + e.name).toLowerCase() },
+      pick: (e) => e.kind === "load-point" && (e.what + " " + e.folder + "\\" + e.name).toLowerCase(), calm: usualLoadPoint },
     { id: "ev-print-monitor", question: "persist", weight: 1, needs: "registry", learn: "load-points", title: "Print monitors that did not come with Windows",
       shows: "Files the print service loads as SYSTEM each time Windows starts. Printers and PDF programs add them, and so can an intruder.",
       cannot: "Which are honest: the registry has a name and no more.",
@@ -3061,6 +3077,7 @@ window.JEB_WORKER = function jebWorker() {
         let g = groups.get(key);
         if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, e, head: null, who: new Set() });
         g.n++; g.sent += e.sent; g.received += e.received;
+        if (r.calm && !r.many && !r.total) (g.all || (g.all = [])).push(e);
         // So many within one hour. Events come in time order.
         if (r.burst && !g.burst) { (g.times || (g.times = [])).push(e.t); if (g.times.length > r.burst) g.times.shift(); g.burst = g.times.length === r.burst && e.t - g.times[0] <= 3600; }
         if (r.files && e.name && (g.files || (g.files = new Set())).size < 50) g.files.add((e.folder ? e.folder + "\\" : "") + e.name);

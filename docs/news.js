@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: "0.7.0", items: [
+    { kind: "better", name: "Fewer Windows 7 and DC false alarms", words: "WinSxS ntds.dit templates, the built-in shell32 Active Setup command, and Windows 7 Defender stops at shutdown or start are now marked ordinary." },
     { kind: "better", name: "Quieter account setup noise", words: "Domain creation by ANONYMOUS LOGON near krbtgt, install-day defaultuser0 removal, and automatic None or Users group additions at creation are now calmed or folded." },
     { kind: "better", name: "Labelled USB drives and discs", words: "Files opened from labelled USB drives and CDs or DVDs are now caught by ev-opened-away." },
     { kind: "better", name: "File wipers in Prefetch", words: "Prefetch files for Eraser, CCleaner, BleachBit and BCWipe are now flagged as trace-clearing tools." },
