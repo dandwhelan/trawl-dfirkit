@@ -250,6 +250,134 @@ class EvtxRuleTests(unittest.TestCase):
         keys = [f["key"] for f in got]
         self.assertEqual(len(set(keys)), 2)
 
+    def test_sysmon_uac_bypass_registry_and_lookalikes(self):
+        reg13 = lambda dt, img, target, val: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": "SetValue", "User": "EXAMPLE\\sam", "Image": img, "TargetObject": target, "Details": val}}
+        events = [
+            # Telling: ms-settings hijack, windir hijack, App Paths control.exe
+            reg13(0, "C:\\Windows\\System32\\reg.exe", "HKU\\S-1-5-21-1-2-3-1000_Classes\\ms-settings\\shell\\open\\command\\(Default)", "C:\\Windows\\System32\\cmd.exe"),
+            reg13(5, "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "HKU\\S-1-5-21-1-2-3-1000\\Environment\\windir", "C:\\Users\\sam\\AppData\\Local\\Temp\\x"),
+            reg13(10, "C:\\Windows\\System32\\reg.exe", "HKU\\S-1-5-21-1-2-3-1000\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\control.exe\\(Default)", "C:\\Windows\\System32\\cmd.exe"),
+            # Lookalikes: custom extension, Environment PATH, HKLM App Paths
+            reg13(15, "C:\\Program Files\\Example\\setup.exe", "HKU\\S-1-5-21-1-2-3-1000_Classes\\examplefile\\shell\\open\\command\\(Default)", "\"C:\\Program Files\\Example\\app.exe\" \"%1\""),
+            reg13(20, "C:\\Program Files\\Example\\setup.exe", "HKU\\S-1-5-21-1-2-3-1000\\Environment\\PATH", "C:\\Program Files\\Example\\bin"),
+            reg13(25, "C:\\Windows\\System32\\msiexec.exe", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\control.exe\\(Default)", "C:\\Windows\\System32\\control.exe"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-uac"]
+        self.assertEqual(len(got), 3, got)
+
+    def test_sysmon_uac_delegate_execute_only_when_empty(self):
+        reg13 = lambda dt, img, target, val: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": "SetValue", "User": "EXAMPLE\\sam", "Image": img, "TargetObject": target, "Details": val}}
+        events = [
+            # Ordinary: Windows registering a COM class ID in DelegateExecute
+            reg13(0, "C:\\Windows\\System32\\svchost.exe", "HKU\\S-1-5-21-1-2-3-1000_Classes\\Folder\\shell\\open\\command\\DelegateExecute", "{4ED3A719-CEA8-4BD9-910D-E252F997AFC2}"),
+            # Hostile: empty DelegateExecute (empty string and Sysmon's "(Empty)")
+            reg13(5, "C:\\Windows\\System32\\reg.exe", "HKU\\S-1-5-21-1-2-3-1000_Classes\\ms-settings\\shell\\open\\command\\DelegateExecute", ""),
+            reg13(10, "C:\\Windows\\System32\\reg.exe", "HKU\\S-1-5-21-1-2-3-1000_Classes\\Folder\\shell\\open\\command\\DelegateExecute", "(Empty)"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-uac"]
+        self.assertEqual(len(got), 2, got)
+        self.assertFalse(any("4ED3A719" in f["detail"] for f in got))
+
+    def test_sysmon_uac_folder_handler_self_registration_and_lookalikes(self):
+        reg13 = lambda dt, img, target, val: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": "SetValue", "User": "EXAMPLE\\sam", "Image": img, "TargetObject": target, "Details": val}}
+        key = "HKU\\S-1-5-21-1-2-3-1000_Classes\\Folder\\shell\\open\\command\\(Default)"
+        events = [
+            # Ordinary: Program Files app registering itself as a Folder handler
+            reg13(0, "C:\\Program Files\\Example Editor\\editor.exe", key, '"C:\\Program Files\\Example Editor\\editor.exe" "%1"'),
+            # Hostile 1: Program Files app pointing Folder handler at a different program
+            reg13(5, "C:\\Program Files\\Example Editor\\editor.exe", key, "C:\\Windows\\System32\\cmd.exe /c whoami"),
+            # Hostile 2: user-folder program registering itself as a Folder handler
+            reg13(10, "C:\\Users\\sam\\AppData\\Local\\Temp\\editor.exe", key, '"C:\\Users\\sam\\AppData\\Local\\Temp\\editor.exe" "%1"'),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-uac"]
+        self.assertEqual(len(got), 2, got)
+        cmds = [f["command"] for f in got]
+        self.assertTrue(any("cmd.exe" in c for c in cmds))
+        self.assertTrue(any("Temp\\editor.exe" in c for c in cmds))
+
+    def test_sysmon_defense_off_registry_and_lookalikes(self):
+        reg = lambda eid, dt, etype, img, target, val="": {"id": eid, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": etype, "User": "EXAMPLE\\sam", "Image": img, "TargetObject": target, "Details": val}}
+        events = [
+            # Telling: EnableLUA=0, EnableScriptBlockLogging=0, __PSLockdownPolicy deleted
+            reg(13, 0, "SetValue", "C:\\Windows\\System32\\reg.exe", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\EnableLUA", "DWORD (0x00000000)"),
+            reg(13, 5, "SetValue", "C:\\Windows\\System32\\reg.exe", "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging\\EnableScriptBlockLogging", "DWORD (0x00000000)"),
+            reg(12, 10, "DeleteValue", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment\\__PSLockdownPolicy"),
+            # Lookalikes: turning protections ON (1) or creating key
+            reg(13, 15, "SetValue", "C:\\Windows\\System32\\svchost.exe", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\EnableLUA", "DWORD (0x00000001)"),
+            reg(13, 20, "SetValue", "C:\\Windows\\System32\\svchost.exe", "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging\\EnableScriptBlockLogging", "DWORD (0x00000001)"),
+            reg(12, 25, "CreateKey", "C:\\Windows\\System32\\svchost.exe", "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging\\EnableScriptBlockLogging"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-defense-off"]
+        self.assertEqual(len(got), 3, got)
+
+    def test_sysmon_scriptblock_delete_by_svchost_only_ordinary(self):
+        reg = lambda eid, dt, etype, img, val="": {"id": eid, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": etype, "User": "NT AUTHORITY\\SYSTEM", "Image": img,
+                     "TargetObject": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging\\EnableScriptBlockLogging", "Details": val}}
+        events = [
+            # Ordinary: policy refresh by System32\svchost.exe deleting the value
+            reg(12, 0, "DeleteValue", "C:\\Windows\\System32\\svchost.exe"),
+            # Hostile 1: System32\svchost.exe setting it to 0
+            reg(13, 5, "SetValue", "C:\\Windows\\System32\\svchost.exe", "DWORD (0x00000000)"),
+            # Hostile 2: lookalike svchost.exe in Temp deleting it
+            reg(12, 10, "DeleteValue", "C:\\Users\\sam\\AppData\\Local\\Temp\\svchost.exe"),
+            # Hostile 3: reg.exe deleting it
+            reg(12, 15, "DeleteValue", "C:\\Windows\\System32\\reg.exe"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-defense-off"]
+        self.assertEqual(len(got), 3, got)
+
+    def test_sysmon_reg_persist_and_lookalikes(self):
+        reg13 = lambda dt, img, target, val: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": "SetValue", "User": "EXAMPLE\\sam", "Image": img, "TargetObject": target, "Details": val}}
+        events = [
+            # Telling: Winlogon Shell hijack, Startup redirect, unnamed Run value, SAM F edit by non-lsass
+            reg13(0, "C:\\Users\\sam\\AppData\\Local\\Temp\\drop.exe", "HKU\\S-1-5-21-1-2-3-1000\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\Shell", "explorer.exe, C:\\Users\\sam\\AppData\\Roaming\\stay.exe"),
+            reg13(5, "C:\\Windows\\System32\\reg.exe", "HKU\\S-1-5-21-1-2-3-1000\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\Startup", "C:\\Users\\Public\\start"),
+            reg13(10, "C:\\Users\\sam\\AppData\\Local\\Temp\\drop.exe", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\", "C:\\Users\\Public\\stay.exe"),
+            reg13(15, "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\MSBuild.exe", "HKLM\\SAM\\SAM\\Domains\\Account\\Users\\000001F5\\F", "Binary Data"),
+            # Lookalikes: default Winlogon Shell, named Run entry, lsass editing SAM F
+            reg13(20, "C:\\Windows\\System32\\winlogon.exe", "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\Shell", "explorer.exe"),
+            reg13(25, "C:\\Program Files\\Example\\setup.exe", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\ExampleApp", "\"C:\\Program Files\\Example\\app.exe\""),
+            reg13(30, "C:\\Windows\\System32\\lsass.exe", "HKLM\\SAM\\SAM\\Domains\\Account\\Users\\000001F5\\F", "Binary Data"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-reg-persist"]
+        self.assertEqual(len(got), 4, got)
+
+    def test_sysmon_startup_folder_default_paths_and_lookalikes(self):
+        reg13 = lambda dt, target, val: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": "SetValue", "User": "EXAMPLE\\sam", "Image": "C:\\Windows\\System32\\svchost.exe", "TargetObject": target, "Details": val}}
+        u_key = "HKU\\S-1-5-21-1-2-3-1000\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\Startup"
+        c_key = "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\Common Startup"
+        events = [
+            # Ordinary: exact Windows default paths
+            reg13(0, u_key, "%USERPROFILE%\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"),
+            reg13(5, c_key, "%ALLUSERSPROFILE%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"),
+            reg13(10, c_key, "%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"),
+            # Hostile: redirected or extended path
+            reg13(15, u_key, "%USERPROFILE%\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\extra"),
+            reg13(20, c_key, "C:\\Users\\Public\\startup"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-reg-persist"]
+        self.assertEqual(len(got), 2, got)
+
+    def test_sysmon_sam_trusts_only_full_path_system32_lsass(self):
+        reg13 = lambda dt, img: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": "SetValue", "User": "NT AUTHORITY\\SYSTEM", "Image": img,
+                     "TargetObject": "HKLM\\SAM\\SAM\\Domains\\Account\\Users\\000001F5\\F", "Details": "Binary Data"}}
+        events = [
+            # Ordinary: real System32\lsass.exe
+            reg13(0, "C:\\Windows\\System32\\lsass.exe"),
+            # Hostile lookalike: another binary named lsass.exe in Temp
+            reg13(5, "C:\\Users\\sam\\AppData\\Local\\Temp\\lsass.exe"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-reg-persist"]
+        self.assertEqual(len(got), 1, got)
+
 
 if __name__ == "__main__":
     unittest.main()
