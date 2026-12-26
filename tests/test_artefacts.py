@@ -247,6 +247,16 @@ class CatalogueTests(unittest.TestCase):
         together = next(f for f in got if f["files"] == 8)
         self.assertEqual({together["folder"] + "\\" + together["name"], *together["names"]}, {f"ProgramData\\Example Tool\\lib\\part{i}\\piece{i}.dll" for i in range(8)})
 
+    def test_the_wiper_tools_in_prefetch_are_found(self):
+        wipers = ["ERASER.EXE-1234ABCD.pf", "CCLEANER.EXE-1234ABCD.pf", "CCLEANER64.EXE-1234ABCD.pf",
+                  "BLEACHBIT.EXE-1234ABCD.pf", "BLEACHBIT_CONSOLE.EXE-1234ABCD.pf", "BCWIPE.EXE-1234ABCD.pf",
+                  "BCWIPETM.EXE-1234ABCD.pf"]
+        got = self.found(*(("Windows\\Prefetch", name) for name in wipers),
+                         ("Windows\\Prefetch", "MYERASER.EXE-1234ABCD.pf"),
+                         ("Users\\sam\\Downloads", "ERASER.EXE-1234ABCD.pf"))
+        pf_cover = {name for rule, _, name in got if rule == "pf-cover"}
+        self.assertEqual(pf_cover, set(wipers))
+
     def test_the_time_a_finding_sits_at(self):
         times = dict(created="2024-01-01 01:00:00", modified="2024-02-02 02:00:00", changed="2024-03-03 03:00:00", born="2024-04-04 04:00:00")
         self.assertEqual(artefacts.when({"clock": "created"}, **times), times["created"])

@@ -748,11 +748,13 @@ RULES = [
           _EVTX, many=True, expect=True, names=("security.evtx", "system.evtx", "application.evtx"), where=_LOGS),
     _rule("pf-cover", "traces", "A tool that can clear traces ran (Prefetch)",
           "wevtutil can clear event logs, vssadmin and wbadmin can delete shadow copies and backups, "
-          "SDelete and cipher can overwrite deleted files, and fsutil can delete the change journal.",
+          "SDelete, cipher, Eraser, CCleaner, BleachBit and BCWipe can wipe files and traces, "
+          "and fsutil can delete the change journal.",
           _PREFETCH_CANNOT + " Windows and backup software run some of these themselves.", _PECMD, weight=2,
           clock="created", times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",),
           starts=_ran("wevtutil.exe", "vssadmin.exe", "wbadmin.exe", "sdelete.exe", "sdelete64.exe", "cipher.exe",
-                      "fsutil.exe", "bcdedit.exe")),
+                      "fsutil.exe", "bcdedit.exe", "eraser.exe", "ccleaner.exe", "ccleaner64.exe", "bleachbit.exe",
+                      "bleachbit_console.exe", "bcwipe.exe", "bcwipetm.exe")),
     _rule("backdated", "traces", "Program whose created time may have been set back",
           "The created time is earlier than the time the name was written to this folder, and has no fraction "
           "of a second. Tools that change times leave that pattern.",

@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: "0.7.0", items: [
+    { kind: "better", name: "File wipers in Prefetch", words: "Prefetch files for Eraser, CCleaner, BleachBit and BCWipe are now flagged as trace-clearing tools." },
     { kind: "new", name: "Services moved from user folders", words: "A new auto-start LocalSystem service gets its own finding when the change journal shows its program was moved from Downloads, Temp or a user folder." },
     { kind: "better", name: "Fewer false alarms on real machines", words: "Accounts that Windows makes when it is installed, OneDrive tidying up and downloads by Windows and Chrome are now marked as ordinary, or left out." },
     { kind: "new", name: "Learn", words: "Choose Learn in the View menu for what to look for in each kind of break-in, a walk through a made-up one and a few questions." },
