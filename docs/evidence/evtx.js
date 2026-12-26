@@ -185,6 +185,18 @@
     const signedInAs = (d) => ({ what: "Signed in with other credentials", who: subject(d), path: has(d.ProcessName) ? d.ProcessName : "",
       detail: line("as " + account(d.TargetDomainName, d.TargetUserName), has(d.TargetServerName) && d.TargetServerName !== "localhost" && "to " + d.TargetServerName, address(d.IpAddress) && "from " + address(d.IpAddress)) });
     const accountChange = (what) => (d) => ({ what, who: subject(d), detail: list(account(d.TargetDomainName, d.TargetUserName), d.TargetSid) });
+    const dsrmPassword = (d) => ({ what: "Directory restore password change tried", who: subject(d), detail: has(d.Status) && !/^0x0$/i.test(d.Status) ? "Status " + d.Status : "" });
+    const sidHistory = (d) => ({ what: "SID history added to an account", who: subject(d), detail: list(account(d.TargetDomainName, d.TargetUserName), d.TargetSid, has(d.SidList) && "added " + flat(d.SidList)) });
+    const ON_4826 = /^(?:%%1842|1|true|yes)$/i;
+    function bootOptions(d) {
+      const opts = String(d.LoadOptions || ""), flags = [];
+      if (ON_4826.test(d.TestSigning || "") || /\bTESTSIGNING\b/i.test(opts)) flags.push("test signing");
+      if (ON_4826.test(d.KernelDebug || "") || /\bDEBUG\b/i.test(opts)) flags.push("kernel debugging");
+      if (ON_4826.test(d.DisableIntegrityChecks || "") || /\bNOINTEGRITYCHECKS\b/i.test(opts)) flags.push("integrity checks off");
+      return flags.length ? { what: "Windows started with boot protections lowered", who: subject(d), detail: line(flags.join(", "), has(opts) && "options: " + flat(opts)) } : null;
+    }
+    const anonComputerPassword = (d) => ((/^ANONYMOUS LOGON$/i.test(d.SubjectUserName || "") || /^S-1-5-7$/i.test(d.SubjectUserSid || "")) && has(d.PasswordLastSet)
+      ? { what: "Computer account password changed anonymously", who: subject(d) || "ANONYMOUS LOGON", detail: list(account(d.TargetDomainName, d.TargetUserName), d.TargetSid) } : null);
     const addedToGroup = (d) => ({ what: "Added to a group", who: subject(d),
       detail: (has(d.MemberName) ? d.MemberName : d.MemberSid || "An account") + " added to " + (account(d.TargetDomainName, d.TargetUserName) || d.TargetSid || "a group") });
     function programStarted(d) {
@@ -310,7 +322,8 @@
     }
     const say = (what, detail) => () => ({ what, detail: detail || "" });
 
-    const sysmonStart = (d) => ({ what: "Program started", who: d.User || "", path: d.Image || "", command: has(d.CommandLine) ? d.CommandLine : "", detail: line(has(d.ParentImage) && "started by " + d.ParentImage) });
+    const sysmonStart = (d) => ({ what: "Program started", who: d.User || "", path: d.Image || "", command: has(d.CommandLine) ? d.CommandLine : "",
+      detail: line(has(d.ParentImage) && "started by " + d.ParentImage + (has(d.ParentCommandLine) && /\s[-/]embedding\b/i.test(d.ParentCommandLine) ? " -Embedding" : "")) });
     // Initiated says which end began it: this computer, or the other one.
     const place = (ip, port) => address(ip) + (has(port) ? ":" + port : "");
     const sysmonNet = (d) => ({ what: d.Initiated === "false" ? "Network connection accepted" : "Network connection made", who: d.User || "", path: d.Image || "",
@@ -417,7 +430,10 @@
     }
     const SQL = /^MSSQL(?:SERVER|\$)/i, sqlAt = (v) => { const m = /CLIENT: ([^\]]+)/i.exec(v || ""); return m && !/local machine/i.test(m[1]) ? address(m[1].trim()) : ""; };
     const sqlSetting = (d, e) => (SQL.test(e.provider) && /^(?:xp_cmdshell|Ole Automation Procedures|clr enabled|external scripts enabled|Ad Hoc Distributed Queries)$/i.test(String(d[0]).trim()) && String(d[2]).trim() === "1" && String(d[1]).trim() !== "1" ? { what: "SQL Server allowed to run other programs", detail: String(d[0]).trim() + " turned on" } : null);
+    const sqlBlocked = (d, e) => (SQL.test(e.provider) && /\bxp_cmdshell\b/i.test(String(d[1] || d[2] || "")) ? { what: "SQL Server blocked xp_cmdshell", detail: "xp_cmdshell blocked because it is turned off" } : null);
     const sqlFailed = (d, e) => (SQL.test(e.provider) ? { what: "Failed to sign in (SQL Server)", who: String(d[0] || ""), detail: line(flat(d[1]).replace(/^Reason: /i, "").replace(/\.\s*$/, "").slice(0, 120), sqlAt(d[2]) && "from " + sqlAt(d[2])) } : null);
+    const remoteMsi = (d, e) => { const url = String(d[0] || "").trim(); return /^https?:\/\//i.test(url) ? { what: "Installer package loaded from a web address", who: owner(e.sid), detail: url } : null; };
+    const exitMonitor = (d, e) => { const watched = String(d.param1 || d[0] || "").trim(), by = String(d.param2 || d[1] || "").trim(); return /(?:^|\\)lsass\.exe$/i.test(watched) ? { what: "Windows was told to watch lsass.exe exit", who: owner(e.sid), path: by, detail: line("watched " + watched, by && "using " + by) } : null; };
     // ScreenConnect's own service writes in the Application log who joined, and what was run or sent.
     const CONNECT = /^ScreenConnect(?: Client| Security Manager)?\b/i;
     const connect = (what) => (d, e) => (CONNECT.test(e.provider) ? { what, detail: flat(Object.values(d).join(" ")).slice(0, 280) } : null);
@@ -497,6 +513,10 @@
       ["Security", [4729, 4733, 4757], "", "group", removedFromGroup],
       ["Security", 4740, "", "lockout", lockedOut],
       ["Security", 4741, "", "computer-account", madeComputer],
+      ["Security", 4742, "", "anon-computer-pw", anonComputerPassword],
+      ["Security", 4765, "", "sid-history", sidHistory],
+      ["Security", 4794, "", "dsrm-password", dsrmPassword],
+      ["Security", 4826, "", "boot-options", bootOptions],
       ["Security", 4768, "", "ticket", ticketAsked],
       ["Security", 4769, "", "ticket", serviceTicket],
       ["Security", 4771, "", "logon-failed", kerberosFailed],
@@ -523,7 +543,10 @@
       ["Application", 326, "ESENT", "database-copy", databaseUsed("Copy of a directory database opened")],
       ["Application", 327, "ESENT", "database-copy", databaseUsed("Copy of a directory database closed")],
       ["Application", 15457, "", "sql-setting", sqlSetting],
+      ["Application", 15281, "", "sql-blocked", sqlBlocked],
       ["Application", 18456, "", "logon-failed", sqlFailed],
+      ["Application", [1040, 1042], "MsiInstaller", "remote-msi", remoteMsi],
+      ["Application", 3001, "Microsoft-Windows-ProcessExitMonitor", "lsass-exit", exitMonitor],
       ["Application", 100, "", "remote-session", connect("ScreenConnect: someone came in")],
       ["Application", 101, "", "remote-session", connect("ScreenConnect: someone left")],
       ["Application", 200, "", "remote-session", connect("ScreenConnect: a command was run")],

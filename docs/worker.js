@@ -2081,6 +2081,7 @@ window.JEB_WORKER = function jebWorker() {
   const oddService = (e) => (e.name && ODD_PLACE.test(e.folder + "\\") && !/^programdata\\microsoft\\/i.test(e.folder + "\\")) ||
     /\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl)(?:\.exe)?\b/i.test(e.command || e.name);
   const PS_WORTH = /-e(?:nc|ncodedcommand)?\s+[a-z0-9+\/=]{20,}|downloadstring|downloadfile|invoke-webrequest|start-bitstransfer|\biwr\b|\biex\b|invoke-expression|frombase64string|add-mppreference|set-mppreference|amsiutils|wevtutil\s+cl|clear-eventlog|vssadmin|shadowcopy|\b(?:rclone|ngrok|plink|mimikatz|rubeus|sharphound|psexec)\b|net1?\s+(?:user|localgroup)\b.*\/add|-windowstyle\s+hidden|bypass/i;
+  const PS_JOINED_CALL = /(?:^|[\s;|({])[&.]\s*\(\s*(?:'[^'\r\n]{1,40}'|"[^"\r\n]{1,40}")\s*\+\s*(?:'[^'\r\n]{1,40}'|"[^"\r\n]{1,40}")/;
   // Whether a command is worth reading. Setting the execution policy for one script is what every guide says to
   // do, so it does not count by itself. An encoded command is judged by what it says once decoded, and the script
   // Windows makes for its own Defender commands names every setting there is without changing one.
@@ -2177,11 +2178,15 @@ window.JEB_WORKER = function jebWorker() {
     return { bySid, byName, noSid, krbtgt };
   }
   // Active Directory promotes a new domain as ANONYMOUS LOGON, creating krbtgt and filling the built-in groups within seconds.
+  const nearKrbtgt = (t) => (createdIdx || buildCreatedIndex(E.more.events)).krbtgt.some((k) => Math.abs(t - k) <= 600);
   const byDomainSetup = (e) => {
     if (e.src !== "logs" || (e.kind !== "account" && e.kind !== "group") || !/^(?:NT AUTHORITY\\)?ANONYMOUS LOGON$/i.test(e.who || "")) return "";
-    const idx = createdIdx || buildCreatedIndex(E.more.events);
-    const near = idx.krbtgt.some((t) => Math.abs(e.t - t) <= 600);
-    return near ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
+    return nearKrbtgt(e.t) ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
+  };
+  const anonPwByDomainSetup = (g) => {
+    const items = g.all || [g.e];
+    return items.every((e) => e.src === "logs" && e.kind === "anon-computer-pw" && nearKrbtgt(e.t))
+      ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
   };
   // Windows 7's own built-in Active Setup entry for shell32.dll. Every event in the group must match both key and command.
   const BUILTIN_ACTIVE_SETUP_FROM = /(?:^|, )(?:Wow6432Node\\)?Microsoft\\Active Setup\\Installed Components\\\{89820200-ECBD-11cf-8B85-00AA005B4340\}, StubPath$/i;
@@ -2287,6 +2292,14 @@ window.JEB_WORKER = function jebWorker() {
     String.raw`\bsyncappvpublishingserver(?:\.exe|\.vbs)?"?\s.{0,40};`, String.raw`\bforfiles(?:\.exe)?"?\s.{0,80}\/m\s+\w+\.exe\s.{0,20}\/c\s`, String.raw`\bpcalua(?:\.exe)?"?\s+-a\s+"?(?:https?:|\\\\|[a-z]:\\(?:users|programdata|perflogs|windows\\temp)\\)`, String.raw`\bmsiexec(?:\.exe)?"?\s(?=.{0,200}[\/-]q).{0,200}(?:https?:\/\/|[\/-]y\s)`,
     String.raw`\bwmic(?:\.exe)?"?\s.{0,120}\/format:\s*"?https?:`, String.raw`\bwmic(?:\.exe)?"?\s.{0,120}\/node:.{0,120}\bprocess\b.{0,20}\bcall\s+create`, String.raw`\bmpcmdrun(?:\.exe)?"?\s.{0,40}-downloadfile\b`, String.raw`\bdesktopimgdownldr(?:\.exe)?"?\s.{0,40}\/lockscreenurl:`, String.raw`\b(?:ieexec|presentationhost|imewdbld|hh|installutil|msbuild|appinstaller)(?:\.exe)?"?\s.{0,40}https?:`,
     String.raw`\bmsbuild(?:\.exe)?"?\s.{0,200}\\(?:programdata\\(?!jenkins\\)[^\s"]{1,200}\.xml|(?:perflogs|windows\\temp|users\\public)\\[^\s"]{1,200}\.(?:xml|\w*proj|targets))\b`, String.raw`\bfinger(?:\.exe)?"?\s+\S*@\S+`, String.raw`\bcurl(?:\.exe)?"?\s.{0,300}https?:.{0,300}(?:\|\s*(?:cmd|powershell|pwsh)\b|-o\s+"?\S+\.(?:exe|dll|ps1|bat|cmd|hta|vbs|js|msi)\b.{0,40}&)`, String.raw`\bconhost(?:\.exe)?"?\s+--headless\s`, String.raw`\bssh(?:\.exe)?"?\s.{0,120}\b(?:proxycommand|localcommand)\s*=\s*"?\S*(?:cmd|powershell|pwsh|mshta|rundll32|wscript|cscript|msiexec|curl)`].join("|"), "i");
+  // Extra proxy patterns kept apart from PROXIES so ev-sent-command never loses a command it already owns.
+  const MORE_PROXIES = new RegExp([
+    String.raw`\bmshta(?:\.exe)?"?\s+"?(?:[a-z]:)?\\(?:users|programdata|temp|windows\\temp)\\[^\r\n"]{0,240}\.hta\b`,
+    String.raw`\brundll32(?:\.exe)?"?\s.{0,60}(?:shdocvw\.dll,\s*openurl\b|(?:shell32\.dll,\s*)?control_rundll\s+"?(?![a-z]:\\(?:windows\\(?:system32|syswow64)|program files(?: \(x86\))?)\\)(?:[a-z]:\\|\\\\)[^\r\n"]{0,240}\.cpl\b)`,
+    String.raw`\bexplorer(?:\.exe)?"?\s+\/root,\s*"?[^\r\n"]{1,240}\.exe\b`,
+    String.raw`\bmsxsl(?:\.exe)?"?\s.{0,120}(?:https?:\/\/|(?:[a-z]:)?\\users\\)`,
+    String.raw`\bnetsh(?:\.exe)?"?\s+i\w*\s+p\w*\s+a\w*\s+v(?:4tov4|4tov6|6tov4|6tov6|\b)\s.{0,160}\blisten\w*=`,
+  ].join("|"), "i");
   // What an attack tool calls the service it makes, unless it is told otherwise, and what such a service is given to run.
   const TOOL_SERVICE = /^(?:btobto|krbscm|csexecsvc|remcomsvc|remcom service|winexesvc|paexec-.*|pwdump\w*|gsecdump\w*|cachedump\w*|dumpsvc|fgexec|servpw|wce ?service|metsvc(?:-server)?|meterpreter\w*|sliver(?: implant)?|uacbypassedservice|svchighpriv|svceasysystem|winpwnage|zznetsvc|mimikatz\w*|mimidrv)$/i;
   const TOOL_SERVICE_RUNS = /__output\s+2\^?>\^?&1|\becho\s.{0,200}\\\\\.\\pipe\\|^\\\\(?:127\.0\.0\.1|localhost)\\(?:admin|[a-z])\$\\|%comspec%.{0,40}\bstart\b.{0,40}\bpowershell|\bpowershell(?:\.exe)?"?\s(?=.{0,80}-w\w*\s+h).{0,120}-e\w*\s+[a-z0-9+\/=]{20,}/i;
@@ -2296,6 +2309,18 @@ window.JEB_WORKER = function jebWorker() {
   // Parts that OneDrive and the Teams add-in register for one account, by their whole path.
   const USUAL_PART = /^users\\[^\\]+\\appdata\\local\\microsoft\\(?:onedrive\\[\d.]+\\(?:amd64\\|i386\\|arm64\\)?(?:filesyncshell(?:64)?|filecoauthlib(?:64)?|filesyncapi(?:64)?|filecoauth)\.(?:dll|exe)|teamsmeetingaddin\\[\d.]+\\x(?:64|86)\\microsoft\.teams\.addinloader\.dll|teamsmeetingadd-?in\\[\d.]+\\x(?:64|86)\\microsoft\.teams\.addinloader\.dll)$/i;
   const usualPart = (e) => (USUAL_PART.test(e.folder + "\\" + e.name) && !SCRIPTED.test(e.command || e.name) ? "OneDrive and Teams register this part for each account. That does not prove the file is the real one: check its signature if anything near it looks wrong." : "");
+  // A shell or script host started by a parent that has no reason to start one (boot, sign-in, accessibility, updater, FTP,
+  // WMI writing back to the local ADMIN$ share, or DCOM-embedded MMC). Commands an older rule already has stay with it.
+  const SHELL_HOST = /^(?:cmd|powershell|pwsh|wscript|cscript|mshta)\.exe$/i;
+  const ODD_PARENT = /started by (?:[^,]*\\)?(smss|winlogon|osk|sethc|utilman|wuauclt|ftp)\.exe\b/i;
+  const oddParent = (e) => {
+    if (e.kind !== "process" || !SHELL_HOST.test(e.name) || !fresh(e) || PROXIES.test(saidBy(e)) || MORE_PROXIES.test(saidBy(e)) || BLINDS.test(saidBy(e)) || SENDS.test(saidBy(e)) || servedBy(e)) return "";
+    const m = ODD_PARENT.exec(e.detail);
+    if (m) return m[1].toLowerCase() + " -> " + e.name.toLowerCase();
+    if (/started by (?:[^,]*\\)?wmiprvse\.exe\b/i.test(e.detail) && /\\127\.0\.0\.1\\admin\$/i.test(saidBy(e))) return "wmiprvse -> " + e.name.toLowerCase();
+    if (/started by (?:[^,]*\\)?mmc\.exe -embedding\b/i.test(e.detail)) return "mmc -embedding -> " + e.name.toLowerCase();
+    return "";
+  };
   // Programs that answer strangers, and what none of them needs in order to do it: a shell, or a tool people type into one.
   // A page that is compiled when it is first asked for (csc, vbc, cvtres) is not among them. The second list are servers whose
   // ordinary add-ons do run commands, so there the command has to be one for looking round, fetching or signing in.
@@ -2659,7 +2684,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "PowerShell ran a command that downloads, hides what it does, changes virus protection, clears records or names a known tool.",
       cannot: "That it worked. The log has what was run, not what came back.",
       next: "Read the whole script in the PowerShell log, event 4104. If it is encoded, decode the Base64 and read that.",
-      pick: (e) => e.kind === "powershell" && worth(e) && !stronger(e) && saidBy(e).slice(0, 160) },
+      pick: (e) => e.kind === "powershell" && (worth(e) || (/\bevent 4104\b/i.test(e.from) && !OWN_MODULE.test(saidBy(e)) && PS_JOINED_CALL.test(saidBy(e)))) && !stronger(e) && saidBy(e).slice(0, 160) },
     { id: "ev-usb", question: "devices", weight: 2, needs: "registry tools", learn: "usb", title: "A USB storage device was plugged in",
       shows: "A USB drive was connected to this machine. The registry keeps its make, model and serial number.",
       cannot: "What was copied to or from it. Look for shortcuts and jump lists that point at its drive letter.",
@@ -2927,7 +2952,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Sysmon saw one program start a thread in another, or a running program's code being swapped. Intruders do this to hide inside a program people trust.",
       cannot: "What the code was. Security products, debuggers and some accessibility tools do the same.",
       next: "Look at the program that did it: where it lives and whether it is signed. The one it went into may show network traffic that is not its own.",
-      pick: (e) => e.kind === "injected" && ODD_PLACE.test(e.folder + "\\") && (e.folder + "\\" + e.name).toLowerCase() },
+      pick: (e) => e.kind === "injected" && (ODD_PLACE.test(e.folder + "\\") || /^(?:powershell|pwsh|wscript|cscript|mshta|w3wp)\.exe$/i.test(e.name)) && (e.folder + "\\" + e.name).toLowerCase() },
     // ---- from MITRE ATT&CK, the Sigma rules and the LOLBAS project (THREAT-DATA.md)
     { id: "ev-attack-service", question: "ran", weight: 3, needs: "logs", learn: "service-installed", title: "A service with an attack tool's name, or its way of starting",
       shows: "A service was made with the name an attack tool gives it, or with a command that such tools use to run one thing as SYSTEM and take it away again. Cobalt Strike, Metasploit, smbexec and KrbRelayUp all leave this.",
@@ -2943,7 +2968,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A program that comes with Windows, such as certutil, mshta or regsvr32, was told to download, unpack or run something else. Intruders do this because these programs are already here and are trusted.",
       cannot: "That it is harmful. Some installers and administrators' scripts do the same.",
       next: "Read the address or the file it names, and find what arrived in the same minute. Then see what started it.",
-      pick: (e) => fresh(e) && PROXIES.test(saidBy(e)) && !BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) },
+      pick: (e) => fresh(e) && (PROXIES.test(saidBy(e)) || (MORE_PROXIES.test(saidBy(e)) && !SENDS.test(saidBy(e)))) && !BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) },
     { id: "ev-defender-rule", question: "ran", weight: 2, needs: "logs", learn: "defender", title: "Defender stopped something because of what it did",
       shows: "One of Defender's rules about behaviour was broken, such as an Office program starting another one or a web shell being written. The rule says what was tried, whatever the file was called.",
       cannot: "That it was an attack. These rules also stop ordinary software, and some only write it down and let it happen: read whether it says blocked.",
@@ -3009,6 +3034,41 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Who turned it on, or what was run with it. A few old applications need it.",
       next: "Look for programs started by sqlservr.exe after this time, and for failed SQL Server sign-ins before it.",
       pick: (e) => e.kind === "sql-setting" && e.detail },
+    { id: "ev-sql-blocked", question: "ran", weight: 2, needs: "logs", learn: "sql", title: "Someone tried to run xp_cmdshell in SQL Server",
+      shows: "SQL Server blocked a try to run xp_cmdshell because it is turned off. Attackers try this after getting into a database to run Windows commands.",
+      cannot: "Which account tried, or whether they later turned xp_cmdshell on.",
+      next: "Check failed and successful SQL Server sign-ins in the minutes before, and look for xp_cmdshell being turned on afterwards.",
+      pick: (e) => e.kind === "sql-blocked" && e.detail },
+    { id: "ev-msi-url", question: "ran", weight: 2, needs: "logs", learn: "process", title: "Windows Installer loaded a package from a web address",
+      shows: "Windows Installer began or finished an installation directly from an http or https address. Attackers use this to fetch and run code without saving a file first.",
+      cannot: "Whether the installation finished or what was inside the package. A few installers fetch updates this way.",
+      next: "Check the web address and look for new programs, services or files written in the same minute.",
+      pick: (e) => e.kind === "remote-msi" && e.detail.toLowerCase() },
+    { id: "ev-lsass-exit", question: "creds", weight: 3, needs: "logs", learn: "lsass", title: "Windows was told to watch lsass.exe exit",
+      shows: "Windows' process exit monitor recorded a watch on lsass.exe. Intruders use the SilentProcessExit setting to make Windows dump lsass.exe's memory without opening it directly.",
+      cannot: "Whether a memory dump file was kept or taken away.",
+      next: "Check the monitor program named here, look for dump files in the same minutes and treat every signed-in account as exposed.",
+      pick: (e) => e.kind === "lsass-exit" && (e.folder + "\\" + e.name || e.detail).toLowerCase() },
+    { id: "ev-dsrm-password", question: "creds", weight: 3, needs: "logs", learn: "accounts", title: "Someone tried to change the domain restore password",
+      shows: "The Security log recorded a try to set the Directory Services Restore Mode administrator password on a domain controller. Attackers change this to keep a back door into the domain.",
+      cannot: "Whether it was planned maintenance. Check with the domain administrators.",
+      next: "Check who did it, whether they signed in from an expected machine and whether DSRM sign-in was enabled in the registry.",
+      pick: (e) => e.kind === "dsrm-password" && (e.who || "dsrm").toLowerCase() },
+    { id: "ev-sid-history", question: "persist", weight: 3, needs: "logs", learn: "accounts", title: "SID history was added to an account",
+      shows: "An account was given another account's security identifier in its SID history. Attackers add a high-privilege SID here so an ordinary account quietly gains domain-wide rights.",
+      cannot: "Whether it was part of a planned Active Directory migration.",
+      next: "Check who added it and which account received it. Outside a planned domain migration, treat the target account as compromised.",
+      pick: (e) => e.kind === "sid-history" && (e.detail || e.who).toLowerCase() },
+    { id: "ev-boot-options", question: "traces", weight: 2, needs: "logs", learn: "driver-check", title: "Windows started with boot protections lowered",
+      shows: "Windows started with test signing, kernel debugging or driver integrity checks turned off. Attackers lower these boot settings so unsigned drivers can load.",
+      cannot: "Who changed the boot configuration, or when. Driver developers sometimes turn test signing on for a test machine.",
+      next: "Check bcdedit commands in the hours before this start and look for new or unsigned drivers loaded afterwards.",
+      pick: (e) => e.kind === "boot-options" && e.detail.toLowerCase() },
+    { id: "ev-anon-computer-password", question: "creds", weight: 3, needs: "logs", learn: "accounts", title: "A computer account's password was changed anonymously",
+      shows: "ANONYMOUS LOGON changed a computer account's password in the Security log. That is the mark of Zerologon and similar attacks against a domain controller.",
+      cannot: "Which machine sent the request: look for anonymous network sign-ins in the same seconds.",
+      next: "Check for DCSync or domain administrator activity straight after this time, and verify the domain controller is patched.",
+      pick: (e) => e.kind === "anon-computer-pw" && (e.detail || e.who).toLowerCase(), calm: anonPwByDomainSetup },
     { id: "ev-renamed-many", question: "ran", weight: 3, needs: "journal", learn: "journal", title: "Many documents were given the same new ending within minutes",
       shows: "The change journal has documents of several kinds, one after another, getting the same extra ending. That is what encryption by ransomware looks like, also when nobody has heard of the ending. The time is when the run began.",
       cannot: "That the files were encrypted, which program did it, or how many it reached before the journal begins. Some programs that move or protect files rename them in the same way. A program that gives each file an ending of its own, or a whole new name, is not seen here.",
@@ -3019,6 +3079,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What the request was, or that it was an attack: a few business web sites and database jobs run commands of their own. Only commands are told here, not code that ran inside the server program itself. If this Windows was not set to write down the programs that start, there is nothing to see.",
       next: "Take the minute of the first one and read the web server's log just before it. Then read what started in the minutes after. If the site is ASP.NET, install the updates and make new machine keys as well: keys that were read let somebody back in after the update.",
       pick: servedBy, many: "commands started by a server program", by: (g) => `The server program is ${g.key}.exe. `, each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
+    { id: "ev-odd-parent", question: "ran", weight: 3, needs: "logs", learn: "process", title: "A shell or script host was started by an unusual parent",
+      shows: "A command shell or script host was started by a Windows program that does not normally start one: sign-in or accessibility tools, Windows Update, FTP, DCOM-embedded MMC, or WMI writing output to the local ADMIN$ share.",
+      cannot: "What the command returned. An administrator running a tool over WMI or MMC can look similar if it matches these exact patterns.",
+      next: "Read the command line and the account it ran under, then look for a network sign-in or file change in the same seconds.",
+      pick: oddParent },
     { id: "ev-sent-command", question: "left", weight: 2, needs: "logs", learn: "process", title: "A command sent a file to another place",
       shows: "A command line uploads a file: with curl, PowerShell, scp, FTP from a list of commands, or Windows' own transfer service, to an address that is not on this network.",
       cannot: "What was in the file, or that it arrived. Some programs send their logs and backups this way.",
@@ -3094,7 +3159,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const r of EV_RULES) {
       if (!wanted(r) || isOff(r.id)) continue;
       rules.push(r);
-      createdIdx = r.id === "ev-account" ? buildCreatedIndex(X.events) : null;
+      createdIdx = r.id === "ev-account" || r.id === "ev-anon-computer-password" ? buildCreatedIndex(X.events) : null;
       const nix = r.needs.split(" ").includes("linux"); // a rule about Windows never sees a Linux event
       const groups = new Map();
       for (const e of r.byHash ? X.known : X.events) {
