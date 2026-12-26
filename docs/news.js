@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: "0.7.0", items: [
+    { kind: "better", name: "Code injection from scripts and IIS", words: "Sysmon remote-thread injection findings now also include PowerShell, script hosts, mshta and IIS worker processes." },
     { kind: "better", name: "Joined command names in PowerShell", words: "PowerShell 4104 scripts that call a command name pieced together from quoted strings with & or . are now flagged." },
     { kind: "new", name: "Shells started by unusual parents", words: "Shells or script hosts started by sign-in, accessibility, Windows Update, FTP, embedded MMC or WMI writing to local ADMIN$ now get their own finding." },
     { kind: "better", name: "More Windows tools used as proxies", words: "Trawl now also flags user-folder mshta files, rundll32 OpenURL and outside .cpl files, explorer /root starting a program, msxsl and shortened netsh port forwards." },

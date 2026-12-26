@@ -2941,7 +2941,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Sysmon saw one program start a thread in another, or a running program's code being swapped. Intruders do this to hide inside a program people trust.",
       cannot: "What the code was. Security products, debuggers and some accessibility tools do the same.",
       next: "Look at the program that did it: where it lives and whether it is signed. The one it went into may show network traffic that is not its own.",
-      pick: (e) => e.kind === "injected" && ODD_PLACE.test(e.folder + "\\") && (e.folder + "\\" + e.name).toLowerCase() },
+      pick: (e) => e.kind === "injected" && (ODD_PLACE.test(e.folder + "\\") || /^(?:powershell|pwsh|wscript|cscript|mshta|w3wp)\.exe$/i.test(e.name)) && (e.folder + "\\" + e.name).toLowerCase() },
     // ---- from MITRE ATT&CK, the Sigma rules and the LOLBAS project (THREAT-DATA.md)
     { id: "ev-attack-service", question: "ran", weight: 3, needs: "logs", learn: "service-installed", title: "A service with an attack tool's name, or its way of starting",
       shows: "A service was made with the name an attack tool gives it, or with a command that such tools use to run one thing as SYSTEM and take it away again. Cobalt Strike, Metasploit, smbexec and KrbRelayUp all leave this.",

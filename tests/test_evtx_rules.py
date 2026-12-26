@@ -186,6 +186,22 @@ class EvtxRuleTests(unittest.TestCase):
         self.assertTrue(any("&('ne'+'w-'+'item')" in c for c in cmds))
         self.assertTrue(any('.("in" + "voke-item")' in c for c in cmds))
 
+    def test_ev_injected_script_and_iis_sources_and_lookalike(self):
+        sys8 = lambda dt, src, tgt: {"id": 8, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"SourceUser": "EXAMPLE\\sam", "SourceImage": src, "TargetImage": tgt}}
+        events = [
+            # Telling: powershell.exe injecting into notepad.exe
+            sys8(0, "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "C:\\Windows\\System32\\notepad.exe"),
+            # Telling: w3wp.exe injecting into notepad.exe
+            sys8(5, "C:\\Windows\\System32\\inetsrv\\w3wp.exe", "C:\\Windows\\System32\\notepad.exe"),
+            # Lookalike: ordinary Program Files debugger injecting into notepad.exe
+            sys8(10, "C:\\Program Files\\Example Debugger\\dbg.exe", "C:\\Windows\\System32\\notepad.exe"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-injected"]
+        self.assertEqual(len(got), 2, got)
+        keys = [f["key"] for f in got]
+        self.assertEqual(len(set(keys)), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
