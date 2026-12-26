@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-v4RC+smQyt2zu/N7BSrbpUl2SPTem8Ba4Ui1dtQOWLk=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-5p8exKG+ZqIQfoyiqPZFkZ6shQjpRmPXAHDvQya7pLo=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -6075,7 +6075,7 @@ window.JEB_WORKER = function jebWorker() {
   // a name before it was renamed. They are kept in time order in blocks, and the oldest blocks are dropped
   // once there are too many for the browser.
   function newJournal() {
-    return { blocks: [], open: null, seen: 0, kept: 0, dropped: 0, other: 0, first: 0, last: 0, days: new Map(), files: 0, bytes: 0, cut: false, endings: new Map() };
+    return { blocks: [], open: null, seen: 0, kept: 0, dropped: 0, other: 0, first: 0, last: 0, days: new Map(), files: 0, bytes: 0, cut: false, endings: new Map(), moved: new Map() };
   }
   function journalKeep(j, t, what, entry, seq, parent, pseq, name) {
     let c = j.open;
@@ -6162,6 +6162,7 @@ window.JEB_WORKER = function jebWorker() {
     return wrote;
   }
 
+  const MOVED_FROM = /^(?:users\\|documents and settings\\|windows\\temp(?:\\|$)|temp(?:\\|$))|\\(?:downloads|temp)(?:\\|$)/i;
   function journalReader(j) {
     const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
     let carry = null, was = null; // ``was`` is the last name seen just before a rename
@@ -6193,7 +6194,9 @@ window.JEB_WORKER = function jebWorker() {
       const pair = what & NAMED && was && was.entry === entry ? was : null;
       if (pair) { for (const hit of pair.hits) hit.log[hit.log.length - 1][2] = copy(name); if (A) noteEnding(j, pair.name, name, t, parent); }
       const wrote = A ? journalSpot(name, parent, pseq, t, what, pair ? pair.name : "") : null;
-      was = what & WAS ? { entry, name, hits: wrote || [] } : null;
+      if (A && pair && pair.from && D.known && MOVED_FROM.test(pair.from) && !MOVED_FROM.test(D.path) && j.moved.size < 20000)
+        j.moved.set(((D.path ? D.path + "\\" : "") + name).toLowerCase(), { from: pair.from, oldName: copy(pair.name), t });
+      was = what & WAS ? { entry, name, from: A && D.known ? copy(D.path) : "", hits: wrote || [] } : null;
       return true;
     }
     return async (next) => {
@@ -6659,6 +6662,12 @@ window.JEB_WORKER = function jebWorker() {
   // or copying tool is still a finding of its own, and so is one straight in the Windows folder, where PsExec puts its.
   const USUAL_SERVICE = /^(?:program files(?: \(x86\))?\\|windows\\(?:system32|syswow64|winsxs|microsoft\.net|servicing|systemapps|uus)\\|programdata\\microsoft\\)/i;
   const usualService = (e) => !!e.name && !oddService(e) && USUAL_SERVICE.test(e.folder + "\\") && !TOOL_NAMES.test((e.folder + " " + e.name + " " + e.detail).replace(/[_.\-]+/g, " "));
+  // An auto-start LocalSystem service whose binary the change journal saw moved or renamed out of Downloads, Temp or a user folder.
+  const movedService = (e) => {
+    if (e.kind !== "service-installed" || !E.journal || !E.journal.moved) return null;
+    if (!/\bruns as (?:localsystem|system|nt authority\\system)\b/i.test(e.detail) || !/\b(?:auto start|starts with windows)\b/i.test(e.detail)) return null;
+    return E.journal.moved.get(((e.folder ? e.folder + "\\" : "") + e.name).toLowerCase()) || null;
+  };
   // Programs that can be told to run anything, so where they live says nothing.
   const RUNS_ANYTHING = /^(?:ssh|scp|sftp|msbuild|installutil|regasm|regsvcs|wmic|forfiles|pcalua|python\w*|node|deno|bun|java\w*|bash|wsl|conhost|scriptrunner|cdb|dnx|rcsi|hh|control|explorer|msdt|presentationhost|odbcconf|cmstp|ieexec|mavinject)(?:\.exe)?$/i;
   // What a harmless command line of a task or service does not have: an address, a script, or code.
@@ -7072,11 +7081,17 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it is harmful. Software updates install services too.",
       next: "Read the program the service runs and where it lives. One in a user or temporary folder, or with a random name, comes first.",
       pick: (e) => e.kind === "service-installed" && !usualService(e) && !toolService(e) && (oddService(e) && e.folder.split("\\").length > 2 ? e.folder : e.name || e.detail), files: true, calm: (g) => usualApp(g.e) },
+    { id: "ev-service-moved", question: "persist", weight: 3, needs: "logs", learn: "service-installed", title: "A service runs a program moved out of a user or temporary folder",
+      shows: "A new auto-start service running as LocalSystem points to a program in a Windows or Program Files folder that the change journal saw moved or renamed out of a Downloads, Temp or user folder.",
+      cannot: "Who moved the file, or that it is harmful. A few installers unpack into a temporary folder and move files into place.",
+      next: "Collect the file, check its signature and hash, and read the change journal and browser history around the time it was moved.",
+      pick: (e) => e.kind === "service-installed" && usualService(e) && !toolService(e) && !!movedService(e) && (e.folder + "\\" + e.name).toLowerCase(),
+      told: (e) => { const m = movedService(e); return m ? { detail: `${e.detail}. The change journal shows ${m.oldName} moved here from ${m.from} at ${stampOf(m.t)} UTC.` } : null; } },
     { id: "ev-service-usual", question: "persist", weight: 1, needs: "logs", learn: "service-installed", title: "Services installed in the usual folders",
       shows: "Services and drivers whose program is in Program Files or a Windows system folder, counted together. Updates and new hardware add them all the time.",
       cannot: "That every one is harmless. An intruder with administrator rights can write to these folders too.",
       next: "Read the list in the Toolkit, under Event logs, for a name that means nothing to you on a day that matters.",
-      pick: (e) => e.kind === "service-installed" && usualService(e) && !toolService(e) && "usual", many: "services and drivers were installed", tool: "logs", each: (e) => `${stampOf(e.t)}  ${e.folder}\\${e.name}  ${e.detail.slice(0, 120)}` },
+      pick: (e) => e.kind === "service-installed" && usualService(e) && !toolService(e) && !movedService(e) && "usual", many: "services and drivers were installed", tool: "logs", each: (e) => `${stampOf(e.t)}  ${e.folder}\\${e.name}  ${e.detail.slice(0, 120)}` },
     { id: "ev-service-odd", question: "persist", weight: 2, needs: "registry", learn: "services", title: "A service runs a script, or a program from an unusual folder",
       shows: "A service on this machine starts a script host, or a program kept where services do not normally live. A service starts by itself and usually runs as SYSTEM.",
       cannot: "When it was added. The time is when the service's registry key last changed, and an update changes it too.",

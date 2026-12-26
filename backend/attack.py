@@ -263,6 +263,7 @@ RULES = {
     "ev-account": ("T1136", "T1098"),
     "ev-account-local": ("T1136.001",),
     "ev-service": ("T1543.003",),
+    "ev-service-moved": ("T1543.003",),
     "ev-service-usual": ("T1543.003",),
     "ev-service-odd": ("T1543.003",),
     "ev-attack-service": ("T1569.002", "T1021.002"),
