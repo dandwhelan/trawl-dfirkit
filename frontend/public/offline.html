@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-nA3Q5l382nmVt/FG/1wPtFgaJRQI/gyFOp8ZM9plJWo=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-Kfe5xeF7r97rmJ3moNS9DnThMQFviP89lVO2u1ms9xE=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10516,6 +10516,98 @@ window.JEB_WORKER = function jebWorker() {
     }
     return out.sort((x, y) => (x.name < y.name ? -1 : 1));
   }
+  // When no non-support finding is strong, a quiet staff-snooping case leaves little or nothing in weight >= 2 findings.
+  // Pick the less usual files opened, shares used, pages visited, USB/large transfers and off-hours sign-ins, working out
+  // the machine's usual hours from the case's own sign-ins rather than a fixed clock.
+  const QUIET = { most: 14, sent: 50e6, kinds: ["opened", "browsed", "share", "share-file", "visit", "usb", "network-use", "download", "logon", "rdp-in", "rdp-out"] };
+  const QUIET_SKIP_PATH = /^(?:windows|program files(?: \(x86\))?|programdata\\microsoft|users\\[^\\]+\\appdata\\local\\microsoft)\\|^(?:this pc|desktop|control panel|network|recycle bin|libraries)$/i;
+  const QUIET_SYS_USER = /^(?:system|local service|network service|anonymous logon)$/i;
+  function usualSignInHours(events) {
+    const counts = new Array(24).fill(0), days = new Set();
+    let total = 0;
+    for (const e of events) {
+      if (e.kind !== "logon" && e.kind !== "rdp-in" && e.kind !== "rdp-out") continue;
+      const who = bareAccount(e.who);
+      if (!who || /\$$/.test(who) || QUIET_SYS_USER.test(who)) continue;
+      counts[Math.floor(e.t / 3600) % 24]++;
+      days.add(Math.floor(e.t / 86400));
+      total++;
+    }
+    if (total < 6 || days.size < 2) return null;
+    // Shortest contiguous circular window of hours that holds at least 80% of sign-ins.
+    const need = Math.ceil(total * 0.8);
+    let bestStart = 0, bestLen = 24;
+    for (let s = 0; s < 24; s++) {
+      let sum = 0;
+      for (let len = 1; len <= 24; len++) {
+        sum += counts[(s + len - 1) % 24];
+        if (sum >= need) { if (len < bestLen) { bestLen = len; bestStart = s; } break; }
+      }
+    }
+    if (bestLen >= 20) return null; // sign-ins happen around the clock, so there are no unusual hours
+    const usual = new Set();
+    for (let i = 0; i < bestLen; i++) usual.add((bestStart + i) % 24);
+    return { usual, counts };
+  }
+  function quietActivity(whole) {
+    if (!E) return null;
+    const ev = E.more.events, days = new Map(), hours = usualSignInHours(ev);
+    const subj = (e) => {
+      if (e.kind === "visit") return e.host ? "visit " + e.host.toLowerCase() : "";
+      if (e.kind === "share" || e.kind === "share-file") return "share " + (e.detail || e.name || "").toLowerCase();
+      if (e.kind === "opened" || e.kind === "browsed") return "open " + (e.folder || e.name || "").toLowerCase();
+      if (e.kind === "download") return "dl " + (e.name || e.host || "").toLowerCase();
+      if (e.kind === "usb") return "usb " + (e.detail || e.what).toLowerCase();
+      if (e.kind === "logon" || e.kind === "rdp-in" || e.kind === "rdp-out") return "in " + (e.who || "").toLowerCase() + " " + (Math.floor(e.t / 3600) % 24);
+      return "";
+    };
+    const markDay = (k, t) => { if (!k) return; const d = days.get(k); if (!d) days.set(k, new Set([Math.floor(t / 86400)])); else if (d.size < 4) d.add(Math.floor(t / 86400)); };
+    for (const e of ev) if (QUIET.kinds.includes(e.kind) && e.kind !== "network-use") markDay(subj(e), e.t);
+    const rows = new Map(), put = (k, dcount, rank, t, line) => { const had = rows.get(k); if (!had || dcount < had.dcount || (dcount === had.dcount && (rank < had.rank || (rank === had.rank && t > had.t)))) rows.set(k, { dcount, rank, t, line }); };
+    for (const e of ev) {
+      if (!QUIET.kinds.includes(e.kind) || !inScope({ when: stampOf(e.t) }, whole)) continue;
+      if (e.kind === "network-use") { if (e.sent >= QUIET.sent) put("sent " + (e.name || "").toLowerCase(), 1, 0, e.t, () => eventLine(e, true)); continue; }
+      const k = subj(e), dcount = k && days.has(k) ? days.get(k).size : 0;
+      if (!k || dcount > 2) continue;
+      if (e.kind === "logon" || e.kind === "rdp-in" || e.kind === "rdp-out") {
+        const who = bareAccount(e.who), h = Math.floor(e.t / 3600) % 24;
+        if (!hours || !who || /\$$/.test(who) || QUIET_SYS_USER.test(who) || hours.usual.has(h) || hours.counts[h] > 2) continue;
+        put(k, dcount, 0, e.t, () => eventLine(e, true));
+      } else if (e.kind === "usb") {
+        put(k, dcount, 0, e.t, () => eventLine(e, true));
+      } else if (e.kind === "opened" || e.kind === "browsed") {
+        const p = pathed(e.folder, e.name);
+        if (!p || QUIET_SKIP_PATH.test(p)) continue;
+        put(k, dcount, /(?:removable|usb|cd or dvd|network share)/i.test(e.detail || "") ? 0 : 1, e.t, () => eventLine(e, true));
+      } else if (e.kind === "share" || e.kind === "share-file") {
+        if (/\\\\\*\\(?:ipc|sysvol|netlogon)\$/i.test(e.detail || "")) continue;
+        put(k, dcount, 1, e.t, () => eventLine(e, true));
+      } else if (e.kind === "visit" || e.kind === "download") {
+        if (VENDOR_SITES.test(siteOf(e))) continue;
+        const hot = SHARE_SITES.test(siteOf(e)) || /\b(?:upload|uploading|transfer|share|drive|dropbox|mega|wetransfer|cloudbox)\b/i.test((e.host || "") + " " + (e.detail || ""));
+        if (e.kind === "visit" && !hot) continue;
+        put(k, dcount, hot ? 0 : 1, e.t, () => eventLine(e, true));
+      }
+    }
+    journalRows(0, Infinity, "", 20000, (at, what, file, other, folder, known) => {
+      if (what & FOLDER || !ARCHIVE.test(file) || !["Created", "Deleted"].includes(sayWhat(what)) || /^windows(?:\\|$)/i.test(folder) || !inScope({ when: stampOf(at) }, whole)) return;
+      const said = sayWhat(what);
+      put("arc " + said + " " + file.toLowerCase(), 1, said === "Deleted" ? 0 : 1, at, () => journalLine(at, said, file, other, folder, known));
+    });
+    const all = [...rows.values()].sort((x, y) => x.dcount - y.dcount || x.rank - y.rank || y.t - x.t);
+    if (all.length < 2) return null;
+    const kept = all.slice(0, QUIET.most).sort((x, y) => x.t - y.t);
+    return {
+      id: "quiet",
+      name: "Files, shares, pages and sign-ins when no strong finding stands out",
+      found: [],
+      about: "No strong finding stood out on this machine. These are less usual files opened, shares used, pages visited, USB or large transfers and sign-ins outside the machine's usual hours (each may be ordinary work):",
+      quiet: kept.length,
+      quietLeft: all.length - kept.length,
+      extra: kept.map((r) => () => r.line()),
+      ask: "No strong finding stood out on this machine. Ordinary staff work looks much like these records, and answering with no claims (nothing stands out) is a good answer. Only record a claim if several records point to taking files, snooping in folders that do not fit the person's work, or an account used outside its usual hours.",
+    };
+  }
   // Remote access that is ordinary by itself: the tools that support uses, and what is only worth a look. A web shell, an
   // attack that was answered or a sign-in after many guesses is on the same page of Investigate and is not.
   const SUPPORT = new Set(["anydesk", "pf-remote", "ev-remote-in"]), support = (r) => r.question === "remote" && (r.weight < 3 || SUPPORT.has(r.id));
@@ -10565,6 +10657,11 @@ window.JEB_WORKER = function jebWorker() {
     steps.push(...around);
     const taken = new Set([...asked.flat(), ...around.flatMap((x) => x.found)]), others = dated.filter((f) => !taken.has(f));
     if (others.length) steps.push({ id: "others", name: asked.length ? "Findings at other times" : words(others), found: others, extra: [], ask: "These are the other findings. Many like them are ordinary, such as remote support and programs that people use. Which of them, if any, would an investigator want explained? Leave out the rest." });
+    const hasStrong = firm.length > 0 || live.some((f) => !!whole.relevant[f.key]);
+    if (!hasStrong && !around.length && steps.length < STEP_MOST) {
+      const q = quietActivity(whole);
+      if (q) steps.push(q);
+    }
     return { steps, left: live.length - new Set(steps.flatMap((x) => x.found)).size, strong: live.filter((f) => strong(f) && near(f)), firm: !!firm.length };
   }
   // Starts such a review: what the steps are, without their records.
@@ -10575,6 +10672,8 @@ window.JEB_WORKER = function jebWorker() {
     AI.firm = firm;
     AI.claims = [];
     AI.gave = new Set();
+    AI.quietRefs = new Set();
+    AI.stepId = "";
     return { steps: steps.map((x) => ({ id: x.id, name: x.name, found: x.found.length })), left, zone: (E || whole.utc) && !whole.loose ? "UTC" : "" };
   }
   // One step's question and the references that an answer may name. The strongest finding of every kind comes first,
@@ -10626,11 +10725,13 @@ window.JEB_WORKER = function jebWorker() {
       ...(had.length ? ["You already recorded these, so do not record them again: " + had.map((t) => "\u201c" + t + "\u201d").join(", ") + ".", ""] : []),
       "The question: " + step.ask + (when ? ` The strongest findings on this machine are from ${when}. A record from weeks or months before that is most likely ordinary use.` : ""),
       "Answer with claims, at most 3, in the order they happened. Put records of one act in one claim. If an ordinary explanation fits everything, answer with no claims.",
-      "For each claim: refs, the references of the records it rests on. title, a short headline. text, two or three plain sentences: what was done, with which file or command, by which account. against, one short sentence: the ordinary explanation that could also fit, or what the records leave open. sure, \"likely\" only when several records agree."].join("\n");
+      "For each claim: refs, the references of the records it rests on. title, a short headline. text, two or three plain sentences: what was done, with which file or command, by which account. against, one short sentence: the ordinary explanation that could also fit, or what the records leave open. " + (step.id === "quiet" ? 'sure, "possible" or "unsure" (never "likely" for this step).' : 'sure, "likely" only when several records agree.')].join("\n");
     AI.asked = new Set(refs);
+    AI.stepId = step.id;
+    if (step.id === "quiet") for (const r of refs) AI.quietRefs.add(r);
     const fresh = gave.filter((k) => !AI.gave.has(k)).length;
     for (const k of gave) AI.gave.add(k);
-    return { text: aiShown(text), refs, shown: given.length, fresh, of: step.found.length, around: step.around ? lines.length : 0, beside: beside.length };
+    return { text: aiShown(text), refs, shown: given.length, fresh, of: step.found.length, around: step.around ? lines.length : 0, beside: beside.length, quiet: step.quiet ? lines.length : 0, quietLeft: step.quiet ? step.quietLeft + (step.extra.length - lines.length) : 0 };
   }
   // A small model that is given twenty records writes about three acts and passes over a cleared log. So the strong
   // findings of a kind that no claim rests on are asked about once more, by themselves. Not remote support: what is
@@ -10656,8 +10757,9 @@ window.JEB_WORKER = function jebWorker() {
       if (!title || !text || !refs.length || AI.claims.some((x) => x.same === same || x.title.toLowerCase() === title.toLowerCase())) continue;
       const times = refs.map((r) => AI.refs.get(r)).map((x) => (x.f && byKey.has(x.f) ? byKey.get(x.f).when : x.go.type === "time" ? stampOf(x.go.t) : "")).filter(Boolean).sort(), from = times[0] || "", to = times[times.length - 1] || "";
       const when = from === to ? from : `${from} to ${to.slice(0, 10) === from.slice(0, 10) ? to.slice(11) : to}`;
-      // A small model calls nearly everything likely. A claim with no strong record behind it is possible at most.
-      const firm = refs.some((r) => { const f = AI.refs.get(r).f; return r[0] === "F" ? strong.has(f) && (AI.firm || !!whole.relevant[f]) : r[0] !== "E"; }), sure = ["likely", "possible", "unsure"].includes(c.sure) ? c.sure : "unsure";
+      // A small model calls nearly everything likely. A claim with no strong record behind it, or from the quiet-case step, is possible at most.
+      const fromQuiet = AI.stepId === "quiet" || refs.every((r) => AI.quietRefs && AI.quietRefs.has(r));
+      const firm = !fromQuiet && refs.some((r) => { const f = AI.refs.get(r).f; return r[0] === "F" ? strong.has(f) && (AI.firm || !!whole.relevant[f]) : r[0] !== "E"; }), sure = ["likely", "possible", "unsure"].includes(c.sure) ? c.sure : "unsure";
       const { claim } = claimTool({ title, text, sure: sure === "likely" && !firm ? "possible" : sure, refs, when, against: sentences(c.against) || null });
       AI.claims.push({ same, title, text, when, sure: claim.sure, refs, firm });
       out.push(claim);

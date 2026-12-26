@@ -356,6 +356,22 @@ const shape = (got) => JSON.stringify({ findings: got.findings, relevant: got.re
     // One where what matters most, a file sent to a web site, is no finding.
     await open("insider");
     out.guided.beside = await certain();
+    // Quiet-case step tests: strong finding keeps steps unchanged, quiet step caps sure at "possible",
+    // says on the page how many records were left out, and standIns hides real names/addresses/shares/pages.
+    await open("busyit");
+    out.guided.busyitSteps = (await ask("aiGuide", { hide: true, room: A.stepRoom(8192) })).steps.map((s) => s.id);
+    const quietEvtx = maker.log({ channel: "Security", computer: "QUIETBOX09.northwind-hq.example", events: [
+      ...Array.from({ length: 8 }, (_, i) => ({ id: 4624, t: T - (i + 1) * 86400 + 3600, provider: SEC, data: { TargetUserName: "priya.nair", TargetDomainName: "NORTHWIND", LogonType: 10, IpAddress: "10.20.30.40" } })),
+      { id: 4624, t: T + 13 * 3600, provider: SEC, data: { TargetUserName: "marta.kowalski", TargetDomainName: "NORTHWIND", LogonType: 10, IpAddress: "10.20.30.99" } },
+      { id: 5140, t: T + 13 * 3600 + 60, provider: SEC, data: { SubjectUserName: "marta.kowalski", SubjectDomainName: "NORTHWIND", ShareName: "\\\\filesrv.northwind-hq.example\\payroll_vault", IpAddress: "10.20.30.99" } },
+      { id: 5140, t: T + 13 * 3600 + 120, provider: SEC, data: { SubjectUserName: "marta.kowalski", SubjectDomainName: "NORTHWIND", ShareName: "\\\\filesrv.northwind-hq.example\\board_minutes", IpAddress: "10.20.30.99" } },
+    ] });
+    await new Promise((done) => { loaded = done; global.onmessage({ data: { type: "load", files: [{ file: new File([quietEvtx], "Security.evtx"), path: "C/Windows/System32/winevt/Logs/Security.evtx" }], rules, includeDeleted: false } }); });
+    const qGuide = await ask("aiGuide", { hide: true, room: A.stepRoom(8192) });
+    const qStep = await ask("aiStep", { step: "quiet" });
+    const qClaims = await ask("aiClaims", { claims: [{ refs: [qStep.refs[0]], title: "Off-hours share use", text: "ACCOUNT-1 used a share.", against: "Could be late work.", sure: "likely" }] });
+    const qPlay = await certain();
+    out.guided.quietCheck = { steps: qGuide.steps.map((s) => s.id), text: qStep.text, quiet: qStep.quiet, quietLeft: qStep.quietLeft, sure: qClaims[0] && qClaims[0].sure, pageText: qPlay.text };
     process.stdout.write(JSON.stringify(out), () => process.exit(0));
   } catch (e) { stop(String((e && e.stack) || e)); }
 })();
