@@ -1,0 +1,77 @@
+{
+  "file": "trawl-case/1",
+  "id": "thistle",
+  "about": "An authorized Q1 penetration test and configuration audit by AuditSec, coordinated by Administrator with a signed management letter, that produces alerts a hurried analyst could mistake for an intrusion.",
+  "why_new": "A benign authorized penetration test with failed sign-ins, portal probes, PowerShell checks, and a scanner upload rather than routine maintenance or a quiet week.",
+  "records": [
+    { "kind": "sign-in", "t": "2026-03-23 08:46:00", "who": "j.example", "how": "network", "address": "10.0.0.21" },
+    { "kind": "opened", "t": "2026-03-23 08:58:00", "who": "j.example", "path": "C:\\Example Ltd\\Customers\\Spring_Orders.xlsx" },
+    { "kind": "sign-in", "t": "2026-03-23 09:02:00", "who": "s.sample", "how": "network", "address": "10.0.0.22" },
+    { "kind": "sign-in", "t": "2026-03-23 09:05:00", "who": "Administrator", "how": "remote desktop", "address": "10.0.0.15", "until": "2026-03-23 12:35:00" },
+    { "kind": "web-visit", "t": "2026-03-23 09:08:00", "who": "Administrator", "url": "https://portal.auditsec.example.com/engagements/EX-2026-03", "title": "AuditSec Engagement EX-2026-03 - Example Ltd Authorized Test" },
+    { "kind": "download", "t": "2026-03-23 09:10:00", "who": "Administrator", "url": "https://portal.auditsec.example.com/docs/ExampleLtd_Auth_Letter_2026.pdf", "size": 248500 },
+    { "kind": "file", "t": "2026-03-23 09:12:00", "path": "C:\\Example Ltd\\IT\\Signed_Pentest_Auth_March2026.pdf", "size": 248500 },
+    { "kind": "opened", "t": "2026-03-23 09:13:00", "who": "Administrator", "path": "C:\\Example Ltd\\IT\\Signed_Pentest_Auth_March2026.pdf" },
+    { "kind": "opened", "t": "2026-03-23 09:15:30", "who": "s.sample", "path": "C:\\Example Ltd\\Finance\\March_Payroll_Review.xlsx" },
+    { "kind": "download", "t": "2026-03-23 09:18:00", "who": "Administrator", "url": "https://portal.auditsec.example.com/downloads/auditscan_4.2_setup.exe", "size": 6420000 },
+    { "kind": "program", "t": "2026-03-23 09:21:00", "who": "Administrator", "path": "C:\\Users\\Administrator\\Downloads\\auditscan_4.2_setup.exe", "command": "auditscan_4.2_setup.exe /S", "parent": "C:\\Windows\\explorer.exe" },
+    { "kind": "file", "t": "2026-03-23 09:22:00", "path": "C:\\Program Files\\AuditSec\\auditscan.exe", "size": 4810000 },
+    { "kind": "installed", "t": "2026-03-23 09:22:10", "who": "Administrator", "name": "AuditSec Scanner", "version": "4.2", "publisher": "AuditSec Ltd", "folder": "C:\\Program Files\\AuditSec\\" },
+    { "kind": "failed-sign-ins", "t": "2026-03-23 10:02:00", "who": "auditsec_probe", "address": "10.0.0.31", "times": 8, "every": 4 },
+    { "kind": "web-request", "t": "2026-03-23 10:05:00", "address": "10.0.0.31", "page": "/Portal/Login.aspx", "method": "POST", "status": 401, "agent": "AuditSec-AuthorizedScanner/4.2 (Ref:EX-2026-03)", "times": 12, "every": 3, "sent": 4800 },
+    { "kind": "web-request", "t": "2026-03-23 10:08:00", "address": "10.0.0.31", "page": "/Portal/Search.aspx", "method": "GET", "status": 200, "agent": "AuditSec-AuthorizedScanner/4.2 (Ref:EX-2026-03)", "times": 10, "every": 2, "sent": 18400 },
+    { "kind": "web-request", "t": "2026-03-23 10:12:00", "address": "10.0.0.31", "page": "/Portal/Report.ashx", "method": "GET", "status": 403, "agent": "AuditSec-AuthorizedScanner/4.2 (Ref:EX-2026-03)", "times": 6, "every": 3, "sent": 3200 },
+    { "kind": "program", "t": "2026-03-23 10:20:00", "who": "Administrator", "path": "C:\\Program Files\\AuditSec\\auditscan.exe", "command": "auditscan.exe --scope 10.0.0.5 --auth-ref EX-2026-03 --mode readonly --out C:\\Users\\Administrator\\Documents\\AuditSec_Report_20260323.csv" },
+    { "kind": "file", "t": "2026-03-23 10:35:00", "path": "C:\\Users\\Administrator\\Documents\\AuditSec_Report_20260323.csv", "size": 418200, "deleted": "2026-03-24 10:18:00" },
+    { "kind": "powershell", "t": "2026-03-23 10:42:00", "who": "Administrator", "text": "Get-LocalGroupMember -Group Administrators; Get-SmbShare; Get-MpComputerStatus | Select-Object AntivirusEnabled,RealTimeProtectionEnabled" },
+    { "kind": "typed-history", "t": "2026-03-23 10:50:00", "who": "Administrator", "lines": ["Get-LocalGroupMember -Group Administrators", "Get-SmbShare", "Get-MpComputerStatus | Select-Object AntivirusEnabled,RealTimeProtectionEnabled"] },
+    { "kind": "name-lookup", "t": "2026-03-23 11:15:00", "who": "Administrator", "path": "C:\\Program Files\\AuditSec\\auditscan.exe", "name": "reports.auditsec.example.com", "address": "198.51.100.90" },
+    { "kind": "connection", "t": "2026-03-23 11:15:05", "who": "Administrator", "path": "C:\\Program Files\\AuditSec\\auditscan.exe", "address": "198.51.100.90", "port": 443, "name": "reports.auditsec.example.com" },
+    { "kind": "sent", "t": "2026-03-23 11:15:10", "who": "Administrator", "path": "C:\\Program Files\\AuditSec\\auditscan.exe", "until": "2026-03-23 11:17:00", "out": 432000, "in": 24500 },
+    { "kind": "opened", "t": "2026-03-23 14:15:00", "who": "j.example", "path": "C:\\Example Ltd\\Projects\\Client_Deliverables.docx" },
+    { "kind": "opened", "t": "2026-03-23 15:20:00", "who": "s.sample", "path": "C:\\Example Ltd\\Marketing\\Newsletter_April.docx" },
+    { "kind": "sign-in", "t": "2026-03-23 18:00:00", "who": "svc_backup", "how": "service" },
+    { "kind": "shared-folder", "t": "2026-03-23 18:01:00", "who": "svc_backup", "share": "\\\\NAS01\\Backups" },
+    { "kind": "program", "t": "2026-03-23 18:02:00", "who": "svc_backup", "path": "C:\\Windows\\System32\\robocopy.exe", "command": "robocopy.exe \"C:\\Example Ltd\" \\\\NAS01\\Backups\\FS01 /MIR /R:1 /W:1", "parent": "C:\\Windows\\System32\\svchost.exe" },
+    { "kind": "sign-in", "t": "2026-03-24 08:48:00", "who": "j.example", "how": "network", "address": "10.0.0.21" },
+    { "kind": "opened", "t": "2026-03-24 09:12:00", "who": "j.example", "path": "C:\\Example Ltd\\Customers\\Renewal_Tracker.xlsx" },
+    { "kind": "sign-in", "t": "2026-03-24 09:20:00", "who": "s.sample", "how": "network", "address": "10.0.0.22" },
+    { "kind": "opened", "t": "2026-03-24 09:45:00", "who": "s.sample", "path": "C:\\Example Ltd\\Finance\\Tax_Receipts_Q1.xlsx" },
+    { "kind": "sign-in", "t": "2026-03-24 10:05:00", "who": "Administrator", "how": "remote desktop", "address": "10.0.0.15", "until": "2026-03-24 10:35:00" },
+    { "kind": "web-visit", "t": "2026-03-24 10:12:00", "who": "Administrator", "url": "https://portal.auditsec.example.com/engagements/EX-2026-03/signoff", "title": "AuditSec Engagement EX-2026-03 - Closed" },
+    { "kind": "download", "t": "2026-03-24 10:15:00", "who": "Administrator", "url": "https://portal.auditsec.example.com/docs/EX-2026-03_Final_Summary.pdf", "size": 512000 },
+    { "kind": "file", "t": "2026-03-24 10:17:00", "path": "C:\\Example Ltd\\IT\\EX-2026-03_Final_Summary.pdf", "size": 512000 },
+    { "kind": "opened", "t": "2026-03-24 10:18:10", "who": "Administrator", "path": "C:\\Example Ltd\\IT\\EX-2026-03_Final_Summary.pdf" },
+    { "kind": "sign-in", "t": "2026-03-24 18:00:00", "who": "svc_backup", "how": "service" },
+    { "kind": "shared-folder", "t": "2026-03-24 18:01:00", "who": "svc_backup", "share": "\\\\NAS01\\Backups" },
+    { "kind": "program", "t": "2026-03-24 18:02:00", "who": "svc_backup", "path": "C:\\Windows\\System32\\robocopy.exe", "command": "robocopy.exe \"C:\\Example Ltd\" \\\\NAS01\\Backups\\FS01 /MIR /R:1 /W:1", "parent": "C:\\Windows\\System32\\svchost.exe" }
+  ],
+  "facts": [],
+  "ordinary": [
+    {
+      "fact": "Administrator coordinated an authorized AuditSec penetration test (EX-2026-03) during office hours, saving Signed_Pentest_Auth_March2026.pdf and EX-2026-03_Final_Summary.pdf in IT.",
+      "when": "2026-03-23 09:08",
+      "words": ["EX-2026-03", "Signed_Pentest_Auth_March2026\\.pdf", "portal\\.auditsec\\.example\\.com"]
+    },
+    {
+      "fact": "Administrator installed AuditSec Scanner 4.2, ran a read-only configuration audit, and uploaded the 418 KB CSV report to reports.auditsec.example.com (198.51.100.90).",
+      "when": "2026-03-23 10:20",
+      "words": ["auditscan\\.exe", "AuditSec_Report_20260323\\.csv", "reports\\.auditsec\\.example\\.com"]
+    },
+    {
+      "fact": "Authorized test probes from 10.0.0.31 tested account lockout with auditsec_probe and scanned /Portal/ pages using AuditSec-AuthorizedScanner/4.2.",
+      "when": "2026-03-23 10:02",
+      "words": ["auditsec_probe", "AuditSec-AuthorizedScanner", "10\\.0\\.0\\.31[^.]{0,40}Portal"]
+    },
+    {
+      "fact": "j.example and s.sample carried out normal daytime work on Customers, Finance, Projects, and Marketing files.",
+      "when": null,
+      "words": ["Spring_Orders\\.xlsx", "Renewal_Tracker\\.xlsx", "Tax_Receipts_Q1\\.xlsx"]
+    },
+    {
+      "fact": "svc_backup ran the scheduled daily backup to \\\\NAS01\\Backups at 18:00.",
+      "when": null,
+      "words": ["svc_backup", "NAS01\\\\Backups"]
+    }
+  ]
+}

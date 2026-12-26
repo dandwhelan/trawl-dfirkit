@@ -1,0 +1,98 @@
+{
+  "file": "trawl-case/1",
+  "id": "cairn",
+  "about": "An intruder signs in as Administrator by Remote Desktop from a colleague's workstation at 02:14, gets caught by Defender when running a credential tool, leaves a local admin account and port forward, and abandons the server without stealing data.",
+  "why_new": "Internal lateral Remote Desktop from a colleague's IP at an odd hour that ends in a Defender-caught failed intrusion with no exfiltration.",
+  "records": [
+    { "kind": "sign-in", "t": "2026-03-16 08:47:00", "who": "j.example", "how": "network", "address": "10.0.0.21" },
+    { "kind": "opened", "t": "2026-03-16 09:02:00", "who": "j.example", "path": "C:\\Example Ltd\\Customers\\Order_Book_March.xlsx" },
+    { "kind": "sign-in", "t": "2026-03-16 09:10:00", "who": "s.sample", "how": "network", "address": "10.0.0.22" },
+    { "kind": "opened", "t": "2026-03-16 09:40:00", "who": "s.sample", "path": "C:\\Example Ltd\\Marketing\\Trade_Show_Plan.docx" },
+    { "kind": "sign-in", "t": "2026-03-16 10:15:00", "who": "Administrator", "how": "remote desktop", "address": "10.0.0.15", "until": "2026-03-16 10:50:00" },
+    { "kind": "opened", "t": "2026-03-16 10:20:00", "who": "Administrator", "path": "C:\\Example Ltd\\IT\\Server_Checklist.docx" },
+    { "kind": "web-visit", "t": "2026-03-16 10:32:00", "who": "Administrator", "url": "https://docs.example.com/windows-updates", "title": "Windows Server Update Notes" },
+    { "kind": "sign-in", "t": "2026-03-16 18:00:00", "who": "svc_backup", "how": "service" },
+    { "kind": "shared-folder", "t": "2026-03-16 18:01:00", "who": "svc_backup", "share": "\\\\NAS01\\Backups" },
+    { "kind": "program", "t": "2026-03-16 18:02:00", "who": "svc_backup", "path": "C:\\Windows\\System32\\robocopy.exe", "command": "robocopy.exe \"C:\\Example Ltd\" \\\\NAS01\\Backups\\FS01 /MIR /R:1 /W:1", "parent": "C:\\Windows\\System32\\svchost.exe" },
+    { "kind": "sign-in", "t": "2026-03-17 02:14:00", "who": "Administrator", "how": "remote desktop", "address": "10.0.0.23", "until": "2026-03-17 02:48:00" },
+    { "kind": "program", "t": "2026-03-17 02:16:10", "who": "Administrator", "path": "C:\\Windows\\System32\\whoami.exe", "command": "whoami /all" },
+    { "kind": "program", "t": "2026-03-17 02:16:45", "who": "Administrator", "path": "C:\\Windows\\System32\\net.exe", "command": "net group \"Domain Admins\" /domain" },
+    { "kind": "powershell", "t": "2026-03-17 02:17:30", "who": "Administrator", "text": "Get-SmbShare; Get-ChildItem 'C:\\Example Ltd\\Payroll'" },
+    { "kind": "name-lookup", "t": "2026-03-17 02:19:10", "who": "Administrator", "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "name": "cdn.fileserve.example.org", "address": "203.0.113.77" },
+    { "kind": "connection", "t": "2026-03-17 02:19:12", "who": "Administrator", "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "address": "203.0.113.77", "port": 443, "name": "cdn.fileserve.example.org" },
+    { "kind": "download", "t": "2026-03-17 02:19:15", "who": "Administrator", "url": "https://cdn.fileserve.example.org/tools/audit_helper.exe", "size": 1452032 },
+    { "kind": "program", "t": "2026-03-17 02:21:00", "who": "Administrator", "path": "C:\\Users\\Administrator\\Downloads\\audit_helper.exe", "command": "audit_helper.exe --dump-creds" },
+    { "kind": "defender-found", "t": "2026-03-17 02:21:08", "who": "Administrator", "threat": "HackTool:Win64/CredHarvest.A", "path": "C:\\Users\\Administrator\\Downloads\\audit_helper.exe" },
+    { "kind": "account-made", "t": "2026-03-17 02:24:20", "who": "support", "by": "Administrator" },
+    { "kind": "firewall-open", "t": "2026-03-17 02:27:00", "who": "Administrator", "name": "RemoteSupport4443", "port": 4443 },
+    { "kind": "port-forward", "t": "2026-03-17 02:28:15", "port": 4443, "to": "10.0.0.31", "to_port": 3389 },
+    { "kind": "remote-desktop-to", "t": "2026-03-17 02:31:00", "who": "Administrator", "machine": "WS01", "as": "Administrator" },
+    { "kind": "powershell", "t": "2026-03-17 02:36:00", "who": "Administrator", "text": "Test-NetConnection -ComputerName 203.0.113.77 -Port 8443" },
+    { "kind": "connection", "t": "2026-03-17 02:36:10", "who": "Administrator", "path": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "address": "203.0.113.77", "port": 8443 },
+    { "kind": "sent", "t": "2026-03-17 02:36:15", "who": "Administrator", "path": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "until": "2026-03-17 02:37:00", "out": 1850, "in": 920 },
+    { "kind": "program", "t": "2026-03-17 02:41:00", "who": "Administrator", "path": "C:\\Program Files\\7-Zip\\7z.exe", "command": "7z.exe a C:\\Users\\Public\\pkg_tmp.zip \"C:\\Example Ltd\\Payroll\\2026_Summary.xlsx\"" },
+    { "kind": "file", "t": "2026-03-17 02:41:30", "path": "C:\\Users\\Public\\pkg_tmp.zip", "size": 612400, "deleted": "2026-03-17 02:45:10" },
+    { "kind": "powershell", "t": "2026-03-17 02:45:05", "who": "Administrator", "text": "Remove-Item -Path 'C:\\Users\\Public\\pkg_tmp.zip' -Force" },
+    { "kind": "typed-history", "t": "2026-03-17 02:45:20", "who": "Administrator", "lines": ["Get-SmbShare; Get-ChildItem 'C:\\Example Ltd\\Payroll'", "Test-NetConnection -ComputerName 203.0.113.77 -Port 8443", "Remove-Item -Path 'C:\\Users\\Public\\pkg_tmp.zip' -Force"] },
+    { "kind": "sign-in", "t": "2026-03-17 08:49:00", "who": "j.example", "how": "network", "address": "10.0.0.21" },
+    { "kind": "opened", "t": "2026-03-17 09:15:00", "who": "j.example", "path": "C:\\Example Ltd\\Customers\\Shipping_Schedule.xlsx" },
+    { "kind": "sign-in", "t": "2026-03-17 09:20:00", "who": "s.sample", "how": "network", "address": "10.0.0.22" },
+    { "kind": "opened", "t": "2026-03-17 10:05:00", "who": "s.sample", "path": "C:\\Example Ltd\\Finance\\Expense_Claims.xlsx" },
+    { "kind": "sign-in", "t": "2026-03-17 11:05:00", "who": "m.madeup", "how": "network", "address": "10.0.0.23" },
+    { "kind": "opened", "t": "2026-03-17 11:12:00", "who": "m.madeup", "path": "C:\\Example Ltd\\Projects\\Q1_Timeline.xlsx" },
+    { "kind": "sign-in", "t": "2026-03-17 14:20:00", "who": "Administrator", "how": "remote desktop", "address": "10.0.0.15", "until": "2026-03-17 14:42:00" },
+    { "kind": "opened", "t": "2026-03-17 14:26:00", "who": "Administrator", "path": "C:\\Example Ltd\\IT\\Backup_Log_March.txt" },
+    { "kind": "sign-in", "t": "2026-03-17 18:00:00", "who": "svc_backup", "how": "service" },
+    { "kind": "shared-folder", "t": "2026-03-17 18:01:00", "who": "svc_backup", "share": "\\\\NAS01\\Backups" },
+    { "kind": "program", "t": "2026-03-17 18:02:00", "who": "svc_backup", "path": "C:\\Windows\\System32\\robocopy.exe", "command": "robocopy.exe \"C:\\Example Ltd\" \\\\NAS01\\Backups\\FS01 /MIR /R:1 /W:1", "parent": "C:\\Windows\\System32\\svchost.exe" }
+  ],
+  "facts": [
+    {
+      "fact": "Someone signed in as Administrator via Remote Desktop at 02:14 on 17 March from 10.0.0.23 (m.madeup's workstation) rather than the administrator's usual 10.0.0.15.",
+      "when": "2026-03-17 02:14",
+      "words": ["10\\.0\\.0\\.23", "02:14", "m\\.madeup[^.]{0,40}workstation"]
+    },
+    {
+      "fact": "The intruder downloaded audit_helper.exe from cdn.fileserve.example.org (203.0.113.77) and ran it, triggering a Windows Defender detection for HackTool:Win64/CredHarvest.A.",
+      "when": "2026-03-17 02:21",
+      "words": ["audit_helper\\.exe", "CredHarvest", "cdn\\.fileserve\\.example\\.org"]
+    },
+    {
+      "fact": "The intruder created a local administrator account named support.",
+      "when": "2026-03-17 02:24",
+      "words": ["\\bsupport\\b[^.]{0,40}account", "account[^.]{0,30}\\bsupport\\b", "created[^.]{0,30}support"]
+    },
+    {
+      "fact": "The intruder opened firewall port 4443 (RemoteSupport4443), added a port forward from 4443 to 10.0.0.31:3389, and connected by Remote Desktop to WS01.",
+      "when": "2026-03-17 02:28",
+      "words": ["RemoteSupport4443", "4443[^.]{0,40}10\\.0\\.0\\.31", "port[- ]forward[^.]{0,40}4443"]
+    },
+    {
+      "fact": "The intruder zipped a Payroll file into C:\\Users\\Public\\pkg_tmp.zip and probed 203.0.113.77:8443, then deleted the archive without exfiltrating it.",
+      "when": "2026-03-17 02:41",
+      "words": ["pkg_tmp\\.zip", "203\\.0\\.113\\.77[^.]{0,20}8443", "deleted[^.]{0,40}pkg_tmp"]
+    }
+  ],
+  "ordinary": [
+    {
+      "fact": "Administrator signed in normally from 10.0.0.15 during office hours on 16 and 17 March to check IT documentation.",
+      "when": "2026-03-16 10:15",
+      "words": ["Server_Checklist\\.docx", "Backup_Log_March\\.txt", "docs\\.example\\.com"]
+    },
+    {
+      "fact": "m.madeup briefly opened a Projects timeline over the network from 10.0.0.23 during office hours on 17 March.",
+      "when": "2026-03-17 11:05",
+      "words": ["Q1_Timeline\\.xlsx", "m\\.madeup[^.]{0,40}Projects"]
+    },
+    {
+      "fact": "j.example and s.sample accessed ordinary Customers, Marketing, and Finance spreadsheets during business hours.",
+      "when": null,
+      "words": ["Order_Book_March\\.xlsx", "Trade_Show_Plan\\.docx", "Expense_Claims\\.xlsx"]
+    },
+    {
+      "fact": "svc_backup ran the scheduled daily backup to \\\\NAS01\\Backups at 18:00.",
+      "when": null,
+      "words": ["svc_backup", "NAS01\\\\Backups"]
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "file": "trawl-case/1",
+  "id": "fennel",
+  "about": "Staff member m.madeup signs into FS01 after hours over two days to search and read confidential HR, Payroll, and Legal files without copying or sending anything out.",
+  "why_new": "Insider misuse limited to unauthorized snooping on sensitive HR, Payroll, and Legal documents with no malware, no USB stick, and no data exfiltration.",
+  "records": [
+    { "kind": "sign-in", "t": "2026-03-18 08:49:00", "who": "j.example", "how": "network", "address": "10.0.0.21" },
+    { "kind": "opened", "t": "2026-03-18 09:10:00", "who": "j.example", "path": "C:\\Example Ltd\\Customers\\Account_Notes.docx" },
+    { "kind": "sign-in", "t": "2026-03-18 09:14:00", "who": "s.sample", "how": "network", "address": "10.0.0.22" },
+    { "kind": "opened", "t": "2026-03-18 09:50:00", "who": "s.sample", "path": "C:\\Example Ltd\\Marketing\\Press_Draft.docx" },
+    { "kind": "sign-in", "t": "2026-03-18 10:15:00", "who": "m.madeup", "how": "network", "address": "10.0.0.23" },
+    { "kind": "opened", "t": "2026-03-18 10:22:00", "who": "m.madeup", "path": "C:\\Example Ltd\\Projects\\Warehouse_Spec.docx" },
+    { "kind": "sign-in", "t": "2026-03-18 14:10:00", "who": "Administrator", "how": "remote desktop", "address": "10.0.0.15", "until": "2026-03-18 14:35:00" },
+    { "kind": "opened", "t": "2026-03-18 14:18:00", "who": "Administrator", "path": "C:\\Example Ltd\\IT\\Printer_Map.xlsx" },
+    { "kind": "sign-in", "t": "2026-03-18 18:00:00", "who": "svc_backup", "how": "service" },
+    { "kind": "shared-folder", "t": "2026-03-18 18:01:00", "who": "svc_backup", "share": "\\\\NAS01\\Backups" },
+    { "kind": "program", "t": "2026-03-18 18:02:00", "who": "svc_backup", "path": "C:\\Windows\\System32\\robocopy.exe", "command": "robocopy.exe \"C:\\Example Ltd\" \\\\NAS01\\Backups\\FS01 /MIR /R:1 /W:1", "parent": "C:\\Windows\\System32\\svchost.exe" },
+    { "kind": "sign-in", "t": "2026-03-18 19:12:00", "who": "m.madeup", "how": "remote desktop", "address": "10.0.0.23", "until": "2026-03-18 19:54:00" },
+    { "kind": "run-box", "t": "2026-03-18 19:14:20", "who": "m.madeup", "text": "C:\\Example Ltd\\HR" },
+    { "kind": "opened", "t": "2026-03-18 19:15:00", "who": "m.madeup", "path": "C:\\Example Ltd\\HR" },
+    { "kind": "opened", "t": "2026-03-18 19:17:30", "who": "m.madeup", "path": "C:\\Example Ltd\\HR\\Redundancy_Shortlist_Q2.xlsx" },
+    { "kind": "opened", "t": "2026-03-18 19:23:10", "who": "m.madeup", "path": "C:\\Example Ltd\\HR\\Disciplinary_Records_2026.docx" },
+    { "kind": "powershell", "t": "2026-03-18 19:28:40", "who": "m.madeup", "text": "Get-ChildItem 'C:\\Example Ltd\\Payroll' -Recurse | Where-Object { $_.Name -match 'salary|bonus|exec' }" },
+    { "kind": "opened", "t": "2026-03-18 19:31:15", "who": "m.madeup", "path": "C:\\Example Ltd\\Payroll\\2026_Executive_Salaries.xlsx" },
+    { "kind": "powershell", "t": "2026-03-18 19:38:00", "who": "m.madeup", "text": "Select-String -Path 'C:\\Example Ltd\\HR\\*.txt','C:\\Example Ltd\\HR\\*.csv' -Pattern 'madeup','restructure'" },
+    { "kind": "web-search", "t": "2026-03-18 19:43:20", "who": "m.madeup", "words": "statutory redundancy pay notice period" },
+    { "kind": "web-visit", "t": "2026-03-18 19:44:05", "who": "m.madeup", "url": "https://advice.example.org/workplace/redundancy-pay", "title": "Redundancy pay and notice rights - Workplace Advice" },
+    { "kind": "web-visit", "t": "2026-03-18 19:47:30", "who": "m.madeup", "url": "https://advice.example.org/workplace/settlement-agreements", "title": "Understanding settlement agreements - Workplace Advice" },
+    { "kind": "sign-in", "t": "2026-03-19 08:47:00", "who": "j.example", "how": "network", "address": "10.0.0.21" },
+    { "kind": "sign-in", "t": "2026-03-19 09:05:00", "who": "s.sample", "how": "network", "address": "10.0.0.22" },
+    { "kind": "opened", "t": "2026-03-19 09:25:00", "who": "j.example", "path": "C:\\Example Ltd\\Customers\\Delivery_Notes.xlsx" },
+    { "kind": "opened", "t": "2026-03-19 11:10:00", "who": "s.sample", "path": "C:\\Example Ltd\\Finance\\Quarterly_Forecast.xlsx" },
+    { "kind": "sign-in", "t": "2026-03-19 15:10:00", "who": "Administrator", "how": "remote desktop", "address": "10.0.0.15", "until": "2026-03-19 15:32:00" },
+    { "kind": "web-visit", "t": "2026-03-19 15:18:00", "who": "Administrator", "url": "https://status.vendor.example.com/storage", "title": "NAS Storage Advisories" },
+    { "kind": "sign-in", "t": "2026-03-19 18:00:00", "who": "svc_backup", "how": "service" },
+    { "kind": "shared-folder", "t": "2026-03-19 18:01:00", "who": "svc_backup", "share": "\\\\NAS01\\Backups" },
+    { "kind": "program", "t": "2026-03-19 18:02:00", "who": "svc_backup", "path": "C:\\Windows\\System32\\robocopy.exe", "command": "robocopy.exe \"C:\\Example Ltd\" \\\\NAS01\\Backups\\FS01 /MIR /R:1 /W:1", "parent": "C:\\Windows\\System32\\svchost.exe" },
+    { "kind": "sign-in", "t": "2026-03-19 18:45:00", "who": "m.madeup", "how": "remote desktop", "address": "10.0.0.23", "until": "2026-03-19 19:22:00" },
+    { "kind": "shared-folder", "t": "2026-03-19 18:48:10", "who": "m.madeup", "share": "\\\\NAS01\\HR_Archive" },
+    { "kind": "opened", "t": "2026-03-19 18:52:30", "who": "m.madeup", "path": "C:\\Example Ltd\\Legal\\Severance_Agreements.docx" },
+    { "kind": "opened", "t": "2026-03-19 18:59:00", "who": "m.madeup", "path": "C:\\Example Ltd\\Payroll\\Director_Bonus_Plan_2026.xlsx" },
+    { "kind": "powershell", "t": "2026-03-19 19:06:15", "who": "m.madeup", "text": "Get-Acl 'C:\\Example Ltd\\HR' | Format-List" },
+    { "kind": "web-search", "t": "2026-03-19 19:11:00", "who": "m.madeup", "words": "senior analyst salary benchmark" },
+    { "kind": "web-visit", "t": "2026-03-19 19:12:10", "who": "m.madeup", "url": "https://careers.example.net/benchmarks/senior-analyst", "title": "Senior Analyst Salary Guide 2026" },
+    { "kind": "typed-history", "t": "2026-03-19 19:19:00", "who": "m.madeup", "lines": ["Get-ChildItem 'C:\\Example Ltd\\Payroll' -Recurse | Where-Object { $_.Name -match 'salary|bonus|exec' }", "Select-String -Path 'C:\\Example Ltd\\HR\\*.txt','C:\\Example Ltd\\HR\\*.csv' -Pattern 'madeup','restructure'", "Get-Acl 'C:\\Example Ltd\\HR' | Format-List"] }
+  ],
+  "facts": [
+    {
+      "fact": "m.madeup signed into FS01 by Remote Desktop from 10.0.0.23 after office hours on 18 March (19:12) and 19 March (18:45).",
+      "when": "2026-03-18 19:12",
+      "words": ["m\\.madeup[^.]{0,40}19:12", "m\\.madeup[^.]{0,40}remote desktop", "m\\.madeup[^.]{0,40}after"]
+    },
+    {
+      "fact": "m.madeup opened confidential HR, Payroll, and Legal documents including Redundancy_Shortlist_Q2.xlsx, Disciplinary_Records_2026.docx, 2026_Executive_Salaries.xlsx, Director_Bonus_Plan_2026.xlsx, and Severance_Agreements.docx.",
+      "when": "2026-03-18 19:17",
+      "words": ["Redundancy_Shortlist_Q2\\.xlsx", "2026_Executive_Salaries\\.xlsx", "Severance_Agreements\\.docx", "Disciplinary_Records_2026\\.docx"]
+    },
+    {
+      "fact": "m.madeup ran PowerShell searches across Payroll and HR for salary, bonus, and restructure records, and checked ACL permissions on C:\\Example Ltd\\HR.",
+      "when": "2026-03-18 19:28",
+      "words": ["salary\\|bonus\\|exec", "Select-String[^.]{0,50}restructure", "Get-Acl[^.]{0,40}HR"]
+    },
+    {
+      "fact": "m.madeup accessed the \\\\NAS01\\HR_Archive share from FS01 on 19 March.",
+      "when": "2026-03-19 18:48",
+      "words": ["NAS01\\\\HR_Archive", "HR_Archive"]
+    },
+    {
+      "fact": "After reading the HR files, m.madeup searched from FS01 for redundancy pay and salary benchmarks on advice.example.org and careers.example.net, without copying or exfiltrating company files.",
+      "when": "2026-03-18 19:43",
+      "words": ["advice\\.example\\.org", "careers\\.example\\.net", "redundancy[- ]pay"]
+    }
+  ],
+  "ordinary": [
+    {
+      "fact": "m.madeup briefly opened Warehouse_Spec.docx in Projects over the network during office hours on 18 March.",
+      "when": "2026-03-18 10:15",
+      "words": ["Warehouse_Spec\\.docx"]
+    },
+    {
+      "fact": "Administrator connected from 10.0.0.15 during office hours to view Printer_Map.xlsx and storage advisories.",
+      "when": "2026-03-18 14:10",
+      "words": ["Printer_Map\\.xlsx", "status\\.vendor\\.example\\.com"]
+    },
+    {
+      "fact": "j.example and s.sample worked on ordinary Customers, Marketing, and Finance documents during the day.",
+      "when": null,
+      "words": ["Account_Notes\\.docx", "Press_Draft\\.docx", "Quarterly_Forecast\\.xlsx"]
+    },
+    {
+      "fact": "svc_backup ran the daily robocopy backup to \\\\NAS01\\Backups at 18:00.",
+      "when": null,
+      "words": ["svc_backup", "NAS01\\\\Backups"]
+    }
+  ]
+}
