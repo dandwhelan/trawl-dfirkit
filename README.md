@@ -555,7 +555,7 @@ ever asked, never through a proxy, and your key does not go with it.
   wrong, such as what a tool is for or whether a date is odd. In the longest case 31 of the 69 strongest findings were
   in none of its claims. Trawl lists those under the result, so read that list too.
 - *Is a larger one better?* Qwen3.5 9B (6.6 GB) took under a minute a case on an NVIDIA RTX 3070 Ti with 8 GB, where the
-  4B took minutes with no graphics card. We gave both, and Claude Opus 5.6, three new break-ins that Trawl had never been
+  4B took minutes with no graphics card. We gave both, and a large Claude model, three new break-ins that Trawl had never been
   improved on. Each named 15 of the 22 main facts, and only 16 were in the records that Trawl showed them, so the count
   cannot tell them apart. Their claims can: Claude joined records into one story and called a busy but harmless day
   ordinary, where the 9B listed ten things that were done and did not say that they looked ordinary, and the 4B got more

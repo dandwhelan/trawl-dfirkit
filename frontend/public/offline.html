@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-QnkuaG2CX05IrTXKiqeS0t9vw0F4R2CRwI62W4dkZz0=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-4TIQhKYCbqIXYp0nbM4cxZGk0FVPFgOKJmp/TfKl0qY=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10233,11 +10233,60 @@ window.JEB_WORKER = function jebWorker() {
     }
     if (f.log) for (const [t, what] of f.log.events.slice(0, 4)) add(t, "change journal", what.toLowerCase());
     if (f.ran) for (const t of f.ran.runs.slice(0, 2)) add(t, "Prefetch", "ran");
+    // That it still ran on a later day says that nobody took it off.
+    const later = f.name && f.when && RUNS.test(f.name + " ") ? lastRan().get(pathed(f.folder, f.name).toLowerCase()) : 0;
+    if (later && stampOf(later).slice(0, 10) > day) lines.push({ t: stampOf(later), most: -1, text: `- ${stampOf(later)} ran again on a later day, the last time that is known` });
     for (const x of (f.said || []).slice(0, 40)) add(x.t, x.by, say(x.what, 80), say(x.who, 60), say(x.detail, 160), say(x.command, 400));
     const best = [...lines].sort((a, b) => a.most - b.most).slice(0, 5), mark = whole.relevant[f.key];
     const head = `[${findingRef(f, r)}] ${f.when || "no date"} | ${aiRuleTitle(r)}${f.name ? " | " + say(pathed(f.folder, f.name), 220) : ""}${f.event && f.event.n > 1 ? ` | ${aiNum(f.event.n)} times, first ${f.first}` : ""}${mark ? " | the person marked it relevant" + (mark[1] ? ": " + say(mark[1], 120) : "") : ""}`;
     const text = [head, ...lines.filter((l) => best.includes(l)).map((l) => l.text), "It cannot show: " + say(r.cannot, 200)].join("\n");
     return text.length > most ? text.slice(0, most - 1) + "\u2026" : text;
+  }
+  // When each program last ran, by its whole path: the program starts in the event logs, the registry's and Prefetch's.
+  function lastRan() {
+    if (AI.ran) return AI.ran;
+    const last = new Map(), put = (path, t) => { const k = path.toLowerCase(); if (!(last.get(k) >= t)) last.set(k, t); };
+    if (E) {
+      for (const e of E.more.events) if (e.name && (e.kind === "process" || e.kind === "ran")) put(pathed(e.folder, e.name), e.t);
+      for (const pf of E.prefetch) if (pf.path) for (const t of pf.runs) put(pf.path, t);
+    }
+    return (AI.ran = last);
+  }
+  // What was new on this machine around the findings of one question and is no finding itself, because each is ordinary
+  // alone: a page that a file was sent to, a sign-in from an address that is not usual, how much a program sent, an
+  // archive that was taken off again. [{ t, name, line }], in the order it happened.
+  const BESIDE = { before: 1800, after: 3600, most: 8, room: 1300, kinds: ["process", "download", "powershell", "visit", "search", "dns", "connection", "logon", "installed", "service-installed", "network-use"] };
+  const ARCHIVE = /\.(?:zip|7z|rar|tar|tgz|gz|cab)$/i, ABROAD = /\bFrom (\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f:]*:[0-9a-f:]+)/i;
+  function besideOf(step, whole) {
+    const times = step.found.map((f) => secondsOf(f.when)).filter(Boolean).sort((a, b) => a - b);
+    if (!E || !times.length) return [];
+    const ev = E.more.events, a = times[0] - BESIDE.before, b = times[times.length - 1] + BESIDE.after, name = (e) => (e.name || "").toLowerCase();
+    const key = (e) => {
+      if (e.kind === "logon") { const from = ABROAD.exec(e.detail || ""); return from && !/^(?:127\.|::1$)/.test(from[1]) ? `logon ${e.who.toLowerCase()} ${from[1]}` : ""; }
+      if (e.kind === "visit" || e.kind === "search") return e.host ? "at " + e.host.toLowerCase() : "";
+      if (e.kind === "dns" || e.kind === "connection") return "to " + name(e) + " " + (e.detail || "").toLowerCase();
+      return name(e) || (e.kind === "powershell" ? "ps " + (e.command || e.detail || "") : "");
+    };
+    if (!AI.days) {
+      AI.days = new Map();
+      for (const e of ev) if (BESIDE.kinds.includes(e.kind) && e.kind !== "network-use") { const k = key(e), d = AI.days.get(k); if (!d) AI.days.set(k, new Set([Math.floor(e.t / 86400)])); else if (d.size < 3) d.add(Math.floor(e.t / 86400)); }
+    }
+    const rows = new Map(), put = (k, rank, t, called, line) => { const had = rows.get(k); if (!had || rank < had.rank) rows.set(k, { rank, t, name: called, line }); };
+    for (let i = eventAt(a); i < ev.length && ev[i].t <= b; i++) {
+      const e = ev[i];
+      if (!BESIDE.kinds.includes(e.kind) || !inScope({ when: stampOf(e.t) }, whole)) continue;
+      if (e.kind === "network-use") { if (e.sent >= AROUND.sent) put("sent " + name(e), 0, e.t, e.name, () => eventLine(e)); continue; }
+      const k = key(e);
+      if (!k || AI.days.get(k).size > 2) continue;
+      const rank = ["logon", "connection", "download"].includes(e.kind) || (e.kind === "visit" && /upload|send|transfer|share/i.test(e.detail || "")) ? 0 : e.kind === "process" && !e.command ? 2 : 1;
+      put(k, rank, e.t, e.name, () => eventLine(e, true));
+    }
+    journalRows(a, b, "", 20000, (at, what, file, other, folder, known) => {
+      if (what & FOLDER || !ARCHIVE.test(file) || !["Created", "Deleted"].includes(sayWhat(what)) || /^windows(?:\\|$)/i.test(folder) || !inScope({ when: stampOf(at) }, whole)) return;
+      const said = sayWhat(what);
+      put(said + " " + file.toLowerCase(), said === "Deleted" ? 0 : 1, at, file, () => journalLine(at, said, file, other, folder, known));
+    });
+    return [...rows.values()].sort((x, y) => x.rank - y.rank || x.t - y.t);
   }
   // With nothing strong but remote access, the findings say that somebody was here and not what they did, because each
   // thing they did is ordinary by itself. So the model is also shown what was new on this machine around the latest
@@ -10373,19 +10422,32 @@ window.JEB_WORKER = function jebWorker() {
       refs.push(/^\[([FETS]\d+)\]/.exec(text)[1]);
       used += room(text);
     }
+    // Then what else was new around then, with room of its own, so that a full question has it too.
+    const beside = [], told = given.map((x) => x[1]).join("\n").toLowerCase();
+    let spare = BESIDE.room;
+    for (const x of /^t\d/.test(step.id) ? besideOf(step, whole) : []) {
+      if (beside.length >= BESIDE.most) break;
+      if (x.name && told.includes(x.name.toLowerCase()) && told.includes(stampOf(x.t).slice(11))) continue;
+      const text = x.line();
+      if (room(text) > spare) continue;
+      beside.push([x.t, text]);
+      refs.push(/^\[([FETS]\d+)\]/.exec(text)[1]);
+      spare -= room(text);
+    }
+    beside.sort((x, y) => x[0] - y[0]);
     given.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     // Ordinary support from a year ago looks the same to a small model as last night's, so the last question says when
     // the strong findings are from.
     const days = step.id === "others" && AI.firm ? AI.strong.map((f) => (f.when || "").slice(0, 10)).filter(Boolean).sort() : [], when = !days.length ? "" : days[0] === days[days.length - 1] ? days[0] : `${days[0]} to ${days[days.length - 1]}`;
-    const text = [`The machine runs ${onNix() ? "Linux or VMware ESXi" : "Windows"}. Trawl, a forensic tool, picked these records. Each finding begins with its reference in square brackets.`, "", ...given.map((x) => x[1]), ...(lines.length ? ["", step.about || "Set to start by themselves:", ...lines] : []), "",
+    const text = [`The machine runs ${onNix() ? "Linux or VMware ESXi" : "Windows"}. Trawl, a forensic tool, picked these records. Each finding begins with its reference in square brackets.`, "", ...given.map((x) => x[1]), ...(lines.length ? ["", step.about || "Set to start by themselves:", ...lines] : []), ...(beside.length ? ["", "Also recorded shortly before, during or after, and not usual on this machine. Each may be ordinary. Use those that belong to it:", ...beside.map((x) => x[1])] : []), "",
       ...(had.length ? ["You already recorded these, so do not record them again: " + had.map((t) => "\u201c" + t + "\u201d").join(", ") + ".", ""] : []),
       "The question: " + step.ask + (when ? ` The strongest findings on this machine are from ${when}. A record from weeks or months before that is most likely ordinary use.` : ""),
       "Answer with claims, at most 3, in the order they happened. Put records of one act in one claim. If an ordinary explanation fits everything, answer with no claims.",
-      "For each claim: refs, the references of the records it rests on. title, a short headline. text, two or three plain sentences: what was done, with which file or command, by which account. against, one short sentence: the ordinary explanation that could also fit, or what the records leave open. sure, \"likely\" only when several records agree."].join("\n");
+      "For each claim: refs, the references of the records it rests on. title, a short headline. text, two or three plain sentences: what was done, with which file or command, by which account. against, one short sentence: the ordinary explanation that could also fit, or what the records leave open. looks, \"suspicious\" when it looks like an attack, or like somebody taking or hiding what they should not, \"ordinary\" when it is everyday use, support or upkeep of the machine and nothing else here speaks against that, otherwise \"unclear\". sure, how sure you are that it was done, whatever it looks like: \"likely\" only when several records agree."].join("\n");
     AI.asked = new Set(refs);
     const fresh = gave.filter((k) => !AI.gave.has(k)).length;
     for (const k of gave) AI.gave.add(k);
-    return { text: aiShown(text), refs, shown: given.length, fresh, of: step.found.length, around: step.around ? lines.length : 0 };
+    return { text: aiShown(text), refs, shown: given.length, fresh, of: step.found.length, around: step.around ? lines.length : 0, beside: beside.length };
   }
   // A small model that is given twenty records writes about three acts and passes over a cleared log. So the strong
   // findings of a kind that no claim rests on are asked about once more, by themselves. Not remote support: what is
@@ -10414,7 +10476,8 @@ window.JEB_WORKER = function jebWorker() {
       // A small model calls nearly everything likely. A claim with no strong record behind it is possible at most.
       const firm = refs.some((r) => { const f = AI.refs.get(r).f; return r[0] === "F" ? strong.has(f) && (AI.firm || !!whole.relevant[f]) : r[0] !== "E"; }), sure = ["likely", "possible", "unsure"].includes(c.sure) ? c.sure : "unsure";
       const { claim } = claimTool({ title, text, sure: sure === "likely" && !firm ? "possible" : sure, refs, when, against: sentences(c.against) || null });
-      AI.claims.push({ same, title, text, when, sure: claim.sure, refs, firm });
+      if (["ordinary", "suspicious", "unclear"].includes(c.looks)) claim.looks = c.looks;
+      AI.claims.push({ same, title, text, when, sure: claim.sure, looks: claim.looks || "", refs, firm });
       out.push(claim);
     }
     return out;
@@ -10434,12 +10497,14 @@ window.JEB_WORKER = function jebWorker() {
     if (answer) {
       const text = (v, most) => (typeof v === "string" ? realText(v).trim().slice(0, most) : ""), list = (v) => (Array.isArray(v) ? v : []).map((x) => text(x, 600)).filter(Boolean).slice(0, 6);
       const summary = text(answer.summary, 4000), strange = madeUp(answer.summary);
-      return summary ? { summary, unanswered: list(answer.unanswered), next: list(answer.next), ...(strange.length ? { strange } : {}) } : null;
+      // "Ordinary" for all of it does not stand beside a claim it did not call that.
+      const view = answer.view === "ordinary" && AI.claims.some((c) => c.looks !== "ordinary") ? "unclear" : ["ordinary", "suspicious", "unclear"].includes(answer.view) ? answer.view : "";
+      return summary ? { summary, ...(view ? { view } : {}), unanswered: list(answer.unanswered), next: list(answer.next), ...(strange.length ? { strange } : {}) } : null;
     }
-    const rows = [...AI.claims].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), firm = rows.filter((c) => c.firm), rest = firm.length ? rows.filter((c) => !c.firm) : [], line = (c, i) => `${i + 1}. ${c.when || "no date"} | ${c.title} (${c.sure}). ${c.text}`;
+    const rows = [...AI.claims].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), firm = rows.filter((c) => c.firm), rest = firm.length ? rows.filter((c) => !c.firm) : [], line = (c, i) => `${i + 1}. ${c.when || "no date"} | ${c.title} (${c.sure}${c.looks ? ", looks " + c.looks : ""}). ${c.text}`;
     return { text: ["These claims were made from the records of one machine, in the order it happened:", "", ...(firm.length ? firm : rows).map(line), "",
       ...(rest.length ? ["These have only weaker records behind them and may be ordinary. Leave them out of the summary unless they belong to what happened above:", "", ...rest.map(line), ""] : []),
-      "From these claims alone, answer with: summary, what most likely happened from first to last, in three to six short sentences. unanswered, up to 4 things these claims leave open. next, up to 4 things the investigator should look at next. Add nothing that no claim says."].join("\n") };
+      "From these claims alone, answer with: summary, what most likely happened from first to last, in three to six short sentences. When every claim looks ordinary, say so there. view, \"suspicious\" when the claims together look like an attack or misuse, \"ordinary\" when they are all everyday use or upkeep, otherwise \"unclear\". unanswered, up to 4 things these claims leave open. next, up to 4 things the investigator should look at next. Add nothing that no claim says."].join("\n") };
   }
 
   // Smaller models write "3" for 3, "F1, F2" for a list and "null" for nothing, and leave out what is at its usual
