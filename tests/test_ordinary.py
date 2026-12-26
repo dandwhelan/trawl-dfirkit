@@ -33,11 +33,22 @@ class OrdinaryTests(unittest.TestCase):
                                                                ("Update.exe", True), ("Zoom.exe", True)]))
 
     def test_a_big_sender_with_a_known_name_somewhere_else(self):
-        self.assertEqual(self.by_name("ev-sent", "ev-sent-most"), [("slack.exe", False), ("sync.exe", False), ("teams.exe", False), ("zoom.exe", True)])
+        self.assertEqual(self.by_name("ev-sent", "ev-sent-most"), [("program 1", True), ("program 7", False), ("program 8", False), ("slack.exe", False), ("sync.exe", False),
+                                                                    ("teams.exe", False), ("zoom.exe", True)])
+
+    def test_a_part_under_its_makers_number_and_one_that_takes_the_place_of_windows_own(self):
+        self.assertEqual(self.by_name("ev-com"), [("PdfPreview.dll", False), ("PowerToys.FileExplorerDLLExporter.dll", True), ("PowerToys.ImageResizerExt.dll", False),
+                                                  ("PowerToys.PowerRenameExt.dll", False), ("PowerToys.exe", True), ("pyshellext.amd64.dll", True)])
+
+    def test_npms_own_script_and_one_with_a_line_more_or_out_of_sight(self):
+        self.assertEqual([(f["folder"].split("\\")[0], f["name"], bool(f["calm"])) for f in sorted(self.got["findings"], key=lambda f: f["when"]) if f["rule"] == "ev-powershell"],
+                         [("Program Files", "npm.ps1", True), ("Program Files", "npm.ps1", True), ("Program Files", "npx.ps1", False), ("Users", "npm.ps1", False), ("Program Files", "npm.ps1", False),
+                          ("Program Files", "npx.ps1", False)])
 
     def test_tasks(self):
-        self.assertEqual(self.by_name("tasks"), [("build", False), ("intel", False), ("root", False), ("ssh", False), ("updater", True)])
-        self.assertEqual({n for n, _ in self.by_name("ev-task")}, {"MSBuild.exe", "backdoor.exe", "ssh.exe", "svc.exe"})
+        self.assertEqual(self.by_name("tasks"), [("Updater9.0.1{A1}", True), ("Updater9.0.2{A2}", False), ("build", False), ("intel", False),
+                                                 ("root", False), ("ssh", False), ("sync.evtx", False), ("updater", True)])
+        self.assertEqual({n for n, _ in self.by_name("ev-task")}, {"MSBuild.exe", "backdoor.exe", "ssh.exe", "svc.exe", "sync.exe", "wake.exe"})
 
     def test_a_download_from_a_place_anyone_can_use(self):
         got = {f["event"]["detail"].split("/", 2)[2][:40]: bool(f["calm"]) for f in self.got["findings"] if f["rule"] == "ev-bits"}  # not the two from Microsoft's own

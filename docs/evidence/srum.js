@@ -680,7 +680,7 @@
       const seen = (g, t) => { g.rows++; if (!sane(t)) return; if (!g.first || t < g.first) g.first = t; if (t > g.last) g.last = t; span(t); };
       const nameOf = (id) => { const k = known.get(id), also = k && /^!!([^!]+)!/.exec(k.text); return also ? also[1] : k ? k.text : ""; };
       const accountOf = (id) => { const k = known.get(id); return k && k.kind === 3 ? k.text : ""; };
-      const events = [];
+      const events = [], atTime = new Map(), nameless = new Map(), unnamed = [];
       let dropped = 0;
 
       const columns = (t, names) => { const at = names.map((n) => column(t, n)); return at.every((i) => i >= 0) ? at : null; };
@@ -690,10 +690,24 @@
         else records += db.scan(tables.net, (v) => {
           const t = fromDays(v[at[1]]), sent = Math.max(0, number(v[at[4]])), received = Math.max(0, number(v[at[5]])), g = program(v[at[2]], v[at[3]]);
           seen(g, t); g.net++; g.sent += sent; g.received += received;
+          if (sane(t)) {
+            const id = nameOf(v[at[2]]) ? "" : v[at[2]], now = atTime.get(t) || new Map();
+            now.set(id, (now.get(id) || 0) + sent); atTime.set(t, now);
+            if (id !== "") nameless.set(id, (nameless.get(id) || 0) + sent);
+          }
           if (!sane(t) || (sent < WORTH_AN_EVENT && received < WORTH_AN_EVENT)) return;
+          if (!nameOf(v[at[2]])) unnamed.push([events.length, t, v[at[2]]]);
           events.push({ t, kind: "network-use", what: "Sent " + size(sent) + ", received " + size(received), who: accountOf(v[at[3]]), path: nameOf(v[at[2]]) || "program " + v[at[2]],
             detail: (nameOf(v[at[2]]) ? "" : "SRUM gives this one a number and no name. ") + HOURLY, from: file + ", table " + NETWORK + " (network data usage), row with AutoIncId " + v[at[0]], sent, received });
         });
+        // One number with no name counts everything that left the machine: at every hour it is the sum of the others. Which
+        // it is cannot be known from the number, so the largest one is held against the programs that have a name, and
+        // ``apart`` is how far off it is. What a program with no name sent is in there, so it can never be the sum itself.
+        const largest = [...nameless].sort((a, b) => b[1] - a[1])[0];
+        for (const [i, t, id] of unnamed) {
+          const e = events[i], now = atTime.get(t), all = now.get(id);
+          e.apart = largest && id === largest[0] && all > 0 ? Math.abs(all - (now.get("") || 0)) * (e.sent / all) : e.sent;
+        }
       }
       if (tables.apps) {
         const at = columns(tables.apps, ["TimeStamp", "AppId", "UserId", "FaceTime", "ForegroundBytesRead", "ForegroundBytesWritten", "BackgroundBytesRead", "BackgroundBytesWritten"]);

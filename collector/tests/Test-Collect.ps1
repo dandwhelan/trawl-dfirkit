@@ -108,6 +108,15 @@ $Work = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
 [void][System.IO.Directory]::CreateDirectory($Work)
 $script:Base = [System.IO.Path]::Combine($Work, ('t' + [guid]::NewGuid().ToString('N')))   # always new, so nothing that was there can be removed
 $script:Tree = $script:Base + '\tree\'
+$haveJunction = $false
+$junction = ''
+# The made-up drives go whether the tests end or an error stops them: left behind, they read as a break-in on this machine.
+# A test may have put functions of its own over the collector's, so this uses none of them.
+function Clear-TestFolder {
+    if ($haveJunction) { try { [System.IO.Directory]::Delete($junction, $false) } catch { } }
+    try { [System.IO.Directory]::Delete($script:Prefix + $script:Base, $true) } catch { Write-Host ('note: could not remove ' + $script:Base + ': ' + $_) }
+}
+trap { Clear-TestFolder; break }
 [void][System.IO.Directory]::CreateDirectory($script:Tree)
 Write-Host ('PowerShell {0}, work folder {1}' -f $PSVersionTable.PSVersion, $script:Base)
 
@@ -1038,8 +1047,7 @@ ${function:Invoke-FileCollection} = $realFiles
 ${function:Invoke-LiveCollection} = $realLive
 
 # --- tidy up -------------------------------------------------------------------
-if ($haveJunction) { try { [System.IO.Directory]::Delete($junction, $false) } catch { } }
-try { Remove-Folder $script:Base } catch { Write-Host ('note: could not remove ' + $script:Base + ': ' + (Get-ErrText $_)) }
+Clear-TestFolder
 
 Write-Host ('{0} passed, {1} failed' -f $script:Passed, $script:Failed)
 if ($script:Failed -gt 0) { exit 1 }

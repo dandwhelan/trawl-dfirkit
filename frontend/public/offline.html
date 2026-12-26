@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-TGhZNghuHLGUpjEq0AEqwbj6YoWEKfYvqwLb5udKZeQ=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-F2XrFWCnUo6PvfOgw9fOFWNwOf4JALi+SM6NrqFb9yg=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5999,11 +5999,12 @@ window.JEB_WORKER = function jebWorker() {
     || /_history$|^(?:auth|secure|audit|shell|hostd|vobd)(?:[.-][\w.-]{0,40})?$/.test(low) // Linux and ESXi logs, and shell histories
     || (low.endsWith(".config") && /(?:^|\\)screenconnect client[^\\]*(?:\\|$)/i.test(folder)) || (/^config\.ya?ml$/.test(low) && /cloudflared$/i.test(folder)));
   const LATER = [
+    // Everything here is a task, whatever its name: it can have a dot in it (Google's updater), or end like something else.
+    ["tasks", /(?:^|\\)windows\\system32\\tasks\\.+$/],
     ["registry", /^(?:system|software|sam)$|(?:^|\\)(?:windows\\system32\\config\\(?:system|software|sam)|ntuser\.dat|usrclass\.dat|amcache\.hve)$/],
     ["srum", /(?:^|\\)srudb\.dat$/],
     ["logs", /\.evtx$/],
     ["links", /\.(?:lnk|automaticdestinations-ms|customdestinations-ms)$/],
-    ["tasks", /(?:^|\\)windows\\system32\\tasks\\[^.]+$/],
     ["history", /(?:^|\\)consolehost_history\.txt$/],
     ["ual", /(?:^|\\)logfiles\\sum\\[^\\]+\.mdb$|^(?:current|systemidentity)\.mdb$|^\{[0-9a-f-]{36}\}\.mdb$/],
     ["browser", /(?:^|\\)(?:(?:user data|opera software|ebwebview)\\(?:[^\\]+\\){1,3}history|places\.sqlite)$|^history$/],
@@ -6467,6 +6468,7 @@ window.JEB_WORKER = function jebWorker() {
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "", bare: !!p && p.bare,
         detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), began: e.first > 0 ? Math.floor(e.first) : 0,
+        ...(e.apart >= 0 ? { apart: e.apart } : {}),
         ...(s.kind === "links" && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
         ...(s.kind === "weblog" ? { path: s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0 } : s.kind === "linux" ? { path: s.path, sign: text(e.sign, 30) } : {}) });
     }
@@ -6787,6 +6789,9 @@ window.JEB_WORKER = function jebWorker() {
   // Programs whose work is to send, by name. Browsers and sync tools only up to a point: they can also carry data away.
   const usualSender = (g) => {
     const name = g.e.name.toLowerCase(), safe = USUAL_SERVICE.test(g.e.folder + "\\");
+    // The reader says how far this one is from the sum of the programs that have a name (``apart``). What a program sends
+    // without a name is on top of that sum, so it stays.
+    if (!g.e.folder && /^program \d+$/.test(name)) return g.apart < 0.5 * GB ? "This is not one program. Hour by hour it is what all the programs with a name sent, added together, and each of those is counted by itself." : "";
     // A name is easy to copy, so it counts only where the real program is kept.
     // SRUM gives a service by its own name, with no folder and no ending.
     if (!safe && !usualApp(g.e) && (g.e.folder || /\.exe$/.test(name))) return "";
@@ -6856,6 +6861,29 @@ window.JEB_WORKER = function jebWorker() {
   // Parts that OneDrive and the Teams add-in register for one account, by their whole path.
   const USUAL_PART = /^users\\[^\\]+\\appdata\\local\\microsoft\\(?:onedrive\\[\d.]+\\(?:amd64\\|i386\\|arm64\\)?(?:filesyncshell(?:64)?|filecoauthlib(?:64)?|filesyncapi(?:64)?|filecoauth)\.(?:dll|exe)|teamsmeetingaddin\\[\d.]+\\x(?:64|86)\\microsoft\.teams\.addinloader\.dll|teamsmeetingadd-?in\\[\d.]+\\x(?:64|86)\\microsoft\.teams\.addinloader\.dll)$/i;
   const usualPart = (e) => (USUAL_PART.test(e.folder + "\\" + e.name) && !SCRIPTED.test(e.command || e.name) ? "OneDrive and Teams register this part for each account. That does not prove the file is the real one: check its signature if anything near it looks wrong." : "");
+  // Parts that programs installed for one account register there: the whole path, and the number its makers gave that part.
+  // Taking the place of a part of Windows needs that part's number, and any other number here stays a finding.
+  // From modulesRegistry.h and the RuntimeRegistration.h files of PowerToys, pyshellext.cpp of Python and RegistryPreview.h of SumatraPDF.
+  const OWN_PARTS = [
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\powertoys\.fileexplorerdllexporter\.dll$/i, "0e6d5bdd-d5f8-4692-a089-8bb88cdd37f4 10144713-1526-46c9-88da-1fb52807a9ff 5c93a1e4-99d0-4fb3-991c-6c296a27be21 60789d87-9c3c-44af-b18c-3de2c2820ed3 729b72cd-b72e-4fe9-bcbf-e954b33fe699 77257004-6f25-4521-b602-50ecc6ec62a6 a0257634-8812-4ce8-af11-fa69acaeafae a5a41cc7-02cb-41d4-8c9b-9087040d6098 ad856b15-d25e-4008-afb7-afaa55586188 d8034cfa-f34b-41fe-ad45-62fcbb52a6da d8bb9942-93bd-412d-87e4-33fab214dc1a f2847cbe-cd03-4c83-a359-1a8052c1b9d5 fcdd4eed-41aa-492f-8a84-31a1546226e0"],
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\winui3apps\\powertoys\.filelocksmithext\.dll$/i, "84d68575-e186-46ad-b0cb-baeb45ee29c0"],
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\winui3apps\\powertoys\.imageresizerext\.dll$/i, "51b4d7e5-7568-4234-b4bb-47fb3c016a69"],
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\winui3apps\\powertoys\.powerrenameext\.dll$/i, "0440049f-d1dc-4e46-b27b-98393d79486b"],
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\powertoys\.exe$/i, "dd5cacda-7c2e-4997-a62a-04a597b58f76"],
+    ["Python", /^users\\[^\\]+\\appdata\\local\\programs\\python\\launcher\\pyshellext\.(?:amd64|arm64|win32)\.dll$/i, "bea218d2-6950-497b-9434-61683ec065fe"],
+    ["SumatraPDF", /^users\\[^\\]+\\appdata\\local\\sumatrapdf\\pdfpreview\.dll$/i, "2e2d1999-4830-4c98-a584-99886aa68d41 3d3b1846-cc43-42ae-bff9-d914083c2ba3 42ca907e-bdf5-4a75-994a-e1aec8a10954 6689d0d4-1e9c-400a-8bca-fa6c56b2c3b5 80c4e4b1-2b0f-40d5-95af-be7b57fea4f9 c29d3e2b-8ff6-4033-a4e8-54221d859d74 cb1d63a6-fe5e-4ded-bea5-3f6af1a70d08 d427a82c-6545-4fbe-8e87-030edb3be46d d5878036-e863-403e-a62c-7b9c7453336a"],
+  ];
+  const ownPart = (g) => {
+    const at = g.e.folder + "\\" + g.e.name, one = OWN_PARTS.find(([, rx]) => rx.test(at));
+    const its = (e) => { const m = /^\{([0-9a-f-]{36})\}/i.exec(e.detail); return !!m && one[2].includes(m[1].toLowerCase()) && !SCRIPTED.test(e.command || e.name); };
+    return one && (g.all || [g.e]).every(its) ? `${one[0]} registers this part for each account, under the number its makers gave it. That does not prove the file is the real one: check its signature if anything near it looks wrong.` : "";
+  };
+  // npm's own start scripts, npm.ps1 and npx.ps1, which end by running a line they put together, so PowerShell writes them
+  // down. Every version its makers published that does so, as a number made from its whole text: one more word in it makes
+  // another number. The longest is 1,737 letters. A text near the 4,000 that are kept may have been cut, so it is never one.
+  const NPM_OWN = new Set([872031415784053, 1208669292601278, 2966116036537077, 3346448793958149, 4220009310189135, 4228628481344397, 5008883467321064, 5754997084259043, 6131151796731674, 6286546060203222, 6744286622589960, 6755061164531759, 6866288956111269, 8166555609397263]);
+  const npmOwn = (g) => ((g.all || [g.e]).every((e) => /^program files\\nodejs\\np[mx]\.ps1$/i.test(e.folder + "\\" + e.name) && /\bevent 4104\b/i.test(e.from) && e.command.length < 2000 && NPM_OWN.has(markOf(e.command.replace(/\r\n/g, "\n").trimEnd())))
+    ? "This is the script that starts npm, which comes with Node.js, and its text is what its makers published. What npm was asked to do is not in it." : "");
   // A shell or script host started by a parent that has no reason to start one (boot, sign-in, accessibility, updater, FTP,
   // WMI writing back to the local ADMIN$ share, or DCOM-embedded MMC). Commands an older rule already has stay with it.
   const SHELL_HOST = /^(?:cmd|powershell|pwsh|wscript|cscript|mshta)\.exe$/i;
@@ -7231,7 +7259,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "PowerShell ran a command that downloads, hides what it does, changes virus protection, clears records or names a known tool.",
       cannot: "That it worked. The log has what was run, not what came back.",
       next: "Read the whole script in the PowerShell log, event 4104. If it is encoded, decode the Base64 and read that.",
-      pick: (e) => e.kind === "powershell" && (worth(e) || (/\bevent 4104\b/i.test(e.from) && !OWN_MODULE.test(saidBy(e)) && PS_JOINED_CALL.test(saidBy(e)))) && !stronger(e) && saidBy(e).slice(0, 160) },
+      pick: (e) => e.kind === "powershell" && (worth(e) || (/\bevent 4104\b/i.test(e.from) && !OWN_MODULE.test(saidBy(e)) && PS_JOINED_CALL.test(saidBy(e)))) && !stronger(e) && saidBy(e).slice(0, 160), calm: npmOwn },
     { id: "ev-usb", question: "devices", weight: 2, needs: "registry tools", learn: "usb", title: "A USB storage device was plugged in",
       shows: "A USB drive was connected to this machine. The registry keeps its make, model and serial number.",
       cannot: "What was copied to or from it. Look for shortcuts and jump lists that point at its drive letter.",
@@ -7665,7 +7693,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "This account's registry names a program to load for a COM object, from a folder it can write to. Windows looks here before the machine's own list, so it can take the place of a real one and start whenever that part is used.",
       cannot: "That it takes the place of anything. Many programs installed for one account register parts of their own like this.",
       next: "Check the file's signature. Look up the number: if the machine's own list has the same one, this takes its place.",
-      pick: (e) => e.kind === "com-server" && (odd(e) || /scriptlet|scrobj/i.test(e.command)) && (e.folder + "\\" + e.name + " " + (/scriptlet/i.test(e.command) ? e.command : "")).toLowerCase(), calm: (g) => usualApp(g.e) || usualPart(g.e) },
+      pick: (e) => e.kind === "com-server" && (odd(e) || /scriptlet|scrobj/i.test(e.command)) && (e.folder + "\\" + e.name + " " + (/scriptlet/i.test(e.command) ? e.command : "")).toLowerCase(), calm: (g) => usualApp(g.e) || usualPart(g.e) || ownPart(g) },
     { id: "ev-macros", question: "ran", weight: 2, needs: "registry", learn: "macros", title: "Someone allowed the macros in an Office document",
       shows: "This account opened the document and pressed Enable Content, so any macro in it could run. The registry keeps the document's path.",
       cannot: "That the document had a macro, or a harmful one. The time is the one Office keeps for the document, which can be when the file was made.",
@@ -7729,8 +7757,8 @@ window.JEB_WORKER = function jebWorker() {
         const key = r.pick(e.was ? { ...e, ...e.was } : e);
         if (!key) continue;
         let g = groups.get(key);
-        if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, e, head: null, who: new Set() });
-        g.n++; g.sent += e.sent; g.received += e.received;
+        if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, apart: 0, e, head: null, who: new Set() });
+        g.n++; g.sent += e.sent; g.received += e.received; g.apart += e.apart === undefined ? e.sent : e.apart;
         if (r.calm && !r.many && !r.total) (g.all || (g.all = [])).push(e);
         // So many within one hour. Events come in time order.
         if (r.burst && !g.burst) { (g.times || (g.times = [])).push(e.t); if (g.times.length > r.burst) g.times.shift(); g.burst = g.times.length === r.burst && e.t - g.times[0] <= 3600; }
