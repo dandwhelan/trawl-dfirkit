@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "d55fa7554cedd7aa7128c327bf93bc62c45e8482fb304e109a9344dbd9a6f630";
+const VERSION = "7226a25c1f419791eedc8e59b3dcbe2636395f96e2f43f045a317f0edbae9dcb";
 const FILES = [
   ["index.html", "b5e62d00dcacf390fa1e3415dc016cf19ffdb7fbc5250fdacb4d0213b9f2ba98"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -33,7 +33,7 @@ const FILES = [
   ["toolkit.js", "b1b056bbfc818b3328b51106c26e60a8a37af113172bb417a7cc958fed286aff"],
   ["explorer.js", "9ad503612ebae994ebdc0edc1208bd154b9c16117b029db27f14213f0d770ff8"],
   ["learn.js", "e711d9e77b0a0cb313cfa5125f2dcadefd81f94b7c4c5fdd83ffb824389687f2"],
-  ["lessons.js", "c6904d4cdec2e1d35ba6e58649188b5f095d754705eef3e2348845a89cd44f7a"],
+  ["lessons.js", "34010c35e9eaed2489a403f5ef4a7e3a9f2ad66db56a5d060fdfad4aed0ac5fa"],
   ["learnview.js", "28d2d71873ad0e63fbff17e282d3437a79e0c928d9d0630ee95512703f83ce6f"],
   ["fieldnotes.js", "f1b4a43fcd3b408bbfeeeeae7cecabd69566151e0a3647110cf1a14e30da745e"],
   ["hashes.js", "5831b49931deb190c084b31c19fac295f4de9dd54000c1caa576524be34924e4"],

@@ -38,8 +38,8 @@ window.TRAWL_LESSONS = [
       "Windows' own tasks under \\Microsoft\\Windows. Look at what a task starts, not where it is kept.",
     ],
     blind: [
-      "The web log keeps the address and the page, not what was in the request.",
-      "Process records (4688) are off by default. With them off, look at Prefetch, new files and PowerShell's own log, and say in the report that they were off.",
+      "The web log keeps the address that was asked for, not what was sent with it (the body of a POST).",
+      "Process records (4688) are off by default. With them off, look at new files and PowerShell's own log, and say in the report that they were off. Prefetch is usually off too on Windows Server.",
     ],
     next: [
       "Note the first minute the server started a command, then read the web log for the minute before it.",
@@ -81,14 +81,14 @@ window.TRAWL_LESSONS = [
       { name: "It was used", rules: ["ev-web-shell"], where: "Web server logs", words: "One address, one page, again and again, and nobody else ever asks for that page." },
       { name: "The server compiled it", rules: ["aspnet-compiled"], where: "File list", words: "ASP.NET compiles a page the first time it is asked for. The compiled copy often stays when the page is deleted, with the time of that first use." },
       { name: "The server starts commands", rules: ["ev-server-command"], where: "Event logs", words: "The same sign as for any hole in a web server, right after the page was made." },
-      { name: "Something large leaves through the site", rules: ["ev-web-big", "staged-archive"], where: "Web server logs, file list", words: "An archive appears in a Temp folder, then one line in the web log is a thousand times larger than the rest." },
+      { name: "Something large leaves through the site", rules: ["ev-web-big", "staged-archive"], where: "Web server logs, file list", words: "An archive appears in a Temp folder, then one line in the web log is a thousand times larger than the rest. IIS only writes sizes down when it is told to." },
     ],
     ordinary: [
       "Script pages that belong to the site. They have the date of the site's last release, all together.",
       "Compiled pages in Temporary ASP.NET Files after a release.",
       "Scanners asking for shell.aspx or cmd.php that do not exist. The answer is 404.",
     ],
-    blind: ["The web log does not keep what was sent to the page, so you see that it was used, not what was typed."],
+    blind: ["The web log does not keep what was posted to the page, so you see that it was used, and often not what was typed. Read the address as well: sometimes the command is in it."],
     next: ["Find the first request to the page. The address that made it is the first one that knew it was there.", "Search the whole site for other files made in the same nights, not only for script pages.", "Keep a copy of the page before anybody deletes it."],
     story: "webshell",
     walk: [
@@ -156,7 +156,7 @@ window.TRAWL_LESSONS = [
       { name: "Guessing", rules: ["ev-logon-failed"], where: "Event logs (4625)", words: "A long low hum of failed sign-ins. It is noise until it stops with a success." },
       { name: "A sign-in from the internet", rules: ["ev-rdp-outside", "ev-server-outside"], where: "Event logs, server access", words: "One address outside, one account, usually at an odd hour. This is the mark everything else follows from." },
       { name: "A new profile", rules: ["first-signin"], where: "File list", words: "Windows makes a folder under Users the first time an account signs in. For an old account that never did, that is the minute somebody else used it." },
-      { name: "Scanners and password tools", rules: ["tool-scan", "tool-attack", "pf-attack", "lsass-dump"], where: "File list, Prefetch", words: "They come within the first half hour. Prefetch still has them after the files are deleted." },
+      { name: "Scanners and password tools", rules: ["tool-scan", "tool-attack", "pf-attack", "lsass-dump"], where: "File list, Prefetch", words: "They come within the first half hour. Prefetch still has them after the files are deleted, but on Windows Server it is usually off." },
       { name: "On to other machines", rules: ["ev-rdp-out", "pf-rdp-out", "tool-psexec", "ev-share"], where: "Event logs, Prefetch", words: "Remote Desktop started from a server to other servers, or PsExec." },
       { name: "Logs cleared", rules: ["ev-log-cleared", "pf-cover"], where: "Event logs, Prefetch", words: "A cleared log writes down that it was cleared, and by whom." },
     ],
@@ -166,7 +166,7 @@ window.TRAWL_LESSONS = [
       "Advanced IP Scanner on an IT person's own computer.",
     ],
     blind: ["When the Security log was cleared or is full, the guessing is gone. Look for copies: a backup, the logs Windows put aside, or a log server."],
-    next: ["Ask who owns the account and when they last used it.", "Look for the same address on other servers.", "List every machine reached from this one after the sign-in. Each needs the same look."],
+    next: ["Ask who owns the account and when they last used it.", "Look for the same address on other servers.", "List every machine this one connected to after the sign-in. Each needs the same look."],
     story: "rdp",
     walk: [
       { title: "The hum", text: "Failed sign-ins over the network, for weeks. By itself this is what every server on the internet looks like. What you want to know is whether one of them worked.", rule: "ev-logon-failed", span: 1440, part: "stage" },
@@ -202,7 +202,7 @@ window.TRAWL_LESSONS = [
     ],
     ordinary: ["Staff who work from home at night. Ask them.", "The backup or directory account doing its own nightly job, always at the same time and from the same place."],
     blind: ["Everything on the box itself: how they got in, from which address, for how long. Trawl does not read VPN or firewall logs. Ask for them the same day, as many boxes keep only a few days."],
-    next: ["Match the first odd sign-in with the VPN's own log.", "Update the box, and end every session it still has open.", "Treat a copied ntds.dit as the loss of every password."],
+    next: ["Match the first odd sign-in with the VPN's own log.", "Collect what the maker of the box says to collect. Then update it, end every open session and look for what was left on it.", "Treat a copied ntds.dit as the loss of every password. The domain's own key goes with it: reset the account krbtgt twice, with a wait between."],
     story: "vpn",
     walk: [
       { title: "The wrong person", text: "m.madeup has never used this server, and starts at 01:14 at night. No alarm goes off, because the password was right. Ask yourself who should be here, not only who may.", at: "2026-03-10 01:14", span: 90, part: "stage" },
@@ -230,7 +230,7 @@ window.TRAWL_LESSONS = [
       { name: "Programs that such attacks start", rules: ["pf-paste", "ev-proxy", "finger-copy"], where: "Prefetch, event logs", words: "mshta, finger, wscript, certutil, bitsadmin. Few people ever start one of these, and several in a minute is not a person." },
       { name: "Scripts in Temp", rules: ["temp-scripts", "portable-python"], where: "File list", words: "Small files with short names, and a whole Python where nobody writes programs." },
       { name: "It starts again by itself", rules: ["ev-task", "task-softwareprotection", "ev-autostart"], where: "Scheduled tasks, registry", words: "A task named like Windows that starts something in the profile." },
-      { name: "The browsers' secrets are opened", rules: ["browser-logins", "browser-cookies", "browser-key"], where: "File list", words: "Every browser's saved passwords last opened in the same minute. A browser opens its own, never all of them at once." },
+      { name: "The browsers' secrets are opened", rules: ["browser-logins", "browser-cookies", "browser-key"], where: "File list", words: "Every browser's saved passwords last opened in the same minute. A browser opens only its own. A scanner or a backup can touch them all, and Windows does not always keep this time." },
     ],
     ordinary: ["mshta or wscript started by an old business program, every day at the same time.", "A developer's own Python, with projects beside it."],
     blind: ["What was taken. You see that the files were opened, not what was read or where it went."],
@@ -275,7 +275,7 @@ window.TRAWL_LESSONS = [
       { title: "One minute later", text: "consent.exe is the window that asks \"do you want to allow this?\". Here a copy lies in a Temp folder. It is the real, signed program, so a virus scanner is happy. It is there because it loads the file beside it.", rule: "misplaced", name: "consent.exe", at: "2026-03-16 09:12", span: 30, part: "finding" },
       { title: "Dull names", text: "backup_DA and backup_EA. You are meant to read \"backup\" and move on. Look at what they were put into: the groups that rule the whole domain, one minute after they were made.", rule: "ev-account", at: "2026-03-16 15:00", span: 60, part: "stage" },
       { title: "The next morning", text: "The new account signs in, and wbadmin copies the password database. A tool of Windows, used for something it is not for.", rule: "ntds-copy", at: "2026-03-17 09:41", span: 120, part: "finding" },
-      { title: "75 GB", text: "One program sent more than all others together. The size and the hour are in SRUM, a record that few intruders know about. This is what decides whether you have to tell people that their data was taken.", rule: "ev-sent-most", at: "2026-03-17 17:00", span: 600, part: "finding" },
+      { title: "75 GB", text: "One program sent more than all others together. The size and the hour are in SRUM, a record that few intruders know about. It is one of the things needed to decide whether people have to be told that their data was taken.", rule: "ev-sent-most", at: "2026-03-17 17:00", span: 600, part: "finding" },
     ],
     quiz: [
       { q: "consent.exe is signed by Microsoft. Why is it a finding?", options: ["The signature is false", "It is an old version", "It is not in the Windows folder"], right: 2, why: "Nobody needs a copy of it in Temp. It is there to load the file beside it.", hint: "Look at its folder.", rule: "misplaced", at: "2026-03-16 09:12" },
@@ -330,7 +330,7 @@ window.TRAWL_LESSONS = [
     ],
     ordinary: ["The tool your IT supplier uses. Same names, same hours, for years.", "Software that brings its own remote module, like some tills and printers."],
     blind: ["What was seen on the screen, and files sent with the tool's own transfer when its log is gone."],
-    next: ["Ask IT for the list of tools they use. Everything else goes.", "Look up the server the tool talks to. Its address is in the tool's own settings.", "Look for a second tool put on the same day or the next."],
+    next: ["Ask IT for the list of tools they use. Copy the logs of any other, then remove them all together.", "Look up the server the tool talks to. Its address is in the tool's own settings.", "Look for a second tool put on the same day or the next."],
     story: "screenconnect",
     walk: [
       { title: "An invoice with the wrong ending", text: "The browser itself warned about this download. An invoice is a document. This one ends in .exe.", rule: "ev-download-flagged", at: "2026-03-16 10:21", span: 60, part: "stage" },
@@ -364,7 +364,7 @@ window.TRAWL_LESSONS = [
       { name: "Logs emptied", rules: ["ev-nix-logs", "ev-nix-history"], where: "auth.log, shell history", words: "sudo writes down the command that empties the logs, in a log they often forget." },
     ],
     ordinary: ["Guessing at root's password over SSH. Every server on the internet has it, all day.", "certbot, logrotate and backup jobs in cron.", "Administrators who make accounts with sudo, in the daytime, from the usual address."],
-    blind: ["Without audit.log, commands run by the web site leave almost nothing. Look at file times, cron and the program's own log.", "The times in many Linux logs have no year and no time zone. Check both before you put them beside another machine's."],
+    blind: ["Commands are only in audit.log where it was told to record them. Without that, those run by the web site leave almost nothing. Look at file times, cron and the program's own log.", "The times in many Linux logs have no year and no time zone. Check both before you put them beside another machine's."],
     next: ["Take the memory and the running programs before you restart. A miner is often only there.", "Change the password in the site's settings, everywhere it was used.", "Look at the machine the administrator's account went on to."],
     story: "roller",
     walk: [
@@ -374,7 +374,7 @@ window.TRAWL_LESSONS = [
       { title: "It comes back", text: "A line in the crontab of tomcat. An account that only runs a web site has no crontab.", rule: "ev-nix-stay", at: "2026-12-14 03:22", span: 60, part: "finding" },
       { title: "Most people stop here", text: "Miner found, miner deleted, case closed. But 23 hours later the same outside address signs in as the administrator, with the right password. It was in the blog's settings, and somebody had used it twice.", rule: "ev-ssh-outside", at: "2026-12-15 02:10", span: 120, part: "finding" },
       { title: "Settling in", text: "In five minutes: an account named support, put among the administrators, and a key for root. Three ways back, none of which needs the flaw.", rule: "ev-nix-root", at: "2026-12-15 02:14", span: 30, part: "stage" },
-      { title: "Wiping, badly", text: "The history is switched off and logs are emptied with sudo. But sudo writes every command to auth.log, which they left. What somebody tried to hide tells you what mattered to them.", rule: "ev-nix-logs", at: "2026-12-15 02:41", span: 60, part: "finding" },
+      { title: "Wiping, badly", text: "The history is switched off and logs are emptied with sudo. But sudo writes each command run through it to auth.log, which they left. What somebody tried to hide tells you what mattered to them.", rule: "ev-nix-logs", at: "2026-12-15 02:41", span: 60, part: "finding" },
     ],
     quiz: [
       { q: "A miner was found and removed. What do you ask next?", options: ["What else the same way in was used for", "Which coin it mined", "Nothing"], right: 0, why: "Here the sign-in as the administrator came a day later, from the same address.", hint: "Look 23 hours further on.", rule: "ev-ssh-outside", at: "2026-12-15 02:10" },
@@ -400,7 +400,7 @@ window.TRAWL_LESSONS = [
     ],
     ordinary: ["Packages that compile something while they install. They start node, python and even PowerShell, and leave files in the project, not in ProgramData.", "The real Windows Terminal, in WindowsApps."],
     blind: ["Which package did it, once it has cleaned up after itself. The lock file of the project and npm's own logs say what was installed."],
-    next: ["Read the project's lock file for the versions installed at that minute.", "Change every key and token on the machine: cloud, code, chat.", "Ask who else built the project in those hours, build servers too."],
+    next: ["Read the project's lock file for the versions installed at that minute.", "Take the machine off the network and change every key and token it held, at once: cloud, code, chat. Then set it up afresh.", "Ask who else built the project in those hours, build servers too."],
     story: "package",
     walk: [
       { title: "An ordinary morning", text: "08:42, a developer runs npm install as on any other day. Then, inside the same minute, this. Nobody clicked on anything.", at: "2026-03-24 08:42", span: 30, part: "stage" },
@@ -411,7 +411,7 @@ window.TRAWL_LESSONS = [
     ],
     quiz: [
       { q: "The developer deletes the project folder. Is the machine clean?", options: ["Yes, the package is gone", "No, system.bat and the Run value are still there"], right: 1, why: "What the package left is outside the project.", hint: "What runs at the next sign-in?", rule: "ev-autostart", at: "2026-03-24 08:42" },
-      { q: "What is the most urgent thing to do after cleaning?", options: ["Install Windows again", "Stop using npm", "Change the keys and tokens on that machine"], right: 2, why: "They open other doors: the code, the cloud, the customers.", hint: "What does a developer's machine hold that others do not?" },
+      { q: "The machine is off the network. What is most urgent now?", options: ["Delete the project", "Stop using npm", "Change the keys and tokens on that machine"], right: 2, why: "They open other doors: the code, the cloud, the customers.", hint: "What does a developer's machine hold that others do not?" },
     ],
   },
   // ------------------------------------------------------------------ Once inside
@@ -426,7 +426,7 @@ window.TRAWL_LESSONS = [
     does: ["Copies the memory of lsass, the process that holds signed-in passwords.", "Saves the registry files SAM, SECURITY and SYSTEM.", "On a domain controller, copies ntds.dit, which has every account.", "Opens the browsers' saved passwords, password managers and the backup program's store."],
     signs: [
       { name: "A copy of the memory", rules: ["lsass-dump", "ev-lsass"], where: "File list, event logs", words: "A .dmp file named lsass, or a program that reads lsass and has no reason to." },
-      { name: "A known tool", rules: ["tool-attack", "pf-attack", "ev-cred-command"], where: "File list, Prefetch, event logs", words: "mimikatz, LaZagne, or procdump used on lsass. The tool is often deleted. Prefetch keeps the name." },
+      { name: "A known tool", rules: ["tool-attack", "pf-attack", "ev-cred-command"], where: "File list, Prefetch, event logs", words: "mimikatz, LaZagne, or procdump used on lsass. The tool is often deleted. Prefetch keeps the name, where it is on." },
       { name: "The domain's database", rules: ["ntds-copy", "ev-ntds", "ev-dcsync"], where: "File list, event logs", words: "ntds.dit out of its place, or an account that asks a domain controller for all hashes." },
       { name: "Browsers and vaults", rules: ["browser-logins", "browser-key", "password-vault"], where: "File list", words: "Opened at a time when nobody was at the machine." },
     ],
@@ -438,7 +438,7 @@ window.TRAWL_LESSONS = [
       { title: "Before", text: "Somebody signed in at 02:47 and looked round. They have one account on one machine. Watch what the next half hour gives them.", rule: "ev-rdp-outside", at: "2026-03-15 02:47", span: 60, part: "stage" },
       { title: "The tool", text: "mimikatz, by its own name. That is careless, and still common. On another day it will be called something else, so do not rely on the name.", rule: "tool-attack", name: "mimikatz", at: "2026-03-15 03:10", span: 40, part: "finding" },
       { title: "The place", text: "A copy of the memory of lsass. This is the sign that does not depend on the tool. Whoever has this file can take the passwords out of it at home.", rule: "lsass-dump", at: "2026-03-15 03:12", span: 40, part: "finding" },
-      { title: "What it bought them", text: "28 minutes later they sign in to other machines. The passwords worked. Cause and effect, side by side on the time line.", rule: "ev-rdp-out", at: "2026-03-15 03:40", span: 90, part: "stage" },
+      { title: "What it bought them", text: "28 minutes later they connect to other machines. This one only shows the way out: whether the passwords worked is in the logs of the others. Cause and effect, side by side on the time line.", rule: "ev-rdp-out", at: "2026-03-15 03:40", span: 90, part: "stage" },
     ],
     quiz: [
       { q: "The file mimikatz.exe had been called update.exe. Which finding would still be there?", options: ["The tool by name", "The copy of lsass's memory", "None"], right: 1, why: "Names are easy to change. What the tool leaves is not.", hint: "Which finding is about a place and not a name?", rule: "lsass-dump", at: "2026-03-15 03:12" },
@@ -468,7 +468,7 @@ window.TRAWL_LESSONS = [
       { title: "Looking", text: "On the evening of 11 March, files on the Finance and HR shares are opened, one after another. Nobody reads that fast. They are choosing.", rule: "ev-browsed-away", at: "2026-03-11 22:26", span: 120, part: "stage" },
       { title: "Packing", text: "fin.7z appears in PerfLogs, a folder of Windows that people never open. Wherever you find one large archive, look for the next beside it.", rule: "staged-archive", name: "fin.7z", at: "2026-03-11 23:11", span: 60, part: "finding" },
       { title: "The address", text: "rclone keeps its settings in a file. With it you can say where the data went. Take a copy of it first.", rule: "ev-transfer-setup", at: "2026-03-11 23:41", span: 60, part: "finding" },
-      { title: "The amount", text: "The program that calls itself svchost.exe sent far more than anything else in these hours. Set this beside the size of the two archives. When the two agree, you can say that they left, and not only that they may have.", rule: "ev-sent", at: "2026-03-12 04:00", span: 720, part: "stage" },
+      { title: "The amount", text: "The program that calls itself svchost.exe sent far more than anything else in these hours. Set this beside the size of the two archives. When the two agree, that is strong support that they left. It does not name the files, so say it that way.", rule: "ev-sent", at: "2026-03-12 04:00", span: 720, part: "stage" },
     ],
     quiz: [
       { q: "Which record says how much was sent?", options: ["SRUM", "Prefetch", "The Security log"], right: 0, why: "SRUM counts the bytes each program sends, hour by hour. Prefetch only says that it ran.", hint: "Which one counts bytes?", rule: "ev-sent", at: "2026-03-12 04:00" },
@@ -531,12 +531,12 @@ window.TRAWL_LESSONS = [
       { name: "Disks with a new ending", rules: ["ev-esxi-encrypt", "esxi-disk-renamed"], where: "shell.log, file list", words: "A .vmdk with something after it." },
     ],
     ordinary: ["Planned maintenance: SSH on, machines moved or shut down one by one, SSH off, with a ticket for it.", "Backup software that makes and deletes snapshots every night."],
-    blind: ["How they got the password. That is on another machine.", "ESXi keeps its logs in memory unless it is told where to put them. After a restart they can be gone."],
+    blind: ["How they got the password. That is on another machine.", "Some hosts, such as those started from USB or an SD card, keep their logs only in memory. After a restart they are gone."],
     next: ["Do not restart the host before its logs are copied.", "Open the machine that root signed in from. The break-in began there or before it.", "Check the other hosts. The same password often fits all of them."],
     story: "esxi",
     walk: [
       { title: "A door is opened", text: "01:40, SSH is switched on. By itself this is housekeeping. At this hour, with nothing planned, it is where to start.", rule: "ev-esxi-open", at: "2026-03-18 01:40", span: 60, part: "stage" },
-      { title: "Counting", text: "Somebody lists the virtual machines. It changes nothing on the host, and it tells you that they do not know the place. Your own administrators know what runs there.", rule: "ev-esxi-list", at: "2026-03-18 01:50", span: 60, part: "finding" },
+      { title: "Counting", text: "Somebody lists the virtual machines. It changes nothing on the host, and administrators do it too. Here it matters because of the hour, and because of what comes next.", rule: "ev-esxi-list", at: "2026-03-18 01:50", span: 60, part: "finding" },
       { title: "The point of no return", text: "At 02:00 every machine is switched off by force. All your servers report the same thing in the same seconds: gone. When many servers stop together, look underneath them.", rule: "ev-esxi-stop", at: "2026-03-18 02:00", span: 60, part: "stage" },
       { title: "The locks", text: "One program, one command, all disks. From the first list to this took twenty minutes.", rule: "ev-esxi-encrypt", at: "2026-03-18 02:10", span: 60, part: "finding" },
       { title: "Where to go now", text: "The host is the end of the story. root came from 10.0.0.31, a workstation inside. That is the next machine to collect from.", rule: "ev-ssh-in", at: "2026-03-18 01:44", span: 120, part: "finding" },
