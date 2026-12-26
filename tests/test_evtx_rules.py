@@ -171,6 +171,20 @@ class EvtxRuleTests(unittest.TestCase):
         self.assertEqual(rules, ["ev-sent-command"], got)
         self.assertEqual(got[0]["key"], _finding_key("ev-sent-command", cmd[:160]))
 
+    def test_control_rundll_leaves_out_program_files_cpl(self):
+        proc = lambda dt, cmd: {"id": 4688, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",
+            "data": {"SubjectUserName": "sam", "SubjectDomainName": "EXAMPLE", "NewProcessName": "C:\\Windows\\System32\\rundll32.exe", "CommandLine": cmd, "ParentProcessName": "C:\\Windows\\explorer.exe"}}
+        events = [
+            # Ordinary: Java Control Panel in Program Files and Program Files (x86)
+            proc(0, '"C:\\Windows\\System32\\rundll32.exe" Shell32.dll,Control_RunDLL "C:\\Program Files\\Java\\jre\\bin\\javacpl.cpl"'),
+            proc(5, '"C:\\Windows\\System32\\rundll32.exe" Shell32.dll,Control_RunDLL "C:\\Program Files (x86)\\Java\\jre\\bin\\javacpl.cpl"'),
+            # Telling: same filename in a user's Downloads folder
+            proc(10, '"C:\\Windows\\System32\\rundll32.exe" Shell32.dll,Control_RunDLL "C:\\Users\\sam\\Downloads\\javacpl.cpl"'),
+        ]
+        got = [f for f in run_evtx_worker("Security.evtx", "Security", events) if f["rule"] == "ev-proxy"]
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("Downloads\\javacpl.cpl", got[0]["command"])
+
     def test_odd_parent_shell_rule_and_lookalikes(self):
         sys1 = lambda dt, img, cmd, par, pcmd="": {"id": 1, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
             "data": {"User": "EXAMPLE\\sam", "Image": img, "CommandLine": cmd, "ParentImage": par, "ParentCommandLine": pcmd or par}}

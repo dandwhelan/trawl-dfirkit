@@ -2295,7 +2295,7 @@ window.JEB_WORKER = function jebWorker() {
   // Extra proxy patterns kept apart from PROXIES so ev-sent-command never loses a command it already owns.
   const MORE_PROXIES = new RegExp([
     String.raw`\bmshta(?:\.exe)?"?\s+"?(?:[a-z]:)?\\(?:users|programdata|temp|windows\\temp)\\[^\r\n"]{0,240}\.hta\b`,
-    String.raw`\brundll32(?:\.exe)?"?\s.{0,60}(?:shdocvw\.dll,\s*openurl\b|(?:shell32\.dll,\s*)?control_rundll\s+"?(?![a-z]:\\windows\\(?:system32|syswow64)\\)(?:[a-z]:\\|\\\\)[^\r\n"]{0,240}\.cpl\b)`,
+    String.raw`\brundll32(?:\.exe)?"?\s.{0,60}(?:shdocvw\.dll,\s*openurl\b|(?:shell32\.dll,\s*)?control_rundll\s+"?(?![a-z]:\\(?:windows\\(?:system32|syswow64)|program files(?: \(x86\))?)\\)(?:[a-z]:\\|\\\\)[^\r\n"]{0,240}\.cpl\b)`,
     String.raw`\bexplorer(?:\.exe)?"?\s+\/root,\s*"?[^\r\n"]{1,240}\.exe\b`,
     String.raw`\bmsxsl(?:\.exe)?"?\s.{0,120}(?:https?:\/\/|(?:[a-z]:)?\\users\\)`,
     String.raw`\bnetsh(?:\.exe)?"?\s+i\w*\s+p\w*\s+a\w*\s+v(?:4tov4|4tov6|6tov4|6tov6|\b)\s.{0,160}\blisten\w*=`,
