@@ -6017,7 +6017,7 @@ window.JEB_WORKER = function jebWorker() {
     for (let i = 0; i < bestLen; i++) usual.add((bestStart + i) % 24);
     return { usual, counts };
   }
-  function quietActivity(whole) {
+  function quietActivity(whole, hasRemote = false) {
     if (!E) return null;
     const ev = E.more.events, days = new Map(), hours = usualSignInHours(ev);
     const subj = (e) => {
@@ -6065,15 +6065,18 @@ window.JEB_WORKER = function jebWorker() {
     const all = [...rows.values()].sort((x, y) => x.dcount - y.dcount || x.rank - y.rank || y.t - x.t);
     if (all.length < 2) return null;
     const kept = all.slice(0, QUIET.most).sort((x, y) => x.t - y.t);
+    const reason = hasRemote ? "nothing strong except remote access" : "no strong finding";
+    const lead = hasRemote ? "Nothing strong except remote access" : "No strong finding";
     return {
       id: "quiet",
-      name: "Files, shares, pages and sign-ins when no strong finding stands out",
+      name: `Files, shares, pages and sign-ins when ${reason} stands out`,
       found: [],
-      about: "No strong finding stood out on this machine. These are less usual files opened, shares used, pages visited, USB or large transfers and sign-ins outside the machine's usual hours (each may be ordinary work):",
+      about: `${lead} stood out on this machine. These are less usual files opened, shares used, pages visited, USB or large transfers and sign-ins outside the machine's usual hours (each may be ordinary work):`,
       quiet: kept.length,
       quietLeft: all.length - kept.length,
+      quietRemote: !!hasRemote,
       extra: kept.map((r) => () => r.line()),
-      ask: "No strong finding stood out on this machine. Ordinary staff work looks much like these records, and answering with no claims (nothing stands out) is a good answer. Only record a claim if several records point to taking files, snooping in folders that do not fit the person's work, or an account used outside its usual hours.",
+      ask: `${lead} stood out on this machine. Ordinary staff work looks much like these records, and answering with no claims (nothing stands out) is a good answer. Only record a claim if several records point to taking files, snooping in folders that do not fit the person's work, or an account used outside its usual hours.`,
     };
   }
   // Remote access that is ordinary by itself: the tools that support uses, and what is only worth a look. A web shell, an
@@ -6125,9 +6128,10 @@ window.JEB_WORKER = function jebWorker() {
     steps.push(...around);
     const taken = new Set([...asked.flat(), ...around.flatMap((x) => x.found)]), others = dated.filter((f) => !taken.has(f));
     if (others.length) steps.push({ id: "others", name: asked.length ? "Findings at other times" : words(others), found: others, extra: [], ask: "These are the other findings. Many like them are ordinary, such as remote support and programs that people use. Which of them, if any, would an investigator want explained? Leave out the rest." });
-    const hasStrong = firm.length > 0 || live.some((f) => !!whole.relevant[f.key]);
+    const hasStrong = live.some((f) => (strong(f) && !support(rules.get(f.rule))) || !!whole.relevant[f.key]);
+    const hasRemote = live.some((f) => strong(f) && support(rules.get(f.rule)));
     if (!hasStrong && !around.length && steps.length < STEP_MOST) {
-      const q = quietActivity(whole);
+      const q = quietActivity(whole, hasRemote);
       if (q) steps.push(q);
     }
     return { steps, left: live.length - new Set(steps.flatMap((x) => x.found)).size, strong: live.filter((f) => strong(f) && near(f)), firm: !!firm.length };
@@ -6199,7 +6203,7 @@ window.JEB_WORKER = function jebWorker() {
     if (step.id === "quiet") for (const r of refs) AI.quietRefs.add(r);
     const fresh = gave.filter((k) => !AI.gave.has(k)).length;
     for (const k of gave) AI.gave.add(k);
-    return { text: aiShown(text), refs, shown: given.length, fresh, of: step.found.length, around: step.around ? lines.length : 0, beside: beside.length, quiet: step.quiet ? lines.length : 0, quietLeft: step.quiet ? step.quietLeft + (step.extra.length - lines.length) : 0 };
+    return { text: aiShown(text), refs, shown: given.length, fresh, of: step.found.length, around: step.around ? lines.length : 0, beside: beside.length, quiet: step.quiet ? lines.length : 0, quietLeft: step.quiet ? step.quietLeft + (step.extra.length - lines.length) : 0, quietRemote: !!step.quietRemote };
   }
   // A small model that is given twenty records writes about three acts and passes over a cleared log. So the strong
   // findings of a kind that no claim rests on are asked about once more, by themselves. Not remote support: what is

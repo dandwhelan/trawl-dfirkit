@@ -356,7 +356,10 @@ const shape = (got) => JSON.stringify({ findings: got.findings, relevant: got.re
     // One where what matters most, a file sent to a web site, is no finding.
     await open("insider");
     out.guided.beside = await certain();
-    // Quiet-case step tests: strong finding keeps steps unchanged, quiet step caps sure at "possible",
+    const insiderGuide = await ask("aiGuide", { hide: true, room: A.stepRoom(8192) });
+    const insiderQuietStep = await ask("aiStep", { step: "quiet" });
+    out.guided.insiderQuiet = { name: insiderGuide.steps.find((s) => s.id === "quiet").name, text: insiderQuietStep.text, pageText: out.guided.beside.text };
+    // Quiet-case step tests: strong finding (dated OR undated) keeps steps unchanged, quiet step caps sure at "possible",
     // says on the page how many records were left out, and standIns hides real names/addresses/shares/pages.
     await open("busyit");
     out.guided.busyitSteps = (await ask("aiGuide", { hide: true, room: A.stepRoom(8192) })).steps.map((s) => s.id);
@@ -366,12 +369,19 @@ const shape = (got) => JSON.stringify({ findings: got.findings, relevant: got.re
       { id: 5140, t: T + 13 * 3600 + 60, provider: SEC, data: { SubjectUserName: "marta.kowalski", SubjectDomainName: "NORTHWIND", ShareName: "\\\\filesrv.northwind-hq.example\\payroll_vault", IpAddress: "10.20.30.99" } },
       { id: 5140, t: T + 13 * 3600 + 120, provider: SEC, data: { SubjectUserName: "marta.kowalski", SubjectDomainName: "NORTHWIND", ShareName: "\\\\filesrv.northwind-hq.example\\board_minutes", IpAddress: "10.20.30.99" } },
     ] });
+    // Undated strong finding (mimikatz.exe in a plain path list with no dates) must NOT get the quiet step.
+    const undatedList = "C:\\Users\\marta.kowalski\\Tools\\mimikatz.exe\nC:\\Users\\marta.kowalski\\Documents\\notes.txt\n";
+    await new Promise((done) => { loaded = done; global.onmessage({ data: { type: "load", files: [
+      { file: new File([undatedList], "files.txt"), path: "files.txt" },
+      { file: new File([quietEvtx], "Security.evtx"), path: "C/Windows/System32/winevt/Logs/Security.evtx" },
+    ], rules, includeDeleted: false } }); });
+    out.guided.undatedStrongSteps = (await ask("aiGuide", { hide: true, room: A.stepRoom(8192) })).steps.map((s) => s.id);
     await new Promise((done) => { loaded = done; global.onmessage({ data: { type: "load", files: [{ file: new File([quietEvtx], "Security.evtx"), path: "C/Windows/System32/winevt/Logs/Security.evtx" }], rules, includeDeleted: false } }); });
     const qGuide = await ask("aiGuide", { hide: true, room: A.stepRoom(8192) });
     const qStep = await ask("aiStep", { step: "quiet" });
     const qClaims = await ask("aiClaims", { claims: [{ refs: [qStep.refs[0]], title: "Off-hours share use", text: "ACCOUNT-1 used a share.", against: "Could be late work.", sure: "likely" }] });
     const qPlay = await certain();
-    out.guided.quietCheck = { steps: qGuide.steps.map((s) => s.id), text: qStep.text, quiet: qStep.quiet, quietLeft: qStep.quietLeft, sure: qClaims[0] && qClaims[0].sure, pageText: qPlay.text };
+    out.guided.quietCheck = { steps: qGuide.steps.map((s) => s.id), name: qGuide.steps.find((s) => s.id === "quiet").name, text: qStep.text, quiet: qStep.quiet, quietLeft: qStep.quietLeft, sure: qClaims[0] && qClaims[0].sure, pageText: qPlay.text };
     process.stdout.write(JSON.stringify(out), () => process.exit(0));
   } catch (e) { stop(String((e && e.stack) || e)); }
 })();
