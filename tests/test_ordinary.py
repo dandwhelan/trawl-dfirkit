@@ -114,7 +114,7 @@ class OrdinaryTests(unittest.TestCase):
         self.assertFalse(got[("SOFTWARE, Microsoft\\Active Setup\\Installed Components\\{89820200-ECBD-11cf-8B85-00AA005B4340}, StubPath", "regsvr32.exe /s /n /i:U evil.dll")])
 
     def test_win7_defender_stop_calm_and_lookalikes(self):
-        """Windows 7 Defender 7036 stops near shutdown/start are calm; hostile siblings, Win10, 5001 and Firewall stay standing."""
+        """Windows 7 Defender 7036 stops within 10 s of a shutdown are calm; starts, 4-min gaps, mixed groups, Win10, 5001 and Firewall stay standing."""
         script = r'''
 const path = require("path"), fs = require("fs"), root = process.argv[1];
 global.window = {}; global.self = global;
@@ -138,10 +138,14 @@ async function run(win, events) {
 }
 const T = Date.UTC(2015, 2, 25, 10, 0, 0) / 1000;
 const pwr = { t: T, kind: "power", what: "Computer shut down", who: "", path: "", detail: "Windows shut down", from: "System.evtx, event 6006" };
+const boot = { t: T, kind: "power", what: "Computer started", who: "", path: "", detail: "Windows started", from: "System.evtx, event 6005" };
 const stop = (dt, detail = "Windows Defender", ev = "System.evtx, event 7036") => ({ t: T + dt, kind: "service-stopped", what: "Protection service stopped", who: "", path: "", detail, from: ev });
 (async () => {
   const out = {
-    win7_ok: await run("Windows 7 Ultimate", [pwr, stop(1), stop(-120)]),
+    win7_ok: await run("Windows 7 Ultimate", [pwr, stop(1), stop(-9)]),
+    win7_after_start: await run("Windows 7 Ultimate", [boot, stop(240)]),
+    win7_at_start: await run("Windows 7 Ultimate", [boot, stop(1)]),
+    win7_before_shutdown: await run("Windows 7 Ultimate", [pwr, stop(-240)]),
     win7_mixed: await run("Windows 7 Ultimate", [pwr, stop(1), stop(1200)]),
     win10: await run("Windows 10 Pro", [pwr, stop(1)]),
     win7_5001: await run("Windows 7 Ultimate", [pwr, { t: T + 1, kind: "defender-off", what: "Defender real-time protection turned off", who: "", path: "", detail: "", from: "Defender.evtx, event 5001" }]),
@@ -154,6 +158,9 @@ const stop = (dt, detail = "Windows Defender", ev = "System.evtx, event 7036") =
         self.assertEqual(res.returncode, 0, res.stderr)
         got = json.loads(res.stdout)
         self.assertEqual(got["win7_ok"], [["Protection service stopped", "Windows Defender", True]])
+        self.assertEqual(got["win7_after_start"], [["Protection service stopped", "Windows Defender", False]])
+        self.assertEqual(got["win7_at_start"], [["Protection service stopped", "Windows Defender", False]])
+        self.assertEqual(got["win7_before_shutdown"], [["Protection service stopped", "Windows Defender", False]])
         self.assertEqual(got["win7_mixed"], [["Protection service stopped", "Windows Defender", False]])
         self.assertEqual(got["win10"], [["Protection service stopped", "Windows Defender", False]])
         self.assertEqual(got["win7_5001"], [["Defender real-time protection turned off", "", False]])

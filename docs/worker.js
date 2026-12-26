@@ -2171,13 +2171,13 @@ window.JEB_WORKER = function jebWorker() {
     return items.every((e) => e.what === "Run once for each account as it signs in" && BUILTIN_ACTIVE_SETUP_FROM.test(e.from) && BUILTIN_ACTIVE_SETUP_CMD.test((e.command || "").trim()))
       ? "This is Windows' built-in Active Setup entry for shell32.dll." : "";
   };
-  // On Windows 7, WinDefend logs Event 7036 stopped during normal shutdowns and starts. Only calm when every event in the group is one.
+  // On Windows 7, WinDefend logs Event 7036 stopped within seconds of a normal shutdown. Only calm when every event in the group is one.
   const isWin7 = () => E.more.machine.some((m) => (m.label === "Windows" && /\bwindows 7\b/i.test(m.value)) || (m.label === "Windows version" && /^6\.1\b/.test(m.value)));
   const win7DefenderStop = (g) => {
     if (!isWin7()) return "";
     const items = g.all || [g.e];
-    const ok = items.every((e) => e.kind === "service-stopped" && e.what === "Protection service stopped" && /^windows defender$/i.test(e.detail) && /\bevent 7036\b/i.test(e.from) && E.more.events.some((p) => p.kind === "power" && Math.abs(e.t - p.t) <= 300));
-    return ok ? "On Windows 7, Windows Defender stops like this during a normal shutdown or start." : "";
+    const ok = items.every((e) => e.kind === "service-stopped" && e.what === "Protection service stopped" && /^windows defender$/i.test(e.detail) && /\bevent 7036\b/i.test(e.from) && E.more.events.some((p) => p.kind === "power" && p.what === "Computer shut down" && Math.abs(e.t - p.t) <= 10));
+    return ok ? "On Windows 7, Windows Defender stops like this during a normal shutdown." : "";
   };
   // Windows removes its temporary setup account, defaultuser0, after the first sign-in on the day it was installed.
   const defaultUserRemoved = (e) => {
