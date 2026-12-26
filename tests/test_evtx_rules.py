@@ -331,6 +331,23 @@ class EvtxRuleTests(unittest.TestCase):
         got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-reg-persist"]
         self.assertEqual(len(got), 4, got)
 
+    def test_sysmon_startup_folder_default_paths_and_lookalikes(self):
+        reg13 = lambda dt, target, val: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": "SetValue", "User": "EXAMPLE\\sam", "Image": "C:\\Windows\\System32\\svchost.exe", "TargetObject": target, "Details": val}}
+        u_key = "HKU\\S-1-5-21-1-2-3-1000\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\Startup"
+        c_key = "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\Common Startup"
+        events = [
+            # Ordinary: exact Windows default paths
+            reg13(0, u_key, "%USERPROFILE%\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"),
+            reg13(5, c_key, "%ALLUSERSPROFILE%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"),
+            reg13(10, c_key, "%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"),
+            # Hostile: redirected or extended path
+            reg13(15, u_key, "%USERPROFILE%\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\extra"),
+            reg13(20, c_key, "C:\\Users\\Public\\startup"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-reg-persist"]
+        self.assertEqual(len(got), 2, got)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -489,6 +489,8 @@
       if (e.id === 13 && SYSMON_PERS_REG.test(target)) {
         if (/\\winlogon\\shell$/i.test(target) && /^explorer\.exe$/i.test(val)) return null;
         if (/\\winlogon\\userinit$/i.test(target) && /^(?:c:\\windows\\system32\\)?userinit\.exe,?$/i.test(val)) return null;
+        if (/\\user shell folders\\startup$/i.test(target) && /^%userprofile%\\appdata\\roaming\\microsoft\\windows\\start menu\\programs\\startup$/i.test(val)) return null;
+        if (/\\user shell folders\\common startup$/i.test(target) && /^%(?:allusersprofile|programdata)%\\microsoft\\windows\\start menu\\programs\\startup$/i.test(val)) return null;
         return { what: "Persistence registry value changed", who: d.User || "", path: img, command: val, detail: line(target, has(val) && "set to " + flat(val).slice(0, 140)), as: "sysmon-persist" };
       }
       if (e.id === 13 && SYSMON_SAM_F.test(target) && !/(?:^|\\)lsass\.exe$/i.test(img)) {
