@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "5760a9c0597c8315da61793b4c7765d80bb0b203233ca377677024f96b4c693c";
+const VERSION = "c376dacd03fb7d2d8b01c0de0c38414b4792c516aa78b68377bde4e1a067fdf9";
 const FILES = [
   ["index.html", "b5e62d00dcacf390fa1e3415dc016cf19ffdb7fbc5250fdacb4d0213b9f2ba98"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -39,7 +39,7 @@ const FILES = [
   ["hashes.js", "5831b49931deb190c084b31c19fac295f4de9dd54000c1caa576524be34924e4"],
   ["evidence/registry.js", "2fbb428b6e13f36c5c685bac52326169a88696c65530a962b3e4bc534fc4abf7"],
   ["evidence/registry.make.js", "42d9bcbc7442617b26aaa1efd143876fc3795095c664e4a6d92511e7b9120034"],
-  ["evidence/evtx.js", "df79084b84726e9e1213b6b8e003a2b8c6cb8c73e56f53043a70cc888459c4ed"],
+  ["evidence/evtx.js", "e7604a09c668ed8be91607c9acbb3dd5e229cc5f731a15f54ef23c49bafb62ff"],
   ["evidence/evtx.make.js", "cf7b13a1fe6d17533a455428e3fbac03196dfa1a9ce545eb202f8d6c5dc93a67"],
   ["evidence/srum.js", "81a6a326de1fb1131857639f5166089458ab88d1a4864de53293ac0bd814b6b5"],
   ["evidence/srum.make.js", "a2597c5a6407edbd6f5e9bb6286d6c12c2c1071eb7c56ebd2d133050f3a0e821"],
@@ -57,7 +57,7 @@ const FILES = [
   ["remember.js", "e9bd2c4914672048f167d07c7a3d3316f349949b80aae7391d8645e9fde3c50b"],
   ["preview.js", "cbbfc891f1ecbc0aeb8ebaf3cdeb957d672ac83b4ff473cc6e4d09479d8b7088"],
   ["install.js", "372feb13ca0811e777ae4de96ed6e4394a117e22b96405a159c91eb472115e0d"],
-  ["news.js", "7d125c2b125939fa8744e5fc12907a96ae8165d93b9f5f6f689ce0f1a71b2016"],
+  ["news.js", "03038e50ac32aeaef6d787227e1f728f1f0c73e978640449ed0cf65b99956578"],
   ["analyst.js", "86990477e05fb6b57a272bc6ce607201a1b5d17a80901662a4d1c47864915c03"],
   ["app.js", "634e5c5d89a41acfedf175721b2c8e468aa83571c22ea4787664adcdcdc51fd2"],
   ["privacy.html", "30eea7cfd29c54e7545ad03cf1300b712d20afdcd64dba06ef3b65f5109a548f"],

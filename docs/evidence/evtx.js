@@ -309,8 +309,10 @@
     }
     const threat = (what) => (d) => {
       const place = threatPlace(d);
+      const by = has(d["Process Name"]) ? String(d["Process Name"]).trim() : "";
+      const byText = by && !/^unknown$/i.test(by) && (!place.path || by.toLowerCase() !== place.path.toLowerCase()) ? "by " + by : "";
       return { what, who: has(d["Detection User"]) ? d["Detection User"] : "", path: place.path || "", command: place.command || "",
-        detail: list(d["Threat Name"], d["Severity Name"], d["Category Name"], has(d["Action Name"]) && "action: " + d["Action Name"], place.inside, place.web) };
+        detail: list(d["Threat Name"], d["Severity Name"], d["Category Name"], has(d["Action Name"]) && "action: " + d["Action Name"], place.inside, place.web, byText) };
     };
     const EXCLUDED = { paths: "folder or file", extensions: "file ending", processes: "program", ipaddresses: "address" };
     function exclusion(d) {

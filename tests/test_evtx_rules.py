@@ -479,6 +479,31 @@ global.postMessage = (d) => { if (d.type === "error") throw Error(d.message); if
         self.assertEqual(sorted(f["rule"] for f in link_hits), ["ev-task", "ev-task-psexec"])
         self.assertNotIn("LinkTaskSecret88", json.dumps(link_hits))
 
+    def test_defender_1116_1117_keeps_process_name_with_path(self):
+        def d_ev(dt, eid, path, proc, threat="TrojanDropper:VBS/Ploty.A"):
+            return {"id": eid, "t": self.T + dt, "provider": "Microsoft-Windows-Windows Defender",
+                    "data": {"Threat Name": threat, "Severity Name": "Severe", "Category Name": "Trojan Dropper",
+                             "Action Name": "Quarantine", "Detection User": "FS01\\sam", "Path": path, "Process Name": proc}}
+        with_proc = [f for f in run_evtx_worker("Microsoft-Windows-Windows Defender%4Operational.evtx", "Microsoft-Windows-Windows Defender/Operational", [
+            d_ev(0, 1116, "file:_C:\\Users\\sam\\AppData\\Local\\Temp\\drop.vbs", "C:\\Windows\\System32\\sihost.exe"),
+            d_ev(5, 1117, "file:_C:\\Users\\sam\\AppData\\Local\\Temp\\drop.vbs", "C:\\Windows\\System32\\sihost.exe"),
+        ]) if f["rule"] == "ev-defender-found"]
+        without_proc = [f for f in run_evtx_worker("Microsoft-Windows-Windows Defender%4Operational.evtx", "Microsoft-Windows-Windows Defender/Operational", [
+            d_ev(0, 1116, "file:_C:\\Users\\sam\\AppData\\Local\\Temp\\drop.vbs", ""),
+        ]) if f["rule"] == "ev-defender-found"]
+        self.assertEqual(len(with_proc), 1, with_proc)
+        self.assertIn("by C:\\Windows\\System32\\sihost.exe", with_proc[0]["detail"])
+        # Existing finding key is unchanged
+        self.assertEqual(with_proc[0]["key"], without_proc[0]["key"])
+        # When Path is empty or Process Name is Unknown / same as Path, do not duplicate "by ..."
+        edge = [f for f in run_evtx_worker("Microsoft-Windows-Windows Defender%4Operational.evtx", "Microsoft-Windows-Windows Defender/Operational", [
+            d_ev(10, 1116, "", "C:\\Windows\\System32\\powershell.exe", "VirTool:PowerShell/TestA"),
+            d_ev(15, 1116, "file:_C:\\Users\\sam\\a.exe", "Unknown", "Trojan:Win32/TestB"),
+            d_ev(20, 1116, "file:_C:\\Users\\sam\\b.exe", "C:\\Users\\sam\\b.exe", "Trojan:Win32/TestC"),
+        ]) if f["rule"] == "ev-defender-found"]
+        for f in edge:
+            self.assertNotIn("by ", f["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

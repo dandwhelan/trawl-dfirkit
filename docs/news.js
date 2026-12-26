@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: ["0.7.0", "0.8.0"], items: [
+    { kind: "better", name: "Defender threats show the process name", words: "Defender threat findings (events 1116 and 1117) now also show the process that ran or touched the flagged file when a path is present." },
     { kind: "new", name: "Scheduled tasks running PsExec remotely", words: "A scheduled task that runs PsExec or PAExec against other computers now gets its own strong finding, with passwords hidden." },
     { kind: "better", name: "System32 ntds.dit template check", words: "A Windows\\System32\\ntds.dit file is marked ordinary only when it matches the WinSxS template size and predates Windows\\NTDS\\ntds.dit." },
     { kind: "fixed", name: "PowerShell policy probes in Temp", words: "Tiny PowerShell __PSScriptPolicyTest files under 200 bytes directly in Temp folders are no longer flagged as odd programs." },
