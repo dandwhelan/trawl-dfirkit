@@ -40,6 +40,10 @@ class OrdinaryTests(unittest.TestCase):
         self.assertEqual(self.by_name("ev-com"), [("PdfPreview.dll", False), ("PowerToys.FileExplorerDLLExporter.dll", True), ("PowerToys.ImageResizerExt.dll", False),
                                                   ("PowerToys.PowerRenameExt.dll", False), ("PowerToys.exe", True), ("pyshellext.amd64.dll", True)])
 
+    def test_npms_own_script_and_one_with_a_line_more_or_out_of_sight(self):
+        self.assertEqual([(f["folder"].split("\\")[0], f["name"], bool(f["calm"])) for f in sorted(self.got["findings"], key=lambda f: f["when"]) if f["rule"] == "ev-powershell"],
+                         [("Program Files", "npm.ps1", True), ("Program Files", "npm.ps1", True), ("Program Files", "npx.ps1", False), ("Users", "npm.ps1", False), ("Program Files", "npm.ps1", False),
+                          ("Program Files", "npx.ps1", False)])
 
     def test_tasks(self):
         self.assertEqual(self.by_name("tasks"), [("Updater9.0.1{A1}", True), ("Updater9.0.2{A2}", False), ("build", False), ("intel", False),

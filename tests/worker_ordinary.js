@@ -32,6 +32,11 @@ const parts = [[toys + "PowerToys.exe", "{DD5CACDA-7C2E-4997-A62A-04A597B58F76}"
   [toys + "WinUI3Apps\\PowerToys.PowerRenameExt.dll", "{0440049F-D1DC-4E46-B27B-98393D79486B}"], [toys + "WinUI3Apps\\PowerToys.PowerRenameExt.dll", WINDOWS_PART], [home + "Local\\SumatraPDF\\PdfPreview.dll", WINDOWS_PART],
   ["C:\\Users\\Public\\PowerToys\\WinUI3Apps\\PowerToys.ImageResizerExt.dll", "{51B4D7E5-7568-4234-B4BB-47FB3C016A69}"]]
   .map(([p, n], i) => ({ t: T + 120 + i, kind: "com-server", what: "COM object registered for one account", who: "sam", path: p, command: p, detail: n + ". The time is when its key last changed", from: "UsrClass.dat, CLSID\\" + n + "\\InprocServer32" }));
+// npm's start script, under made-up texts whose numbers are put on the worker's list, and what is not that script.
+const npmText = (n) => `#!/usr/bin/env pwsh\n# made-up start script ${n} ${"-".repeat(160)}\nInvoke-Expression "node npm-cli.js $NPM_ARGS"\n`, nodejs = "C:\\Program Files\\nodejs\\";
+const scripts = [[nodejs + "npm.ps1", npmText(1)], [nodejs + "npm.ps1", npmText(1).replace(/\n/g, "\r\n")], [nodejs + "npx.ps1", npmText(2)], [nodejs + "npx.ps1", npmText(2) + "C:\\ProgramData\\a.exe\n"], [home + "Roaming\\npm.ps1", npmText(3)], [nodejs + "npm.ps1", npmText(4)],
+  [nodejs + "npx.ps1", npmText(5).padEnd(5000) + "C:\\ProgramData\\b.exe\n"]]
+  .map(([p, text], i) => ({ t: T + 140 + i, kind: "powershell", what: "PowerShell script ran", who: "sam", path: p, command: text, detail: "", from: "PowerShell.evtx, event 4104" }));
 global.TRAWL_READ.registry = { read: () => ({ what: "made up", records: 1, machine, portable: ["Authorized USB", "F:\\"], events: [...loadPoints, ...parts, ...tidy.map((c, i) => ({ t: T + 20 + i, kind: "autostart", what: "Set to start once", who: "sam", path: cmd, command: `${cmd} /q /c ${c}`, detail: "Once " + i, from: "NTUSER.DAT" })), ...starts.map((p, i) => ({ t: T + i, kind: "autostart", what: "Starts at sign-in", who: "sam", path: p, command: `"${p}" --hidden`, detail: "Run key " + i, from: "NTUSER.DAT" }))] }) };
 const senders = [["C:\\Users\\Public\\teams.exe", 4e9, 1], ["C:\\Program Files\\Zoom\\bin\\zoom.exe", 4e9, 1], ["C:\\Program Files\\Zoom\\bin\\slack.exe", 60e9, 1], ["C:\\ProgramData\\sync.exe", 4e9, 200],
   // Numbers with no name: one that is the sum of the named ones, one that sent something of its own, and one nobody compared.
@@ -55,6 +60,7 @@ global.TRAWL_READ.links = { read: (b, w) => (w && w.name === "test.lnk" ? { what
 global.TRAWL_READ.logs = global.TRAWL_READ.evtx = { read: () => ({ what: "made up", records: 1,
   accounts: [{ sid: "S-1-5-21-1-2-3-1000", name: "defaultuser0", t: T + 200 }, { sid: "S-1-5-21-1-2-3-1300", name: "newacct", t: T + 300 }],
   events: [
+  ...scripts,
   ...sites.map((s, i) => ({ t: T + i, kind: "download", what: "Background transfer", who: "sam", path: "", host: s, detail: s, from: "Bits.evtx, event 59" })),
   ...made.map(([n, who, i]) => ({ t: T + i, kind: "account", what: "Account created", who, path: "", detail: `PC-7\\${n}, S-1-5-21-1-2-3-1001`, from: "Security.evtx, event 4720" })),
   // ANONYMOUS LOGON within minutes of krbtgt vs an hour later, plus non-ANONYMOUS actor near krbtgt.
@@ -114,5 +120,7 @@ global.postMessage = async (data) => {
     process.stdout.write("", () => process.exit(0));
   } catch (e) { stop(String(e && e.stack || e)); }
 };
-window.JEB_WORKER();
+const source = "(" + window.JEB_WORKER.toString() + ")()", first = "const NPM_OWN = new Set([", mark = new Function("return " + /function markOf\(text\) \{[^]*?\n  \}/.exec(source)[0])();
+if (source.split(first).length !== 2) stop("The worker's list of npm's scripts has moved");
+(0, eval)(source.replace(first, first + [1, 2, 3, 5].map((n) => mark(npmText(n).trimEnd())).join(", ") + ", "));
 global.onmessage({ data: { type: "load", files, rules, includeDeleted: false } });

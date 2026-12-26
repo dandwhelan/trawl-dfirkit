@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-cKu9Q7zBsPKUEE7NRZQtTcyu7Kp0JsXQrkA0Ixqz7fA=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-F2XrFWCnUo6PvfOgw9fOFWNwOf4JALi+SM6NrqFb9yg=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -6878,6 +6878,12 @@ window.JEB_WORKER = function jebWorker() {
     const its = (e) => { const m = /^\{([0-9a-f-]{36})\}/i.exec(e.detail); return !!m && one[2].includes(m[1].toLowerCase()) && !SCRIPTED.test(e.command || e.name); };
     return one && (g.all || [g.e]).every(its) ? `${one[0]} registers this part for each account, under the number its makers gave it. That does not prove the file is the real one: check its signature if anything near it looks wrong.` : "";
   };
+  // npm's own start scripts, npm.ps1 and npx.ps1, which end by running a line they put together, so PowerShell writes them
+  // down. Every version its makers published that does so, as a number made from its whole text: one more word in it makes
+  // another number. The longest is 1,737 letters. A text near the 4,000 that are kept may have been cut, so it is never one.
+  const NPM_OWN = new Set([872031415784053, 1208669292601278, 2966116036537077, 3346448793958149, 4220009310189135, 4228628481344397, 5008883467321064, 5754997084259043, 6131151796731674, 6286546060203222, 6744286622589960, 6755061164531759, 6866288956111269, 8166555609397263]);
+  const npmOwn = (g) => ((g.all || [g.e]).every((e) => /^program files\\nodejs\\np[mx]\.ps1$/i.test(e.folder + "\\" + e.name) && /\bevent 4104\b/i.test(e.from) && e.command.length < 2000 && NPM_OWN.has(markOf(e.command.replace(/\r\n/g, "\n").trimEnd())))
+    ? "This is the script that starts npm, which comes with Node.js, and its text is what its makers published. What npm was asked to do is not in it." : "");
   // A shell or script host started by a parent that has no reason to start one (boot, sign-in, accessibility, updater, FTP,
   // WMI writing back to the local ADMIN$ share, or DCOM-embedded MMC). Commands an older rule already has stay with it.
   const SHELL_HOST = /^(?:cmd|powershell|pwsh|wscript|cscript|mshta)\.exe$/i;
@@ -7253,7 +7259,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "PowerShell ran a command that downloads, hides what it does, changes virus protection, clears records or names a known tool.",
       cannot: "That it worked. The log has what was run, not what came back.",
       next: "Read the whole script in the PowerShell log, event 4104. If it is encoded, decode the Base64 and read that.",
-      pick: (e) => e.kind === "powershell" && (worth(e) || (/\bevent 4104\b/i.test(e.from) && !OWN_MODULE.test(saidBy(e)) && PS_JOINED_CALL.test(saidBy(e)))) && !stronger(e) && saidBy(e).slice(0, 160) },
+      pick: (e) => e.kind === "powershell" && (worth(e) || (/\bevent 4104\b/i.test(e.from) && !OWN_MODULE.test(saidBy(e)) && PS_JOINED_CALL.test(saidBy(e)))) && !stronger(e) && saidBy(e).slice(0, 160), calm: npmOwn },
     { id: "ev-usb", question: "devices", weight: 2, needs: "registry tools", learn: "usb", title: "A USB storage device was plugged in",
       shows: "A USB drive was connected to this machine. The registry keeps its make, model and serial number.",
       cannot: "What was copied to or from it. Look for shortcuts and jump lists that point at its drive letter.",

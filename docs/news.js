@@ -10,6 +10,7 @@ window.TRAWL_NEWS = [
     { kind: "fixed", name: "Scheduled tasks with a dot in the name", words: "Tasks such as Google's updater, whose names have a version number in them, are now read, so what they run is shown and judged." },
     { kind: "better", name: "The total in Windows' data usage", words: "The nameless number under which Windows adds up what every program sent is now marked ordinary, unless it sent more than the programs with a name did." },
     { kind: "better", name: "Parts of PowerToys, Python and SumatraPDF", words: "COM parts these programs register for one account are now marked ordinary when both the file's path and the part's number are their makers' own." },
+    { kind: "better", name: "npm's own start script", words: "PowerShell's record of the script that starts npm is now marked ordinary, but only when its text is word for word what its makers published." },
     { kind: "better", name: "Quiet-case step for small models", words: "When no strong finding stands out, a local AI quick look adds one step of less usual files opened, shares, pages, transfers and off-hours sign-ins, capped at possible." },
     { kind: "new", name: "Sysmon sign-in and SAM registry checks", words: "Sysmon registry events now flag changes to Winlogon Shell or Userinit, redirected Startup folders, unnamed Run values and SAM edits outside lsass.exe." },
     { kind: "new", name: "Sysmon protection-off registry checks", words: "Sysmon registry events now flag turning off UAC, PowerShell script block logging or PowerShell constrained language mode." },
