@@ -214,8 +214,12 @@ async function guided() {
   out.sureText = A.asText({ ...out.sure.result, looked: new Set() }, "case");
   out.surePage = A.asPage({ ...out.sure.result, looked: new Set() }, "case");
   const all = await ask("findings", {}), weight = new Map(all.catalogue.rules.map((r) => [r.id, r.weight]));
-  out.firm = all.findings.filter((f) => !f.calm && !all.aside[f.key] && (weight.get(f.rule) === 3 || all.relevant[f.key])).map((f) => [f.key, f.when, all.catalogue.rules.find((r) => r.id === f.rule).question, !!all.relevant[f.key]]);
+  out.firm = all.findings.filter((f) => !f.calm && !all.aside[f.key] && (weight.get(f.rule) === 3 || all.relevant[f.key])).map((f) => [f.key, f.when, ["anydesk", "pf-remote", "ev-remote-in"].includes(f.rule), !!all.relevant[f.key]]);
   out.page = A.asPage({ ...out.good.result, looked: new Set() }, "case");
+  // One that makes a claim about the first record of each question and passes over the rest, also when asked once more.
+  out.passes = await run([each((b) => (/nothing you recorded so far rests on them/.test(b.question) ? [] : [one(b, { refs: refsOf(b).slice(0, 1) })]))]);
+  out.passesText = A.asText({ ...out.passes.result, looked: new Set() }, "case");
+  out.kinds = Object.fromEntries(all.findings.map((f) => [f.key, f.rule]));
   // Loose answers: a reference of another step, one that is not there, the same claim twice, no words, a cut sentence,
   // things in none of the records.
   let first = null;
@@ -244,14 +248,15 @@ async function guided() {
   return out;
 }
 
-// A guided look by one that is sure of everything, with a claim for every record, two at a time.
-async function certain() {
+// A guided look by one that is sure of everything, with a claim for every record, two at a time. With ``about`` it only
+// makes a claim of the records that have these words.
+async function certain(about = "") {
   const says = (answer) => ({ type: "message", stop: "stop", answer, context: 8192, read: 900, cost: 0, run: 0, spent: 0 });
   const got = await play([(body) => {
     const p = body.schema.properties;
     if (!p.claims) return says({ summary: "Something happened.", unanswered: [], next: [] });
-    const refs = p.claims.items.properties.refs.items.enum;
-    return says({ claims: refs.map((ref, i) => ({ refs: refs.slice(i, i + 2), title: "Title " + i + ref, text: "It was done.", against: "", sure: "likely" })).slice(0, 6) });
+    const refs = p.claims.items.properties.refs.items.enum.filter((ref) => !about || body.question.split("\n").some((line) => line.startsWith(`[${ref}]`) && line.includes(about)));
+    return says({ claims: refs.map((ref, i) => ({ refs: refs.slice(i, i + (about ? 1 : 2)), title: "Title " + i + ref, text: "It was done.", against: "", sure: "likely" })).slice(0, 6) });
   }], { here: { name: "Small", where: "Ollama", longer: "" }, ready: async () => ({ context: 8192 }), hide: true, size: "quick", modelName: "Small" });
   return { ...got, text: A.asText({ ...got.result, looked: new Set() }, "case") };
 }
@@ -345,6 +350,9 @@ const shape = (got) => JSON.stringify({ findings: got.findings, relevant: got.re
       await open(id);
       out.guided.remote[id] = await certain();
     }
+    // One where a web server ran commands, which is on the same page of Investigate as remote support.
+    await open("nemesiis");
+    out.guided.served = await certain("A web server or a database started commands");
     process.stdout.write(JSON.stringify(out), () => process.exit(0));
   } catch (e) { stop(String((e && e.stack) || e)); }
 })();

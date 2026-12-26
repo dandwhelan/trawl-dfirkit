@@ -163,11 +163,18 @@ window.TrawlAnalyst = (() => {
       }
       return null;
     };
-    for (const [i, step] of steps.entries()) {
+    // The strong findings it passed over get a question of their own, once, after the others.
+    for (let i = 0; i <= steps.length; i++) {
+      let step = steps[i];
+      if (!step) {
+        step = r.claims.length ? await worker("aiAgain", {}) : null;
+        if (!step) break;
+        r.steps.push({ name: step.name, found: 0, shown: 0, again: step.found, done: false });
+      }
       const part = await worker("aiStep", { step: step.id }), mine = r.steps[i];
-      mine.shown = part.shown;
+      mine.shown = mine.again ? part.fresh : part.shown;
       mine.around = part.around;
-      const got = await ask(part.text, CLAIMS(part.refs), `Question ${i + 1} of ${steps.length + 1}, ${step.name.charAt(0).toLowerCase() + step.name.slice(1)}`, () => { mine.cut = true; });
+      const got = await ask(part.text, CLAIMS(part.refs), `Question ${i + 1} of ${r.steps.length + 1}, ${step.name.charAt(0).toLowerCase() + step.name.slice(1)}`, () => { mine.cut = true; });
       if (r.ended) return;
       if (!got || !Array.isArray(got.claims)) continue;
       mine.done = true;
@@ -177,7 +184,7 @@ window.TrawlAnalyst = (() => {
     }
     r.passed = await worker("aiPassed", {});
     if (r.claims.length) {
-      const { text } = await worker("aiSum", {}), got = await ask(text, STORY, `Question ${steps.length + 1} of ${steps.length + 1}, the summary`, () => { r.sumCut = true; });
+      const { text } = await worker("aiSum", {}), got = await ask(text, STORY, `Question ${r.steps.length + 1} of ${r.steps.length + 1}, the summary`, () => { r.sumCut = true; });
       if (r.ended) return;
       r.finish = got && await worker("aiSum", { answer: got });
     }
@@ -401,8 +408,8 @@ window.TrawlAnalyst = (() => {
   }
   // What a guided look left out has to be said, or it reads as if nothing was there.
   function guidedFacts(r) {
-    const found = r.steps.reduce((n, x) => n + x.found, 0), shown = r.steps.reduce((n, x) => n + x.shown, 0), around = r.steps.reduce((n, x) => n + (x.around || 0), 0), n = (v) => v.toLocaleString("en-GB");
-    return [`Trawl picked the records and asked ${r.steps.length === 1 ? "one question" : r.steps.length + " questions"} about them, each on its own. The model saw ${n(shown)} of the ${n(found + r.unasked)} findings that are worth a look or stronger${around ? `, what was new on the machine around the latest remote session${r.steps.filter((x) => x.around).length > 1 ? "s" : ""} (${n(around)} records)` : ""}, and none of the other records.${r.passed && r.passed.n && r.claims.length ? ` ${n(r.passed.n)} of the ${n(r.passed.all)} strongest are in none of its claims.` : ""}`];
+    const found = r.steps.reduce((n, x) => n + x.found, 0), shown = r.steps.reduce((n, x) => n + x.shown, 0), around = r.steps.reduce((n, x) => n + (x.around || 0), 0), again = r.steps.reduce((n, x) => n + (x.again || 0), 0), n = (v) => v.toLocaleString("en-GB");
+    return [`Trawl picked the records and asked ${r.steps.length === 1 ? "one question" : r.steps.length + " questions"} about them, each on its own. The model saw ${n(shown)} of the ${n(found + r.unasked)} findings that are worth a look or stronger${around ? `, what was new on the machine around the latest remote session${r.steps.filter((x) => x.around).length > 1 ? "s" : ""} (${n(around)} records)` : ""}, and none of the other records.${again ? ` It was asked once more about ${again === 1 ? "one strong finding" : n(again) + " strong findings"} that none of its first claims rested on.` : ""}${r.passed && r.passed.n && r.claims.length ? ` ${n(r.passed.n)} of the ${n(r.passed.all)} strongest are in none of its claims.` : ""}`];
   }
   // The strongest findings that it made no claim about, as Trawl found them. A small model does not say what it passes over.
   const PASSED = "Strong findings it made no claim about", PASSED_WORDS = "Trawl lists these, not the model. Look at them yourself.";

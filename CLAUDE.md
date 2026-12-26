@@ -544,12 +544,14 @@ Frontend (`frontend/src/`):
   model, has that was in nothing it was shown (`aiShown` keeps that): it is told to the person only and never to the
   model. Whatever a guided look leaves out has to be said (`guidedFacts`, `cutShort`).
   A small model calls everything "likely", so `aiClaims` lets that stand only with a strong record behind the claim
-  (`strong` in `aiSteps`: remote access is strong only within a week of something else that is, and never by itself),
-  and `aiSum` keeps the weaker claims apart. `aiPassed` lists the strong findings no claim names. With nothing strong but
-  remote access, `aroundRemote` adds what was new on the machine around the latest sessions, because each thing done in
-  one looks ordinary by itself. An answer cut off for its length keeps what came whole (`_came_whole`, `part`) and is
-  not asked again. Change any of this only for a reason that holds for every case, then try the "quiet" story as well,
-  which has no break-in: `tests/stories.json` says what each story should give.
+  (`strong` in `aiSteps`: remote support, `support`, is strong only within a week of something else that is, and never by
+  itself), and `aiSum` keeps the weaker claims apart. The question "remote" is not the same as remote support: a web shell
+  and a server that ran commands are on that page too. `aiAgain` asks once more about the strong findings of a kind no claim
+  rests on, and `aiPassed` lists those that still have none. With nothing strong but remote support, `aroundRemote` adds
+  what was new on the machine around the latest sessions, because each thing done in one looks ordinary by itself. An
+  answer cut off for its length keeps what came whole (`_came_whole`, `part`) and is not asked again. Change any of this
+  only for a reason that holds for every case, then try the "quiet" story as well, which has no break-in:
+  `tests/stories.json` says what each story should give.
 - `analyst.py` (`backend/analyst.py`) serves `docs/` on 127.0.0.1 and is the only part of Trawl that sends anything
   anywhere. A tab may ask when it sends the start key back in a header (never a cookie: those go to every port on
   127.0.0.1), and a path from a request is only looked up in a list, never given to the disk. Keep it so that the key is never printed, logged, put in an error or given to the page; that `request_for`

@@ -540,9 +540,10 @@ ever asked, never through a proxy, and your key does not go with it.
 - *A quick look is made for small models.* Trawl picks the strongest findings and what is set to stay, sorts them into
   up to six questions, and asks them one at a time. The answer is held to a form, so that it can always be read, and the
   time of a claim comes from its records and not from the model. A claim is only "likely" with a strong record behind
-  it. The result says how many findings the model was shown, and lists the strong ones it said nothing about. When
-  remote access is the only strong sign, it is also asked what was new on the machine around the latest sessions. The
-  other two sizes leave the model to choose what to look at, which takes a larger one that can use tools.
+  it. What is strong and in none of its claims is asked about once more. The result says how many findings the model was
+  shown, and lists the strong ones it still said nothing about. When remote access is the only strong sign, it is also
+  asked what was new on the machine around the latest sessions. The other two sizes leave the model to choose what to
+  look at, which takes a larger one that can use tools.
 - *What Trawl cannot see to.* Trawl leaves out the models that Ollama runs in its cloud. It cannot see whether the
   program keeps a log, or whether LM Studio passes the work on to another of your computers (LM Link). Look at the
   program's own settings if the evidence has to stay on this computer.

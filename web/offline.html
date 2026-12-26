@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-ZPzUMsws0zp4x3lKXvq06NAe1dFs5QboyWK5YOWJyeg=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-B5Yk8mr50Ggvfv2OOOL6fR1rwD4T4qaxuGehR8sHG+k=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7410,7 +7410,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Windows wrote down a command line, or a tool people type into one, that was started by a web server (w3wp.exe is IIS), a database or another program that answers strangers. Serving pages needs none of them. A web shell leaves this, and so does a hole such as NemesIIS (CVE-2026-142748), where one request runs code and no file is put on the server.",
       cannot: "What the request was, or that it was an attack: a few business web sites and database jobs run commands of their own. Only commands are told here, not code that ran inside the server program itself. If this Windows was not set to write down the programs that start, there is nothing to see.",
       next: "Take the minute of the first one and read the web server's log just before it. Then read what started in the minutes after. If the site is ASP.NET, install the updates and make new machine keys as well: keys that were read let somebody back in after the update.",
-      pick: servedBy, many: "commands started by a server program", each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
+      pick: servedBy, many: "commands started by a server program", by: (g) => `The server program is ${g.key}.exe. `, each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
     { id: "ev-sent-command", question: "left", weight: 2, needs: "logs", learn: "process", title: "A command sent a file to another place",
       shows: "A command line uploads a file: with curl, PowerShell, scp, FTP from a list of commands, or Windows' own transfer service, to an address that is not on this network.",
       cannot: "What was in the file, or that it arrived. Some programs send their logs and backups this way.",
@@ -7519,7 +7519,7 @@ window.JEB_WORKER = function jebWorker() {
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
         found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
-          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who, detail: many ? `The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
+          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who, detail: many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
             ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
       }
     }
@@ -10182,6 +10182,12 @@ window.JEB_WORKER = function jebWorker() {
     };
     if (f.event) add(f.when, f.event.by, say(f.event.what, 100), say(f.event.who, 60), say(f.event.detail, 220), say(f.event.command, 400) + (f.event.decoded ? " | decoded: " + say(f.event.decoded, 400) : ""));
     else if (!f.source) add(f.created, "file list", "file created");
+    // Of many events told as one: how it began and how it went on, newest first in ``names``. The finding itself has the last.
+    if (f.source === "event" && f.names && f.names.length > 1 && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  /.test(f.names[0])) {
+      const said = new Map();
+      for (const line of [...f.names].reverse()) { const [t, who, ...rest] = line.split("  "), what = rest.join("  "); if (what && !said.has(what)) said.set(what, [t, who]); }
+      for (const [what, [t, who]] of [...said].slice(0, 4)) add(t, f.event.by, "one of them", say(who, 60), "", say(what, 160));
+    }
     if (f.log) for (const [t, what] of f.log.events.slice(0, 4)) add(t, "change journal", what.toLowerCase());
     if (f.ran) for (const t of f.ran.runs.slice(0, 2)) add(t, "Prefetch", "ran");
     for (const x of (f.said || []).slice(0, 40)) add(x.t, x.by, say(x.what, 80), say(x.who, 60), say(x.detail, 160), say(x.command, 400));
@@ -10235,14 +10241,17 @@ window.JEB_WORKER = function jebWorker() {
     }
     return out.sort((x, y) => (x.name < y.name ? -1 : 1));
   }
+  // Remote access that is ordinary by itself: the tools that support uses, and what is only worth a look. A web shell, an
+  // attack that was answered or a sign-in after many guesses is on the same page of Investigate and is not.
+  const SUPPORT = new Set(["anydesk", "pf-remote", "ev-remote-in"]), support = (r) => r.question === "remote" && (r.weight < 3 || SUPPORT.has(r.id));
   // What there is to ask about: [{ id, name, ask, found, extra }]. ``left`` counts the findings in none of them.
   function aiSteps(whole, rules) {
     const live = whole.findings.filter((f) => inScope(f, whole) && !whole.aside[f.key] && (!f.calm || whole.relevant[f.key]) && (rules.get(f.rule).weight >= 2 || whole.relevant[f.key]));
     const strong = (f) => rules.get(f.rule).weight === 3 || !!whole.relevant[f.key], steps = [];
-    // Remote access counts as strong only within a week of something strong that is not remote access. The same tool was
+    // Remote support counts as strong only within a week of something strong that is not. The same tool was
     // there a year ago, for ordinary support. With nothing else that is strong, all of it counts.
-    const firm = live.filter((f) => strong(f) && rules.get(f.rule).question !== "remote" && f.when).map((f) => secondsOf(f.when)), week = 7 * 86400;
-    const near = (f) => !firm.length || !!whole.relevant[f.key] || rules.get(f.rule).question !== "remote" || firm.some((t) => Math.abs(secondsOf(f.when) - t) <= week);
+    const firm = live.filter((f) => strong(f) && !support(rules.get(f.rule)) && f.when).map((f) => secondsOf(f.when)), week = 7 * 86400;
+    const near = (f) => !firm.length || !!whole.relevant[f.key] || !support(rules.get(f.rule)) || firm.some((t) => Math.abs(secondsOf(f.when) - t) <= week);
     const stays = live.filter((f) => rules.get(f.rule).question === "persist"), extra = [];
     if (E && E.still) for (const r of E.still.rows) if (r.rank === "first" || r.rank === "look") extra.push(() => stillLine(r));
     const listed = new Set((E && E.still ? E.still.rows : []).filter((r) => r.rank === "first" || r.rank === "look").map((r) => r.name.toLowerCase()));
@@ -10262,7 +10271,7 @@ window.JEB_WORKER = function jebWorker() {
     // support on its own makes a claim of every record of it. When there are too many, those with the most strong
     // findings are asked about, and always the first that has one: how it began matters most.
     const undated = rest.filter((f) => !secondsOf(f.when)), more = undated.some(strong) ? 1 : 0, weight = (b) => b.filter(strong).length;
-    const own = bursts.filter((b) => (weight(b) || b.length > 2) && b.some((f) => rules.get(f.rule).question !== "remote"));
+    const own = bursts.filter((b) => (weight(b) || b.length > 2) && b.some((f) => !support(rules.get(f.rule))));
     const slots = STEP_MOST - steps.length - more - 1, began = own.find(weight);
     const asked = own.sort((a, b) => (b === began) - (a === began) || weight(b) - weight(a) || b.length - a.length).slice(0, slots);
     // With questions to spare, the fullest burst is cut in two where the most time passed.
@@ -10290,6 +10299,7 @@ window.JEB_WORKER = function jebWorker() {
     AI.strong = strong;
     AI.firm = firm;
     AI.claims = [];
+    AI.gave = new Set();
     return { steps: steps.map((x) => ({ id: x.id, name: x.name, found: x.found.length })), left, zone: (E || whole.utc) && !whole.loose ? "UTC" : "" };
   }
   // One step's question and the references that an answer may name. The strongest finding of every kind comes first,
@@ -10302,13 +10312,14 @@ window.JEB_WORKER = function jebWorker() {
     // A letter outside plain English can be a token of its own, so it takes the room of two.
     const room = (text) => text.length + (text.match(/[^\x00-\x7f]/g) || []).length + 1;
     for (const f of [...step.found].sort(order)) { (kinds.has(f.rule) ? more : first).push(f); kinds.add(f.rule); }
-    const given = [], refs = [], lines = [], had = AI.claims.map((c) => c.title);
+    const given = [], gave = [], refs = [], lines = [], had = AI.claims.map((c) => c.title);
     let used = 0, seen = new Set();
     for (const f of [...first, ...more]) {
       const with_ = new Set(seen), text = stepFinding(f, whole, rules, 1400, with_);
       if (given.length && used + room(text) > AI.most) continue;
       seen = with_;
       given.push([f.when || "~", text]);
+      gave.push(f.key);
       refs.push(findingRef(f, rules.get(f.rule)));
       used += room(text);
     }
@@ -10329,7 +10340,21 @@ window.JEB_WORKER = function jebWorker() {
       "Answer with claims, at most 3, in the order they happened. Put records of one act in one claim. If an ordinary explanation fits everything, answer with no claims.",
       "For each claim: refs, the references of the records it rests on. title, a short headline. text, two or three plain sentences: what was done, with which file or command, by which account. against, one short sentence: the ordinary explanation that could also fit, or what the records leave open. sure, \"likely\" only when several records agree."].join("\n");
     AI.asked = new Set(refs);
-    return { text: aiShown(text), refs, shown: given.length, of: step.found.length, around: step.around ? lines.length : 0 };
+    const fresh = gave.filter((k) => !AI.gave.has(k)).length;
+    for (const k of gave) AI.gave.add(k);
+    return { text: aiShown(text), refs, shown: given.length, fresh, of: step.found.length, around: step.around ? lines.length : 0 };
+  }
+  // A small model that is given twenty records writes about three acts and passes over a cleared log. So the strong
+  // findings of a kind that no claim rests on are asked about once more, by themselves. Not remote support: what is
+  // ordinary about it was said already, and asked again it gets a claim all the same. Null when there are none.
+  function aiAgain() {
+    aiHas();
+    const whole = findings(), rules = aiRules(whole), byKey = new Map(whole.findings.map((f) => [f.key, f])), had = new Set(AI.claims.flatMap((c) => c.refs.map((r) => AI.refs.get(r).f)).filter((k) => byKey.has(k)).map((k) => byKey.get(k).rule));
+    const found = AI.strong.filter((f) => !had.has(f.rule) && (!support(rules.get(f.rule)) || whole.relevant[f.key]));
+    if (!AI.claims.length || !found.length || AI.steps.some((x) => x.id === "again")) return null;
+    AI.steps.push({ id: "again", name: "Strong findings no claim was made about", found, extra: [],
+      ask: "Trawl counts these records among the strongest on this machine, and nothing you recorded so far rests on them. What was done, by which account, and how does it belong to what you recorded?" });
+    return { id: "again", name: "Strong findings no claim was made about", found: found.length };
   }
   // The claims of one answer, looked over before they are kept. Their time comes from the records and not from the model.
   function aiClaims({ claims }) {
@@ -10695,7 +10720,7 @@ window.JEB_WORKER = function jebWorker() {
   // kit]
 
   // [kit
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiClaims, aiPassed, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiAgain, aiClaims, aiPassed, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
   // kit]
   // pii: const operations = { folders, map, cells, hot, files, csv, tick, pack, review, restore, bar, choices };
 

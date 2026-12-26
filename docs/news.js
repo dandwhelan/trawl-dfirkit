@@ -17,7 +17,7 @@ window.TRAWL_NEWS = [
     { kind: "new", name: "One script for the AI", words: "Install-TrawlAI.ps1 or install-trawl-ai.sh gets Trawl, Ollama and a model that fits your computer. It shows the plan and asks once." },
     { kind: "new", name: "AI on your own computer", words: "The AI review can use a model run by Ollama, LM Studio or llama.cpp, so that Trawl sends nothing out." },
     { kind: "better", name: "Small local models", words: "A quick look by a model on your computer is asked one short question at a time." },
-    { kind: "better", name: "Less false certainty from small models", words: "A model on your computer can only call a claim likely with a strong record behind it, and the strong findings it passed over are listed." },
+    { kind: "better", name: "Less false certainty from small models", words: "A model on your computer can only call a claim likely with a strong record behind it. It is asked once more about strong findings it passed over." },
     { kind: "better", name: "What was done in a remote session", words: "With little else to go on, that quick look also asks what was new on the machine around the latest remote sessions." },
     { kind: "new", name: "AI claims in the report", words: "The case report puts an AI's claims in a part of their own, and you can untick any of them." },
     { kind: "new", name: "Made-up names are pointed out", words: "An AI claim naming a file, address or time that the AI was never shown says so beside it." },
