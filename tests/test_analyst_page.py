@@ -549,6 +549,32 @@ class ReviewTests(unittest.TestCase):
     def test_it_says_how_much_it_was_shown(self):
         self.assertRegex(self.got["guided"]["text"], r"The model saw \d+ of the \d+ findings that are worth a look or stronger, \d+ unusual records from around the same times, and none of the other records\.")
 
+    def test_quiet_case_step_cap_standins_and_strong_unchanged(self):
+        guided = self.got["guided"]
+        # With any strong finding (dated like busyit, or undated like mimikatz.exe), the quiet step is never added.
+        self.assertNotIn("quiet", guided["busyitSteps"])
+        self.assertNotIn("quiet", guided["undatedStrongSteps"])
+        self.assertIn("undated", guided["undatedStrongSteps"])
+        # When remote access is present (insider), wording says "nothing strong except remote access" everywhere.
+        iq = guided["insiderQuiet"]
+        self.assertIn("nothing strong except remote access", iq["name"].lower())
+        self.assertIn("nothing strong except remote access", iq["text"].lower())
+        self.assertNotIn("no strong finding", iq["text"].lower())
+        self.assertIn("Because nothing strong except remote access stood out", iq["pageText"])
+        # When remote access is absent (quietEvtx), wording says "no strong finding" everywhere.
+        q = guided["quietCheck"]
+        self.assertIn("quiet", q["steps"])
+        self.assertGreaterEqual(q["quiet"], 2)
+        self.assertEqual(q["sure"], "possible", "claims from quiet step are capped at possible even if model asks for likely")
+        self.assertIn("nothing stands out", q["text"].lower())
+        self.assertIn("no strong finding", q["name"].lower())
+        # standIns leak check: real names, addresses, domains and servers never appear in the quiet step text.
+        low = q["text"].lower()
+        for leak in ("priya.nair", "marta.kowalski", "northwind", "10.20.30.99", "10.20.30.40", "filesrv", "quietbox09"):
+            self.assertNotIn(leak, low, f"leaked {leak} in quiet step")
+        # The page text says the quiet step was used and how many records it left out.
+        self.assertRegex(q["pageText"], r"Because no strong finding stood out, it was also shown \d+ less usual records of files opened, shares, pages, transfers and off-hours sign-ins \(\d+ more like them were left out\)")
+
     def test_loose_calls_are_taken_as_they_were_meant(self):
         loose = self.got["local"]["loose"]
         first, second = (json.loads(x)["messages"][-1]["content"] for x in loose["requests"][1:3])
