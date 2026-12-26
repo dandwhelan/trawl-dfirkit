@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: ["0.7.0", "0.8.0"], items: [
+    { kind: "fixed", name: "Scheduled tasks with a dot in the name", words: "Tasks such as Google's updater, whose names have a version number in them, are now read, so what they run is shown and judged." },
     { kind: "better", name: "Quiet-case step for small models", words: "When no strong finding stands out, a local AI quick look adds one step of less usual files opened, shares, pages, transfers and off-hours sign-ins, capped at possible." },
     { kind: "new", name: "Sysmon sign-in and SAM registry checks", words: "Sysmon registry events now flag changes to Winlogon Shell or Userinit, redirected Startup folders, unnamed Run values and SAM edits outside lsass.exe." },
     { kind: "new", name: "Sysmon protection-off registry checks", words: "Sysmon registry events now flag turning off UAC, PowerShell script block logging or PowerShell constrained language mode." },

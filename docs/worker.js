@@ -1452,11 +1452,12 @@ window.JEB_WORKER = function jebWorker() {
     || /_history$|^(?:auth|secure|audit|shell|hostd|vobd)(?:[.-][\w.-]{0,40})?$/.test(low) // Linux and ESXi logs, and shell histories
     || (low.endsWith(".config") && /(?:^|\\)screenconnect client[^\\]*(?:\\|$)/i.test(folder)) || (/^config\.ya?ml$/.test(low) && /cloudflared$/i.test(folder)));
   const LATER = [
+    // Everything here is a task, whatever its name: it can have a dot in it (Google's updater), or end like something else.
+    ["tasks", /(?:^|\\)windows\\system32\\tasks\\.+$/],
     ["registry", /^(?:system|software|sam)$|(?:^|\\)(?:windows\\system32\\config\\(?:system|software|sam)|ntuser\.dat|usrclass\.dat|amcache\.hve)$/],
     ["srum", /(?:^|\\)srudb\.dat$/],
     ["logs", /\.evtx$/],
     ["links", /\.(?:lnk|automaticdestinations-ms|customdestinations-ms)$/],
-    ["tasks", /(?:^|\\)windows\\system32\\tasks\\[^.]+$/],
     ["history", /(?:^|\\)consolehost_history\.txt$/],
     ["ual", /(?:^|\\)logfiles\\sum\\[^\\]+\.mdb$|^(?:current|systemidentity)\.mdb$|^\{[0-9a-f-]{36}\}\.mdb$/],
     ["browser", /(?:^|\\)(?:(?:user data|opera software|ebwebview)\\(?:[^\\]+\\){1,3}history|places\.sqlite)$|^history$/],
