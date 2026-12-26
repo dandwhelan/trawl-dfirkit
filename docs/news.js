@@ -6,7 +6,8 @@
 "use strict";
 
 window.TRAWL_NEWS = [
-  { date: "2026-12-26", collector: "0.7.0", items: [
+  { date: "2026-12-26", collector: ["0.7.0", "0.8.0"], items: [
+    { kind: "new", name: "Collector 0.8.0", words: "It is the same collector as 0.5.0 to 0.7.0 with a new number, so there is no need to replace it." },
     { kind: "better", name: "Code injection from scripts and IIS", words: "Sysmon remote-thread injection findings now also include PowerShell, script hosts, mshta and IIS worker processes." },
     { kind: "better", name: "Joined command names in PowerShell", words: "PowerShell 4104 scripts that call a command name pieced together from quoted strings with & or . are now flagged." },
     { kind: "new", name: "Shells started by unusual parents", words: "Shells or script hosts started by sign-in, accessibility, Windows Update, FTP, embedded MMC or WMI writing to local ADMIN$ now get their own finding." },
