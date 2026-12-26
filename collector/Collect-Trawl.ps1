@@ -129,7 +129,7 @@ $script:Stopped = $false
 $ErrorActionPreference = 'Stop'
 
 $script:ToolName = 'Collect-Trawl.ps1'
-$script:ToolVersion = '0.6.0'
+$script:ToolVersion = '0.7.0'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:Utf8 = New-Object System.Text.UTF8Encoding($false)      # UTF-8 without a byte order mark
 $script:TimeFormat = 'yyyy-MM-ddTHH:mm:ss.fffffffZ'
