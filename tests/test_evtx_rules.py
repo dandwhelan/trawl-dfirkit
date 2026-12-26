@@ -266,6 +266,20 @@ class EvtxRuleTests(unittest.TestCase):
         got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-uac"]
         self.assertEqual(len(got), 3, got)
 
+    def test_sysmon_uac_delegate_execute_only_when_empty(self):
+        reg13 = lambda dt, img, target, val: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": "SetValue", "User": "EXAMPLE\\sam", "Image": img, "TargetObject": target, "Details": val}}
+        events = [
+            # Ordinary: Windows registering a COM class ID in DelegateExecute
+            reg13(0, "C:\\Windows\\System32\\svchost.exe", "HKU\\S-1-5-21-1-2-3-1000_Classes\\Folder\\shell\\open\\command\\DelegateExecute", "{4ED3A719-CEA8-4BD9-910D-E252F997AFC2}"),
+            # Hostile: empty DelegateExecute (empty string and Sysmon's "(Empty)")
+            reg13(5, "C:\\Windows\\System32\\reg.exe", "HKU\\S-1-5-21-1-2-3-1000_Classes\\ms-settings\\shell\\open\\command\\DelegateExecute", ""),
+            reg13(10, "C:\\Windows\\System32\\reg.exe", "HKU\\S-1-5-21-1-2-3-1000_Classes\\Folder\\shell\\open\\command\\DelegateExecute", "(Empty)"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-uac"]
+        self.assertEqual(len(got), 2, got)
+        self.assertFalse(any("4ED3A719" in f["detail"] for f in got))
+
     def test_sysmon_defense_off_registry_and_lookalikes(self):
         reg = lambda eid, dt, etype, img, target, val="": {"id": eid, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
             "data": {"EventType": etype, "User": "EXAMPLE\\sam", "Image": img, "TargetObject": target, "Details": val}}
