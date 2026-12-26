@@ -36,6 +36,10 @@ class OrdinaryTests(unittest.TestCase):
         self.assertEqual(self.by_name("ev-sent", "ev-sent-most"), [("program 1", True), ("program 7", False), ("program 8", False), ("slack.exe", False), ("sync.exe", False),
                                                                     ("teams.exe", False), ("zoom.exe", True)])
 
+    def test_a_part_under_its_makers_number_and_one_that_takes_the_place_of_windows_own(self):
+        self.assertEqual(self.by_name("ev-com"), [("PdfPreview.dll", False), ("PowerToys.FileExplorerDLLExporter.dll", True), ("PowerToys.ImageResizerExt.dll", False),
+                                                  ("PowerToys.PowerRenameExt.dll", False), ("PowerToys.exe", True), ("pyshellext.amd64.dll", True)])
+
 
     def test_tasks(self):
         self.assertEqual(self.by_name("tasks"), [("Updater9.0.1{A1}", True), ("Updater9.0.2{A2}", False), ("build", False), ("intel", False),

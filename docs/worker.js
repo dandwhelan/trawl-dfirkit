@@ -2314,6 +2314,23 @@ window.JEB_WORKER = function jebWorker() {
   // Parts that OneDrive and the Teams add-in register for one account, by their whole path.
   const USUAL_PART = /^users\\[^\\]+\\appdata\\local\\microsoft\\(?:onedrive\\[\d.]+\\(?:amd64\\|i386\\|arm64\\)?(?:filesyncshell(?:64)?|filecoauthlib(?:64)?|filesyncapi(?:64)?|filecoauth)\.(?:dll|exe)|teamsmeetingaddin\\[\d.]+\\x(?:64|86)\\microsoft\.teams\.addinloader\.dll|teamsmeetingadd-?in\\[\d.]+\\x(?:64|86)\\microsoft\.teams\.addinloader\.dll)$/i;
   const usualPart = (e) => (USUAL_PART.test(e.folder + "\\" + e.name) && !SCRIPTED.test(e.command || e.name) ? "OneDrive and Teams register this part for each account. That does not prove the file is the real one: check its signature if anything near it looks wrong." : "");
+  // Parts that programs installed for one account register there: the whole path, and the number its makers gave that part.
+  // Taking the place of a part of Windows needs that part's number, and any other number here stays a finding.
+  // From modulesRegistry.h and the RuntimeRegistration.h files of PowerToys, pyshellext.cpp of Python and RegistryPreview.h of SumatraPDF.
+  const OWN_PARTS = [
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\powertoys\.fileexplorerdllexporter\.dll$/i, "0e6d5bdd-d5f8-4692-a089-8bb88cdd37f4 10144713-1526-46c9-88da-1fb52807a9ff 5c93a1e4-99d0-4fb3-991c-6c296a27be21 60789d87-9c3c-44af-b18c-3de2c2820ed3 729b72cd-b72e-4fe9-bcbf-e954b33fe699 77257004-6f25-4521-b602-50ecc6ec62a6 a0257634-8812-4ce8-af11-fa69acaeafae a5a41cc7-02cb-41d4-8c9b-9087040d6098 ad856b15-d25e-4008-afb7-afaa55586188 d8034cfa-f34b-41fe-ad45-62fcbb52a6da d8bb9942-93bd-412d-87e4-33fab214dc1a f2847cbe-cd03-4c83-a359-1a8052c1b9d5 fcdd4eed-41aa-492f-8a84-31a1546226e0"],
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\winui3apps\\powertoys\.filelocksmithext\.dll$/i, "84d68575-e186-46ad-b0cb-baeb45ee29c0"],
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\winui3apps\\powertoys\.imageresizerext\.dll$/i, "51b4d7e5-7568-4234-b4bb-47fb3c016a69"],
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\winui3apps\\powertoys\.powerrenameext\.dll$/i, "0440049f-d1dc-4e46-b27b-98393d79486b"],
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\powertoys\.exe$/i, "dd5cacda-7c2e-4997-a62a-04a597b58f76"],
+    ["Python", /^users\\[^\\]+\\appdata\\local\\programs\\python\\launcher\\pyshellext\.(?:amd64|arm64|win32)\.dll$/i, "bea218d2-6950-497b-9434-61683ec065fe"],
+    ["SumatraPDF", /^users\\[^\\]+\\appdata\\local\\sumatrapdf\\pdfpreview\.dll$/i, "2e2d1999-4830-4c98-a584-99886aa68d41 3d3b1846-cc43-42ae-bff9-d914083c2ba3 42ca907e-bdf5-4a75-994a-e1aec8a10954 6689d0d4-1e9c-400a-8bca-fa6c56b2c3b5 80c4e4b1-2b0f-40d5-95af-be7b57fea4f9 c29d3e2b-8ff6-4033-a4e8-54221d859d74 cb1d63a6-fe5e-4ded-bea5-3f6af1a70d08 d427a82c-6545-4fbe-8e87-030edb3be46d d5878036-e863-403e-a62c-7b9c7453336a"],
+  ];
+  const ownPart = (g) => {
+    const at = g.e.folder + "\\" + g.e.name, one = OWN_PARTS.find(([, rx]) => rx.test(at));
+    const its = (e) => { const m = /^\{([0-9a-f-]{36})\}/i.exec(e.detail); return !!m && one[2].includes(m[1].toLowerCase()) && !SCRIPTED.test(e.command || e.name); };
+    return one && (g.all || [g.e]).every(its) ? `${one[0]} registers this part for each account, under the number its makers gave it. That does not prove the file is the real one: check its signature if anything near it looks wrong.` : "";
+  };
   // A shell or script host started by a parent that has no reason to start one (boot, sign-in, accessibility, updater, FTP,
   // WMI writing back to the local ADMIN$ share, or DCOM-embedded MMC). Commands an older rule already has stay with it.
   const SHELL_HOST = /^(?:cmd|powershell|pwsh|wscript|cscript|mshta)\.exe$/i;
@@ -3123,7 +3140,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "This account's registry names a program to load for a COM object, from a folder it can write to. Windows looks here before the machine's own list, so it can take the place of a real one and start whenever that part is used.",
       cannot: "That it takes the place of anything. Many programs installed for one account register parts of their own like this.",
       next: "Check the file's signature. Look up the number: if the machine's own list has the same one, this takes its place.",
-      pick: (e) => e.kind === "com-server" && (odd(e) || /scriptlet|scrobj/i.test(e.command)) && (e.folder + "\\" + e.name + " " + (/scriptlet/i.test(e.command) ? e.command : "")).toLowerCase(), calm: (g) => usualApp(g.e) || usualPart(g.e) },
+      pick: (e) => e.kind === "com-server" && (odd(e) || /scriptlet|scrobj/i.test(e.command)) && (e.folder + "\\" + e.name + " " + (/scriptlet/i.test(e.command) ? e.command : "")).toLowerCase(), calm: (g) => usualApp(g.e) || usualPart(g.e) || ownPart(g) },
     { id: "ev-macros", question: "ran", weight: 2, needs: "registry", learn: "macros", title: "Someone allowed the macros in an Office document",
       shows: "This account opened the document and pressed Enable Content, so any macro in it could run. The registry keeps the document's path.",
       cannot: "That the document had a macro, or a harmful one. The time is the one Office keeps for the document, which can be when the file was made.",
