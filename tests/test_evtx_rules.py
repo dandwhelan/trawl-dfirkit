@@ -250,6 +250,22 @@ class EvtxRuleTests(unittest.TestCase):
         keys = [f["key"] for f in got]
         self.assertEqual(len(set(keys)), 2)
 
+    def test_sysmon_uac_bypass_registry_and_lookalikes(self):
+        reg13 = lambda dt, img, target, val: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": "SetValue", "User": "EXAMPLE\\sam", "Image": img, "TargetObject": target, "Details": val}}
+        events = [
+            # Telling: ms-settings hijack, windir hijack, App Paths control.exe
+            reg13(0, "C:\\Windows\\System32\\reg.exe", "HKU\\S-1-5-21-1-2-3-1000_Classes\\ms-settings\\shell\\open\\command\\(Default)", "C:\\Windows\\System32\\cmd.exe"),
+            reg13(5, "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "HKU\\S-1-5-21-1-2-3-1000\\Environment\\windir", "C:\\Users\\sam\\AppData\\Local\\Temp\\x"),
+            reg13(10, "C:\\Windows\\System32\\reg.exe", "HKU\\S-1-5-21-1-2-3-1000\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\control.exe\\(Default)", "C:\\Windows\\System32\\cmd.exe"),
+            # Lookalikes: custom extension, Environment PATH, HKLM App Paths
+            reg13(15, "C:\\Program Files\\Example\\setup.exe", "HKU\\S-1-5-21-1-2-3-1000_Classes\\examplefile\\shell\\open\\command\\(Default)", "\"C:\\Program Files\\Example\\app.exe\" \"%1\""),
+            reg13(20, "C:\\Program Files\\Example\\setup.exe", "HKU\\S-1-5-21-1-2-3-1000\\Environment\\PATH", "C:\\Program Files\\Example\\bin"),
+            reg13(25, "C:\\Windows\\System32\\msiexec.exe", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\control.exe\\(Default)", "C:\\Windows\\System32\\control.exe"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-uac"]
+        self.assertEqual(len(got), 3, got)
+
 
 if __name__ == "__main__":
     unittest.main()

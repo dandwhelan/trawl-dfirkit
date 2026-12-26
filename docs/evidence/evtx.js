@@ -469,6 +469,16 @@
     const TOOL_PIPES = [[/^\\(?:msse-[0-9a-f]+-server|postex_(?:ssh_)?[0-9a-f]+|msagent_[0-9a-f]+)$/i, "Cobalt Strike"], [/^\\(?:gruntsvc)$/i, "Covenant"], [/^\\(?:demon_pipe)$/i, "Havoc"], [/^\\(?:merlinpipe)$/i, "Merlin"],
       [/^\\(?:wceservicepipe|cachedump\w*|lsadump\w*|gsecdump\w*|hashdump\w*)$/i, "a tool that takes passwords"], [/^\\coerced\\/i, "a tool that turns a service into SYSTEM"], [/^\\(?:remcom_\w+|csexec\w*|paexec\w*|ahexec)/i, "a tool that runs commands from another computer"]];
     const pipeUsed = (what) => (d) => { const name = String(d.PipeName || "").slice(0, 300), tool = TOOL_PIPES.find(([rx]) => rx.test(name)); return tool ? { what, who: d.User || "", path: has(d.Image) ? d.Image : "", detail: `${name}, a name used by ${tool[1]}` } : null; };
+    // Sysmon 12 and 13: high-signal registry changes (UAC hijacks).
+    const SYSMON_UAC_REG = /^(?:HKU|HKCU)\\.*(?:(?:_classes|\\software\\classes)\\(?:mscfile|ms-settings|exefile|folder|launcher\.systemsettings|appx[a-z0-9]+)\\shell\\(?:open|runas)\\command(?:\\(?:delegateexecute|isolatedcommand|\(default\)))?$|\\(?:volatile )?environment\\(?:windir|systemroot)$|\\software\\microsoft\\windows\\currentversion\\app paths\\control\.exe(?:\\|$))/i;
+    function sysmonReg(d, e) {
+      const target = String(d.TargetObject || "").trim(), val = String(d.Details || "").trim(), type = String(d.EventType || "").trim();
+      if (!target) return null;
+      if (e.id === 13 && SYSMON_UAC_REG.test(target)) {
+        return { what: "User Account Control registry hijack written", who: d.User || "", path: has(d.Image) ? d.Image : "", command: val, detail: line(target, has(val) && "set to " + flat(val).slice(0, 140)), as: "sysmon-uac" };
+      }
+      return null;
+    }
     // Windows checks each driver and library before it loads. 3021 to 3023 are drivers whose maker's right to sign was taken
     // back; 3077 is one stopped by a policy, and Microsoft's list of drivers that attackers bring with them is such a policy.
     const driver = (what) => (d) => { const file = String(d.FileNameBuffer || d["File Name"] || d.FileName || Object.values(d).find((v) => /\.sys$/i.test(String(v))) || "").slice(0, 1000); return /\.sys$/i.test(file) ? { what, path: file, detail: has(d.PolicyName) ? "By the policy " + d.PolicyName : "" } : null; };
@@ -593,6 +603,7 @@
       [SYSMON, 25, "", "injected", tampered],
       [SYSMON, 17, "", "tool-pipe", pipeUsed("A pipe with an attack tool's name was made")],
       [SYSMON, 18, "", "tool-pipe", pipeUsed("A pipe with an attack tool's name was opened")],
+      [SYSMON, [12, 13], "", "sysmon-reg", sysmonReg],
       ["Microsoft-Windows-WMI-Activity/Operational", 5861, "", "wmi", wmiStays],
       ["Microsoft-Windows-WinRM/Operational", 6, "", "remote-shell", remoteShell("Remote PowerShell or WinRM to another computer", true)],
       ["Microsoft-Windows-WinRM/Operational", 91, "", "remote-shell", remoteShell("Remote PowerShell or WinRM shell opened here", false)],
