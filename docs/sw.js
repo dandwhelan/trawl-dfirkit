@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "107230abeced5ea75a5a214dc625bd0f9108a1dd5070b665834e4df6b4430042";
+const VERSION = "a2ea5d9522827bfeb3031ca23ad0693c2afd82b7920d8975c20720e2fcf78443";
 const FILES = [
   ["index.html", "b5e62d00dcacf390fa1e3415dc016cf19ffdb7fbc5250fdacb4d0213b9f2ba98"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -39,7 +39,7 @@ const FILES = [
   ["hashes.js", "5831b49931deb190c084b31c19fac295f4de9dd54000c1caa576524be34924e4"],
   ["evidence/registry.js", "2fbb428b6e13f36c5c685bac52326169a88696c65530a962b3e4bc534fc4abf7"],
   ["evidence/registry.make.js", "42d9bcbc7442617b26aaa1efd143876fc3795095c664e4a6d92511e7b9120034"],
-  ["evidence/evtx.js", "376dcf1b9fafec4bd40db2dc577a6dd5103e4ef159c2341cace785e8318c7042"],
+  ["evidence/evtx.js", "bf37defa1e28bed0ca9dc0f1a7cf7d933e54f46d8d3e23fec9d97b73b5def3ca"],
   ["evidence/evtx.make.js", "cf7b13a1fe6d17533a455428e3fbac03196dfa1a9ce545eb202f8d6c5dc93a67"],
   ["evidence/srum.js", "71455414441b4ba265919a8a924acaee9638896357645d60af898df5c54e3a8a"],
   ["evidence/srum.make.js", "6426908bb46df3b157f39e9c52338cfc4a9ccae41a59fe25278707df711ca521"],

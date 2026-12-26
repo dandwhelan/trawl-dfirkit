@@ -169,13 +169,21 @@
       "0xc0000193": "the account has expired", "0xc0000224": "the password must be changed first", "0xc0000234": "the account is locked out",
       "0xc0000413": "stopped by the authentication firewall" };
     const from = (d) => { const ip = address(d.IpAddress); return [ip && "from " + ip, has(d.WorkstationName) && "workstation " + d.WorkstationName]; };
+    const PRIVATE_IP = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0$|::1$|fe80:|f[cd][0-9a-f]{2}:)/i;
+    const MOST_DOLLAR = 5000;
 
     function signedIn(d, e, memory) {
       const type = +d.LogonType, name = d.TargetUserName || "";
       if (type === 0 || type === 5 || SYSTEM[d.TargetUserSid] || /^(?:DWM|UMFD)-/i.test(name)) return null;
       if (/\$$/.test(name)) {
-        if (type === 3 && memory && memory.dollarLogons && memory.dollarLogons.length < 5000) {
-          memory.dollarLogons.push([e.t, name.toLowerCase(), { what: "Signed in over the network", who: account(d.TargetDomainName, name), detail: line(...from(d), d.ElevatedToken === "%%1842" && "with administrator rights") }, e.id]);
+        if (type === 3 && memory && memory.dollarLogons) {
+          const ip = address(d.IpAddress);
+          if (ip && !PRIVATE_IP.test(ip)) {
+            const ev = { what: "Signed in over the network", who: account(d.TargetDomainName, name), detail: line(...from(d), d.ElevatedToken === "%%1842" && "with administrator rights") };
+            if (memory.createdUsers.has(name.toLowerCase())) return ev;
+            if (memory.dollarLogons.length < MOST_DOLLAR) memory.dollarLogons.push([e.t, name.toLowerCase(), ev, e.id]);
+            else memory.dollarDropped = (memory.dollarDropped || 0) + 1;
+          }
         }
         return null;
       }
@@ -1152,6 +1160,7 @@
         if (damaged) notes.push(damaged === 1 ? "1 block of the log is damaged and was skipped." : count(damaged) + " blocks of the log are damaged and were skipped.");
         if (unread) notes.push(unread === 1 ? "1 event could not be read." : count(unread) + " events could not be read.");
         if (memory.unhashed) notes.push("The log has the hashes of more than " + count(MOST_HASHED) + " files. The ones after that were not compared with the list of known drivers.");
+        if (memory.dollarDropped) notes.push("The log has more than " + count(MOST_DOLLAR) + " network sign-ins from internet addresses for names ending in $. The " + count(memory.dollarDropped) + " after that were not checked as user accounts.");
         if (dropped) notes.push(count(dropped) + " older events were left out of the time line. The newest " + count(KEEP) + " are kept.");
         return { what: logName(channel || (records ? "" : String(fileName).replace(/\.evtx$/i, "").replace(/%4/g, "/").replace(/^the event log$/, ""))),
           records, from: oldest, to: newest, notes, events, computers: [...machines],

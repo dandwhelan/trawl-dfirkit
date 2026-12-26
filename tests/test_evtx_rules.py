@@ -552,6 +552,59 @@ class EvtxRuleTests(unittest.TestCase):
         self.assertEqual(got[0]["weight"], 3)
         self.assertIn("203.0.113.31", got[0]["detail"])
 
+    def test_ev_net_outside_dollar_buffer_skips_inside_ips_and_notes_overflow(self):
+        # 6,000 computer sign-ins from inside addresses before backup$ (created via 4720) -> backup$ must still be found
+        inside_ips = ["10.0.0.21", "192.168.1.10", "172.16.0.5", "127.0.0.1", "::1", "::ffff:10.0.0.22"]
+        events = [
+            {"id": 4624, "t": self.T + i, "provider": "Microsoft-Windows-Security-Auditing",
+             "data": {"TargetUserName": f"WS{i % 20:02d}$", "TargetDomainName": "EXAMPLE",
+                      "TargetUserSid": {"type": "sid", "value": f"S-1-5-21-1-2-3-{1000 + (i % 20)}"},
+                      "LogonType": "3", "IpAddress": inside_ips[i % len(inside_ips)], "WorkstationName": "WK01"}}
+            for i in range(6000)
+        ]
+        # Place 4624 for backup$ before its 4720 so it specifically relies on the dollarLogons buffer
+        events.append({
+            "id": 4624, "t": self.T + 6000, "provider": "Microsoft-Windows-Security-Auditing",
+            "data": {"TargetUserName": "backup$", "TargetDomainName": "EXAMPLE",
+                     "TargetUserSid": {"type": "sid", "value": "S-1-5-21-1-2-3-1888"},
+                     "LogonType": "3", "IpAddress": "203.0.113.50", "WorkstationName": "WK99"},
+        })
+        events.append({
+            "id": 4720, "t": self.T + 6005, "provider": "Microsoft-Windows-Security-Auditing",
+            "data": {"SubjectUserName": "admin", "SubjectDomainName": "EXAMPLE", "TargetUserName": "backup$",
+                     "TargetDomainName": "EXAMPLE", "TargetSid": {"type": "sid", "value": "S-1-5-21-1-2-3-1888"}},
+        })
+        got = [f for f in run_evtx_worker("Security.evtx", "Security", events) if f["rule"] == "ev-net-outside"]
+        self.assertEqual(len(got), 1, got)
+        self.assertEqual(got[0]["weight"], 3)
+        self.assertIn("203.0.113.50", got[0]["detail"])
+
+        # Reaching the 5,000 limit with outside $-account sign-ins produces a clear note in evtx.read()
+        script = r'''
+const path = require("path"), root = process.argv[1];
+global.window = {}; global.self = global;
+require(path.join(root, "docs/evidence/evtx.js"));
+require(path.join(root, "docs/evidence/evtx.make.js"));
+const evtx = window.TRAWL_READERS.evtx(), make = window.TRAWL_MAKERS.evtx();
+const T = 1773133200;
+const inside = Array.from({ length: 6000 }, (_, i) => ({
+  id: 4624, t: T + i, provider: "Microsoft-Windows-Security-Auditing",
+  data: { TargetUserName: "WS01$", TargetDomainName: "EXAMPLE", TargetUserSid: { type: "sid", value: "S-1-5-21-1-2-3-1000" }, LogonType: "3", IpAddress: "10.0.0.21", WorkstationName: "WK01" },
+}));
+const outside = Array.from({ length: 5005 }, (_, i) => ({
+  id: 4624, t: T + i, provider: "Microsoft-Windows-Security-Auditing",
+  data: { TargetUserName: "WS01$", TargetDomainName: "EXAMPLE", TargetUserSid: { type: "sid", value: "S-1-5-21-1-2-3-1000" }, LogonType: "3", IpAddress: "203.0.113.99", WorkstationName: "WK01" },
+}));
+const rIn = evtx.read(make.log({ channel: "Security", computer: "FS01.example.test", events: inside }), { name: "Security.evtx" });
+const rOut = evtx.read(make.log({ channel: "Security", computer: "FS01.example.test", events: outside }), { name: "Security.evtx" });
+process.stdout.write(JSON.stringify({ inNotes: rIn.notes, outNotes: rOut.notes }), () => process.exit(0));
+'''
+        res = subprocess.run(["node", "-e", script, str(ROOT)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        notes = json.loads(res.stdout)
+        self.assertEqual(notes["inNotes"], [])
+        self.assertTrue(any("5,000" in n and "5 after that" in n for n in notes["outNotes"]), notes["outNotes"])
+
     def test_ev_task_psexec_and_password_hiding(self):
         xml = lambda cmd, args: (
             '<?xml version="1.0" encoding="UTF-16"?>'
