@@ -351,6 +351,7 @@ RULES = {
     "ev-server-command": ("T1190", "T1505.003", "T1059"),
     "ev-odd-parent": ("T1059", "T1059.003", "T1218"),
     "ev-sysmon-uac": ("T1548.002",),
+    "ev-sysmon-defense-off": ("T1685", "T1548.002"),
     "ev-served-linux": ("T1190", "T1505.003", "T1059.004"),
     "ev-sent-command": ("T1048", "T1567"),
     "ev-mail-command": ("T1114.002", "T1098.002"),

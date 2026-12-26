@@ -469,13 +469,18 @@
     const TOOL_PIPES = [[/^\\(?:msse-[0-9a-f]+-server|postex_(?:ssh_)?[0-9a-f]+|msagent_[0-9a-f]+)$/i, "Cobalt Strike"], [/^\\(?:gruntsvc)$/i, "Covenant"], [/^\\(?:demon_pipe)$/i, "Havoc"], [/^\\(?:merlinpipe)$/i, "Merlin"],
       [/^\\(?:wceservicepipe|cachedump\w*|lsadump\w*|gsecdump\w*|hashdump\w*)$/i, "a tool that takes passwords"], [/^\\coerced\\/i, "a tool that turns a service into SYSTEM"], [/^\\(?:remcom_\w+|csexec\w*|paexec\w*|ahexec)/i, "a tool that runs commands from another computer"]];
     const pipeUsed = (what) => (d) => { const name = String(d.PipeName || "").slice(0, 300), tool = TOOL_PIPES.find(([rx]) => rx.test(name)); return tool ? { what, who: d.User || "", path: has(d.Image) ? d.Image : "", detail: `${name}, a name used by ${tool[1]}` } : null; };
-    // Sysmon 12 and 13: high-signal registry changes (UAC hijacks).
+    // Sysmon 12 and 13: high-signal registry changes (UAC hijacks and defense settings turned off).
     const SYSMON_UAC_REG = /^(?:HKU|HKCU)\\.*(?:(?:_classes|\\software\\classes)\\(?:mscfile|ms-settings|exefile|folder|launcher\.systemsettings|appx[a-z0-9]+)\\shell\\(?:open|runas)\\command(?:\\(?:delegateexecute|isolatedcommand|\(default\)))?$|\\(?:volatile )?environment\\(?:windir|systemroot)$|\\software\\microsoft\\windows\\currentversion\\app paths\\control\.exe(?:\\|$))/i;
+    const SYSMON_DEF_REG = /\\(?:policies\\system\\enablelua|powershell\\scriptblocklogging\\enablescriptblocklogging|session manager\\environment\\__pslockdownpolicy)$/i;
+    const ZERO_VAL = /^(?:dword \(0x0+\)|0x0+|0)$/i;
     function sysmonReg(d, e) {
       const target = String(d.TargetObject || "").trim(), val = String(d.Details || "").trim(), type = String(d.EventType || "").trim();
       if (!target) return null;
       if (e.id === 13 && SYSMON_UAC_REG.test(target)) {
         return { what: "User Account Control registry hijack written", who: d.User || "", path: has(d.Image) ? d.Image : "", command: val, detail: line(target, has(val) && "set to " + flat(val).slice(0, 140)), as: "sysmon-uac" };
+      }
+      if (SYSMON_DEF_REG.test(target) && ((e.id === 13 && ZERO_VAL.test(val)) || (e.id === 12 && /^delete/i.test(type)))) {
+        return { what: "A Windows protection setting was turned off", who: d.User || "", path: has(d.Image) ? d.Image : "", detail: line(target, e.id === 12 ? type : "set to " + val), as: "sysmon-def-off" };
       }
       return null;
     }
