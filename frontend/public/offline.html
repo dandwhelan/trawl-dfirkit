@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-v4RC+smQyt2zu/N7BSrbpUl2SPTem8Ba4Ui1dtQOWLk=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-n4mM0OevQSH3lWKMwe5Om55UoivBGsEHiMjkJcHvpgs=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5987,7 +5987,7 @@ window.JEB_WORKER = function jebWorker() {
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
     bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null,
-    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), dropped: 0, zone: null } });
+    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), portable: new Set(), dropped: 0, zone: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
   // stored secrets, is left out on purpose and never read.
@@ -6075,7 +6075,7 @@ window.JEB_WORKER = function jebWorker() {
   // a name before it was renamed. They are kept in time order in blocks, and the oldest blocks are dropped
   // once there are too many for the browser.
   function newJournal() {
-    return { blocks: [], open: null, seen: 0, kept: 0, dropped: 0, other: 0, first: 0, last: 0, days: new Map(), files: 0, bytes: 0, cut: false, endings: new Map() };
+    return { blocks: [], open: null, seen: 0, kept: 0, dropped: 0, other: 0, first: 0, last: 0, days: new Map(), files: 0, bytes: 0, cut: false, endings: new Map(), moved: new Map() };
   }
   function journalKeep(j, t, what, entry, seq, parent, pseq, name) {
     let c = j.open;
@@ -6162,6 +6162,7 @@ window.JEB_WORKER = function jebWorker() {
     return wrote;
   }
 
+  const MOVED_FROM = /^(?:users\\|documents and settings\\|windows\\temp(?:\\|$)|temp(?:\\|$))|\\(?:downloads|temp)(?:\\|$)/i;
   function journalReader(j) {
     const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
     let carry = null, was = null; // ``was`` is the last name seen just before a rename
@@ -6193,7 +6194,9 @@ window.JEB_WORKER = function jebWorker() {
       const pair = what & NAMED && was && was.entry === entry ? was : null;
       if (pair) { for (const hit of pair.hits) hit.log[hit.log.length - 1][2] = copy(name); if (A) noteEnding(j, pair.name, name, t, parent); }
       const wrote = A ? journalSpot(name, parent, pseq, t, what, pair ? pair.name : "") : null;
-      was = what & WAS ? { entry, name, hits: wrote || [] } : null;
+      if (A && pair && pair.from && D.known && MOVED_FROM.test(pair.from) && !MOVED_FROM.test(D.path) && j.moved.size < 20000)
+        j.moved.set(((D.path ? D.path + "\\" : "") + name).toLowerCase(), { from: pair.from, oldName: copy(pair.name), t });
+      was = what & WAS ? { entry, name, from: A && D.known ? copy(D.path) : "", hits: wrote || [] } : null;
       return true;
     }
     return async (next) => {
@@ -6441,6 +6444,7 @@ window.JEB_WORKER = function jebWorker() {
         detail: [x.when, x.hidden && "hidden", x.off && "turned off"].filter(Boolean).join("; ").slice(0, 400), from: whole(where.folder, where.name), sent: 0, received: 0, path: s.path });
     }
     for (const name of got.computers || []) if (X.computers.size < 500) X.computers.add(text(name, 255));
+    for (const name of got.portable || []) if (X.portable.size < 2000) { const clean = text(name, 255).trim().toLowerCase().replace(/\\+$/, ""); if (clean) X.portable.add(clean); }
     for (const a of got.accounts || []) {
       if (!a || !a.sid || !(a.name || a.folder)) continue;
       const sid = String(a.sid).toUpperCase(), name = text(a.name || a.folder, 80), old = X.logged.get(sid);
@@ -6463,6 +6467,7 @@ window.JEB_WORKER = function jebWorker() {
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "", bare: !!p && p.bare,
         detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), began: e.first > 0 ? Math.floor(e.first) : 0,
+        ...(s.kind === "links" && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
         ...(s.kind === "weblog" ? { path: s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0 } : s.kind === "linux" ? { path: s.path, sign: text(e.sign, 30) } : {}) });
     }
     for (const g of got.programs || []) {
@@ -6659,6 +6664,12 @@ window.JEB_WORKER = function jebWorker() {
   // or copying tool is still a finding of its own, and so is one straight in the Windows folder, where PsExec puts its.
   const USUAL_SERVICE = /^(?:program files(?: \(x86\))?\\|windows\\(?:system32|syswow64|winsxs|microsoft\.net|servicing|systemapps|uus)\\|programdata\\microsoft\\)/i;
   const usualService = (e) => !!e.name && !oddService(e) && USUAL_SERVICE.test(e.folder + "\\") && !TOOL_NAMES.test((e.folder + " " + e.name + " " + e.detail).replace(/[_.\-]+/g, " "));
+  // An auto-start LocalSystem service whose binary the change journal saw moved or renamed out of Downloads, Temp or a user folder.
+  const movedService = (e) => {
+    if (e.kind !== "service-installed" || !E.journal || !E.journal.moved) return null;
+    if (!/\bruns as (?:localsystem|system|nt authority\\system)\b/i.test(e.detail) || !/\b(?:auto start|starts with windows)\b/i.test(e.detail)) return null;
+    return E.journal.moved.get(((e.folder ? e.folder + "\\" : "") + e.name).toLowerCase()) || null;
+  };
   // Programs that can be told to run anything, so where they live says nothing.
   const RUNS_ANYTHING = /^(?:ssh|scp|sftp|msbuild|installutil|regasm|regsvcs|wmic|forfiles|pcalua|python\w*|node|deno|bun|java\w*|bash|wsl|conhost|scriptrunner|cdb|dnx|rcsi|hh|control|explorer|msdt|presentationhost|odbcconf|cmstp|ieexec|mavinject)(?:\.exe)?$/i;
   // What a harmless command line of a task or service does not have: an address, a script, or code.
@@ -6684,14 +6695,90 @@ window.JEB_WORKER = function jebWorker() {
   // Accounts and groups that Windows' own setup makes. It works under a name of its own (MINWINPC, or WIN- and eleven letters)
   // until the machine gets one. An intruder working as Windows has the name the machine has now, so the two have to differ, on
   // the day the registry says that Windows was installed.
+  const installDay = () => {
+    const m = E.more.machine.find((x) => x.label === "Windows installed");
+    return m ? Date.parse(m.value.slice(0, 19).replace(" ", "T") + "Z") / 1000 : NaN;
+  };
   const bySetup = (e) => {
-    const by = /^(?:[^\\]+\\)?(MINWINPC|WIN-[A-Z0-9]{11})\$$/.exec(e.who || ""), said = (label) => { const m = E.more.machine.find((x) => x.label === label); return m ? m.value : ""; };
-    const name = said("Computer name"), day = Date.parse(said("Windows installed").slice(0, 19).replace(" ", "T") + "Z") / 1000;
+    const by = /^(?:[^\\]+\\)?(MINWINPC|WIN-[A-Z0-9]{11})\$$/.exec(e.who || ""), m = E.more.machine.find((x) => x.label === "Computer name");
+    const name = m ? m.value : "", day = installDay();
     return by && name && name.toUpperCase() !== by[1] && Math.abs(e.t - day) <= 86400
       ? "Windows' own setup did this, on the day it was installed and under the name it uses until the machine has one. The first person's account is made this way too." : "";
   };
+  const sidOf = (x) => (x.number || (/^S-1-\d+-/i.test(x.name || "") ? x.name : "")).toUpperCase();
+  const bareAccount = (n) => String(n || "").split("\\").pop().toLowerCase();
+  let createdIdx = null;
+  function buildCreatedIndex(events) {
+    const bySid = new Map(), byName = new Map(), noSid = new Map(), krbtgt = [];
+    for (const c of events) {
+      if (c.src !== "logs" || c.kind !== "account" || c.what !== "Account created") continue;
+      const ci = accountIn(c);
+      if (!ci) continue;
+      const sid = sidOf(ci), name = bareAccount(ci.name), who = (c.who || "").toLowerCase();
+      if (name === "krbtgt") krbtgt.push(c.t);
+      const entry = { e: c, t: c.t, who, sid, name };
+      if (sid) { let l = bySid.get(sid); if (!l) bySid.set(sid, l = []); l.push(entry); }
+      else if (name) { let l = noSid.get(name); if (!l) noSid.set(name, l = []); l.push(entry); }
+      if (name) { let l = byName.get(name); if (!l) byName.set(name, l = []); l.push(entry); }
+    }
+    return { bySid, byName, noSid, krbtgt };
+  }
+  // Active Directory promotes a new domain as ANONYMOUS LOGON, creating krbtgt and filling the built-in groups within seconds.
+  const byDomainSetup = (e) => {
+    if (e.src !== "logs" || (e.kind !== "account" && e.kind !== "group") || !/^(?:NT AUTHORITY\\)?ANONYMOUS LOGON$/i.test(e.who || "")) return "";
+    const idx = createdIdx || buildCreatedIndex(E.more.events);
+    const near = idx.krbtgt.some((t) => Math.abs(e.t - t) <= 600);
+    return near ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
+  };
+  // Windows 7's own built-in Active Setup entry for shell32.dll. Every event in the group must match both key and command.
+  const BUILTIN_ACTIVE_SETUP_FROM = /(?:^|, )(?:Wow6432Node\\)?Microsoft\\Active Setup\\Installed Components\\\{89820200-ECBD-11cf-8B85-00AA005B4340\}, StubPath$/i;
+  const BUILTIN_ACTIVE_SETUP_CMD = /^regsvr32\.exe \/s \/n \/i:U shell32\.dll$/i;
+  const usualLoadPoint = (g) => {
+    const items = g.all || [g.e];
+    return items.every((e) => e.what === "Run once for each account as it signs in" && BUILTIN_ACTIVE_SETUP_FROM.test(e.from) && BUILTIN_ACTIVE_SETUP_CMD.test((e.command || "").trim()))
+      ? "This is Windows' built-in Active Setup entry for shell32.dll." : "";
+  };
+  // On Windows 7, WinDefend logs Event 7036 stopped within seconds of a normal shutdown. Only calm when every event in the group is one.
+  const isWin7 = () => E.more.machine.some((m) => (m.label === "Windows" && /\bwindows 7\b/i.test(m.value)) || (m.label === "Windows version" && /^6\.1\b/.test(m.value)));
+  const win7DefenderStop = (g) => {
+    if (!isWin7()) return "";
+    const items = g.all || [g.e];
+    const ok = items.every((e) => e.kind === "service-stopped" && e.what === "Protection service stopped" && /^windows defender$/i.test(e.detail) && /\bevent 7036\b/i.test(e.from) && E.more.events.some((p) => p.kind === "power" && p.what === "Computer shut down" && Math.abs(e.t - p.t) <= 10));
+    return ok ? "On Windows 7, Windows Defender stops like this during a normal shutdown." : "";
+  };
+  // Windows removes its temporary setup account, defaultuser0, after the first sign-in on the day it was installed.
+  const defaultUserRemoved = (e) => {
+    if (e.src !== "logs") return "";
+    const it = accountIn(e);
+    if (!it || !/^(?:[^\\]+\\)?defaultuser0$/i.test(it.name)) return "";
+    if (!((e.kind === "account" && e.what === "Account deleted") || (e.kind === "group" && it.how === "removed from"))) return "";
+    const day = installDay();
+    return Number.isFinite(day) && Math.abs(e.t - day) <= 86400
+      ? "Windows removes its temporary setup account, defaultuser0, after the first sign-in on the day Windows was installed." : "";
+  };
+  // Fold automatic "added to <domain>\None" and "added to Builtin\Users" into the matching Account created finding.
+  const createdFor = (e) => {
+    if (e.src !== "logs" || e.kind !== "group") return null;
+    const it = accountIn(e);
+    if (!it || it.how !== "added to" || !/^(?:[^\\]+\\None|Builtin\\Users)$/i.test(it.group)) return null;
+    const sid = sidOf(it), name = bareAccount(it.name), who = (e.who || "").toLowerCase();
+    const idx = createdIdx || buildCreatedIndex(E.more.events);
+    const lists = sid ? [idx.bySid.get(sid), idx.noSid.get(name)] : [idx.byName.get(name)];
+    for (const list of lists) {
+      if (!list) continue;
+      for (const c of list) if (Math.abs(e.t - c.t) <= 60 && c.who === who) return c.e;
+    }
+    return null;
+  };
   // The same program under another version number is one program.
   const programOf = (e) => (e.folder + "\\" + e.name).toLowerCase().replace(/\\(?:app-)?\d+(?:\.\d+)+[^\\]*(?=\\)|\\[0-9a-f]{8,}(?=\\)/g, "\\*");
+  // A fixed-drive shortcut counts as opened from a USB drive only when Windows Portable Devices lists its label or letter as USB.
+  const isKnownUsbDrive = (e) => {
+    if (!e.drive || e.drive === "c:" || !E.more.portable || !E.more.portable.size) return false;
+    if (E.more.portable.has(e.drive)) return true;
+    const m = /\bdrive label ([^;,]+)/i.exec(e.detail || "");
+    return !!(m && E.more.portable.has(m[1].trim().toLowerCase()));
+  };
   // Programs whose work is to send, by name. Browsers and sync tools only up to a point: they can also carry data away.
   const usualSender = (g) => {
     const name = g.e.name.toLowerCase(), safe = USUAL_SERVICE.test(g.e.folder + "\\");
@@ -7054,7 +7141,14 @@ window.JEB_WORKER = function jebWorker() {
       shows: "An account was made, switched on, had its password reset or was put in a group. Intruders make accounts so they can come back.",
       cannot: "Why. Help desks do the same things every day.",
       next: "Check who did it and whether there is a ticket for it. An account made minutes after a strange sign-in is worth a call.",
-      pick: (e) => (e.kind === "account" || e.kind === "group") && e.src !== "registry" && (e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail)), calm: (g) => bySetup(g.e),
+      pick: (e) => {
+        if ((e.kind !== "account" && e.kind !== "group") || e.src === "registry") return "";
+        const c = createdFor(e);
+        if (c) { const o = c.was ? { ...c, ...c.was } : c; return o.what + " " + o.who + " " + o.detail; }
+        return e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail);
+      },
+      lead: (e) => e.what === "Account created",
+      calm: (g) => { const e = g.head || g.e; return bySetup(e) || byDomainSetup(e) || defaultUserRemoved(e); },
       // The event names who did it. The finding is about the account that it was done to, so it says that one first.
       told: (e) => {
         const it = accountIn(e), by = e.who ? "by " + e.who : "by an account it does not name";
@@ -7072,11 +7166,17 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it is harmful. Software updates install services too.",
       next: "Read the program the service runs and where it lives. One in a user or temporary folder, or with a random name, comes first.",
       pick: (e) => e.kind === "service-installed" && !usualService(e) && !toolService(e) && (oddService(e) && e.folder.split("\\").length > 2 ? e.folder : e.name || e.detail), files: true, calm: (g) => usualApp(g.e) },
+    { id: "ev-service-moved", question: "persist", weight: 3, needs: "logs", learn: "service-installed", title: "A service runs a program moved out of a user or temporary folder",
+      shows: "A new auto-start service running as LocalSystem points to a program in a Windows or Program Files folder that the change journal saw moved or renamed out of a Downloads, Temp or user folder.",
+      cannot: "Who moved the file, or that it is harmful. A few installers unpack into a temporary folder and move files into place.",
+      next: "Collect the file, check its signature and hash, and read the change journal and browser history around the time it was moved.",
+      pick: (e) => e.kind === "service-installed" && usualService(e) && !toolService(e) && !!movedService(e) && (e.folder + "\\" + e.name).toLowerCase(),
+      told: (e) => { const m = movedService(e); return m ? { detail: `${e.detail}. The change journal shows ${m.oldName} moved here from ${m.from} at ${stampOf(m.t)} UTC.` } : null; } },
     { id: "ev-service-usual", question: "persist", weight: 1, needs: "logs", learn: "service-installed", title: "Services installed in the usual folders",
       shows: "Services and drivers whose program is in Program Files or a Windows system folder, counted together. Updates and new hardware add them all the time.",
       cannot: "That every one is harmless. An intruder with administrator rights can write to these folders too.",
       next: "Read the list in the Toolkit, under Event logs, for a name that means nothing to you on a day that matters.",
-      pick: (e) => e.kind === "service-installed" && usualService(e) && !toolService(e) && "usual", many: "services and drivers were installed", tool: "logs", each: (e) => `${stampOf(e.t)}  ${e.folder}\\${e.name}  ${e.detail.slice(0, 120)}` },
+      pick: (e) => e.kind === "service-installed" && usualService(e) && !toolService(e) && !movedService(e) && "usual", many: "services and drivers were installed", tool: "logs", each: (e) => `${stampOf(e.t)}  ${e.folder}\\${e.name}  ${e.detail.slice(0, 120)}` },
     { id: "ev-service-odd", question: "persist", weight: 2, needs: "registry", learn: "services", title: "A service runs a script, or a program from an unusual folder",
       shows: "A service on this machine starts a script host, or a program kept where services do not normally live. A service starts by itself and usually runs as SYSTEM.",
       cannot: "When it was added. The time is when the service's registry key last changed, and an update changes it too.",
@@ -7096,7 +7196,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Windows Defender's protection was switched off, or a folder, file type or program was put on its list of things not to scan.",
       cannot: "Who did it, from the registry alone. Some software asks for an exclusion when it installs.",
       next: "See what is in the excluded place. Tools are often dropped into a folder right after it is excluded.",
-      pick: (e) => (e.kind === "defender-off" || e.kind === "defender-exclusion" || (e.kind === "service-stopped" && !guarded(e))) && (e.what + " " + e.detail) },
+      pick: (e) => (e.kind === "defender-off" || e.kind === "defender-exclusion" || (e.kind === "service-stopped" && !guarded(e))) && (e.what + " " + e.detail), calm: win7DefenderStop },
     { id: "ev-defender-found", question: "ran", weight: 3, needs: "logs", learn: "defender", title: "Windows Defender found something",
       shows: "Defender reported a threat by name, with the file it was in.",
       cannot: "That it was stopped, or that it was the only one. A tool that was caught is often followed by one that was not.",
@@ -7164,11 +7264,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it is harmful. Some ordinary programs put a shortcut there when they are installed.",
       next: "Read what it runs and with which arguments. A script host, or a program in a user or temporary folder, comes first.",
       pick: (e) => e.kind === "shortcut" && /\\startup(?:$|,|\\)/i.test(e.from) && (e.from + " " + e.folder + "\\" + e.name) },
-    { id: "ev-opened-away", question: "devices", weight: 2, needs: "links", learn: "links", title: "A file was opened from a USB drive or a network share",
-      shows: "A shortcut or jump list on this machine points at a file on a removable drive or on another machine's share.",
+    { id: "ev-opened-away", question: "devices", weight: 2, needs: "links", learn: "links", title: "A file was opened from a USB drive, disc or network share",
+      shows: "A shortcut or jump list on this machine points at a file on a removable drive, a CD or DVD, or another machine's share.",
       cannot: "That the file was copied. It shows the file was opened from there, with the drive's label and serial number.",
       next: "Match the drive's serial number to the USB drives in the registry. Sensitive names on a removable drive are worth a call.",
-      pick: (e) => e.kind === "opened" && (e.src === "links") && /removable drive|network share/i.test(e.detail) && (e.folder + "\\" + e.name).toLowerCase() },
+      pick: (e) => e.kind === "opened" && (e.src === "links") && (/(?:removable drive|network share|cd or dvd)/i.test(e.detail) || isKnownUsbDrive(e)) && (e.folder + "\\" + e.name).toLowerCase() },
     { id: "ev-browsed-away", question: "devices", weight: 2, needs: "registry", learn: "shellbags", title: "A folder on a USB drive or a network share was browsed",
       shows: "File Explorer remembers this account opening a folder that is not on the machine's own drive. It keeps the record after the drive is unplugged.",
       cannot: "Which files were opened or copied. Only the newest folder in each branch has the time it was opened.",
@@ -7400,7 +7500,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A setting that Windows reads at start-up, at sign-in or as programs start names a file that did not come with it. Some of these files are handed every password as people sign in.",
       cannot: "That it is harmful, or when it was added. A few honest products do this: password rules, smart cards, VPNs and virtual desktops.",
       next: "Find the file, check who signed it and when it arrived. One that is not signed, or that nobody can name, should be collected and its hash looked up.",
-      pick: (e) => e.kind === "load-point" && (e.what + " " + e.folder + "\\" + e.name).toLowerCase() },
+      pick: (e) => e.kind === "load-point" && (e.what + " " + e.folder + "\\" + e.name).toLowerCase(), calm: usualLoadPoint },
     { id: "ev-print-monitor", question: "persist", weight: 1, needs: "registry", learn: "load-points", title: "Print monitors that did not come with Windows",
       shows: "Files the print service loads as SYSTEM each time Windows starts. Printers and PDF programs add them, and so can an intruder.",
       cannot: "Which are honest: the registry has a name and no more.",
@@ -7541,6 +7641,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const r of EV_RULES) {
       if (!wanted(r) || isOff(r.id)) continue;
       rules.push(r);
+      createdIdx = r.id === "ev-account" ? buildCreatedIndex(X.events) : null;
       const nix = r.needs.split(" ").includes("linux"); // a rule about Windows never sees a Linux event
       const groups = new Map();
       for (const e of r.byHash ? X.known : X.events) {
@@ -7550,6 +7651,7 @@ window.JEB_WORKER = function jebWorker() {
         let g = groups.get(key);
         if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, e, head: null, who: new Set() });
         g.n++; g.sent += e.sent; g.received += e.received;
+        if (r.calm && !r.many && !r.total) (g.all || (g.all = [])).push(e);
         // So many within one hour. Events come in time order.
         if (r.burst && !g.burst) { (g.times || (g.times = [])).push(e.t); if (g.times.length > r.burst) g.times.shift(); g.burst = g.times.length === r.burst && e.t - g.times[0] <= 3600; }
         if (r.files && e.name && (g.files || (g.files = new Set())).size < 50) g.files.add((e.folder ? e.folder + "\\" : "") + e.name);
@@ -7578,6 +7680,7 @@ window.JEB_WORKER = function jebWorker() {
             ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
       }
     }
+    createdIdx = null;
     for (const r of LIST_RULES) {
       if (!have.has(r.needs) || isOff(r.id)) continue;
       rules.push(r);

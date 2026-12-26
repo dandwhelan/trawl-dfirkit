@@ -227,6 +227,13 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(artefacts.calm("driver-abuse", "Program Files\\x", 1), "")
         self.assertIn("installed program", artefacts.calm("driver-abuse", "Program Files (x86)\\MSI Afterburner", 1))
         self.assertEqual(artefacts.calm("driver-abuse", "Users\\Public", 1), "")
+        self.assertIn("WinSxS", artefacts.calm("ntds-copy", r"C:\Windows\WinSxS\amd64_microsoft-windows-d..rvices-domain-files_31bf3856ad364e35_6.3.9600.16384_none_8bc96e4517571480", 1))
+        self.assertIn("WinSxS", artefacts.calm("ntds-copy", r"Windows\WinSxS\amd64_microsoft-windows-directoryservices-domain-files_31bf3856ad364e35_10.0.20348.1_none_0123456789abcdef", 1))
+        for bad in (r"C:\Windows\System32", r"C:\Windows\WinSxS",
+                    r"C:\Windows\WinSxS\amd64_custom-pkg_0000000000000000_1.0.0.0_none_0123456789abcdef",
+                    r"C:\Users\Public\Windows\WinSxS\amd64_microsoft-windows-d..rvices-domain-files_31bf3856ad364e35_6.3.9600.16384_none_8bc96e4517571480",
+                    r"C:\Windows\WinSxS\amd64_microsoft-windows-d..rvices-domain-files_31bf3856ad364e35_6.3.9600.16384_none_8bc96e4517571480\sub"):
+            self.assertEqual(artefacts.calm("ntds-copy", bad, 1), "", bad)
         self.assertEqual(artefacts.calm("backdated", "ProgramData\\tools", 5), "")  # five are five findings
         self.assertIn("unpacking", artefacts.calm("backdated", "ProgramData\\tools", 6))
         rules = {r["id"] for r in artefacts.RULES}
@@ -246,6 +253,16 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(sorted((f["name"] if f["files"] == 1 else "", f["files"]) for f in got), [("", 8), ("alone.exe", 1), ("later.exe", 1)])
         together = next(f for f in got if f["files"] == 8)
         self.assertEqual({together["folder"] + "\\" + together["name"], *together["names"]}, {f"ProgramData\\Example Tool\\lib\\part{i}\\piece{i}.dll" for i in range(8)})
+
+    def test_the_wiper_tools_in_prefetch_are_found(self):
+        wipers = ["ERASER.EXE-1234ABCD.pf", "CCLEANER.EXE-1234ABCD.pf", "CCLEANER64.EXE-1234ABCD.pf",
+                  "BLEACHBIT.EXE-1234ABCD.pf", "BLEACHBIT_CONSOLE.EXE-1234ABCD.pf", "BCWIPE.EXE-1234ABCD.pf",
+                  "BCWIPETM.EXE-1234ABCD.pf"]
+        got = self.found(*(("Windows\\Prefetch", name) for name in wipers),
+                         ("Windows\\Prefetch", "MYERASER.EXE-1234ABCD.pf"),
+                         ("Users\\sam\\Downloads", "ERASER.EXE-1234ABCD.pf"))
+        pf_cover = {name for rule, _, name in got if rule == "pf-cover"}
+        self.assertEqual(pf_cover, set(wipers))
 
     def test_the_time_a_finding_sits_at(self):
         times = dict(created="2024-01-01 01:00:00", modified="2024-02-02 02:00:00", changed="2024-03-03 03:00:00", born="2024-04-04 04:00:00")

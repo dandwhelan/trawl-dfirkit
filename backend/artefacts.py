@@ -748,11 +748,13 @@ RULES = [
           _EVTX, many=True, expect=True, names=("security.evtx", "system.evtx", "application.evtx"), where=_LOGS),
     _rule("pf-cover", "traces", "A tool that can clear traces ran (Prefetch)",
           "wevtutil can clear event logs, vssadmin and wbadmin can delete shadow copies and backups, "
-          "SDelete and cipher can overwrite deleted files, and fsutil can delete the change journal.",
+          "SDelete, cipher, Eraser, CCleaner, BleachBit and BCWipe can wipe files and traces, "
+          "and fsutil can delete the change journal.",
           _PREFETCH_CANNOT + " Windows and backup software run some of these themselves.", _PECMD, weight=2,
           clock="created", times=_RUN_TIMES, where=_PREFETCH, ends=(".pf",),
           starts=_ran("wevtutil.exe", "vssadmin.exe", "wbadmin.exe", "sdelete.exe", "sdelete64.exe", "cipher.exe",
-                      "fsutil.exe", "bcdedit.exe")),
+                      "fsutil.exe", "bcdedit.exe", "eraser.exe", "ccleaner.exe", "ccleaner64.exe", "bleachbit.exe",
+                      "bleachbit_console.exe", "bcwipe.exe", "bcwipetm.exe")),
     _rule("backdated", "traces", "Program whose created time may have been set back",
           "The created time is earlier than the time the name was written to this folder, and has no fraction "
           "of a second. Tools that change times leave that pattern.",
@@ -1274,6 +1276,9 @@ CALM = [
      "why": "Many files under one folder arrived within minutes of each other with this pattern, which is what unpacking an installer or an archive leaves."},
     {"rules": ["driver-abuse"], "where": r"^(?:[a-z]:\\)?program files(?: \(x86\))?\\(?:msi afterburner|msi|rivatuner statistics server|evga|asus|gigabyte|asrock|cpuid|techpowerup|openhardwaremonitor|fancontrol|process hacker 2|systeminformer|dell|hp|lenovo|intel|amd)(?:\\|$)", "files": 0,
      "why": "It sits with an installed program that brings a driver like this. A driver an attacker brings is usually in a user, temporary or Windows folder."},
+    {"rules": ["ntds-copy"],
+     "where": r"^(?:[a-z]:\\)?windows\\winsxs\\(?:amd64|x86|wow64|arm64)_microsoft-windows-(?:d\.\.rvices|directoryservices)-domain-files_31bf3856ad364e35_\d+\.\d+\.\d+\.\d+_none_[0-9a-f]{16}$",
+     "files": 0, "why": "Windows keeps a blank Active Directory template file here in the WinSxS component store when the AD DS role is installed."},
     # Files a rule finds by name alone, inside a copy of another drive.
     {"rules": ["ps-history", "anydesk", "teamviewer", "rclone", "transfer-config", "activity", "ssh-known", "ssh-keys", "ssh-private",
                "firewall-log", "browser-firefox", "screenconnect", "remote-tools", "remote-other", "tool-transfer", "setup-passwords"],

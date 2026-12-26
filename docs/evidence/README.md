@@ -58,6 +58,7 @@ Every part but `what` may be left out.
   notes: ["..."],                 // plain sentences for the Evidence page: what could not be read, what is missing
   machine: [fact], events: [event], programs: [program], lists: [list],
   computers: ["FS01.example.test"],    // names of machines the records were written on, so that they can be hidden
+  portable: ["EXAMPLE USB", "E:\\"],   // labels or drive letters of USB devices in Windows Portable Devices
   accounts: [{ sid, name, folder, t }] }   // whose number an account's number is. With t, the time of an event that
                                        // said so, it is only asked when the registry does not know the number
 ```

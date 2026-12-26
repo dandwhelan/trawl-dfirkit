@@ -797,6 +797,15 @@
         x.event({ t: k.t, kind: "installed", what: "Program installed or updated", who: x.who, path: h.text(v, "InstallLocation"), detail: said + ". The time is when its uninstall key last changed", from: x.from(k) });
       }
     }
+    // USB drives recorded by Windows Portable Devices: FriendlyName is the volume label or drive letter.
+    function portableDevices(x) {
+      const h = x.h, wpd = h.key("Microsoft\\Windows Portable Devices\\Devices");
+      for (const k of h.subkeys(wpd, MOST.devices)) {
+        if (!/(?:^|[#_])USB(?:STOR)?#/i.test(k.name)) continue;
+        const name = h.text(h.values(k), "FriendlyName").trim();
+        if (name) x.out.portable.push(name);
+      }
+    }
 
     const DEFENDER = ["Microsoft\\Windows Defender", "Policies\\Microsoft\\Windows Defender"];
     const EXCLUDED = [["Paths", "File or folder left out of virus scans"], ["Extensions", "File type left out of virus scans"], ["Processes", "Program left out of virus scans"]];
@@ -1275,7 +1284,7 @@
       { id: "SECURITY", is: has("Policy\\PolAdtEv", "Policy\\Secrets") },
       { id: "Amcache.hve", is: has("Root\\InventoryApplicationFile", "Root\\InventoryApplication", "Root\\InventoryDriverBinary", "Root\\File", "Root\\Programs"), read: [amcacheFiles, amcacheDrivers, amcacheApps] },
       { id: "SOFTWARE", is: (h) => h.key(CURRENT + "\\ProfileList") || (!account(h) && has(CURRENT, "Microsoft\\Windows\\CurrentVersion")(h)), soft: "",
-        read: [facts, profiles, autostarts, winlogon, debuggers, loadedBySoftware, weakened, recordsOff, installed, defender, networks] },
+        read: [facts, profiles, autostarts, winlogon, debuggers, loadedBySoftware, weakened, recordsOff, installed, portableDevices, defender, networks] },
       { id: "UsrClass.dat", is: (h) => h.key("Local Settings") && !account(h), user: true, read: [muiCache, comServers, bags] },
       { id: "NTUSER.DAT", is: (h) => account(h) || has("Software\\Microsoft", "Software\\Classes")(h), soft: "Software\\", user: true, read: [autostarts, winlogon, loadedByAccount, recordsOff, installed, userAssist, rdpOut, shares, lists, office, typed, dialogs, remotes, trusted, linuxInside, licences, bags] },
       { id: "BCD", is: (h) => h.key("Objects") && h.key("Description") },
@@ -1290,7 +1299,7 @@
       if (!hive || !hive.read) return { what: hive ? hive.id + " registry hive" : "Registry hive", records };
       // The system's own account has a hive like any other account's, named DEFAULT.
       const called = hive.id === "NTUSER.DAT" && /^default$/i.test(file.name || "") ? "DEFAULT" : hive.id;
-      const out = { what: called + " registry hive", records, notes: [], machine: [], accounts: [], events: [], programs: [], lists: [] };
+      const out = { what: called + " registry hive", records, notes: [], machine: [], accounts: [], events: [], programs: [], lists: [], portable: [] };
       const text = (s) => typeof s === "string" ? s : "";
       const x = { h, hive: hive.id, soft: hive.soft || "", who: hive.user ? text(file.user) : "", ccs: "", out,
         note: (said) => { if (out.notes.length < 50 && !out.notes.includes(said)) out.notes.push(said); },
@@ -1321,7 +1330,7 @@
         x.note(`${thousands(out.events.length - MOST.events)} older events were left out: only the newest ${thousands(MOST.events)} are kept.`);
         out.events.length = MOST.events;
       }
-      for (const part of ["notes", "machine", "accounts", "events", "programs", "lists"]) if (!out[part].length) delete out[part];
+      for (const part of ["notes", "machine", "accounts", "events", "programs", "lists", "portable"]) if (!out[part].length) delete out[part];
       return out;
     }
 
