@@ -53,12 +53,17 @@ def score(text: str, truth: dict) -> dict:
 def pasted(folder: Path) -> int:
     """Score what a chat answered to the files of prompts.js, saved under the same names."""
     rows = []
+    said = {file.name: file.read_text(encoding="utf-8-sig") for file in sorted(folder.glob("case-*.txt"))}
     for number, (case, truth) in enumerate(json.loads(UNSEEN.read_text(encoding="utf-8")).items(), 1):
-        file = folder / f"case-{number}.txt"
-        text = file.read_text(encoding="utf-8-sig") if file.is_file() else ""
-        # A chat may put the headings and the word for how sure it is in bold, or use another sign for a list.
+        name = f"case-{number}.txt"
+        text = said.get(name, "")
+        same = [other for other in said if other != name and text.strip() and said[other] == text]
+        if same:
+            print(f"{name} is the same as {same[0]}: one was saved under the wrong name, so neither is counted.")
+            text = ""
+        # A chat may put headings in bold, and number its claims, indent them or put no sign before them.
         text = re.sub(r"^#+ *", "", text.replace("**", "").replace("\r\n", "\n"), flags=re.M)
-        text = re.sub(r"^[*\u2022] ", "- ", text, flags=re.M)
+        text = re.sub(r"^\s*(?:[-*\u2013\u2022]|\d+[.)])?\s*(?=\S.*\((?:Likely|Possible|Unsure)\))", "\n- ", text, flags=re.M)
         rows.append((case, "unseen", {**score(text + "\nNot answered\n", truth), "done": "Claims, strongest first" in text}))
     (folder / "summary.md").write_text(table(folder.name, rows), encoding="utf-8")
     print(table(folder.name, rows))
@@ -75,7 +80,8 @@ def table(model: str, rows: list[tuple[str, str, dict]]) -> str:
         done = [r for _, g, r in rows if g == group and r["done"]]
         out += ["", f"**{group}: {sum(r['named'] for r in done)} of {sum(r['facts'] for r in done)} facts, in {len(done)} finished cases.**"]
     out += ["", "## Missed", ""] + [f"- {case}: {fact}" for case, _, r in rows if r["done"] for fact in r["missed"]]
-    out += ["", "In a case with no facts nothing bad happened, so every claim called likely there is a false alarm.", ""]
+    out += ["", "In a case with no facts nothing bad happened. Read what it claimed there: likely may only mean that a thing was done, and it is a",
+            "false alarm when the claim calls it an attack.", ""]
     return "\n".join(out)
 
 
