@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "42407f6ea9d4eb6be80fb3b483811216045ede1c12a24f846a2df2d98d8389f0";
+const VERSION = "105f96abb0b779427576f6b694ba2841652791aad95dd812bdb386b0260c02aa";
 const FILES = [
   ["index.html", "b5e62d00dcacf390fa1e3415dc016cf19ffdb7fbc5250fdacb4d0213b9f2ba98"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -24,7 +24,7 @@ const FILES = [
   ["analyst.css", "aa3a44c1c58855d3f8a9168e47df36d110ba8581489e3611dc48352be1b3f2dd"],
   ["look.js", "b6e58ce3c20b6df88fed809fe08299015c42b7fac9803d557ccaf783b9f08181"],
   ["patterns.js", "6e846498a3e1365fc0b95cacbcdf7c273a62a95496acb5acd4a5213c7c635599"],
-  ["worker.js", "6a37ea23a86521a11072f42e58c9f54b4cc439e5e4910cda34364206ccfc7a73"],
+  ["worker.js", "d7461ebd58da9ffb5c35b979b0ecf3741ff10fb4e3fd1f7fdf34564b93d6431f"],
   ["sigma.js", "3b9243bf05c06b72cea90fbb4b3fe5f1da7be49a41294447f6af8b700ac44a4f"],
   ["packs.js", "1c54a8aea2afd6f14a518d0f7066a5a9297bb8bc70460d9aa7282e0097808283"],
   ["unpack.js", "8137fe928256ee4912e7d10441e2646151db3808d36ca23db01bfa82a28ed94e"],
@@ -39,7 +39,7 @@ const FILES = [
   ["hashes.js", "5831b49931deb190c084b31c19fac295f4de9dd54000c1caa576524be34924e4"],
   ["evidence/registry.js", "2fbb428b6e13f36c5c685bac52326169a88696c65530a962b3e4bc534fc4abf7"],
   ["evidence/registry.make.js", "42d9bcbc7442617b26aaa1efd143876fc3795095c664e4a6d92511e7b9120034"],
-  ["evidence/evtx.js", "e7604a09c668ed8be91607c9acbb3dd5e229cc5f731a15f54ef23c49bafb62ff"],
+  ["evidence/evtx.js", "a70186727a6954df17a540485031c24d7c672dc57dcc4c05a06a715b30137fd0"],
   ["evidence/evtx.make.js", "cf7b13a1fe6d17533a455428e3fbac03196dfa1a9ce545eb202f8d6c5dc93a67"],
   ["evidence/srum.js", "81a6a326de1fb1131857639f5166089458ab88d1a4864de53293ac0bd814b6b5"],
   ["evidence/srum.make.js", "a2597c5a6407edbd6f5e9bb6286d6c12c2c1071eb7c56ebd2d133050f3a0e821"],
@@ -61,7 +61,7 @@ const FILES = [
   ["analyst.js", "86990477e05fb6b57a272bc6ce607201a1b5d17a80901662a4d1c47864915c03"],
   ["app.js", "634e5c5d89a41acfedf175721b2c8e468aa83571c22ea4787664adcdcdc51fd2"],
   ["privacy.html", "30eea7cfd29c54e7545ad03cf1300b712d20afdcd64dba06ef3b65f5109a548f"],
-  ["offline.js", "dc6e296bf0021d37299097236c8ce54fa2fa15a74c31da2e712c970636af521f"],
+  ["offline.js", "cf1f3109be3de9c78af0af25c4cbd47ae2ff53c9a9639db1111982cc392b669f"],
   ["icons/icon-192.png", "998de2ce64fc87af470764f2e4b129766f45f3d02871ba5a28739098671945b3"],
   ["icons/icon-512.png", "19736dc3fe4ef9ff5f4ba3fca6b6f141470d82ec0d98e3bcf72d27a7b0a10a80"],
   ["licences/apache-2.0.txt", "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"]

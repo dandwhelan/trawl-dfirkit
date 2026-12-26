@@ -2080,8 +2080,9 @@ window.JEB_WORKER = function jebWorker() {
   const outside = (e) => { const a = addressOf(e.detail); return !!a && !PRIVATE.test(a); };
   const cameFrom = (e) => addressOf(e.src === "linux" ? e.host : e.detail); // in a Linux detail an address can be part of a command
   const outsideHost = (e) => { const a = addressOf(e.host); return !!a && !PRIVATE.test(a); };
+  const createdAsUser = (who) => !!(createdIdx && createdIdx.byName.has(bareAccount(who)));
   const netOutside = (e) => e.src === "logs" && e.kind === "logon" && e.what === "Signed in over the network" && /\bevent 4624\b/i.test(e.from)
-    && outside(e) && !!e.who && !/^(?:[^\\]+\\)?ANONYMOUS LOGON$/i.test(e.who) && !/\$$/.test(e.who);
+    && outside(e) && !!e.who && !/^(?:[^\\]+\\)?ANONYMOUS LOGON$/i.test(e.who) && (!/\$$/.test(e.who) || createdAsUser(e.who));
   const netOutsideKey = (e) => e.who.toLowerCase() + " from " + addressOf(e.detail).toLowerCase();
   const netElevated = (e) => /\bwith administrator rights\b/i.test(e.detail);
   let failedByIp = null, netOutsideIdx = null;
@@ -3248,7 +3249,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const r of EV_RULES) {
       if (!wanted(r) || isOff(r.id)) continue;
       rules.push(r);
-      createdIdx = r.id === "ev-account" || r.id === "ev-anon-computer-password" ? buildCreatedIndex(X.events) : null;
+      createdIdx = r.id === "ev-account" || r.id === "ev-anon-computer-password" || r.id === "ev-net-outside" || r.id === "ev-net-outside-many" ? buildCreatedIndex(X.events) : null;
       if (r.id === "ev-net-outside" || r.id === "ev-net-outside-many") {
         failedByIp = buildFailedByAddress(X.events);
         netOutsideIdx = buildNetOutsideIndex(X.events, failedByIp);

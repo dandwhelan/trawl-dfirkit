@@ -449,6 +449,26 @@ class EvtxRuleTests(unittest.TestCase):
         self.assertIn("300", many[0]["what"])
         self.assertIn("300 account and address pairs", many[0]["detail"])
 
+    def test_ev_net_outside_catches_dollar_name_created_as_user(self):
+        events = [
+            # Ordinary computer account created via 4741 (not 4720) -> skipped
+            {"id": 4741, "t": self.T, "provider": "Microsoft-Windows-Security-Auditing",
+             "data": {"SubjectUserName": "admin", "SubjectDomainName": "EXAMPLE", "TargetUserName": "WS01$", "TargetDomainName": "EXAMPLE", "TargetSid": {"type": "sid", "value": "S-1-5-21-1-2-3-1000"}}},
+            {"id": 4624, "t": self.T + 10, "provider": "Microsoft-Windows-Security-Auditing",
+             "data": {"TargetUserName": "WS01$", "TargetDomainName": "EXAMPLE", "TargetUserSid": {"type": "sid", "value": "S-1-5-21-1-2-3-1000"},
+                      "LogonType": "3", "IpAddress": "203.0.113.30", "WorkstationName": "WK01"}},
+            # Hostile lookalike: account ending in $ created as a user account via 4720 -> flagged
+            {"id": 4720, "t": self.T + 20, "provider": "Microsoft-Windows-Security-Auditing",
+             "data": {"SubjectUserName": "admin", "SubjectDomainName": "EXAMPLE", "TargetUserName": "hidden$", "TargetDomainName": "EXAMPLE", "TargetSid": {"type": "sid", "value": "S-1-5-21-1-2-3-1234"}}},
+            {"id": 4624, "t": self.T + 30, "provider": "Microsoft-Windows-Security-Auditing",
+             "data": {"TargetUserName": "hidden$", "TargetDomainName": "EXAMPLE", "TargetUserSid": {"type": "sid", "value": "S-1-5-21-1-2-3-1234"},
+                      "LogonType": "3", "IpAddress": "203.0.113.31", "WorkstationName": "WK02"}},
+        ]
+        got = [f for f in run_evtx_worker("Security.evtx", "Security", events) if f["rule"] == "ev-net-outside"]
+        self.assertEqual(len(got), 1, got)
+        self.assertEqual(got[0]["weight"], 3)
+        self.assertIn("203.0.113.31", got[0]["detail"])
+
     def test_ev_task_psexec_and_password_hiding(self):
         xml = lambda cmd, args: (
             '<?xml version="1.0" encoding="UTF-16"?>'
