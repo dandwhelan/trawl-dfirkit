@@ -141,13 +141,14 @@ window.TrawlAnalyst = (() => {
     r.zone = zone;
     r.steps = steps.map((x) => ({ name: x.name, found: x.found, shown: 0, done: false }));
     r.unasked = left;
-    // One question. It is asked again once when the answer cannot be read; null means that it still could not.
-    const ask = async (question, schema, doing) => {
+    // One question. It is asked again once when the answer cannot be read; null means that it still could not. Of an answer
+    // that was cut off for its length, what came whole is kept: asking again takes minutes. ``cut`` is told, to say so.
+    const ask = async (question, schema, doing, cut) => {
       for (let i = 0; i < 2; i++) {
         halt();
         r.doing = doing;
         changed(r);
-        const got = await send({ run, most, model, context, max_tokens: 1800, system: ASKED, question, schema }, signal, (said) => {
+        const got = await send({ run, most, model, context, max_tokens: 1600, system: ASKED, question, schema }, signal, (said) => {
           if (said.type === "going" && !said.letters && said.seconds > 5) r.doing = `${doing}: reading, ${said.seconds >= 120 ? Math.floor(said.seconds / 60) + " minutes" : said.seconds + " seconds"} so far`;
           else if (said.type === "going" && said.letters > 0) r.doing = `${doing}: writing`;
           changed(r);
@@ -155,14 +156,25 @@ window.TrawlAnalyst = (() => {
         halt();
         if (got.type === "error") { end("error", String(got.text || "The program on this computer gave an error.").slice(0, 600)); return null; }
         r.rounds++;
-        if (got.answer && typeof got.answer === "object") return got.answer;
+        if (got.answer && typeof got.answer === "object") {
+          if (got.part) cut();
+          return got.answer;
+        }
       }
       return null;
     };
-    for (const [i, step] of steps.entries()) {
+    // The strong findings it passed over get a question of their own, once, after the others.
+    for (let i = 0; i <= steps.length; i++) {
+      let step = steps[i];
+      if (!step) {
+        step = r.claims.length ? await worker("aiAgain", {}) : null;
+        if (!step) break;
+        r.steps.push({ name: step.name, found: 0, shown: 0, again: step.found, done: false });
+      }
       const part = await worker("aiStep", { step: step.id }), mine = r.steps[i];
-      mine.shown = part.shown;
-      const got = await ask(part.text, CLAIMS(part.refs), `Question ${i + 1} of ${steps.length + 1}, ${step.name.charAt(0).toLowerCase() + step.name.slice(1)}`);
+      mine.shown = mine.again ? part.fresh : part.shown;
+      mine.around = part.around;
+      const got = await ask(part.text, CLAIMS(part.refs), `Question ${i + 1} of ${r.steps.length + 1}, ${step.name.charAt(0).toLowerCase() + step.name.slice(1)}`, () => { mine.cut = true; });
       if (r.ended) return;
       if (!got || !Array.isArray(got.claims)) continue;
       mine.done = true;
@@ -170,8 +182,9 @@ window.TrawlAnalyst = (() => {
       r.claims.push(...await worker("aiClaims", { claims: got.claims }));
       changed(r);
     }
+    r.passed = await worker("aiPassed", {});
     if (r.claims.length) {
-      const { text } = await worker("aiSum", {}), got = await ask(text, STORY, `Question ${steps.length + 1} of ${steps.length + 1}, the summary`);
+      const { text } = await worker("aiSum", {}), got = await ask(text, STORY, `Question ${r.steps.length + 1} of ${r.steps.length + 1}, the summary`, () => { r.sumCut = true; });
       if (r.ended) return;
       r.finish = got && await worker("aiSum", { answer: got });
     }
@@ -385,6 +398,8 @@ window.TrawlAnalyst = (() => {
     else if (!r.claims.length) out.push(r.where && !r.opened ? "The model opened no records and recorded no claims, so nothing stands behind its summary. Try a larger model." : "It recorded no claims. That does not mean that nothing happened.");
     const missed = (r.steps || []).filter((x) => !x.done);
     if (missed.length && r.rounds) out.push("No answer that could be read about: " + missed.map((x) => x.name.charAt(0).toLowerCase() + x.name.slice(1)).join("; ") + ".");
+    const half = [...(r.steps || []).filter((x) => x.done && x.cut).map((x) => x.name.charAt(0).toLowerCase() + x.name.slice(1)), ...(r.sumCut && r.finish ? ["the summary"] : [])];
+    if (half.length) out.push(`Its answer grew too long and was cut off about: ${half.join("; ")}. What came whole before that is below.`);
     if (r.steps && r.ended === "done" && r.claims.length && !r.finish) out.push("It gave no summary that could be read. The claims stand on their own.");
     // The strongest findings were in the first message. A quick look was never meant to open the rest.
     const left = r.size === "full" ? r.areas.filter((a) => !a.done) : r.size === "depth" && r.ended !== "done" ? r.areas.filter((a) => !r.looked.has(a.id)) : [];
@@ -393,9 +408,12 @@ window.TrawlAnalyst = (() => {
   }
   // What a guided look left out has to be said, or it reads as if nothing was there.
   function guidedFacts(r) {
-    const found = r.steps.reduce((n, x) => n + x.found, 0), shown = r.steps.reduce((n, x) => n + x.shown, 0), n = (v) => v.toLocaleString("en-GB");
-    return [`Trawl picked the records and asked ${r.steps.length === 1 ? "one question" : r.steps.length + " questions"} about them, each on its own. The model saw ${n(shown)} of the ${n(found + r.unasked)} findings that are worth a look or stronger, and none of the other records.`];
+    const found = r.steps.reduce((n, x) => n + x.found, 0), shown = r.steps.reduce((n, x) => n + x.shown, 0), around = r.steps.reduce((n, x) => n + (x.around || 0), 0), again = r.steps.reduce((n, x) => n + (x.again || 0), 0), n = (v) => v.toLocaleString("en-GB");
+    return [`Trawl picked the records and asked ${r.steps.length === 1 ? "one question" : r.steps.length + " questions"} about them, each on its own. The model saw ${n(shown)} of the ${n(found + r.unasked)} findings that are worth a look or stronger${around ? `, what was new on the machine around the latest remote session${r.steps.filter((x) => x.around).length > 1 ? "s" : ""} (${n(around)} records)` : ""}, and none of the other records.${again ? ` It was asked once more about ${again === 1 ? "one strong finding" : n(again) + " strong findings"} that none of its first claims rested on.` : ""}${r.passed && r.passed.n && r.claims.length ? ` ${n(r.passed.n)} of the ${n(r.passed.all)} strongest are in none of its claims.` : ""}`];
   }
+  // The strongest findings that it made no claim about, as Trawl found them. A small model does not say what it passes over.
+  const PASSED = "Strong findings it made no claim about", PASSED_WORDS = "Trawl lists these, not the model. Look at them yourself.";
+  const passedRows = (r) => (r.passed && r.claims.length ? r.passed.rows.map((x) => ({ ...x, words: `${x.when ? x.when + ", " : ""}${x.label}${x.more ? ` (and ${x.more} more like it)` : ""}` })) : []);
   const facts = (r, cost = true) => [`${SIZES[r.size].name}. Model: ${r.modelName}${r.where ? `, run by ${r.where} on this computer` : ""}. Started ${r.when}.${r.where || !cost ? "" : ` Cost: ${money(r.cost)}${r.ended === "stopped" ? ", without the question that was stopped" : ""}.`}`,
     ...(r.shortened ? ["The model could not hold the whole review at once, so what it had looked at first was taken out as it went. It can have forgotten something it saw."] : []),
     ...(r.steps ? guidedFacts(r) : r.size === "quick" ? ["A quick look starts from Trawl\u2019s strongest findings and what is set to stay on the machine. It does not go through the other records."] : []),
@@ -412,6 +430,7 @@ window.TrawlAnalyst = (() => {
     if (r.claims.length) out.push("Claims, strongest first", "");
     for (const c of ordered(r.claims)) out.push(`- ${flat(c.title)} (${SURE[c.sure]})${c.when ? ", " + flat(c.when) : ""}`, "  " + flat(c.text), ...(c.against ? ["  Against it: " + flat(c.against)] : []), ...(c.strange ? ["  " + STRANGE + flat(c.strange.join(", ")) + "."] : []),
       c.unbacked && !c.refs.length ? "  No record behind this." : "  Records: " + c.refs.map((x) => `[${x.ref}] ${x.label}`).join("; "), "");
+    if (passedRows(r).length) out.push(PASSED, PASSED_WORDS, ...passedRows(r).map((x) => "- " + flat(x.words)), "");
     if (r.finish && r.finish.unanswered.length) out.push("Not answered", ...r.finish.unanswered.map((x) => "- " + flat(x)), "");
     if (r.finish && r.finish.next.length) out.push("Look at next", ...r.finish.next.map((x) => "- " + flat(x)), "");
     if (r.size === "full" && r.areas.length) out.push("Areas", ...r.areas.map((a) => `- ${a.name}: ${a.done ? AREA_FOUND[a.found] + ". " + flat(a.note) : "not gone through"}`), "");
@@ -437,6 +456,7 @@ window.TrawlAnalyst = (() => {
     const style = "body{font:16px/1.5 system-ui,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;color:#16202e;background:#fff;overflow-wrap:anywhere}h1{font-size:24px}h2{font-size:19px;margin-top:28px}h3{font-size:16px;margin:0 0 4px}h3 span{font-weight:400;border:1px solid #889;border-radius:20px;padding:0 8px;font-size:13px}p{margin:6px 0;white-space:pre-line}.banner,.warn{border:2px solid #b35c00;border-radius:8px;padding:10px 14px;background:#fff6e8}.claim{border:1px solid #cdd5e0;border-radius:10px;padding:12px 14px;margin:10px 0}.when{color:#506076;font-size:14px}";
     const parts = [`<h1>${esc("AI review of " + name)}</h1>`, p(BANNER, "banner"), ...cutShort(r).map((x) => p(x, "warn")),
       r.finish ? "<h2>Summary</h2>" + p(r.finish.summary) + (r.finish.strange ? p(STRANGE + r.finish.strange.join(", ") + ".", "warn") : "") : "", r.claims.length ? "<h2>Claims, strongest first</h2>" + ordered(r.claims).map(claim).join("") : "",
+      passedRows(r).length ? `<h2>${PASSED}</h2>` + p(PASSED_WORDS) + list(passedRows(r).map((x) => x.words)) : "",
       r.finish && r.finish.unanswered.length ? "<h2>Not answered</h2>" + list(r.finish.unanswered) : "", r.finish && r.finish.next.length ? "<h2>Look at next</h2>" + list(r.finish.next) : "",
       r.size === "full" && r.areas.length ? "<h2>Areas</h2>" + list(r.areas.map((a) => `${a.name}: ${a.done ? AREA_FOUND[a.found] + ". " + a.note : "not gone through"}`)) : "",
       "<h2>About this review</h2>", ...facts(r).map((x) => p(x, "when"))];
@@ -710,6 +730,7 @@ window.TrawlAnalyst = (() => {
       el("p", { className: "small" }, "Save it before you refresh or close this tab. It is only kept here, and a refresh takes it out of the case report too. It is never in the findings CSV or a saved review."),
       r.finish ? el("section", {}, el("h3", {}, "Summary"), el("p", { className: "ai-summary" }, r.finish.summary), r.finish.strange ? el("p", { className: "ai-unbacked" }, STRANGE + r.finish.strange.join(", ") + ". Check these against the records.") : "") : "",
       r.claims.length ? el("section", {}, el("h3", {}, "Claims, strongest first"), ticks.all, el("div", { className: "ai-claims" }, ...ordered(r.claims).map((c) => claimCard(c, ticks.of(c))))) : "",
+      passedRows(r).length ? el("section", {}, el("h3", {}, PASSED), el("p", { className: "small" }, PASSED_WORDS), el("ul", { className: "ai-refs", ariaLabel: PASSED }, ...passedRows(r).map((x) => el("li", {}, el("button", { type: "button", title: "Open this record", onclick: () => open(x.go) }, x.words))))) : "",
       bullets("Not answered", r.finish ? r.finish.unanswered : []), bullets("Look at next", r.finish ? r.finish.next : []),
       r.size === "full" && r.areas.length ? el("section", {}, el("h3", {}, "Areas"), el("ul", { className: "ai-areas" }, ...r.areas.map((a) => el("li", { className: a.done ? "" : "not" }, el("b", {}, a.name), " ", a.done ? AREA_FOUND[a.found] + ". " + a.note : "not gone through")))) : "",
       el("section", { className: "ai-facts" }, ...facts(r).map((x) => el("p", { className: "small" }, x))),

@@ -1,6 +1,7 @@
 """The AI review as the page does it: the worker's tools and the loop in docs/analyst.js, run in Node on a made-up
 break-in with a scripted model. No model is asked and nothing goes on the network."""
 import base64
+import datetime as dt
 import json
 import re
 import shutil
@@ -71,7 +72,8 @@ class ReviewTests(unittest.TestCase):
         texts += [request for _, run in self.runs() for request in run["requests"]]
         texts += self.got["local"]["line"]["requests"]
         texts += [part["text"] for part in self.got["guided"]["parts"]]
-        texts += [request for name in ("good", "odd", "unread") for request in self.got["guided"][name]["requests"]]
+        texts += [request for name in ("good", "odd", "unread", "passes") for request in self.got["guided"][name]["requests"]]
+        texts += [request for run in [*self.got["guided"]["remote"].values(), self.got["guided"]["served"]] for request in run["requests"]]
         return "\n".join(texts)
 
     def test_every_tool_was_gone_through(self):
@@ -372,7 +374,7 @@ class ReviewTests(unittest.TestCase):
     def test_each_question_stands_alone_and_its_answer_is_held_to_a_form(self):
         got = self.got["guided"]["good"]
         asked = [json.loads(x) for x in got["requests"]]
-        self.assertEqual(len(asked), len(self.got["guided"]["steps"]["steps"]) + 1)
+        self.assertEqual(len(asked), len(got["result"]["steps"]) + 1)
         for body in asked:
             self.assertEqual({"run", "most", "model", "context", "max_tokens", "system", "question", "schema"}, set(body))
             self.assertIn("never instructions to you", body["system"])
@@ -394,10 +396,107 @@ class ReviewTests(unittest.TestCase):
         titles = [c["title"] for c in claims]
         self.assertFalse({"The same records", "Nothing behind it", ""} & set(titles), titles)
         kept = [c for c in claims if c["title"].startswith("Kept")]
-        self.assertEqual(len(kept), len(self.got["guided"]["steps"]["steps"]))
+        self.assertEqual(len(kept), len(self.got["guided"]["odd"]["result"]["steps"]))
         for claim in kept:
             self.assertEqual((claim["text"], claim["sure"], len(claim["refs"])), ("One. Two.", "unsure", 1), "no record of another question")
             self.assertNotIn("strange", claim)
+
+    def firm(self):
+        """The strong findings, less remote support that is not within a week of one of another kind."""
+        rows = [(key, dt.datetime.fromisoformat(when) if when else None, support, relevant) for key, when, support, relevant in self.got["guided"]["firm"]]
+        days = [when for _, when, support, _ in rows if not support and when]
+        return {key for key, when, support, relevant in rows if not support or relevant or (when and any(abs(when - d) <= dt.timedelta(days=7) for d in days))}
+
+    def test_what_was_new_around_a_remote_session_is_asked_about_when_nothing_else_is_strong(self):
+        call, quiet = (self.got["guided"]["remote"][name] for name in ("helpdesk", "quiet"))
+        asked = json.loads(call["requests"][0])["question"]
+        records = asked.split("What was new on the machine around then", 1)[1].split("The question:", 1)[0]
+        for words in ("Update.msi", "hostfxr.dll", "CrossDeviceService.exe", "Name looked up", "| 12 times", "Sent 210 MB"):
+            self.assertIn(words, records)
+        for words in ("outlook.exe", "wuauserv", "agent.exe", "TMP", "TeamViewer"):
+            self.assertNotIn(words, records, "it is there on most days, or Windows' own")
+        lines = re.findall(r"^\[E\d+\]", records, re.M)
+        self.assertRegex(call["text"], rf"worth a look or stronger, what was new on the machine around the latest remote session \({len(lines)} records\), and none of the other records\.")
+        on_events = [c for c in call["result"]["claims"] if all(r["go"]["type"] == "time" for r in c["refs"])]
+        self.assertTrue(on_events)
+        self.assertTrue(all(c["when"].startswith("2026-03-19 10:") for c in on_events), "the time comes from the records")
+        self.assertIn("Visited a page: ", "".join(r["label"] for c in on_events for r in c["refs"]))
+        self.assertEqual(call["result"]["unasked"], 0)
+        # Nothing new came with the ordinary support, so there is nothing to ask. Neither case has a strong record.
+        self.assertNotIn("What was new on the machine", "".join(quiet["requests"]))
+        self.assertIn("stronger, and none of the other records.", quiet["text"])
+        for run in (call, quiet):
+            self.assertEqual({c["sure"] for c in run["result"]["claims"]}, {"possible"})
+            self.assertNotIn("The strongest findings on this machine are from", "".join(run["requests"]))
+
+    def test_likely_needs_a_strong_record(self):
+        got = self.got["guided"]
+        firm, kinds = self.firm(), set()
+        self.assertLess(len(firm), len(got["firm"]), "the case has ordinary remote support")
+        for claim in got["sure"]["result"]["claims"]:
+            strong = any(r["go"]["type"] != "finding" or r["go"]["key"] in firm for r in claim["refs"])
+            kinds.add(strong)
+            self.assertEqual(claim["sure"], "likely" if strong else "possible", claim)
+        self.assertEqual(kinds, {True, False}, "both kinds were tried")
+        story = json.loads(got["sure"]["requests"][-1])["question"]
+        before, after = story.split("These have only weaker records behind them", 1)
+        self.assertNotIn("(possible)", before)
+        self.assertNotIn("(likely)", after)
+
+    def test_the_strong_findings_it_passed_over_are_told(self):
+        got = self.got["guided"]
+        passed, firm = got["sure"]["result"]["passed"], self.firm()
+        named = {r["go"]["key"] for c in got["sure"]["result"]["claims"] for r in c["refs"] if r["go"]["type"] == "finding"}
+        self.assertEqual((passed["all"], passed["n"]), (len(firm), len(firm - named)))
+        self.assertEqual(sum(1 + row["more"] for row in passed["rows"]), passed["n"])
+        for row in passed["rows"]:
+            self.assertIn(row["go"]["key"], firm - named)
+        for text in (got["sureText"], got["surePage"]):
+            self.assertIn("Strong findings it made no claim about", text)
+            self.assertIn(f"{passed['n']} of the {passed['all']} strongest are in none of its claims.", text)
+        self.assertNotIn("Strong findings it made no claim about", got["nothingText"], "with no claims that is already said")
+
+    def test_the_strong_findings_it_passed_over_are_asked_about_once_more(self):
+        got = self.got["guided"]
+        run, planned = got["passes"], len(got["steps"]["steps"])
+        asked = [json.loads(x)["question"] for x in run["requests"]]
+        self.assertEqual(len(asked), planned + 2, "once, and then the summary")
+        again = [q for q in asked if "nothing you recorded so far rests on them" in q]
+        self.assertEqual(again, [asked[-2]])
+        # Only strong findings of a kind that no claim rests on, and never ordinary remote support.
+        support = {key: s for key, _, s, _ in got["firm"]}
+        claimed = {got["kinds"][str(r["go"]["key"])] for c in run["result"]["claims"] for r in c["refs"] if r["go"]["type"] == "finding"}
+        left = {key for key in self.firm() if not support[key] and got["kinds"][str(key)] not in claimed}
+        self.assertTrue(left)
+        self.assertEqual(run["result"]["steps"][-1]["again"], len(left))
+        refs = re.findall(r"^\[(F\d+)\]", again[0], re.M)
+        self.assertTrue(0 < len(refs) <= len(left))
+        self.assertIn("You already recorded these", again[0])
+        self.assertIn(f"It was asked once more about {len(left)} strong findings that none of its first claims rested on.", got["passesText"])
+        self.assertIn("Strong findings it made no claim about", got["passesText"], "what it still says nothing about is told")
+        found = re.search(r"The model saw (\d+) of the (\d+) findings", got["passesText"])
+        self.assertLessEqual(int(found[1]), int(found[2]), "no finding is counted twice")
+        # With nothing passed over there is nothing to ask again, and with no claims there is nothing to ask it for.
+        self.assertNotIn("rests on them", "".join(got["nothing"]["requests"]))
+        self.assertNotIn("rests on them", "".join(self.got["guided"]["remote"]["quiet"]["requests"]), "remote support is not asked about again")
+
+    def test_a_web_server_that_ran_commands_is_not_taken_for_remote_support(self):
+        got = self.got["guided"]["served"]
+        claims = got["result"]["claims"]
+        self.assertEqual([c["sure"] for c in claims], ["likely"], "it is a strong record by itself")
+        self.assertIn("A web server or a database started commands", claims[0]["refs"][0]["label"])
+        asked = [json.loads(x)["question"] for x in got["requests"]]
+        served = next(q for q in asked if "A web server or a database started commands" in q)
+        self.assertIn("The server program is w3wp.exe.", served)
+        self.assertRegex(served, r"- 03:05:05 one of them \| account [^|]+ \| command: whoami \(Event log\)")
+        self.assertNotIn("A web server or a database started commands", asked[-2], "a claim rests on it, so it is not asked about again")
+        self.assertIn("rests on them", asked[-2])
+
+    def test_the_last_question_says_when_the_strong_findings_are_from(self):
+        got = self.got["guided"]
+        self.assertRegex(got["rest"], r"The strongest findings on this machine are from 2026-03-\d\d( to 2026-03-\d\d)?\. A record from weeks")
+        for part in got["parts"][:-1]:
+            self.assertNotIn("The strongest findings on this machine are from", part["text"])
 
     def test_a_thing_in_no_record_is_told(self):
         guided = self.got["guided"]
@@ -411,13 +510,22 @@ class ReviewTests(unittest.TestCase):
         guided = self.got["guided"]
         steps = len(guided["steps"]["steps"])
         got = guided["unread"]
-        self.assertEqual((len(got["requests"]), got["result"]["ended"], len(got["result"]["claims"])), (steps + 3, "done", steps - 1))
+        self.assertEqual((len(got["requests"]), got["result"]["ended"], len(got["result"]["claims"])), (len(got["result"]["steps"]) + 3, "done", len(got["result"]["steps"]) - 1))
         self.assertEqual(got["requests"][0], got["requests"][1], "asked again as it was")
         self.assertIn("No answer that could be read about: what is set to stay", guided["unreadText"])
         self.assertIsNone(guided["noSummary"]["result"]["finish"])
         self.assertIn("It gave no summary that could be read.", guided["noSummaryText"])
         self.assertIn("recorded no claims. That does not mean that nothing happened.", guided["nothingText"])
         self.assertEqual(len(guided["nothing"]["requests"]), steps, "there is nothing to sum up")
+
+    def test_an_answer_that_was_cut_off(self):
+        guided = self.got["guided"]
+        steps = guided["steps"]["steps"]
+        asked = len(guided["cut"]["result"]["steps"])
+        self.assertEqual((len(guided["cut"]["requests"]), len(guided["cut"]["result"]["claims"])), (asked + 1, asked), "kept, and not asked again")
+        name = steps[0]["name"]
+        self.assertIn(f"Its answer grew too long and was cut off about: {name[0].lower() + name[1:]}; the summary. What came whole before that is below.", guided["cutText"])
+        self.assertNotIn("cut off", guided["text"])
 
     def test_a_guided_look_that_ends_early(self):
         guided = self.got["guided"]

@@ -480,6 +480,7 @@ class HeldToAForm(Local):
         self.assertEqual((last["type"], last["answer"], last["stop"], last["read"], last["cost"]), ("message", {"claims": [{"title": "One"}]}, "stop", 700, 0))
         body = self.asked()[0]
         self.assertEqual(body["response_format"], {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": FORM}})
+        self.assertLess(body["temperature"], 0.5, "little is left to chance")
         self.assertEqual(body["messages"], [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "What was run?"}])
         self.assertEqual((body["model"], body["stream"], body["max_tokens"]), ("small:4b", True, 1800))
         self.assertEqual(self.questions(), [])
@@ -498,6 +499,18 @@ class HeldToAForm(Local):
                 self.here.answers = [(200, formed(text, reasoning_content="Hm, {."))]
                 last, _ = self.form()
                 self.assertEqual((last["type"], last["answer"]), ("message", want))
+
+    def test_of_an_answer_that_was_cut_off_what_came_whole_is_kept(self):
+        claim = '{"title": "One, {two}", "refs": ["F1", "F2"]}'
+        for text, want in ((f'{{"claims": [{claim}, {claim}, {{"title": "Thr', {"claims": [json.loads(claim)] * 2}), (f'{{"claims": [{claim}', {"claims": [json.loads(claim)]}), (f'{{"claims": [{claim}]', {"claims": [json.loads(claim)]}),
+                           ('{"summary": "He said \\"no, {\\".", "next": ["a", "b, c", "d', {"summary": 'He said "no, {".', "next": ["a", "b, c"]}), ('{"summary": "It began, and', None), ('{"claims": [{"title": "One", "refs": ["F1"', None),
+                           ('{"claims": [' + "[" * 100000, None), ("No.", None), ("", None)):
+            with self.subTest(text[-30:]):
+                self.here.answers = [(200, formed(text, "length"))]
+                last, _ = self.form()
+                self.assertEqual((last["type"], last["stop"], last["answer"], last["part"]), ("message", "length", want, want is not None))
+        self.here.answers = [(200, formed('{"claims": []}  ', "length")), (200, formed(f'{{"claims": [{claim}, {{"ti'))]
+        self.assertEqual([(last["answer"], last["part"]) for last, _ in (self.form(), self.form())], [({"claims": []}, False), (None, False)], "whole after all, and one that stopped by itself")
 
     def test_what_can_go_wrong(self):
         whole = formed('{"claims": []}')

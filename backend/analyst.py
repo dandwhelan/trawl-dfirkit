@@ -200,9 +200,11 @@ def one_answer(asked: dict, model: local_ai.Model, context: int) -> dict:
     if not isinstance(schema, dict) or len(json.dumps(schema)) > 20000 or not isinstance(most, int) or isinstance(most, bool) or most < 1:
         raise Refused("bad", "The page asked for something that is not allowed: the form of an answer.")
     system, question = _text(asked.get("system"), 60000, "its instructions"), _text(asked.get("question"), 400000, "its question")
+    # Left alone, a program uses a temperature of about 0.8, which is for writing stories. Reading records wants little.
     body = {"model": model.asked, "stream": True, "stream_options": {"include_usage": True}, "max_tokens": min(most, MOST_ANSWER, context // 3),
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": question}],
-            "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}}, **model.place.no_thinking}
+            "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}},
+            "temperature": 0.2, **model.place.no_thinking}
     if (len(system) + len(question)) / FEWEST > context - body["max_tokens"]:
         raise Refused("full", f"The question is too long for {model.name}, which can read {context:,} tokens at once.")
     return body
@@ -343,6 +345,7 @@ class Form(Answer):
     def __init__(self, body: dict, who: str) -> None:
         super().__init__(body, who)
         self.text: list[str] = []
+        self.part = False  # whether what was given back is only the part that came whole
 
     def take(self, raw: bytes) -> None:
         if raw.strip() == b"[DONE]":
@@ -368,8 +371,36 @@ class Form(Answer):
         try:
             got = json.loads(text[text.index("{"):text.rindex("}") + 1])
         except (ValueError, RecursionError):
-            return None
+            got = _came_whole(text) if self.message.get("stop_reason") == "length" else None
+            self.part = got is not None
         return got if isinstance(got, dict) else None
+
+
+def _came_whole(text: str) -> dict | None:
+    """The part of an answer that was cut off for its length which came whole: its first entries, and the items of a list
+    in it. Half an item is left out, never filled in."""
+    start = text.find("{")
+    inside, quoted, skip, end, close = "", False, False, 0, ""
+    for i in range(max(start, 0), len(text)):
+        c = text[i]
+        if quoted:
+            quoted, skip = skip or c != '"', c == "\\" and not skip
+            continue
+        if c == '"':
+            quoted = True
+        elif c in "{[":
+            inside += c
+            if len(inside) > 9:
+                return None
+        elif c in "}]":
+            inside = inside[:-1]
+        if inside in ("{", "{[") and c in ",}]":
+            end, close = i + (c != ","), "]}"[len(inside) == 1:]
+    try:
+        got = json.loads(text[start:end] + close) if end else None
+    except (ValueError, RecursionError):
+        return None
+    return got if isinstance(got, dict) else None
 
 
 def _words(error: object) -> str:
@@ -687,7 +718,7 @@ class Handler(BaseHTTPRequestHandler):
                 context = while_told(lambda: local_ai.ready(here), tell)
                 if "schema" in asked:
                     answer = ask_here(one_answer(asked, here, context), here, tell)
-                    tell({"type": "message", "stop": answer.message.get("stop_reason") or "", "answer": answer.given(), "context": context, "read": tokens_read(answer), **purse.says(name, 0.0)})
+                    tell({"type": "message", "stop": answer.message.get("stop_reason") or "", "answer": answer.given(), "part": answer.part, "context": context, "read": tokens_read(answer), **purse.says(name, 0.0)})
                     return
                 answer = ask_here(request_here(asked, here, context), here, tell)
                 tell({"type": "message", "stop": answer.message.get("stop_reason") or "", "why": "", "content": answer.content(), "broken": answer.broken, "other": "", "tight": False,

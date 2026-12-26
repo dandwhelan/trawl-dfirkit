@@ -543,6 +543,15 @@ Frontend (`frontend/src/`):
   references of that step, no record claimed twice, the time from the records. `madeUp` names what a claim, by any
   model, has that was in nothing it was shown (`aiShown` keeps that): it is told to the person only and never to the
   model. Whatever a guided look leaves out has to be said (`guidedFacts`, `cutShort`).
+  A small model calls everything "likely", so `aiClaims` lets that stand only with a strong record behind the claim
+  (`strong` in `aiSteps`: remote support, `support`, is strong only within a week of something else that is, and never by
+  itself), and `aiSum` keeps the weaker claims apart. The question "remote" is not the same as remote support: a web shell
+  and a server that ran commands are on that page too. `aiAgain` asks once more about the strong findings of a kind no claim
+  rests on, and `aiPassed` lists those that still have none. With nothing strong but remote support, `aroundRemote` adds
+  what was new on the machine around the latest sessions, because each thing done in one looks ordinary by itself. An
+  answer cut off for its length keeps what came whole (`_came_whole`, `part`) and is not asked again. Change any of this
+  only for a reason that holds for every case, then try the "quiet" story as well, which has no break-in:
+  `tests/stories.json` says what each story should give.
 - `analyst.py` (`backend/analyst.py`) serves `docs/` on 127.0.0.1 and is the only part of Trawl that sends anything
   anywhere. A tab may ask when it sends the start key back in a header (never a cookie: those go to every port on
   127.0.0.1), and a path from a request is only looked up in a list, never given to the disk. Keep it so that the key is never printed, logged, put in an error or given to the page; that `request_for`
@@ -568,6 +577,10 @@ Frontend (`frontend/src/`):
   log source goes in `SERVICES` or `CATEGORIES`, a Security record that stands
   in for a Sysmon one in `VIEWS`. SigmaHQ's rules are not ours to copy in (DRL
   1.1), so `tests/test_sigma.py` makes its own.
+- An account's number becomes a name in `orderMore`: from the registry, or else from the event logs (`whose`,
+  `E.more.logged`). A finding's `key` is made from the words of its events, so whatever is changed there has to keep the
+  old words in the event's `was`, which `eventFindings` gives to `pick`. The account a Security line is about, not the one
+  that did it, is `accountIn`; a finding says it first (`told`). `tests/test_accounts.py`.
 - Which record a finding came from is `chipOf` in the worker and `seenBy` in
   `web/explorer.js`; the Investigate filters are drawn from it (`paintPicker`).
 - `calm` on a finding is why it looks ordinary: `CALM` in
@@ -644,6 +657,18 @@ Frontend (`frontend/src/`):
   says how many it leaves out. A new warning on Investigate has to show in all
   three. Simple's card is Analyst's with parts folded (`foldUp`), so a new part
   of the card needs no second copy. `tests/test_views.py`.
+- The fourth view, Learn (website only), is `docs/lessons.js` (the words,
+  `TRAWL_LESSONS`) and `docs/learnview.js` with its CSS. It is drawn where
+  Investigate is, and only there: elsewhere it is Analyst. A finding opened from
+  anywhere goes to a history entry with `peek`, which shows Analyst with "Back to
+  the lesson", so the choice of view never changes. The walk is the tour's ring
+  and card (`startTour` with its steps `given`, `walkThrough` and `walkTo`), on the
+  lesson's made-up case. `LearnView.pick` is how a step or question finds its
+  finding; `tests/test_lessons.py` runs it on every made-up case a lesson names,
+  so a change to a story or a rule that loses a step fails there.
+  A step's `part` says where it starts (`stage` is the time line, `finding`,
+  `list`); one with a finding has a button to the other of the two. Something new
+  in the news is a line in `lately` with a link to who said it, never copied text.
 - "Looks ordinary" (`calm`) has to be earned by a whole path, a program's own
   name and what it was told to do, never by one folder's or file's name: an
   intruder can call anything `teams.exe` or `node_modules`. When in doubt leave

@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-25", collector: ["0.4.0", "0.5.0", "0.6.0"], items: [
+    { kind: "new", name: "Learn", words: "Choose Learn in the View menu for what to look for in each kind of break-in, a walk through a made-up one and a few questions." },
     { kind: "new", name: "Three more break-ins", words: "Pick another now has SQL injection on SQL Server, a Linux blog server that runs commands and an attack on an ESXi host." },
     { kind: "new", name: "Linux web servers that run commands", words: "Commands typed by a web server's own account on Linux are a finding, with every one of them listed in order." },
     { kind: "new", name: "Files sent by a command", words: "A Windows command that uploads a file with curl, PowerShell, scp or FTP is a finding, with the whole command." },
@@ -16,6 +17,8 @@ window.TRAWL_NEWS = [
     { kind: "new", name: "One script for the AI", words: "Install-TrawlAI.ps1 or install-trawl-ai.sh gets Trawl, Ollama and a model that fits your computer. It shows the plan and asks once." },
     { kind: "new", name: "AI on your own computer", words: "The AI review can use a model run by Ollama, LM Studio or llama.cpp, so that Trawl sends nothing out." },
     { kind: "better", name: "Small local models", words: "A quick look by a model on your computer is asked one short question at a time." },
+    { kind: "better", name: "Less false certainty from small models", words: "A model on your computer can only call a claim likely with a strong record behind it. It is asked once more about strong findings it passed over." },
+    { kind: "better", name: "What was done in a remote session", words: "With little else to go on, that quick look also asks what was new on the machine around the latest remote sessions." },
     { kind: "new", name: "AI claims in the report", words: "The case report puts an AI's claims in a part of their own, and you can untick any of them." },
     { kind: "new", name: "Made-up names are pointed out", words: "An AI claim naming a file, address or time that the AI was never shown says so beside it." },
     { kind: "new", name: "Five more break-ins to try", words: "Pick another, on the start page, has five more made-up cases, after NemesIIS, Akira, Teams calls and a poisoned npm package." },
@@ -35,6 +38,11 @@ window.TRAWL_NEWS = [
     { kind: "better", name: "A shorter start page", words: "Where to drop a file and the collector are up front, and a page says what happens to your files." },
     { kind: "better", name: "Linux wording and times", words: "Advice on Linux and ESXi names their own records, and local times are no longer called UTC." },
     { kind: "better", name: "Ordinary findings apart", words: "The report and the findings CSV list what looks ordinary apart, with the reason." },
+    { kind: "better", name: "Which account was made", words: "A finding about an account names the account that was made or changed first, and then who did it." },
+    { kind: "better", name: "Names for account numbers", words: "Where the registry does not say whose an account number is, Trawl now takes the name from the event logs." },
+    { kind: "fixed", name: "Group members in the AI export", words: "A person's name written the way a directory writes it (CN=…) is now swapped for a stand-in as well." },
+    { kind: "fixed", name: "Copies of the sign-in process's memory", words: "Trawl said that Windows makes such a file by itself after a crash. It only does when it was set up to, in a folder named CrashDumps." },
+    { kind: "fixed", name: "Dates in the made-up cases", words: "The example break-ins had ordinary files from months after the break-in. None is newer than the case now." },
     { kind: "fixed", name: "AI export and hyphens", words: "With names hidden, it no longer stops at an account or computer with a hyphen in its name." },
     { kind: "new", name: "Collector 0.6.0", words: "It is the same collector as 0.5.0 with a new number, so there is no need to replace it." },
     { kind: "new", name: "The collector asks you", words: "Started without switches, it asks what to collect, from which drives and where to save." },

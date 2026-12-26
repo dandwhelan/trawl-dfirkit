@@ -305,7 +305,13 @@ The button beside Settings changes how much of this is shown. **Simple** says
 what happened day by day in plain words, and how many smaller signs it leaves
 out. **Analyst**, which is how Trawl starts, is the time line described here.
 **Expert** puts every finding in one table with its rule and record. The
-findings, the report and the downloads are the same in all three.
+findings, the report and the downloads are the same in all of them.
+
+**Learn**, the fourth view on the website, teaches what to look for in each kind
+of break-in: what it is, what it does, its signs (and how many the open case
+has), what only looks like it and what cannot be seen. "Walk me through it"
+goes through a made-up break-in on the time line, a step at a time, and "Test
+yourself" asks a few questions. It is also in Help and on the start page.
 
 | Question | Examples |
 | -------- | -------- |
@@ -533,15 +539,23 @@ ever asked, never through a proxy, and your key does not go with it.
   looked at first is taken out and the result says so.
 - *A quick look is made for small models.* Trawl picks the strongest findings and what is set to stay, sorts them into
   up to six questions, and asks them one at a time. The answer is held to a form, so that it can always be read, and the
-  time of a claim comes from its records and not from the model. The result says how many findings it was shown. The
-  other two sizes leave the model to choose what to look at, which takes a larger one that can use tools.
+  time of a claim comes from its records and not from the model. A claim is only "likely" with a strong record behind
+  it. What is strong and in none of its claims is asked about once more. The result says how many findings the model was
+  shown, and lists the strong ones it still said nothing about. When remote access is the only strong sign, it is also
+  asked what was new on the machine around the latest sessions. The other two sizes leave the model to choose what to
+  look at, which takes a larger one that can use tools.
 - *What Trawl cannot see to.* Trawl leaves out the models that Ollama runs in its cloud. It cannot see whether the
   program keeps a log, or whether LM Studio passes the work on to another of your computers (LM Link). Look at the
   program's own settings if the evidence has to stay on this computer.
-- *Size matters.* We tried two small ones on a made-up break-in, with no graphics card, before the quick look was made
-  this way. One with 4 billion parameters, choosing for itself what to look at, took 20 to 35 minutes, and either
-  missed how the intruder got in or never closed the review properly. One with 0.6 billion, asked for an in-depth
-  review, opened no records at all. Use the largest one your computer runs well.
+- *How good is a small one?* We gave the quick look to Qwen3 4B Instruct 2507 (4 billion parameters, 2.5 GB) on our 15
+  made-up break-ins, with no graphics card, on 4 processor cores. Its claims named 89 of the 102 main facts at least in
+  part, and a case took 6 to 32 minutes. On a machine where nothing had happened it called nothing likely. That is
+  counted by a script that looks for words, and we improved Trawl on these same cases, so expect less on a real one. It
+  did worst, 4 of 6, on two cases where somebody came in through an ordinary remote help program. It also gets things
+  wrong, such as what a tool is for or whether a date is odd. In the longest case 31 of the 69 strongest findings were
+  in none of its claims. Trawl lists those under the result, so read that list too.
+- *Smaller still does not work.* A model with 0.6 billion parameters, asked for an in-depth review, opened no records at
+  all. Use the largest one your computer runs well. We have not tried larger ones.
 - *Names* are given to it as they are unless you tick "Swap names for stand-ins".
 
 **The money.** Before each question the program works out the most it could cost, and does not send one that could go

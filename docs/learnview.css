@@ -1,0 +1,57 @@
+/* The Learn view (learnview.js). Colours are the variables of explorer.css. */
+.learn { max-width:1180px; }
+.learn-sub { margin:2px 0 14px; color:var(--soft); }
+.learn-layout { display:grid; grid-template-columns:minmax(200px,270px) minmax(0,1fr); gap:28px; align-items:start; }
+.learn-pick { display:none; }
+.learn-list h3 { margin:12px 0 4px; font-size:13px; letter-spacing:.04em; text-transform:uppercase; color:var(--soft); }
+.learn-list h3:first-child { margin-top:0; }
+.learn-list ul, .learn-lately, .learn-signs, .learn-options { list-style:none; margin:0; padding:0; }
+.learn-list button { display:block; width:100%; min-height:44px; padding:8px 12px; text-align:left; border:1px solid transparent; border-radius:10px; }
+.learn-list button:hover { background:var(--hover); }
+.learn-list button[aria-current] { background:var(--pick); border-color:var(--accent); }
+.learn-list small { display:block; color:var(--soft); font-size:13.5px; line-height:1.35; }
+.learn-lesson { max-width:82ch; overflow-wrap:anywhere; }
+.learn-lesson h3 { margin:0 0 8px; font-size:22px; }
+.learn-lesson h4 { margin:22px 0 8px; font-size:17px; }
+.learn-lesson p { margin:0 0 8px; }
+.learn-lesson section > ul:not([class]), .learn-lesson section > ol { margin:0; padding-left:22px; list-style:disc; }
+.learn-lesson section > ol { list-style:decimal; }
+.learn-lesson li { margin:0 0 4px; }
+.learn-lately { display:grid; gap:6px; margin-bottom:12px; }
+.learn-lately li { display:flex; flex-wrap:wrap; gap:2px 12px; padding:7px 12px; border:1px solid var(--line); border-radius:10px; background:var(--side); font-size:14.5px; }
+.learn-lately small { margin-left:8px; color:var(--soft); }
+.learn-go { display:flex; flex-wrap:wrap; gap:10px; margin:12px 0 4px; }
+.learn-go button, .learn-quiz button:not(.link), .learn-here button, .tour-more button, .results-top .learn-back { min-height:40px; padding:6px 16px; border:1px solid var(--line); border-radius:10px; background:var(--panel); font-weight:600; }
+.learn-go button:hover, .learn-quiz button:not(.link):hover:not(:disabled), .learn-here button:hover, .tour-more button:hover { background:var(--hover); border-color:var(--accent); }
+.explorer .learn-go .main-button, .explorer .learn-quiz .main-button { border-color:var(--accent); background:var(--accent); }
+.learn-signs li { display:grid; grid-template-columns:minmax(130px,190px) minmax(0,1fr) minmax(0,150px); gap:4px 16px; padding:10px 12px; margin-bottom:6px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+.learn-signs li.found { border-left:4px solid var(--accent); }
+.learn-signs small { display:block; color:var(--soft); font-size:13.5px; }
+.learn-signs p { margin:0; }
+.learn-here { display:grid; justify-items:start; align-content:start; gap:6px; font-size:14px; }
+.learn-quiz { margin-top:26px; padding-top:2px; border-top:1px solid var(--line); }
+.learn-said:empty { display:none; }
+.learn-said { font-weight:650; }
+.learn-q { font-weight:600; }
+.learn-options { margin-bottom:10px; }
+.learn-options button { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 12px; width:100%; min-height:44px; text-align:left; }
+.learn-quiz .learn-options button { font-weight:400; }
+.learn-options button.right { border:2px solid var(--accent); background:var(--pick); }
+.learn-options button.wrong { border-style:dashed; border-color:var(--ink); }
+.learn-options button:disabled { cursor:default; color:var(--ink); opacity:1; }
+.learn-options small { font-weight:650; }
+/* The way back from a finding opened in a lesson stays on screen: opening one scrolls down to it. */
+.results-top .learn-back { position:fixed; z-index:30; right:28px; bottom:56px; margin:0; border-color:var(--accent); background:var(--raise); box-shadow:var(--shadow); }
+.tour-more { display:flex; justify-content:center; margin:0 0 10px; }
+.tour-more:empty { display:none; }
+/* Narrow: the list of lessons folds away above the lesson, so the lesson is not pushed far down. */
+@container list (max-width:760px) {
+  .learn-layout { grid-template-columns:minmax(0,1fr); gap:14px; }
+  .learn-pick { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:44px; padding:8px 14px; border:1px solid var(--line); border-radius:10px; background:var(--side); font-weight:600; }
+  .learn-pick .icon { transform:rotate(90deg); }
+  .learn-pick[aria-expanded="true"] .icon { transform:rotate(-90deg); }
+  .learn-list { display:none; padding-top:10px; }
+  .learn-list.open { display:block; }
+  .learn-signs li { grid-template-columns:minmax(0,1fr); }
+  .learn-here { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; }
+}

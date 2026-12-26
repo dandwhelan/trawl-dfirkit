@@ -1440,7 +1440,7 @@ window.JEB_WORKER = function jebWorker() {
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
     bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null,
-    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), computers: new Set(), dropped: 0, zone: null } });
+    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), dropped: 0, zone: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
   // stored secrets, is left out on purpose and never read.
@@ -1894,7 +1894,13 @@ window.JEB_WORKER = function jebWorker() {
         detail: [x.when, x.hidden && "hidden", x.off && "turned off"].filter(Boolean).join("; ").slice(0, 400), from: whole(where.folder, where.name), sent: 0, received: 0, path: s.path });
     }
     for (const name of got.computers || []) if (X.computers.size < 500) X.computers.add(text(name, 255));
-    for (const a of got.accounts || []) if (a && a.sid && (a.name || a.folder)) X.accounts.set(String(a.sid).toUpperCase(), text(a.name || a.folder, 80));
+    for (const a of got.accounts || []) {
+      if (!a || !a.sid || !(a.name || a.folder)) continue;
+      const sid = String(a.sid).toUpperCase(), name = text(a.name || a.folder, 80), old = X.logged.get(sid);
+      if (!(a.t > 0)) X.accounts.set(sid, name);
+      // From an event, with its time: the newest name counts, whichever order the logs came in.
+      else if (old ? a.t > old.t || (a.t === old.t && name < old.name) : X.logged.size < 20000) X.logged.set(sid, { name, t: a.t });
+    }
     if (got.zone && Number.isFinite(got.zone.bias) && Math.abs(got.zone.bias) <= 900) X.zone = { bias: Math.round(got.zone.bias), name: text(got.zone.name, 80) };
     for (const f of got.machine || []) {
       if (X.machine.length >= 300 || !f || X.machine.some((m) => m.label === f.label && m.value === f.value)) continue;
@@ -1932,15 +1938,42 @@ window.JEB_WORKER = function jebWorker() {
     muicache: ["MuiCache", ""], task: ["Scheduled task", ""], pca: ["PCA", "Started from the desktop"], mplog: ["Defender's log", ""] };
   const byName = (g) => (BY[g.by] ? BY[g.by][0] : g.by || SAID_BY[g.src]);
 
+  // Whose number an account's number is: as the registry says, or else as the event logs do.
+  const WINDOWS_OWN = { "S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE" };
+  const inRegistry = (sid) => E.more.accounts.get(sid.toUpperCase()) || WINDOWS_OWN[sid.toUpperCase()] || "";
+  const whose = (sid) => inRegistry(sid) || (E.more.logged.get(sid.toUpperCase()) || { name: "" }).name;
+
+  // The account that a line of the Security log is about, which is not the one that did it. The line of a group can have
+  // the account as the directory writes it: "CN=Sample\\, Sam,CN=Users,DC=example".
+  function accountIn(e) {
+    if (e.src !== "logs" || (e.kind !== "account" && e.kind !== "group")) return null;
+    const one = /^(.+), (S-1-[\d-]+)$/.exec(e.detail), put = /^(.+?) (added to|removed from) (.+)$/.exec(e.detail);
+    if (e.kind === "account") return one && { name: one[1], raw: "", number: one[2], how: "", group: "" };
+    if (!put) return null;
+    const cn = /^CN=((?:\\.|[^,\\])+)/i.exec(put[1]), number = /^(.+) \((S-1-[\d-]+)\)$/.exec(put[1]);
+    return { name: cn ? cn[1].replace(/\\(.)/g, "$1") : number ? number[1] : put[1], raw: cn ? cn[1] : "", full: put[1], number: number ? number[2] : "", how: put[2], group: put[3] };
+  }
+
   // After every file is read: account numbers become names, a program's last run becomes an event, and the
   // events go in time order.
   function orderMore() {
     const X = E.more;
-    const KNOWN = { "S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE" };
-    const named = (who) => (/^S-1-/i.test(who) ? X.accounts.get(who.toUpperCase()) || KNOWN[who.toUpperCase()] || who : who);
+    // The key of a finding is made from its events' words, and must stay what it was before the logs were asked for
+    // names. So what they changed is kept in ``was``.
+    const named = (it) => {
+      if (!/^S-1-/i.test(it.who)) return;
+      const old = inRegistry(it.who) || it.who, now = whose(it.who) || it.who;
+      if (now !== old) it.was = { ...it.was, who: old };
+      it.who = now;
+    };
     const ended = (words) => (words ? words.replace(/[.\s]*$/, ". ") : "");
     for (const e of X.events) {
-      e.who = named(e.who);
+      named(e);
+      // Windows puts an account in a group by its number alone.
+      if (e.src === "logs" && e.kind === "group" && !(e.was && e.was.detail)) {
+        const old = e.detail, m = /^(S-1-5-21-[\d-]+)( (?:added to|removed from) .*)$/.exec(old), name = m && whose(m[1]);
+        if (name) { e.detail = `${name} (${m[1]})${m[2]}`; e.was = { ...e.was, detail: old }; }
+      }
       // A time the machine wrote as its own clock showed it. With the registry's time zone it becomes UTC.
       if (!e.local) continue;
       if (X.zone) { e.t += X.zone.bias * 60; if (e.began) e.began += X.zone.bias * 60; e.detail = ended(e.detail) + "Written in the machine's local time and turned into UTC with the time zone in its registry."; }
@@ -1950,10 +1983,10 @@ window.JEB_WORKER = function jebWorker() {
       e.loose = !X.zone; // still the machine's own clock: nothing may call it UTC
     }
     for (const g of X.programs) {
-      g.who = named(g.who);
+      named(g);
       const ran = BY[g.by] && BY[g.by][1];
       if (ran && g.last) X.events.push({ t: g.last, src: g.src, kind: "ran", what: ran, who: g.who, folder: g.folder, name: g.name, detail: `${byName(g)}${g.count ? `, ${g.count.toLocaleString("en-GB")} times in all` : ""}. This is the last time.`,
-        from: g.from, command: "", sent: 0, received: 0, again: true });
+        from: g.from, command: "", sent: 0, received: 0, again: true, ...(g.was ? { was: g.was } : {}) });
       if (g.by === "amcache" && g.first && !g.bare) X.events.push({ t: g.first, src: g.src, kind: "seen", what: g.driver ? "Listed by Windows as a driver" : "Recorded by Windows as a program", who: "", folder: g.folder, name: g.name,
         detail: g.driver ? "Amcache. The time is when the entry was last written, not when the driver was loaded." : "Amcache. The time is when the entry was written, usually soon after the program first ran or was installed.",
         from: g.from, command: "", sent: 0, received: 0, again: true, ...(g.listed ? { plain: true } : {}) });
@@ -2460,7 +2493,14 @@ window.JEB_WORKER = function jebWorker() {
       shows: "An account was made, switched on, had its password reset or was put in a group. Intruders make accounts so they can come back.",
       cannot: "Why. Help desks do the same things every day.",
       next: "Check who did it and whether there is a ticket for it. An account made minutes after a strange sign-in is worth a call.",
-      pick: (e) => (e.kind === "account" || e.kind === "group") && e.src !== "registry" && (e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail)) },
+      pick: (e) => (e.kind === "account" || e.kind === "group") && e.src !== "registry" && (e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail)),
+      // The event names who did it. The finding is about the account that it was done to, so it says that one first.
+      told: (e) => {
+        const it = accountIn(e), by = e.who ? "by " + e.who : "by an account it does not name";
+        if (!it) return null;
+        if (!it.how) return { who: it.name, detail: `Done ${by}. Account number ${it.number}` };
+        return { who: it.name, detail: `${it.how[0].toUpperCase() + it.how.slice(1)} ${it.group} ${by}.${it.number ? " Account number " + it.number : it.full !== it.name ? " Written there as " + it.full : ""}` };
+      } },
     { id: "ev-account-local", question: "persist", weight: 1, needs: "registry", learn: "accounts", title: "A local account on this machine",
       shows: "The machine's own list of accounts has this one, with when it was made, when its password was last set and when it last signed in.",
       cannot: "Who made it. Administrator, Guest and a few others are made when Windows is installed. Accounts of a domain are not in this list.",
@@ -2863,7 +2903,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Windows wrote down a command line, or a tool people type into one, that was started by a web server (w3wp.exe is IIS), a database or another program that answers strangers. Serving pages needs none of them. A web shell leaves this, and so does a hole such as NemesIIS (CVE-2026-142748), where one request runs code and no file is put on the server.",
       cannot: "What the request was, or that it was an attack: a few business web sites and database jobs run commands of their own. Only commands are told here, not code that ran inside the server program itself. If this Windows was not set to write down the programs that start, there is nothing to see.",
       next: "Take the minute of the first one and read the web server's log just before it. Then read what started in the minutes after. If the site is ASP.NET, install the updates and make new machine keys as well: keys that were read let somebody back in after the update.",
-      pick: servedBy, many: "commands started by a server program", each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
+      pick: servedBy, many: "commands started by a server program", by: (g) => `The server program is ${g.key}.exe. `, each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
     { id: "ev-sent-command", question: "left", weight: 2, needs: "logs", learn: "process", title: "A command sent a file to another place",
       shows: "A command line uploads a file: with curl, PowerShell, scp, FTP from a list of commands, or Windows' own transfer service, to an address that is not on this network.",
       cannot: "What was in the file, or that it arrived. Some programs send their logs and backups this way.",
@@ -2943,7 +2983,7 @@ window.JEB_WORKER = function jebWorker() {
       const groups = new Map();
       for (const e of r.byHash ? X.known : X.events) {
         if (e.src === "linux" && (!nix || e.again)) continue;
-        const key = r.pick(e);
+        const key = r.pick(e.was ? { ...e, ...e.was } : e);
         if (!key) continue;
         let g = groups.get(key);
         if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, e, head: null, who: new Set() });
@@ -2968,11 +3008,11 @@ window.JEB_WORKER = function jebWorker() {
         const many = r.many && g.n > 1 && g.fresh;
         const what = r.total ? `Sent ${sizeText(g.sent)}, received ${sizeText(g.received)}, over ${g.n.toLocaleString("en-GB")} ${g.n === 1 ? "hour" : "hours"}` : many ? `${g.n.toLocaleString("en-GB")} ${r.many}` : e.what;
         const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
-        const kept = many ? g.fresh : e, newest = kept.name ? (r.names ? kept.who || "no account name" : kept.name) : kept.who || "no account name";
+        const told = (!many && r.told && r.told(e)) || {}, kept = many ? g.fresh : e, newest = kept.name ? (r.names ? kept.who || "no account name" : kept.name) : kept.who || "no account name";
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
         found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
-          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who, detail: many ? `The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
+          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who: told.who || who, detail: told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
             ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
       }
     }
@@ -3540,8 +3580,8 @@ window.JEB_WORKER = function jebWorker() {
     { id: "journal", group: "What changed", name: "Change journal", what: "Every file made, renamed, changed or deleted over the last days or weeks. It still names files that are gone.", unit: "changes", learn: "journal", made: "change journal ($J)",
       n: () => (E.journal ? E.journal.kept - E.journal.dropped : 0), view: journalView },
     { id: "bin", group: "What changed", name: "Recycle Bin", what: "What was deleted from the desktop, when, and where it had been.", unit: "files", learn: "bin", made: "Recycle Bin records ($I files)", kinds: ["bin"],
-      n: () => E.bin.length, table: () => ({ rows: E.bin, sort: "t", time: (r) => r.at, text: (r) => r.path, cols: [["t", "Deleted", "time", (r) => r.at], ["path", "It was", "path", (r) => r.path], ["size", "Size", "size", (r) => r.size], ["who", "Account", "text", (r) => E.more.accounts.get(r.sid.toUpperCase()) || r.sid]],
-        facets: [["type", "Type", (r) => typeOf(r.path)], ["who", "Account", (r) => E.more.accounts.get(r.sid.toUpperCase()) || r.sid]], more: (r) => [{ label: "Record", value: r.file }, { label: "The file itself, if it is still there", value: r.file.replace(/^\$I/i, "$R") }],
+      n: () => E.bin.length, table: () => ({ rows: E.bin, sort: "t", time: (r) => r.at, text: (r) => r.path, cols: [["t", "Deleted", "time", (r) => r.at], ["path", "It was", "path", (r) => r.path], ["size", "Size", "size", (r) => r.size], ["who", "Account", "text", (r) => whose(r.sid) || r.sid]],
+        facets: [["type", "Type", (r) => typeOf(r.path)], ["who", "Account", (r) => whose(r.sid) || r.sid]], more: (r) => [{ label: "Record", value: r.file }, { label: "The file itself, if it is still there", value: r.file.replace(/^\$I/i, "$R") }],
         way: (r) => { const p = cleanPath(r.path.replace(/^[a-z]:/i, "")), cut = p.lastIndexOf("\\"); return { t: r.at, folder: p.slice(0, Math.max(0, cut)), name: p.slice(cut + 1) }; } }) },
     { id: "signins", group: "Who was here", name: "Sign-ins and accounts", what: "Who signed in, from where, who failed to, and accounts that were made or changed.", unit: "events", learn: "logon", made: "Security event log or auth.log",
       n: () => count(E.more.events, (e) => SIGNED.has(e.kind)), table: () => eventTable((e) => SIGNED.has(e.kind), [eventCells.t, eventCells.what, eventCells.who, eventCells.host, eventCells.detail], [eventFacets.what, eventFacets.who, ["host", "Other end", (e) => e.host || addressOf(e.detail)], eventFacets.from]) },
@@ -5010,9 +5050,12 @@ window.JEB_WORKER = function jebWorker() {
     for (const path of L.paths) { const x = /^(?:[a-z]:\\)?(?:users|documents and settings|home)[\\/]([^\\/]+)/i.exec(path); if (x) account(x[1]); }
     if (E) {
       for (const name of E.more.accounts.values()) account(name);
+      for (const one of E.more.logged.values()) account(one.name);
       const hosts = new Set();
       for (const e of E.more.events) {
         account(e.who); if (e.host) hosts.add(e.host);
+        const it = accountIn(e);
+        if (it && it.raw) { add("ACCOUNT", it.name); add("ACCOUNT", it.raw); } else if (it) for (const name of it.name.split(" became ")) account(name);
         // The number a remote control program knows the other computer by: "From AnyDesk number 731900245".
         const other = /^(?:From|To) [A-Z][\w ]{2,20} number (\d{6,14})\b/.exec(e.detail); if (other && !of.has(other[1])) { give("REMOTE", other[1]); long.push(other[1]); }
       }
@@ -5282,7 +5325,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const e of E.more.events) { look(e.folder + "\\"); look(e.command); look(e.decoded); look(e.detail); }
     for (const g of E.more.programs) look(g.folder + "\\");
     for (const pf of E.prefetch) { inPath(pf.path); for (const p of pf.outside) inPath(p); }
-    for (const rec of E.bin) { inPath(rec.path); account(E.more.accounts.get(rec.sid.toUpperCase())); }
+    for (const rec of E.bin) { inPath(rec.path); account(whose(rec.sid)); }
     for (const s of E.sources) inPath(s.path);
     for (const x of E.tasks.values()) { account(x.runsAs); look(x.command); }
     for (const l of E.more.lists) for (const r of l.rows) look(r.text);
@@ -5432,12 +5475,17 @@ window.JEB_WORKER = function jebWorker() {
   const eventRef = (e) => {
     let id = AI.ids.get(e);
     if (id === undefined) AI.ids.set(e, id = AI.ids.size);
-    return aiRef("E", id, () => ({ go: { type: "time", t: e.t }, label: aiPlain(`${stampOf(e.t)} ${e.what}${e.name ? ": " + e.name : ""}`) }));
+    return aiRef("E", id, () => ({ go: { type: "time", t: e.t }, label: aiPlain(`${stampOf(e.t)} ${e.what}${e.name || e.host ? ": " + (e.name || e.host) : ""}`) }));
   };
-  const eventLine = (e) => {
+  const eventLine = (e, short = false) => {
     const say = AI.say;
     return [`[${eventRef(e)}] ${stampOf(e.t)}${e.loose ? " (machine's local time)" : ""}`, say(e.what, 160), say(pathed(e.folder, e.name), 220), e.who ? "account " + say(e.who, 80) : "", say(e.detail, 300),
-      e.command ? "command: " + say(e.command, 500) : "", e.decoded ? "decoded: " + say(e.decoded, 500) : "", e.host ? "other end " + say(e.host, 80) : "", e.sent ? "sent " + sizeText(e.sent) : "", e.from ? "source " + say(e.from, 120) : SAID_BY[e.src] || ""].filter(Boolean).join(" | ");
+      e.command ? "command: " + say(e.command, 500) : "", e.decoded ? "decoded: " + say(e.decoded, 500) : "", e.host ? "other end " + say(e.host, 80) : "", ...(short ? [SAID_BY[e.src]] : [e.sent ? "sent " + sizeText(e.sent) : "", e.from ? "source " + say(e.from, 120) : SAID_BY[e.src]])].filter(Boolean).join(" | ");
+  };
+
+  const journalLine = (at, what, name, other, folder, known) => {
+    const t = stampOf(at), say = AI.say, ref = aiRef("E", "j" + at + what + folder + name, () => ({ go: { type: "time", t: at }, label: aiPlain(`${t} ${what}: ${name}`) }));
+    return `[${ref}] ${t} | ${what} | ${say(known ? pathed(folder, name) : "(folder not known)\\" + name, 260)}${other ? " | was " + say(other, 120) : ""} | source change journal`;
   };
 
   function eventsTool({ from, to, contains, kinds, skip }) {
@@ -5471,8 +5519,7 @@ window.JEB_WORKER = function jebWorker() {
       if (row.e) return eventLine(row.e);
       const t = stampOf(row.t);
       if (row.journal) {
-        const [what, name, other, folder, known] = row.journal;
-        return `[${ref("j" + row.t + what + folder + name, `${t} ${what}: ${name}`, row.t)}] ${t} | ${what} | ${say(known ? pathed(folder, name) : "(folder not known)\\" + name, 260)}${other ? " | was " + say(other, 120) : ""} | source change journal`;
+        return journalLine(row.t, ...row.journal);
       }
       if (row.pf) return `[${ref("p" + row.t + row.pf.file, `${t} ran: ${row.pf.exe}`, row.t)}] ${t} | Program ran | ${say(row.pf.path || row.pf.exe, 260)} | ${aiNum(row.pf.count)} runs in all | source Prefetch ${say(row.pf.file, 120)}`;
       return `[${ref("b" + row.t + row.bin.path, `${t} to the Recycle Bin: ${row.bin.path}`, row.t)}] ${t} | Sent to the Recycle Bin | ${say(row.bin.path, 260)} | ${sizeText(row.bin.size)} | source Recycle Bin ${say(row.bin.file, 80)}`;
@@ -5631,6 +5678,12 @@ window.JEB_WORKER = function jebWorker() {
     };
     if (f.event) add(f.when, f.event.by, say(f.event.what, 100), say(f.event.who, 60), say(f.event.detail, 220), say(f.event.command, 400) + (f.event.decoded ? " | decoded: " + say(f.event.decoded, 400) : ""));
     else if (!f.source) add(f.created, "file list", "file created");
+    // Of many events told as one: how it began and how it went on, newest first in ``names``. The finding itself has the last.
+    if (f.source === "event" && f.names && f.names.length > 1 && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  /.test(f.names[0])) {
+      const said = new Map();
+      for (const line of [...f.names].reverse()) { const [t, who, ...rest] = line.split("  "), what = rest.join("  "); if (what && !said.has(what)) said.set(what, [t, who]); }
+      for (const [what, [t, who]] of [...said].slice(0, 4)) add(t, f.event.by, "one of them", say(who, 60), "", say(what, 160));
+    }
     if (f.log) for (const [t, what] of f.log.events.slice(0, 4)) add(t, "change journal", what.toLowerCase());
     if (f.ran) for (const t of f.ran.runs.slice(0, 2)) add(t, "Prefetch", "ran");
     for (const x of (f.said || []).slice(0, 40)) add(x.t, x.by, say(x.what, 80), say(x.who, 60), say(x.detail, 160), say(x.command, 400));
@@ -5639,10 +5692,62 @@ window.JEB_WORKER = function jebWorker() {
     const text = [head, ...lines.filter((l) => best.includes(l)).map((l) => l.text), "It cannot show: " + say(r.cannot, 200)].join("\n");
     return text.length > most ? text.slice(0, most - 1) + "\u2026" : text;
   }
+  // With nothing strong but remote access, the findings say that somebody was here and not what they did, because each
+  // thing they did is ordinary by itself. So the model is also shown what was new on this machine around the latest
+  // sessions: programs, downloads, pages and names looked up that are there on no more than one other day.
+  const AROUND = { before: 1200, after: 5400, most: 14, steps: 2, sent: 50e6, kinds: ["process", "download", "installed", "powershell", "service", "task", "autostart", "visit", "dns", "ran", "seen", "network-use"] };
+  function aroundRemote(live, rules, whole, most) {
+    if (!E || most < 1) return [];
+    const ev = E.more.events, days = new Map(), out = [], name = (e) => (e.name || "").toLowerCase();
+    const subject = (e) => (e.kind === "visit" ? "at " + (e.host || "").toLowerCase() : name(e)), seen = (k, t) => { const d = days.get(k); if (!d) days.set(k, new Set([Math.floor(t / 86400)])); else if (d.size < 3) d.add(Math.floor(t / 86400)); };
+    for (const e of ev) if (AROUND.kinds.includes(e.kind)) seen(subject(e), e.t);
+    for (const pf of E.prefetch) for (const t of pf.runs) seen(pf.exe.toLowerCase(), t);
+    const tools = live.filter((f) => rules.get(f.rule).question === "remote").map((f) => [f, (f.event ? [f.when] : f.ran ? f.ran.runs : []).map(secondsOf).filter(Boolean)]);
+    // The tool's own files and its installing are in the findings already.
+    const own = tools.map(([f]) => (f.name || f.folder ? pathed(f.folder, f.name).toLowerCase() : "")).filter(Boolean), itself = (path) => own.some((p) => path === p || path.startsWith(p + "\\"));
+    const sessions = [...new Set(tools.flatMap((x) => x[1]))].filter((t) => inScope({ when: stampOf(t) }, whole)).sort((a, b) => b - a), windows = [];
+    for (const t of sessions) {
+      if (out.length >= Math.min(AROUND.steps, most) || windows.length > 20) break;
+      const a = t - AROUND.before, b = t + AROUND.after, rows = new Map(), files = [];
+      if (windows.some((w) => t >= w[0] && t <= w[1])) continue;
+      windows.push([a, b]);
+      const put = (key, rank, at, line) => { const had = rows.get(key); if (!had) rows.set(key, { rank, t: at, line, n: 1 }); else { if (key.startsWith("dns ")) had.n++; if (rank < had.rank) Object.assign(had, { rank, t: at, line }); } };
+      for (let i = eventAt(a); i < ev.length && ev[i].t <= b; i++) {
+        const e = ev[i];
+        if (!AROUND.kinds.includes(e.kind) || !inScope({ when: stampOf(e.t) }, whole)) continue;
+        if (e.kind === "network-use") { if (e.sent >= AROUND.sent) put("sent " + name(e), 0, e.t, () => eventLine(e, true)); continue; }
+        if (!subject(e) || (e.name && itself(pathed(e.folder, e.name).toLowerCase())) || days.get(subject(e)).size > 2) continue;
+        // One line for each program that ran, the one with its command if there is one, and one for each page or file.
+        const ran = ["process", "ran", "seen"].includes(e.kind);
+        put(ran ? "ran " + name(e) : e.kind + " " + (e.kind === "dns" ? name(e) : (e.host || "") + (e.detail || "") + e.name), ran && !e.command ? 1 : 0, e.t, () => eventLine(e, true));
+      }
+      // Programs and scripts that were put on the drive or taken off it, without what Windows does in its own folders.
+      journalRows(a, b, "", 4000, (at, what, file, other, folder, known) => {
+        const said = sayWhat(what), low = file.toLowerCase();
+        if (what & FOLDER || files.length > 200 || !["Created", "Deleted"].includes(said) || !RUNS.test(file + " ") || /^windows(?:\\|$)/i.test(folder) || itself(pathed(folder, file).toLowerCase()) || !inScope({ when: stampOf(at) }, whole)) return;
+        files.push([low, said, at, () => journalLine(at, said, file, other, folder, known)]);
+      });
+      for (const [low, said, at, line] of files) if (said === "Deleted" || !rows.has("ran " + low)) put(said + " " + low, 1, at, line);
+      const kept = [...rows.values()].sort((x, y) => x.rank - y.rank || x.t - y.t).slice(0, AROUND.most).sort((x, y) => x.t - y.t);
+      if (kept.length < 2) continue;
+      const when = stampOf(t).slice(0, 16);
+      out.push({ id: "around" + out.length, name: "What was new around a remote session, " + when, found: tools.filter((x) => x[1].some((s) => s >= a && s <= b)).map((x) => x[0]), about: "What was new on the machine around then, without what is there on most days:", around: kept.length,
+        extra: kept.map((r) => () => r.line() + (r.n > 1 ? ` | ${r.n} times` : "")),
+        ask: `A remote access tool was used or installed on this machine around ${when}. What was done around that time, by which account, and does it look like ordinary support or like somebody who should not have been there?` });
+    }
+    return out.sort((x, y) => (x.name < y.name ? -1 : 1));
+  }
+  // Remote access that is ordinary by itself: the tools that support uses, and what is only worth a look. A web shell, an
+  // attack that was answered or a sign-in after many guesses is on the same page of Investigate and is not.
+  const SUPPORT = new Set(["anydesk", "pf-remote", "ev-remote-in"]), support = (r) => r.question === "remote" && (r.weight < 3 || SUPPORT.has(r.id));
   // What there is to ask about: [{ id, name, ask, found, extra }]. ``left`` counts the findings in none of them.
   function aiSteps(whole, rules) {
     const live = whole.findings.filter((f) => inScope(f, whole) && !whole.aside[f.key] && (!f.calm || whole.relevant[f.key]) && (rules.get(f.rule).weight >= 2 || whole.relevant[f.key]));
     const strong = (f) => rules.get(f.rule).weight === 3 || !!whole.relevant[f.key], steps = [];
+    // Remote support counts as strong only within a week of something strong that is not. The same tool was
+    // there a year ago, for ordinary support. With nothing else that is strong, all of it counts.
+    const firm = live.filter((f) => strong(f) && !support(rules.get(f.rule)) && f.when).map((f) => secondsOf(f.when)), week = 7 * 86400;
+    const near = (f) => !firm.length || !!whole.relevant[f.key] || !support(rules.get(f.rule)) || firm.some((t) => Math.abs(secondsOf(f.when) - t) <= week);
     const stays = live.filter((f) => rules.get(f.rule).question === "persist"), extra = [];
     if (E && E.still) for (const r of E.still.rows) if (r.rank === "first" || r.rank === "look") extra.push(() => stillLine(r));
     const listed = new Set((E && E.still ? E.still.rows : []).filter((r) => r.rank === "first" || r.rank === "look").map((r) => r.name.toLowerCase()));
@@ -5662,7 +5767,7 @@ window.JEB_WORKER = function jebWorker() {
     // support on its own makes a claim of every record of it. When there are too many, those with the most strong
     // findings are asked about, and always the first that has one: how it began matters most.
     const undated = rest.filter((f) => !secondsOf(f.when)), more = undated.some(strong) ? 1 : 0, weight = (b) => b.filter(strong).length;
-    const own = bursts.filter((b) => (weight(b) || b.length > 2) && b.some((f) => rules.get(f.rule).question !== "remote"));
+    const own = bursts.filter((b) => (weight(b) || b.length > 2) && b.some((f) => !support(rules.get(f.rule))));
     const slots = STEP_MOST - steps.length - more - 1, began = own.find(weight);
     const asked = own.sort((a, b) => (b === began) - (a === began) || weight(b) - weight(a) || b.length - a.length).slice(0, slots);
     // With questions to spare, the fullest burst is cut in two where the most time passed.
@@ -5677,15 +5782,20 @@ window.JEB_WORKER = function jebWorker() {
     const words = (b) => { const from = b[0].when, to = b[b.length - 1].when; return from === to ? from : `${from} to ${to.slice(0, 10) === from.slice(0, 10) ? to.slice(11) : to}`; };
     for (const b of asked) steps.push({ id: "t" + steps.length, name: words(b), found: b, extra: [], ask: `What was done on this machine from ${words(b)}, by which account, and does it look like an intruder?` });
     if (more) steps.push({ id: "undated", name: "Findings with no date", found: undated, extra: [], ask: "What do these findings, which have no date, show was done on this machine?" });
-    const taken = new Set(asked.flat()), others = dated.filter((f) => !taken.has(f));
+    const around = firm.length ? [] : aroundRemote(live, rules, whole, STEP_MOST - 1 - steps.length);
+    steps.push(...around);
+    const taken = new Set([...asked.flat(), ...around.flatMap((x) => x.found)]), others = dated.filter((f) => !taken.has(f));
     if (others.length) steps.push({ id: "others", name: asked.length ? "Findings at other times" : words(others), found: others, extra: [], ask: "These are the other findings. Many like them are ordinary, such as remote support and programs that people use. Which of them, if any, would an investigator want explained? Leave out the rest." });
-    return { steps, left: live.length - steps.reduce((n, x) => n + x.found.length, 0) };
+    return { steps, left: live.length - new Set(steps.flatMap((x) => x.found)).size, strong: live.filter((f) => strong(f) && near(f)), firm: !!firm.length };
   }
   // Starts such a review: what the steps are, without their records.
   function aiGuide({ hide = true, scope = null, room }) {
-    const whole = aiBegin(hide, scope, room), { steps, left } = aiSteps(whole, aiRules(whole));
+    const whole = aiBegin(hide, scope, room), { steps, left, strong, firm } = aiSteps(whole, aiRules(whole));
     AI.steps = steps;
+    AI.strong = strong;
+    AI.firm = firm;
     AI.claims = [];
+    AI.gave = new Set();
     return { steps: steps.map((x) => ({ id: x.id, name: x.name, found: x.found.length })), left, zone: (E || whole.utc) && !whole.loose ? "UTC" : "" };
   }
   // One step's question and the references that an answer may name. The strongest finding of every kind comes first,
@@ -5698,13 +5808,14 @@ window.JEB_WORKER = function jebWorker() {
     // A letter outside plain English can be a token of its own, so it takes the room of two.
     const room = (text) => text.length + (text.match(/[^\x00-\x7f]/g) || []).length + 1;
     for (const f of [...step.found].sort(order)) { (kinds.has(f.rule) ? more : first).push(f); kinds.add(f.rule); }
-    const given = [], refs = [], lines = [], had = AI.claims.map((c) => c.title);
+    const given = [], gave = [], refs = [], lines = [], had = AI.claims.map((c) => c.title);
     let used = 0, seen = new Set();
     for (const f of [...first, ...more]) {
       const with_ = new Set(seen), text = stepFinding(f, whole, rules, 1400, with_);
       if (given.length && used + room(text) > AI.most) continue;
       seen = with_;
       given.push([f.when || "~", text]);
+      gave.push(f.key);
       refs.push(findingRef(f, rules.get(f.rule)));
       used += room(text);
     }
@@ -5716,31 +5827,59 @@ window.JEB_WORKER = function jebWorker() {
       used += room(text);
     }
     given.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-    const text = [`The machine runs ${onNix() ? "Linux or VMware ESXi" : "Windows"}. Trawl, a forensic tool, picked these records. Each finding begins with its reference in square brackets.`, "", ...given.map((x) => x[1]), ...(lines.length ? ["", "Set to start by themselves:", ...lines] : []), "",
+    // Ordinary support from a year ago looks the same to a small model as last night's, so the last question says when
+    // the strong findings are from.
+    const days = step.id === "others" && AI.firm ? AI.strong.map((f) => (f.when || "").slice(0, 10)).filter(Boolean).sort() : [], when = !days.length ? "" : days[0] === days[days.length - 1] ? days[0] : `${days[0]} to ${days[days.length - 1]}`;
+    const text = [`The machine runs ${onNix() ? "Linux or VMware ESXi" : "Windows"}. Trawl, a forensic tool, picked these records. Each finding begins with its reference in square brackets.`, "", ...given.map((x) => x[1]), ...(lines.length ? ["", step.about || "Set to start by themselves:", ...lines] : []), "",
       ...(had.length ? ["You already recorded these, so do not record them again: " + had.map((t) => "\u201c" + t + "\u201d").join(", ") + ".", ""] : []),
-      "The question: " + step.ask,
+      "The question: " + step.ask + (when ? ` The strongest findings on this machine are from ${when}. A record from weeks or months before that is most likely ordinary use.` : ""),
       "Answer with claims, at most 3, in the order they happened. Put records of one act in one claim. If an ordinary explanation fits everything, answer with no claims.",
       "For each claim: refs, the references of the records it rests on. title, a short headline. text, two or three plain sentences: what was done, with which file or command, by which account. against, one short sentence: the ordinary explanation that could also fit, or what the records leave open. sure, \"likely\" only when several records agree."].join("\n");
     AI.asked = new Set(refs);
-    return { text: aiShown(text), refs, shown: given.length, of: step.found.length };
+    const fresh = gave.filter((k) => !AI.gave.has(k)).length;
+    for (const k of gave) AI.gave.add(k);
+    return { text: aiShown(text), refs, shown: given.length, fresh, of: step.found.length, around: step.around ? lines.length : 0 };
+  }
+  // A small model that is given twenty records writes about three acts and passes over a cleared log. So the strong
+  // findings of a kind that no claim rests on are asked about once more, by themselves. Not remote support: what is
+  // ordinary about it was said already, and asked again it gets a claim all the same. Null when there are none.
+  function aiAgain() {
+    aiHas();
+    const whole = findings(), rules = aiRules(whole), byKey = new Map(whole.findings.map((f) => [f.key, f])), had = new Set(AI.claims.flatMap((c) => c.refs.map((r) => AI.refs.get(r).f)).filter((k) => byKey.has(k)).map((k) => byKey.get(k).rule));
+    const found = AI.strong.filter((f) => !had.has(f.rule) && (!support(rules.get(f.rule)) || whole.relevant[f.key]));
+    if (!AI.claims.length || !found.length || AI.steps.some((x) => x.id === "again")) return null;
+    AI.steps.push({ id: "again", name: "Strong findings no claim was made about", found, extra: [],
+      ask: "Trawl counts these records among the strongest on this machine, and nothing you recorded so far rests on them. What was done, by which account, and how does it belong to what you recorded?" });
+    return { id: "again", name: "Strong findings no claim was made about", found: found.length };
   }
   // The claims of one answer, looked over before they are kept. Their time comes from the records and not from the model.
   function aiClaims({ claims }) {
     aiHas();
-    const whole = findings(), byKey = new Map(whole.findings.map((f) => [f.key, f])), out = [], tidy = (v) => (typeof v === "string" ? v.trim() : "");
+    const whole = findings(), byKey = new Map(whole.findings.map((f) => [f.key, f])), strong = new Set(AI.strong.map((f) => f.key)), out = [], tidy = (v) => (typeof v === "string" ? v.trim() : "");
     // The form ends an answer that is too long wherever it is, so what comes after the last full sentence goes.
     const sentences = (v) => { const s = tidy(v), at = Math.max(s.lastIndexOf(". "), s.lastIndexOf("! "), s.lastIndexOf("? ")); return at < 0 || /[.!?)\u201d"']$/.test(s) ? s : s.slice(0, at + 1); };
     for (const c of (Array.isArray(claims) ? claims : []).slice(0, 6)) {
       if (!c || typeof c !== "object") continue;
       const title = tidy(c.title), text = sentences(c.text), refs = [...new Set((Array.isArray(c.refs) ? c.refs : []).map((r) => String(r).replace(/[[\]\s]/g, "").toUpperCase()).filter((r) => AI.asked.has(r)))].sort(), same = refs.join();
       if (!title || !text || !refs.length || AI.claims.some((x) => x.same === same || x.title.toLowerCase() === title.toLowerCase())) continue;
-      const times = refs.map((r) => AI.refs.get(r)).map((x) => (x.f && byKey.has(x.f) ? byKey.get(x.f).when : "")).filter(Boolean).sort(), from = times[0] || "", to = times[times.length - 1] || "";
+      const times = refs.map((r) => AI.refs.get(r)).map((x) => (x.f && byKey.has(x.f) ? byKey.get(x.f).when : x.go.type === "time" ? stampOf(x.go.t) : "")).filter(Boolean).sort(), from = times[0] || "", to = times[times.length - 1] || "";
       const when = from === to ? from : `${from} to ${to.slice(0, 10) === from.slice(0, 10) ? to.slice(11) : to}`;
-      const { claim } = claimTool({ title, text, sure: ["likely", "possible", "unsure"].includes(c.sure) ? c.sure : "unsure", refs, when, against: sentences(c.against) || null });
-      AI.claims.push({ same, title, text, when, sure: claim.sure });
+      // A small model calls nearly everything likely. A claim with no strong record behind it is possible at most.
+      const firm = refs.some((r) => { const f = AI.refs.get(r).f; return r[0] === "F" ? strong.has(f) && (AI.firm || !!whole.relevant[f]) : r[0] !== "E"; }), sure = ["likely", "possible", "unsure"].includes(c.sure) ? c.sure : "unsure";
+      const { claim } = claimTool({ title, text, sure: sure === "likely" && !firm ? "possible" : sure, refs, when, against: sentences(c.against) || null });
+      AI.claims.push({ same, title, text, when, sure: claim.sure, refs, firm });
       out.push(claim);
     }
     return out;
+  }
+  // The strong findings that none of the claims rests on, one row for each kind with the first of it. A small model
+  // passes some over and does not say so.
+  function aiPassed() {
+    aiHas();
+    const rules = aiRules(findings()), had = new Set(AI.claims.flatMap((c) => c.refs.map((r) => AI.refs.get(r).f))), kinds = new Map();
+    const passed = AI.strong.filter((f) => !had.has(f.key)).sort((a, b) => ((a.when || "~") < (b.when || "~") ? -1 : 1));
+    for (const f of passed) (kinds.get(f.rule) || kinds.set(f.rule, []).get(f.rule)).push(f);
+    return { all: AI.strong.length, n: passed.length, rows: [...kinds.values()].map((list) => { const ref = findingRef(list[0], rules.get(list[0].rule)), { label, go } = AI.refs.get(ref); return { ref, label, go, when: list[0].when || "", more: list.length - 1 }; }) };
   }
   // The last question: the story, from the claims alone. ``answer`` is what came back, for the names to be put in.
   function aiSum({ answer = null }) {
@@ -5750,8 +5889,9 @@ window.JEB_WORKER = function jebWorker() {
       const summary = text(answer.summary, 4000), strange = madeUp(answer.summary);
       return summary ? { summary, unanswered: list(answer.unanswered), next: list(answer.next), ...(strange.length ? { strange } : {}) } : null;
     }
-    const rows = [...AI.claims].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0));
-    return { text: ["These claims were made from the records of one machine, in the order it happened:", "", ...rows.map((c, i) => `${i + 1}. ${c.when || "no date"} | ${c.title} (${c.sure}). ${c.text}`), "",
+    const rows = [...AI.claims].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), firm = rows.filter((c) => c.firm), rest = firm.length ? rows.filter((c) => !c.firm) : [], line = (c, i) => `${i + 1}. ${c.when || "no date"} | ${c.title} (${c.sure}). ${c.text}`;
+    return { text: ["These claims were made from the records of one machine, in the order it happened:", "", ...(firm.length ? firm : rows).map(line), "",
+      ...(rest.length ? ["These have only weaker records behind them and may be ordinary. Leave them out of the summary unless they belong to what happened above:", "", ...rest.map(line), ""] : []),
       "From these claims alone, answer with: summary, what most likely happened from first to last, in three to six short sentences. unanswered, up to 4 things these claims leave open. next, up to 4 things the investigator should look at next. Add nothing that no claim says."].join("\n") };
   }
 
@@ -6076,7 +6216,7 @@ window.JEB_WORKER = function jebWorker() {
   // kit]
 
   // [kit
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiClaims, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiAgain, aiClaims, aiPassed, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
   // kit]
   // pii: const operations = { folders, map, cells, hot, files, csv, tick, pack, review, restore, bar, choices };
 

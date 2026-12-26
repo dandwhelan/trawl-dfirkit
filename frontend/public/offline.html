@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-NXTedBE9o1IY6hGjcAdwOmxKlLw6E7nYjoLX7tKJ/lM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-whIey5neZut/UOrxZWdg+YeC150k+jd6DEDFR4zjkcs=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-QnkuaG2CX05IrTXKiqeS0t9vw0F4R2CRwI62W4dkZz0=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1806,10 +1806,11 @@ window.Explorer = (() => {
   const WEIGHTS = { 3: "Look at first", 2: "Worth a look", 1: "Collect" };
   // How much detail the page shows. The findings, their numbers and every download are the same in all three: only
   // what is drawn changes, and the worker is never told which is chosen.
-  const DEPTHS = [["simple", "Simple", "What happened, in plain words"], ["analyst", "Analyst", "The time line and every record. This is how Trawl starts"], ["expert", "Expert", "Every finding in one table, with its rule and record"]];
-  const depthFrom = (value) => (DEPTHS.some(([id]) => id === value) ? value : "analyst");
-  function keptDepth() {
-    try { return depthFrom(localStorage.getItem("trawl-dfir-view")); } catch { return "analyst"; }
+  const DEPTHS = [["simple", "Simple", "What happened, in plain words"], ["analyst", "Analyst", "The time line and every record. This is how Trawl starts"], ["expert", "Expert", "Every finding in one table, with its rule and record"], ["learn", "Learn", "What to look for in each kind of break-in, step by step"]];
+  // Learn is only there for a page with lessons, so a kept "learn" without them is Analyst.
+  const depthFrom = (value, lessons = true) => (DEPTHS.some(([id]) => id === value) && (lessons || value !== "learn") ? value : "analyst");
+  function keptDepth(lessons) {
+    try { return depthFrom(localStorage.getItem("trawl-dfir-view"), lessons); } catch { return "analyst"; }
   }
   function keepDepth(value) {
     try { localStorage.setItem("trawl-dfir-view", value); } catch { /* storage is off: it holds until the page closes */ }
@@ -1899,7 +1900,7 @@ window.Explorer = (() => {
   }
   // kit]
 
-  function open(root, source, { left = [], right = [], say = () => {}, start = "", /*[kit*/report = null, review = null,/*kit]*/ clear = null, resume = null, changed = null } = {}) {
+  function open(root, source, { left = [], right = [], say = () => {}, start = "", /*[kit*/report = null, review = null, lessons = null,/*kit]*/ clear = null, resume = null, changed = null } = {}) {
     // [kit
     // ``review`` saves what was done by hand to a file, and puts it back from one: { save, load }, where there is one.
     // kit]
@@ -2010,7 +2011,7 @@ window.Explorer = (() => {
     const APART = new Set(["investigate", "evidence", "toolkit", "report", "ai"]), hasKit = !!(source.toolkit && window.Toolkit);
     const mode = (name, ...inside) => {
       const b = el("button", { type: "button", onclick: () => {
-        if (name !== "triage") { if (at().place !== name) go({ place: name, folder: at().folder }); }
+        if (name !== "triage") { if (at().place !== name || (name === "investigate" && at().peek && depth === "learn")) go({ place: name, folder: at().folder }); }
         else if (APART.has(at().place)) openFolder(at().folder);
       } }, ...inside);
       b.dataset.mode = name;
@@ -2019,9 +2020,18 @@ window.Explorer = (() => {
     const modes = source.findings ? el("div", { className: "choice mode" + (source.evidence ? " numbered" : ""), role: "group", ariaLabel: "What to do with this listing" },
       ...(source.evidence ? [mode("evidence", "Evidence")] : []), mode("triage", "Triage"), mode("investigate", icon("pulse"), "Investigate"), ...(hasKit ? [mode("toolkit", "Toolkit")] : []), ...(report ? [mode("report", "Report")] : [])) : "";
     // kit]
+    // [kit
+    // Learn: lessons on each kind of break-in, for a page that has them and has findings to hold against them.
+    const school = source.findings && window.LearnView && lessons && lessons.list.length ? lessons : null;
+    // The lesson that is open, and how far its questions are.
+    const learning = { id: (past && past.learn && past.learn.id) || (school && school.begin && school.begin.id) || "", quiz: null };
+    // From Help, the view is Learn until another is chosen. Only the View menu keeps a choice for next time.
+    const study = () => { const there = at().place === "investigate"; depth = chosenDepth = "learn"; inv.quick = true; return go({ place: "investigate", folder: at().folder }, there && !at().peek); };
+    // kit]
     const help = menu("Help", "help", [
       // [kit
       source.evidence ? ["Tutorial", () => startTour("steps"), "The five steps, from what was collected to the report"] : null,
+      school ? ["Learn to spot a break-in", study, "What to look for in each kind of break-in"] : null,
       // kit]
       // [kit
       ["Take the tour", () => startTour("page"), source.evidence ? "A click-through of each part of Triage" : "A click-through of each part of this page"],
@@ -2044,8 +2054,10 @@ window.Explorer = (() => {
     });
     const tune = source.lists ? el("button", { type: "button", title: "Settings", ariaLabel: "Settings", onclick: () => settings(source.lists, relist) }, icon("sliders"), el("span", {}, "Settings")) : "";
     // The view: how much detail to show. ``chosenDepth`` is what was picked, which the tutorial leaves for a while.
-    let depth = source.findings ? keptDepth() : "analyst", chosenDepth = depth;
-    const depthMenu = source.findings ? menu("Analyst", "eye", DEPTHS.map(([id, name, about]) => [name, () => setDepth(id), about])) : "";
+    let depth = source.findings ? keptDepth(!!school) : "analyst";
+    if (school && past && past.learn && past.learn.on) depth = "learn";
+    let chosenDepth = depth;
+    const depthMenu = source.findings ? menu("Analyst", "eye", DEPTHS.filter(([id]) => school || id !== "learn").map(([id, name, about]) => [name, () => setDepth(id), about])) : "";
     if (depthMenu) depthMenu.classList.add("view-menu");
     function paintDepth() {
       app.classList.toggle("view-simple", depth === "simple");
@@ -2064,13 +2076,16 @@ window.Explorer = (() => {
       depthMenu.querySelector("summary").focus({ preventScroll: true });
       chosenDepth = next;
       keepDepth(next);
-      if (next === depth) return;
+      // Learn has a page of its own, where Investigate's is.
+      const away = next === "learn" && (at().place !== "investigate" || at().peek);
+      if (next === depth && !away) return;
       // Analyst and Expert always have a finding open, so Simple opens the same one.
       if (depth !== "simple") inv.open = true;
       depth = next;
       inv.quick = inv.switched = true;
       closeAbout();
-      paintViews();
+      if (away) return go({ place: "investigate", folder: at().folder });
+      if (here) paintBars();
       await repaint();
       note();
     })();
@@ -2136,7 +2151,7 @@ window.Explorer = (() => {
       const from = Math.max(0, pos - 40);
       // [kit
       return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11).map(plainly), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand,
-        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q, open: inv.open, sort: inv.sort } };
+        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q, open: inv.open, sort: inv.sort }, ...(school ? { learn: { id: learning.id, on: chosenDepth === "learn" } } : {}) };
       // kit]
       // pii: return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand };
     }
@@ -2224,7 +2239,7 @@ window.Explorer = (() => {
         if (last) b.setAttribute("aria-current", "page");
         return el("span", {}, i ? icon("chevron") : "", b);
       });
-      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low"/*[kit*/, investigate: "Investigate", evidence: "Evidence", toolkit: "Toolkit", report: "Report", ai: "AI review"/*kit]*/ }[place])));
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low"/*[kit*/, investigate: depth === "learn" && !at().peek ? "Learn" : "Investigate", evidence: "Evidence", toolkit: "Toolkit", report: "Report", ai: "AI review"/*kit]*/ }[place])));
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
@@ -2243,7 +2258,7 @@ window.Explorer = (() => {
         quickItem("Medium sensitivity files", dot(2), only && only.severity === 2, () => find({ severity: 2 }, 0), all[1]),
         quickItem("Folders to check first", icon("flag"), place === "hot", () => go({ place: "hot", folder: 0, severity: 3 })),
         // [kit
-        ...(signs === null ? [] : [quickItem("Signs to investigate", icon("pulse"), false, () => go({ place: "investigate", folder: 0 }), signs)]),
+        ...(signs === null ? [] : [quickItem("Signs to investigate", icon("pulse"), false, () => go({ place: "investigate", folder: 0, peek: true }), signs)]),
         // kit]
         ...(source.log ? [quickItem("Review log", icon("clock"), place === "log", () => go({ place: "log", folder: 0 }))] : []));
       const total = sum(f.counts);
@@ -2380,7 +2395,7 @@ window.Explorer = (() => {
       if (now.place === "guide") return guide();
       if (now.place === "index") return labelIndex(mine);
       // [kit
-      if (now.place === "investigate") return investigate(mine);
+      if (now.place === "investigate") return depth === "learn" && !now.peek ? learnPage(mine) : investigate(mine);
       if (now.place === "evidence") return evidencePage(mine);
       if (now.place === "toolkit" && hasKit) return toolkitPage();
       if (now.place === "report" && report) return reportPage(mine);
@@ -2666,11 +2681,12 @@ window.Explorer = (() => {
         el("p", {}, "This page reads a list of file and folder names and marks the files whose names suggest personal data. No file is opened, so the results are a guide to what to check. They do not prove what a file holds."),
         el("p", {}, el("button", { type: "button", className: "main-button", onclick: () => startTour() }, /*[kit*/source.evidence ? "Start the tutorial" : /*kit]*/"Take the tour")),
         // [kit
-        ...(source.findings ? [el("h3", {}, "Three views"),
-          el("p", {}, "The button with the view\u2019s name, at the top, changes how much detail you see. The findings are the same in all three, and so are the report and every download. Trawl remembers the one you choose in this browser."),
+        ...(source.findings ? [el("h3", {}, school ? "Four views" : "Three views"),
+          el("p", {}, "The button with the view\u2019s name, at the top, changes how much detail you see. The findings are the same in all of them, and so are the report and every download. Trawl remembers the one you choose in this browser."),
           el("dl", {}, el("dt", {}, "Simple"), el("dd", {}, "What happened, day by day, in plain words. It lists what to look at first, what is worth a look and what you marked relevant. It says how many smaller signs it leaves out."),
             el("dt", {}, "Analyst"), el("dd", {}, "The time line, the filters, the checklist and every record. This is how Trawl starts."),
-            el("dt", {}, "Expert"), el("dd", {}, "A table of every finding with its rule, record and ATT&CK numbers, which you can sort and filter. The time line is folded above it."))] : []),
+            el("dt", {}, "Expert"), el("dd", {}, "A table of every finding with its rule, record and ATT&CK numbers, which you can sort and filter. The time line is folded above it."),
+            ...(school ? [el("dt", {}, "Learn"), el("dd", {}, "What to look for in each kind of break-in, with a walk through a made-up one and a few questions. It counts which signs the open case has.")] : []))] : []),
         ...(source.rules ? [el("h3", {}, "Your rules"),
           el("p", {}, "Trawl can run your own Sigma rules over the Windows event logs of a case. Add them with Your rules, on Investigate or in Settings, or drop .yml files, or a folder or zip of them, on the page. They stay in this tab unless you tick \u201CKeep these rules in this browser\u201D. A finding from one says it is from your rules and names the rule\u2019s author. Your rules also lists every rule that could not run or could not see everything: no match from one of those does not mean nothing happened."),
           el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.rules.open() }, "Your rules"))] : []),
@@ -2838,7 +2854,9 @@ window.Explorer = (() => {
     async function investigate(mine) {
       const data = await findings();
       if (mine !== turn) return;
-      const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"), source.rules ? el("button", { type: "button", className: "rules-open", onclick: () => source.rules.open() }, "Your rules") : "", source.ai ? el("button", { type: "button", className: "ai-open", onclick: openAi }, "AI review") : "", el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
+      const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"),
+        // Here from a lesson to look at one finding or one time.
+        depth === "learn" ? el("button", { type: "button", className: "learn-back", onclick: () => go({ place: "investigate", folder: at().folder }) }, icon("back"), "Back to the lesson") : "", source.rules ? el("button", { type: "button", className: "rules-open", onclick: () => source.rules.open() }, "Your rules") : "", source.ai ? el("button", { type: "button", className: "ai-open", onclick: openAi }, "AI review") : "", el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
       if (!data.ready) return main.replaceChildren(top, el("p", { className: "notice" }, data.why));
       const items = data.items, questions = data.catalogue.questions;
       const about = el("p", { className: "small" }, data.evidence ? "Trawl has read names, sizes and times, and the records this machine keeps about itself. It has not opened any document. Each finding says what it shows and what it cannot."
@@ -3111,6 +3129,14 @@ window.Explorer = (() => {
         note();
         if (scroll) (simple || expert ? finding : stageBox).scrollIntoView({ block: "nearest", behavior: "smooth" });
       }
+      // One step of a lesson's walk: opens its finding and goes to its time. Says whether the finding was there.
+      walkTo = (w) => {
+        const got = window.LearnView && window.LearnView.pick(data.findings, w), i = got ? items.findIndex((it) => it.f === got.f && !it.run) : -1;
+        if (i >= 0) choose(i);
+        const t = V.timeOf(w.at) ?? (got ? got.t : null);
+        if (t !== null && chart.hasDates) { const half = (w.span || 60) * 3e4; inv.zoom = "custom"; chart.zoom([t - half, t + half], false); }
+        return i >= 0;
+      };
       const setCheck = (rule, on) => guard(async () => {
         data.checked = (await source.check({ rule: rule.id, on })).checked;
         readChoices();
@@ -3532,6 +3558,7 @@ window.Explorer = (() => {
           const item = el("li", { className: (data.checked[g.rule.id] ? "done" : "") + (g.rule.id === now ? " now" : "") }, box,
             el("button", { type: "button", onclick: () => choose(g.at[g.at.length - 1], true) }, el("i", { className: "dot q" + g.q }), el("span", {}, g.rule.title),
               el("small", {}, (files > 1 ? plural(files, "file") + ". " : "") + (last.t === null ? "No date" : "Latest " + V.sayTime(last.t)))));
+          item.dataset.rule = g.rule.id;
           return item;
         };
         // What it looked for and did not find, for the systems this listing seems to hold.
@@ -3692,6 +3719,52 @@ window.Explorer = (() => {
       paintTable();
     }
 
+    // ------------------------------------------------------------- learn
+
+    // learnview.js draws the lessons. It is handed the findings, to say which signs the open case has.
+    async function learnPage(mine) {
+      const data = await findings();
+      if (mine !== turn) return;
+      main.replaceChildren(window.LearnView.page({ el, icon, lessons: school.list, story: school.story, state: learning, data, note,
+        show: openFound, time: (ms) => showTime(ms / 1000), walk: walkThrough, open: school.open, back: () => openFolder(at().folder) }));
+    }
+    // A lesson's walk is the tour's ring and card over its made-up case, in Analyst. Everything is on show while it
+    // runs, and the dates and filters are put back after.
+    let walkTo = null; // set by investigate()
+    async function walkThrough(lesson) {
+      const data = await findings();
+      if (!data.ready) return say(data.why);
+      const kept = { ...inv };
+      Object.assign(inv, { from: new Set(), dates: null, calm: false, relevant: false, aside: true, view: "time", zoom: "all", open: true, fresh: false });
+      arrange(data);
+      const narrow = matchMedia("(max-width:760px)").matches;
+      const steps = lesson.walk.map((w) => {
+        let part = ".inv-stage";
+        const step = { place: "investigate", title: w.title, text: w.text, part: () => main.querySelector(part) || main.querySelector(".inv-stage") };
+        step.before = async () => {
+          const there = !!walkTo && walkTo(w), lost = w.rule && !there;
+          part = w.part === "list" ? (w.rule && !lost ? `.inv-list li[data-rule="${w.rule}"]` : ".inv-list") : w.part === "finding" && there ? "section.finding" : ".inv-stage";
+          const aim = () => { step.low = narrow && part === ".inv-stage"; step.block = narrow && !step.low ? "start" : "nearest"; };
+          aim();
+          // Where a finding is on the time line, and what it says: the card has a button from the one to the other.
+          step.turn = there ? () => (part === ".inv-stage" ? ["Read this finding", "section.finding"] : ["See it on the time line", ".inv-stage"]) : null;
+          step.turned = (to) => { part = to; aim(); };
+          // On a phone the card lies on the time line: the mark this is about has to stay clear of it.
+          step.clear = (card) => {
+            const mark = step.low && there && main.querySelector(".inv-stage .inv-ring"), at = mark && mark.getBoundingClientRect(), on = card.getBoundingClientRect();
+            if (mark && at.bottom > on.top && at.top < on.bottom) main.scrollBy(0, at.bottom - on.top + 20);
+          };
+          step.text = w.text + (!lost ? "" : data.off && data.off.length ? " The finding for this step is switched off in Settings, so the time line is shown."
+            : " The finding for this step is not in this case, so the time line is shown.");
+        };
+        return step;
+      });
+      if (lesson.quiz && lesson.quiz.length) steps.push({ place: "investigate", title: "Now test yourself", text: "That is the walk. A few questions say whether it stuck.",
+        part: () => main.querySelector(".inv-list"), extra: ["Test yourself", () => { learning.quiz = { i: 0, right: 0 }; learning.go = "quiz"; }] });
+      learning.go = "walk"; // where the keyboard goes back to
+      startTour("walk", at(), { steps, done: () => { Object.assign(inv, kept, { quick: true }); arrange(data); } });
+    }
+
     // ------------------------------------------------------------- toolkit
 
     // toolkit.js draws the page. It is handed the same node back each time, so the search box keeps the keyboard.
@@ -3723,10 +3796,10 @@ window.Explorer = (() => {
       inv.picked = Math.max(0, data.items.findIndex((it) => it.f === f && !it.run));
       inv.open = true;
       inv.fresh = false;
-      await go({ place: "investigate", folder: at().folder });
-      main.querySelector(".finding")?.scrollIntoView({ block: "nearest" });
+      await go({ place: "investigate", folder: at().folder, peek: true });
+      main.querySelector("section.finding")?.scrollIntoView({ block: "nearest" });
     });
-    const showTime = (t) => { inv.view = "time"; inv.jump = t * 1000; if (depth === "simple") { depth = chosenDepth = "analyst"; keepDepth(depth); } inv.lineOpen = true; go({ place: "investigate", folder: at().folder }); };
+    const showTime = (t) => { inv.view = "time"; inv.jump = t * 1000; if (depth === "simple") { depth = chosenDepth = "analyst"; keepDepth(depth); } inv.lineOpen = true; go({ place: "investigate", folder: at().folder, peek: true }); };
     function aiPage() {
       const node = source.ai.page({ back: () => go({ place: "investigate", folder: at().folder }), finding: openFound, time: showTime, tool: openTool });
       if (main.firstChild !== node || main.childNodes.length > 1) main.replaceChildren(node);
@@ -4014,11 +4087,11 @@ window.Explorer = (() => {
       app.append(offer);
     }
     // [kit
-    async function startTour(which = source.evidence ? "steps" : "page", after = null) {
+    async function startTour(which = source.evidence ? "steps" : "page", after = null, given = null) {
     // kit]
     // pii: function startTour() {
       if (endTour) endTour();
-      markOffered();
+      /*[kit*/if (!given) /*kit]*/markOffered();
       if (offer) { offer.remove(); offer = null; }
       // [kit
       // The tour of the page is about the file browser, so it starts there.
@@ -4030,7 +4103,7 @@ window.Explorer = (() => {
       const showSide = (open) => { app.classList.toggle("side-open", open); paintPanes(); };
       // [kit
       // The five steps move about, so where someone was, or ``after``, is opened at the end.
-      const five = which === "steps", home = five ? after || at() : null;
+      const five = which === "steps" || !!given, home = five ? after || at() : null;
       // The five steps talk about the time line and the Toolkit, so they are shown in Analyst.
       if (five && depth !== "analyst") { depth = "analyst"; inv.quick = true; paintViews(); await guard(repaint)(); }
       // kit]
@@ -4047,12 +4120,12 @@ window.Explorer = (() => {
       const inside = (name) => () => main.querySelector(name);
       // kit]
       // [kit
-      const steps = five ? [
+      const steps = given ? given.steps : five ? [
         { place: "evidence", part: () => modes, title: "Five steps, left to right", text: "They go from what was collected to a finished report. Work through them in order, or jump to the one you need. Nothing here changes the files you opened." },
         { place: "evidence", part: inside(".ev.kinds"), title: "1. Evidence: what you have", text: "Each record the machine kept, the question it answers, and whether it was read. Press ? beside one for what it is and how to look at it yourself. Anything missing says where to find it." },
         { place: "folder", part: () => main, title: "2. Triage: what was on the machine", text: "The files, laid out like a normal file window, with the folders likely to hold personal data marked. Use it to see what somebody could have taken. For a closer look at this page, choose Take the tour in Help." },
         { place: "investigate", part: inside(".inv-stage"), title: "3. Investigate: what happened, in order", text: "Each mark is something that was found, on a row for the question it answers. Scroll to zoom in, drag to move along, and click a mark to open it." },
-        { place: "investigate", part: inside(".finding"), title: "Read one finding", text: "What every record says about it, what that shows and what it cannot. It is a lead, not proof, so it also says how to check it by hand. Then press Relevant or Not relevant." },
+        { place: "investigate", part: inside("section.finding"), title: "Read one finding", text: "What every record says about it, what that shows and what it cannot. It is a lead, not proof, so it also says how to check it by hand. Then press Relevant or Not relevant." },
         { place: "investigate", part: inside(".inv-list"), title: "Work down the checklist", text: "Start with Look at first, and tick each kind as you finish it. Save review keeps your ticks, marks and notes in one small file." },
         { place: "toolkit", off: !hasKit, part: () => main, title: "4. Toolkit: look at the records yourself", text: "Every record that was read, as a table to search, sort and filter. Use it to see what else happened around the same time." },
         { place: "report", off: !report, part: inside(".report-sheet"), title: "5. Report: take it away", text: "The case report, with what you marked relevant first. Download it here with the time line and the findings. It holds names from the machine, so check it before you send it." },
@@ -4074,7 +4147,7 @@ window.Explorer = (() => {
         // kit]
         { part: () => help, title: "That is the tour", text: "Run it again from Help at any time. \u201CHow it works\u201D there has the same in writing." },
       ].filter((s) => seen(s.part()));
-      const called = /*[kit*/five ? "Tutorial" : /*kit]*/"Tour of this page";
+      const called = /*[kit*/given ? "Walk-through" : five ? "Tutorial" : /*kit]*/"Tour of this page";
       if (!steps.length) return;
       // The part of a node that can be seen: a long folder tree is cut off by its pane.
       const onShow = (node) => {
@@ -4091,6 +4164,10 @@ window.Explorer = (() => {
       const nextButton = el("button", { type: "button", className: "main-button", onclick: () => move(1) });
       const skip = el("button", { type: "button", className: "link tour-skip", onclick: () => end() }, "Skip");
       const card = el("div", { className: "tour-card", role: "dialog", ariaLabel: called }, skip, count, title, text, el("div", { className: "tour-buttons" }, backButton, nextButton));
+      // [kit
+      const more = el("div", { className: "tour-more" });
+      text.after(more);
+      // kit]
       // Parts of the page are redrawn as it is used, so the ring is placed again and again.
       function place() {
         if (!app.isConnected) return end();
@@ -4112,10 +4189,25 @@ window.Explorer = (() => {
           c = card.getBoundingClientRect();
           x = left >= right ? r.left - gap - c.width : r.right + gap;
         }
-        else { x = r.right - c.width - 20; y = r.bottom - c.height - 20; }
+        else { x = r.right - c.width - 20; y = /*[kit*/steps[n].low ? innerHeight - c.height - 12 : /*kit]*/r.bottom - c.height - 20; }
         card.style.left = Math.max(8, Math.min(x, innerWidth - c.width - 8)) + "px";
         card.style.top = Math.max(8, Math.min(y, innerHeight - c.height - 8)) + "px";
       }
+      // [kit
+      // What else a step's card offers: something after the end, or the other place to look at.
+      function paintMore(step) {
+        const turn = step.turn && step.turn();
+        more.replaceChildren(...(step.extra ? [el("button", { type: "button", onclick: () => { end(); step.extra[1](); } }, step.extra[0])] : []),
+          ...(turn ? [el("button", { type: "button", onclick: () => {
+            step.turned(turn[1]);
+            paintMore(step);
+            step.part().scrollIntoView({ block: step.block || "nearest" });
+            place();
+            step.clear(card);
+            more.firstChild.focus({ preventScroll: true });
+          } }, turn[0])] : []));
+      }
+      // kit]
       async function move(by) {
         if (!steps[n + by]) return by > 0 ? end() : undefined;
         n += by;
@@ -4125,6 +4217,8 @@ window.Explorer = (() => {
         if (step.place && at().place !== step.place) await go({ place: step.place, folder: at().folder }, true);
         // One this listing has nothing for, such as a finding when there are none.
         if (step.place && endTour && !seen(step.part())) return move(by);
+        // A step of a walk first sets the page up for itself. One pressed past meanwhile is left alone.
+        if (step.before && endTour) { const mine = n; await step.before(); if (n !== mine) return; }
         // kit]
         if (step.list && at().place !== "folder") { view = "list"; await go({ place: "folder", folder: at().folder }); }
         else if (step.list && view !== "list") { view = "list"; paintViews(); await guard(paintMain)(); }
@@ -4137,10 +4231,16 @@ window.Explorer = (() => {
         count.textContent = `${n + 1} of ${steps.length}`;
         title.textContent = step.title;
         text.textContent = step.text;
+        // [kit
+        paintMore(step);
+        // kit]
         backButton.disabled = !n;
         nextButton.textContent = n === steps.length - 1 ? "Done" : "Next";
-        step.part().scrollIntoView({ block: "nearest" });
+        step.part().scrollIntoView({ block: /*[kit*/step.block || /*kit]*/"nearest" });
         place();
+        // [kit
+        if (step.clear) step.clear(card);
+        // kit]
         nextButton.focus({ preventScroll: true });
       }
       const onKey = (e) => {
@@ -4154,6 +4254,7 @@ window.Explorer = (() => {
         endTour = null;
         // [kit
         const stayed = steps[n] && at().place === steps[n].place;
+        if (given) given.done();
         // kit]
         clearInterval(timer);
         removeEventListener("resize", place);
@@ -4195,7 +4296,7 @@ window.Explorer = (() => {
           ...line("Last changed", day(f.modified)), ...line("Last opened", day(f.accessed)), ...line("Status", f.status), ...line("Folder", f.folder || "(top level)")),
         // [kit
         sign ? el("div", { className: "sign-box" }, el("h3", {}, icon("pulse"), "Worth investigating"), el("p", {}, el("b", {}, sign.rule.title)), el("p", { className: "small" }, sign.rule.shows),
-          el("button", { type: "button", className: "link", onclick: () => { inv.picked = sign.index; go({ place: "investigate", folder: 0 }); } }, "See it in Investigate")) : "",
+          el("button", { type: "button", className: "link", onclick: () => { inv.picked = sign.index; go({ place: "investigate", folder: 0, peek: true }); } }, "See it in Investigate")) : "",
         // kit]
         at().place === "find" ? el("button", { type: "button", onclick: () => openFolder(f.folder_seq) }, "Go to its folder") : "",
         el("p", { className: "small" }, "Judged from the names, type and size only. The file has not been opened."));
@@ -4306,6 +4407,13 @@ window.Explorer = (() => {
       // A list of what is still set to run, opened by itself, is on the Evidence page.
       else if (start === "evidence" && modes) go({ place: "evidence", folder: at().folder });
       else if (start === "tour") startTour(undefined, modes ? { place: "investigate", folder: at().folder } : null);
+      // A made-up case opened for a lesson: on the lesson, and on its walk where that was asked for.
+      else if ((start === "learn" || start === "walk") && school) {
+        depth = chosenDepth = "learn";
+        await go({ place: "investigate", folder: at().folder });
+        const lesson = school.list.find((l) => l.id === learning.id);
+        if (start === "walk" && lesson) await walkThrough(lesson);
+      }
       // kit]
       // pii: if (start === "tour") startTour();
       else offerTour();
@@ -5879,7 +5987,7 @@ window.JEB_WORKER = function jebWorker() {
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
     bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null,
-    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), computers: new Set(), dropped: 0, zone: null } });
+    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), dropped: 0, zone: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
   // stored secrets, is left out on purpose and never read.
@@ -6333,7 +6441,13 @@ window.JEB_WORKER = function jebWorker() {
         detail: [x.when, x.hidden && "hidden", x.off && "turned off"].filter(Boolean).join("; ").slice(0, 400), from: whole(where.folder, where.name), sent: 0, received: 0, path: s.path });
     }
     for (const name of got.computers || []) if (X.computers.size < 500) X.computers.add(text(name, 255));
-    for (const a of got.accounts || []) if (a && a.sid && (a.name || a.folder)) X.accounts.set(String(a.sid).toUpperCase(), text(a.name || a.folder, 80));
+    for (const a of got.accounts || []) {
+      if (!a || !a.sid || !(a.name || a.folder)) continue;
+      const sid = String(a.sid).toUpperCase(), name = text(a.name || a.folder, 80), old = X.logged.get(sid);
+      if (!(a.t > 0)) X.accounts.set(sid, name);
+      // From an event, with its time: the newest name counts, whichever order the logs came in.
+      else if (old ? a.t > old.t || (a.t === old.t && name < old.name) : X.logged.size < 20000) X.logged.set(sid, { name, t: a.t });
+    }
     if (got.zone && Number.isFinite(got.zone.bias) && Math.abs(got.zone.bias) <= 900) X.zone = { bias: Math.round(got.zone.bias), name: text(got.zone.name, 80) };
     for (const f of got.machine || []) {
       if (X.machine.length >= 300 || !f || X.machine.some((m) => m.label === f.label && m.value === f.value)) continue;
@@ -6371,15 +6485,42 @@ window.JEB_WORKER = function jebWorker() {
     muicache: ["MuiCache", ""], task: ["Scheduled task", ""], pca: ["PCA", "Started from the desktop"], mplog: ["Defender's log", ""] };
   const byName = (g) => (BY[g.by] ? BY[g.by][0] : g.by || SAID_BY[g.src]);
 
+  // Whose number an account's number is: as the registry says, or else as the event logs do.
+  const WINDOWS_OWN = { "S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE" };
+  const inRegistry = (sid) => E.more.accounts.get(sid.toUpperCase()) || WINDOWS_OWN[sid.toUpperCase()] || "";
+  const whose = (sid) => inRegistry(sid) || (E.more.logged.get(sid.toUpperCase()) || { name: "" }).name;
+
+  // The account that a line of the Security log is about, which is not the one that did it. The line of a group can have
+  // the account as the directory writes it: "CN=Sample\\, Sam,CN=Users,DC=example".
+  function accountIn(e) {
+    if (e.src !== "logs" || (e.kind !== "account" && e.kind !== "group")) return null;
+    const one = /^(.+), (S-1-[\d-]+)$/.exec(e.detail), put = /^(.+?) (added to|removed from) (.+)$/.exec(e.detail);
+    if (e.kind === "account") return one && { name: one[1], raw: "", number: one[2], how: "", group: "" };
+    if (!put) return null;
+    const cn = /^CN=((?:\\.|[^,\\])+)/i.exec(put[1]), number = /^(.+) \((S-1-[\d-]+)\)$/.exec(put[1]);
+    return { name: cn ? cn[1].replace(/\\(.)/g, "$1") : number ? number[1] : put[1], raw: cn ? cn[1] : "", full: put[1], number: number ? number[2] : "", how: put[2], group: put[3] };
+  }
+
   // After every file is read: account numbers become names, a program's last run becomes an event, and the
   // events go in time order.
   function orderMore() {
     const X = E.more;
-    const KNOWN = { "S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE" };
-    const named = (who) => (/^S-1-/i.test(who) ? X.accounts.get(who.toUpperCase()) || KNOWN[who.toUpperCase()] || who : who);
+    // The key of a finding is made from its events' words, and must stay what it was before the logs were asked for
+    // names. So what they changed is kept in ``was``.
+    const named = (it) => {
+      if (!/^S-1-/i.test(it.who)) return;
+      const old = inRegistry(it.who) || it.who, now = whose(it.who) || it.who;
+      if (now !== old) it.was = { ...it.was, who: old };
+      it.who = now;
+    };
     const ended = (words) => (words ? words.replace(/[.\s]*$/, ". ") : "");
     for (const e of X.events) {
-      e.who = named(e.who);
+      named(e);
+      // Windows puts an account in a group by its number alone.
+      if (e.src === "logs" && e.kind === "group" && !(e.was && e.was.detail)) {
+        const old = e.detail, m = /^(S-1-5-21-[\d-]+)( (?:added to|removed from) .*)$/.exec(old), name = m && whose(m[1]);
+        if (name) { e.detail = `${name} (${m[1]})${m[2]}`; e.was = { ...e.was, detail: old }; }
+      }
       // A time the machine wrote as its own clock showed it. With the registry's time zone it becomes UTC.
       if (!e.local) continue;
       if (X.zone) { e.t += X.zone.bias * 60; if (e.began) e.began += X.zone.bias * 60; e.detail = ended(e.detail) + "Written in the machine's local time and turned into UTC with the time zone in its registry."; }
@@ -6389,10 +6530,10 @@ window.JEB_WORKER = function jebWorker() {
       e.loose = !X.zone; // still the machine's own clock: nothing may call it UTC
     }
     for (const g of X.programs) {
-      g.who = named(g.who);
+      named(g);
       const ran = BY[g.by] && BY[g.by][1];
       if (ran && g.last) X.events.push({ t: g.last, src: g.src, kind: "ran", what: ran, who: g.who, folder: g.folder, name: g.name, detail: `${byName(g)}${g.count ? `, ${g.count.toLocaleString("en-GB")} times in all` : ""}. This is the last time.`,
-        from: g.from, command: "", sent: 0, received: 0, again: true });
+        from: g.from, command: "", sent: 0, received: 0, again: true, ...(g.was ? { was: g.was } : {}) });
       if (g.by === "amcache" && g.first && !g.bare) X.events.push({ t: g.first, src: g.src, kind: "seen", what: g.driver ? "Listed by Windows as a driver" : "Recorded by Windows as a program", who: "", folder: g.folder, name: g.name,
         detail: g.driver ? "Amcache. The time is when the entry was last written, not when the driver was loaded." : "Amcache. The time is when the entry was written, usually soon after the program first ran or was installed.",
         from: g.from, command: "", sent: 0, received: 0, again: true, ...(g.listed ? { plain: true } : {}) });
@@ -6899,7 +7040,14 @@ window.JEB_WORKER = function jebWorker() {
       shows: "An account was made, switched on, had its password reset or was put in a group. Intruders make accounts so they can come back.",
       cannot: "Why. Help desks do the same things every day.",
       next: "Check who did it and whether there is a ticket for it. An account made minutes after a strange sign-in is worth a call.",
-      pick: (e) => (e.kind === "account" || e.kind === "group") && e.src !== "registry" && (e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail)) },
+      pick: (e) => (e.kind === "account" || e.kind === "group") && e.src !== "registry" && (e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail)),
+      // The event names who did it. The finding is about the account that it was done to, so it says that one first.
+      told: (e) => {
+        const it = accountIn(e), by = e.who ? "by " + e.who : "by an account it does not name";
+        if (!it) return null;
+        if (!it.how) return { who: it.name, detail: `Done ${by}. Account number ${it.number}` };
+        return { who: it.name, detail: `${it.how[0].toUpperCase() + it.how.slice(1)} ${it.group} ${by}.${it.number ? " Account number " + it.number : it.full !== it.name ? " Written there as " + it.full : ""}` };
+      } },
     { id: "ev-account-local", question: "persist", weight: 1, needs: "registry", learn: "accounts", title: "A local account on this machine",
       shows: "The machine's own list of accounts has this one, with when it was made, when its password was last set and when it last signed in.",
       cannot: "Who made it. Administrator, Guest and a few others are made when Windows is installed. Accounts of a domain are not in this list.",
@@ -7302,7 +7450,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Windows wrote down a command line, or a tool people type into one, that was started by a web server (w3wp.exe is IIS), a database or another program that answers strangers. Serving pages needs none of them. A web shell leaves this, and so does a hole such as NemesIIS (CVE-2026-142748), where one request runs code and no file is put on the server.",
       cannot: "What the request was, or that it was an attack: a few business web sites and database jobs run commands of their own. Only commands are told here, not code that ran inside the server program itself. If this Windows was not set to write down the programs that start, there is nothing to see.",
       next: "Take the minute of the first one and read the web server's log just before it. Then read what started in the minutes after. If the site is ASP.NET, install the updates and make new machine keys as well: keys that were read let somebody back in after the update.",
-      pick: servedBy, many: "commands started by a server program", each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
+      pick: servedBy, many: "commands started by a server program", by: (g) => `The server program is ${g.key}.exe. `, each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
     { id: "ev-sent-command", question: "left", weight: 2, needs: "logs", learn: "process", title: "A command sent a file to another place",
       shows: "A command line uploads a file: with curl, PowerShell, scp, FTP from a list of commands, or Windows' own transfer service, to an address that is not on this network.",
       cannot: "What was in the file, or that it arrived. Some programs send their logs and backups this way.",
@@ -7382,7 +7530,7 @@ window.JEB_WORKER = function jebWorker() {
       const groups = new Map();
       for (const e of r.byHash ? X.known : X.events) {
         if (e.src === "linux" && (!nix || e.again)) continue;
-        const key = r.pick(e);
+        const key = r.pick(e.was ? { ...e, ...e.was } : e);
         if (!key) continue;
         let g = groups.get(key);
         if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, e, head: null, who: new Set() });
@@ -7407,11 +7555,11 @@ window.JEB_WORKER = function jebWorker() {
         const many = r.many && g.n > 1 && g.fresh;
         const what = r.total ? `Sent ${sizeText(g.sent)}, received ${sizeText(g.received)}, over ${g.n.toLocaleString("en-GB")} ${g.n === 1 ? "hour" : "hours"}` : many ? `${g.n.toLocaleString("en-GB")} ${r.many}` : e.what;
         const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
-        const kept = many ? g.fresh : e, newest = kept.name ? (r.names ? kept.who || "no account name" : kept.name) : kept.who || "no account name";
+        const told = (!many && r.told && r.told(e)) || {}, kept = many ? g.fresh : e, newest = kept.name ? (r.names ? kept.who || "no account name" : kept.name) : kept.who || "no account name";
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
         found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
-          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who, detail: many ? `The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
+          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who: told.who || who, detail: told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
             ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
       }
     }
@@ -7979,8 +8127,8 @@ window.JEB_WORKER = function jebWorker() {
     { id: "journal", group: "What changed", name: "Change journal", what: "Every file made, renamed, changed or deleted over the last days or weeks. It still names files that are gone.", unit: "changes", learn: "journal", made: "change journal ($J)",
       n: () => (E.journal ? E.journal.kept - E.journal.dropped : 0), view: journalView },
     { id: "bin", group: "What changed", name: "Recycle Bin", what: "What was deleted from the desktop, when, and where it had been.", unit: "files", learn: "bin", made: "Recycle Bin records ($I files)", kinds: ["bin"],
-      n: () => E.bin.length, table: () => ({ rows: E.bin, sort: "t", time: (r) => r.at, text: (r) => r.path, cols: [["t", "Deleted", "time", (r) => r.at], ["path", "It was", "path", (r) => r.path], ["size", "Size", "size", (r) => r.size], ["who", "Account", "text", (r) => E.more.accounts.get(r.sid.toUpperCase()) || r.sid]],
-        facets: [["type", "Type", (r) => typeOf(r.path)], ["who", "Account", (r) => E.more.accounts.get(r.sid.toUpperCase()) || r.sid]], more: (r) => [{ label: "Record", value: r.file }, { label: "The file itself, if it is still there", value: r.file.replace(/^\$I/i, "$R") }],
+      n: () => E.bin.length, table: () => ({ rows: E.bin, sort: "t", time: (r) => r.at, text: (r) => r.path, cols: [["t", "Deleted", "time", (r) => r.at], ["path", "It was", "path", (r) => r.path], ["size", "Size", "size", (r) => r.size], ["who", "Account", "text", (r) => whose(r.sid) || r.sid]],
+        facets: [["type", "Type", (r) => typeOf(r.path)], ["who", "Account", (r) => whose(r.sid) || r.sid]], more: (r) => [{ label: "Record", value: r.file }, { label: "The file itself, if it is still there", value: r.file.replace(/^\$I/i, "$R") }],
         way: (r) => { const p = cleanPath(r.path.replace(/^[a-z]:/i, "")), cut = p.lastIndexOf("\\"); return { t: r.at, folder: p.slice(0, Math.max(0, cut)), name: p.slice(cut + 1) }; } }) },
     { id: "signins", group: "Who was here", name: "Sign-ins and accounts", what: "Who signed in, from where, who failed to, and accounts that were made or changed.", unit: "events", learn: "logon", made: "Security event log or auth.log",
       n: () => count(E.more.events, (e) => SIGNED.has(e.kind)), table: () => eventTable((e) => SIGNED.has(e.kind), [eventCells.t, eventCells.what, eventCells.who, eventCells.host, eventCells.detail], [eventFacets.what, eventFacets.who, ["host", "Other end", (e) => e.host || addressOf(e.detail)], eventFacets.from]) },
@@ -9449,9 +9597,12 @@ window.JEB_WORKER = function jebWorker() {
     for (const path of L.paths) { const x = /^(?:[a-z]:\\)?(?:users|documents and settings|home)[\\/]([^\\/]+)/i.exec(path); if (x) account(x[1]); }
     if (E) {
       for (const name of E.more.accounts.values()) account(name);
+      for (const one of E.more.logged.values()) account(one.name);
       const hosts = new Set();
       for (const e of E.more.events) {
         account(e.who); if (e.host) hosts.add(e.host);
+        const it = accountIn(e);
+        if (it && it.raw) { add("ACCOUNT", it.name); add("ACCOUNT", it.raw); } else if (it) for (const name of it.name.split(" became ")) account(name);
         // The number a remote control program knows the other computer by: "From AnyDesk number 731900245".
         const other = /^(?:From|To) [A-Z][\w ]{2,20} number (\d{6,14})\b/.exec(e.detail); if (other && !of.has(other[1])) { give("REMOTE", other[1]); long.push(other[1]); }
       }
@@ -9721,7 +9872,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const e of E.more.events) { look(e.folder + "\\"); look(e.command); look(e.decoded); look(e.detail); }
     for (const g of E.more.programs) look(g.folder + "\\");
     for (const pf of E.prefetch) { inPath(pf.path); for (const p of pf.outside) inPath(p); }
-    for (const rec of E.bin) { inPath(rec.path); account(E.more.accounts.get(rec.sid.toUpperCase())); }
+    for (const rec of E.bin) { inPath(rec.path); account(whose(rec.sid)); }
     for (const s of E.sources) inPath(s.path);
     for (const x of E.tasks.values()) { account(x.runsAs); look(x.command); }
     for (const l of E.more.lists) for (const r of l.rows) look(r.text);
@@ -9871,12 +10022,17 @@ window.JEB_WORKER = function jebWorker() {
   const eventRef = (e) => {
     let id = AI.ids.get(e);
     if (id === undefined) AI.ids.set(e, id = AI.ids.size);
-    return aiRef("E", id, () => ({ go: { type: "time", t: e.t }, label: aiPlain(`${stampOf(e.t)} ${e.what}${e.name ? ": " + e.name : ""}`) }));
+    return aiRef("E", id, () => ({ go: { type: "time", t: e.t }, label: aiPlain(`${stampOf(e.t)} ${e.what}${e.name || e.host ? ": " + (e.name || e.host) : ""}`) }));
   };
-  const eventLine = (e) => {
+  const eventLine = (e, short = false) => {
     const say = AI.say;
     return [`[${eventRef(e)}] ${stampOf(e.t)}${e.loose ? " (machine's local time)" : ""}`, say(e.what, 160), say(pathed(e.folder, e.name), 220), e.who ? "account " + say(e.who, 80) : "", say(e.detail, 300),
-      e.command ? "command: " + say(e.command, 500) : "", e.decoded ? "decoded: " + say(e.decoded, 500) : "", e.host ? "other end " + say(e.host, 80) : "", e.sent ? "sent " + sizeText(e.sent) : "", e.from ? "source " + say(e.from, 120) : SAID_BY[e.src] || ""].filter(Boolean).join(" | ");
+      e.command ? "command: " + say(e.command, 500) : "", e.decoded ? "decoded: " + say(e.decoded, 500) : "", e.host ? "other end " + say(e.host, 80) : "", ...(short ? [SAID_BY[e.src]] : [e.sent ? "sent " + sizeText(e.sent) : "", e.from ? "source " + say(e.from, 120) : SAID_BY[e.src]])].filter(Boolean).join(" | ");
+  };
+
+  const journalLine = (at, what, name, other, folder, known) => {
+    const t = stampOf(at), say = AI.say, ref = aiRef("E", "j" + at + what + folder + name, () => ({ go: { type: "time", t: at }, label: aiPlain(`${t} ${what}: ${name}`) }));
+    return `[${ref}] ${t} | ${what} | ${say(known ? pathed(folder, name) : "(folder not known)\\" + name, 260)}${other ? " | was " + say(other, 120) : ""} | source change journal`;
   };
 
   function eventsTool({ from, to, contains, kinds, skip }) {
@@ -9910,8 +10066,7 @@ window.JEB_WORKER = function jebWorker() {
       if (row.e) return eventLine(row.e);
       const t = stampOf(row.t);
       if (row.journal) {
-        const [what, name, other, folder, known] = row.journal;
-        return `[${ref("j" + row.t + what + folder + name, `${t} ${what}: ${name}`, row.t)}] ${t} | ${what} | ${say(known ? pathed(folder, name) : "(folder not known)\\" + name, 260)}${other ? " | was " + say(other, 120) : ""} | source change journal`;
+        return journalLine(row.t, ...row.journal);
       }
       if (row.pf) return `[${ref("p" + row.t + row.pf.file, `${t} ran: ${row.pf.exe}`, row.t)}] ${t} | Program ran | ${say(row.pf.path || row.pf.exe, 260)} | ${aiNum(row.pf.count)} runs in all | source Prefetch ${say(row.pf.file, 120)}`;
       return `[${ref("b" + row.t + row.bin.path, `${t} to the Recycle Bin: ${row.bin.path}`, row.t)}] ${t} | Sent to the Recycle Bin | ${say(row.bin.path, 260)} | ${sizeText(row.bin.size)} | source Recycle Bin ${say(row.bin.file, 80)}`;
@@ -10070,6 +10225,12 @@ window.JEB_WORKER = function jebWorker() {
     };
     if (f.event) add(f.when, f.event.by, say(f.event.what, 100), say(f.event.who, 60), say(f.event.detail, 220), say(f.event.command, 400) + (f.event.decoded ? " | decoded: " + say(f.event.decoded, 400) : ""));
     else if (!f.source) add(f.created, "file list", "file created");
+    // Of many events told as one: how it began and how it went on, newest first in ``names``. The finding itself has the last.
+    if (f.source === "event" && f.names && f.names.length > 1 && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  /.test(f.names[0])) {
+      const said = new Map();
+      for (const line of [...f.names].reverse()) { const [t, who, ...rest] = line.split("  "), what = rest.join("  "); if (what && !said.has(what)) said.set(what, [t, who]); }
+      for (const [what, [t, who]] of [...said].slice(0, 4)) add(t, f.event.by, "one of them", say(who, 60), "", say(what, 160));
+    }
     if (f.log) for (const [t, what] of f.log.events.slice(0, 4)) add(t, "change journal", what.toLowerCase());
     if (f.ran) for (const t of f.ran.runs.slice(0, 2)) add(t, "Prefetch", "ran");
     for (const x of (f.said || []).slice(0, 40)) add(x.t, x.by, say(x.what, 80), say(x.who, 60), say(x.detail, 160), say(x.command, 400));
@@ -10078,10 +10239,62 @@ window.JEB_WORKER = function jebWorker() {
     const text = [head, ...lines.filter((l) => best.includes(l)).map((l) => l.text), "It cannot show: " + say(r.cannot, 200)].join("\n");
     return text.length > most ? text.slice(0, most - 1) + "\u2026" : text;
   }
+  // With nothing strong but remote access, the findings say that somebody was here and not what they did, because each
+  // thing they did is ordinary by itself. So the model is also shown what was new on this machine around the latest
+  // sessions: programs, downloads, pages and names looked up that are there on no more than one other day.
+  const AROUND = { before: 1200, after: 5400, most: 14, steps: 2, sent: 50e6, kinds: ["process", "download", "installed", "powershell", "service", "task", "autostart", "visit", "dns", "ran", "seen", "network-use"] };
+  function aroundRemote(live, rules, whole, most) {
+    if (!E || most < 1) return [];
+    const ev = E.more.events, days = new Map(), out = [], name = (e) => (e.name || "").toLowerCase();
+    const subject = (e) => (e.kind === "visit" ? "at " + (e.host || "").toLowerCase() : name(e)), seen = (k, t) => { const d = days.get(k); if (!d) days.set(k, new Set([Math.floor(t / 86400)])); else if (d.size < 3) d.add(Math.floor(t / 86400)); };
+    for (const e of ev) if (AROUND.kinds.includes(e.kind)) seen(subject(e), e.t);
+    for (const pf of E.prefetch) for (const t of pf.runs) seen(pf.exe.toLowerCase(), t);
+    const tools = live.filter((f) => rules.get(f.rule).question === "remote").map((f) => [f, (f.event ? [f.when] : f.ran ? f.ran.runs : []).map(secondsOf).filter(Boolean)]);
+    // The tool's own files and its installing are in the findings already.
+    const own = tools.map(([f]) => (f.name || f.folder ? pathed(f.folder, f.name).toLowerCase() : "")).filter(Boolean), itself = (path) => own.some((p) => path === p || path.startsWith(p + "\\"));
+    const sessions = [...new Set(tools.flatMap((x) => x[1]))].filter((t) => inScope({ when: stampOf(t) }, whole)).sort((a, b) => b - a), windows = [];
+    for (const t of sessions) {
+      if (out.length >= Math.min(AROUND.steps, most) || windows.length > 20) break;
+      const a = t - AROUND.before, b = t + AROUND.after, rows = new Map(), files = [];
+      if (windows.some((w) => t >= w[0] && t <= w[1])) continue;
+      windows.push([a, b]);
+      const put = (key, rank, at, line) => { const had = rows.get(key); if (!had) rows.set(key, { rank, t: at, line, n: 1 }); else { if (key.startsWith("dns ")) had.n++; if (rank < had.rank) Object.assign(had, { rank, t: at, line }); } };
+      for (let i = eventAt(a); i < ev.length && ev[i].t <= b; i++) {
+        const e = ev[i];
+        if (!AROUND.kinds.includes(e.kind) || !inScope({ when: stampOf(e.t) }, whole)) continue;
+        if (e.kind === "network-use") { if (e.sent >= AROUND.sent) put("sent " + name(e), 0, e.t, () => eventLine(e, true)); continue; }
+        if (!subject(e) || (e.name && itself(pathed(e.folder, e.name).toLowerCase())) || days.get(subject(e)).size > 2) continue;
+        // One line for each program that ran, the one with its command if there is one, and one for each page or file.
+        const ran = ["process", "ran", "seen"].includes(e.kind);
+        put(ran ? "ran " + name(e) : e.kind + " " + (e.kind === "dns" ? name(e) : (e.host || "") + (e.detail || "") + e.name), ran && !e.command ? 1 : 0, e.t, () => eventLine(e, true));
+      }
+      // Programs and scripts that were put on the drive or taken off it, without what Windows does in its own folders.
+      journalRows(a, b, "", 4000, (at, what, file, other, folder, known) => {
+        const said = sayWhat(what), low = file.toLowerCase();
+        if (what & FOLDER || files.length > 200 || !["Created", "Deleted"].includes(said) || !RUNS.test(file + " ") || /^windows(?:\\|$)/i.test(folder) || itself(pathed(folder, file).toLowerCase()) || !inScope({ when: stampOf(at) }, whole)) return;
+        files.push([low, said, at, () => journalLine(at, said, file, other, folder, known)]);
+      });
+      for (const [low, said, at, line] of files) if (said === "Deleted" || !rows.has("ran " + low)) put(said + " " + low, 1, at, line);
+      const kept = [...rows.values()].sort((x, y) => x.rank - y.rank || x.t - y.t).slice(0, AROUND.most).sort((x, y) => x.t - y.t);
+      if (kept.length < 2) continue;
+      const when = stampOf(t).slice(0, 16);
+      out.push({ id: "around" + out.length, name: "What was new around a remote session, " + when, found: tools.filter((x) => x[1].some((s) => s >= a && s <= b)).map((x) => x[0]), about: "What was new on the machine around then, without what is there on most days:", around: kept.length,
+        extra: kept.map((r) => () => r.line() + (r.n > 1 ? ` | ${r.n} times` : "")),
+        ask: `A remote access tool was used or installed on this machine around ${when}. What was done around that time, by which account, and does it look like ordinary support or like somebody who should not have been there?` });
+    }
+    return out.sort((x, y) => (x.name < y.name ? -1 : 1));
+  }
+  // Remote access that is ordinary by itself: the tools that support uses, and what is only worth a look. A web shell, an
+  // attack that was answered or a sign-in after many guesses is on the same page of Investigate and is not.
+  const SUPPORT = new Set(["anydesk", "pf-remote", "ev-remote-in"]), support = (r) => r.question === "remote" && (r.weight < 3 || SUPPORT.has(r.id));
   // What there is to ask about: [{ id, name, ask, found, extra }]. ``left`` counts the findings in none of them.
   function aiSteps(whole, rules) {
     const live = whole.findings.filter((f) => inScope(f, whole) && !whole.aside[f.key] && (!f.calm || whole.relevant[f.key]) && (rules.get(f.rule).weight >= 2 || whole.relevant[f.key]));
     const strong = (f) => rules.get(f.rule).weight === 3 || !!whole.relevant[f.key], steps = [];
+    // Remote support counts as strong only within a week of something strong that is not. The same tool was
+    // there a year ago, for ordinary support. With nothing else that is strong, all of it counts.
+    const firm = live.filter((f) => strong(f) && !support(rules.get(f.rule)) && f.when).map((f) => secondsOf(f.when)), week = 7 * 86400;
+    const near = (f) => !firm.length || !!whole.relevant[f.key] || !support(rules.get(f.rule)) || firm.some((t) => Math.abs(secondsOf(f.when) - t) <= week);
     const stays = live.filter((f) => rules.get(f.rule).question === "persist"), extra = [];
     if (E && E.still) for (const r of E.still.rows) if (r.rank === "first" || r.rank === "look") extra.push(() => stillLine(r));
     const listed = new Set((E && E.still ? E.still.rows : []).filter((r) => r.rank === "first" || r.rank === "look").map((r) => r.name.toLowerCase()));
@@ -10101,7 +10314,7 @@ window.JEB_WORKER = function jebWorker() {
     // support on its own makes a claim of every record of it. When there are too many, those with the most strong
     // findings are asked about, and always the first that has one: how it began matters most.
     const undated = rest.filter((f) => !secondsOf(f.when)), more = undated.some(strong) ? 1 : 0, weight = (b) => b.filter(strong).length;
-    const own = bursts.filter((b) => (weight(b) || b.length > 2) && b.some((f) => rules.get(f.rule).question !== "remote"));
+    const own = bursts.filter((b) => (weight(b) || b.length > 2) && b.some((f) => !support(rules.get(f.rule))));
     const slots = STEP_MOST - steps.length - more - 1, began = own.find(weight);
     const asked = own.sort((a, b) => (b === began) - (a === began) || weight(b) - weight(a) || b.length - a.length).slice(0, slots);
     // With questions to spare, the fullest burst is cut in two where the most time passed.
@@ -10116,15 +10329,20 @@ window.JEB_WORKER = function jebWorker() {
     const words = (b) => { const from = b[0].when, to = b[b.length - 1].when; return from === to ? from : `${from} to ${to.slice(0, 10) === from.slice(0, 10) ? to.slice(11) : to}`; };
     for (const b of asked) steps.push({ id: "t" + steps.length, name: words(b), found: b, extra: [], ask: `What was done on this machine from ${words(b)}, by which account, and does it look like an intruder?` });
     if (more) steps.push({ id: "undated", name: "Findings with no date", found: undated, extra: [], ask: "What do these findings, which have no date, show was done on this machine?" });
-    const taken = new Set(asked.flat()), others = dated.filter((f) => !taken.has(f));
+    const around = firm.length ? [] : aroundRemote(live, rules, whole, STEP_MOST - 1 - steps.length);
+    steps.push(...around);
+    const taken = new Set([...asked.flat(), ...around.flatMap((x) => x.found)]), others = dated.filter((f) => !taken.has(f));
     if (others.length) steps.push({ id: "others", name: asked.length ? "Findings at other times" : words(others), found: others, extra: [], ask: "These are the other findings. Many like them are ordinary, such as remote support and programs that people use. Which of them, if any, would an investigator want explained? Leave out the rest." });
-    return { steps, left: live.length - steps.reduce((n, x) => n + x.found.length, 0) };
+    return { steps, left: live.length - new Set(steps.flatMap((x) => x.found)).size, strong: live.filter((f) => strong(f) && near(f)), firm: !!firm.length };
   }
   // Starts such a review: what the steps are, without their records.
   function aiGuide({ hide = true, scope = null, room }) {
-    const whole = aiBegin(hide, scope, room), { steps, left } = aiSteps(whole, aiRules(whole));
+    const whole = aiBegin(hide, scope, room), { steps, left, strong, firm } = aiSteps(whole, aiRules(whole));
     AI.steps = steps;
+    AI.strong = strong;
+    AI.firm = firm;
     AI.claims = [];
+    AI.gave = new Set();
     return { steps: steps.map((x) => ({ id: x.id, name: x.name, found: x.found.length })), left, zone: (E || whole.utc) && !whole.loose ? "UTC" : "" };
   }
   // One step's question and the references that an answer may name. The strongest finding of every kind comes first,
@@ -10137,13 +10355,14 @@ window.JEB_WORKER = function jebWorker() {
     // A letter outside plain English can be a token of its own, so it takes the room of two.
     const room = (text) => text.length + (text.match(/[^\x00-\x7f]/g) || []).length + 1;
     for (const f of [...step.found].sort(order)) { (kinds.has(f.rule) ? more : first).push(f); kinds.add(f.rule); }
-    const given = [], refs = [], lines = [], had = AI.claims.map((c) => c.title);
+    const given = [], gave = [], refs = [], lines = [], had = AI.claims.map((c) => c.title);
     let used = 0, seen = new Set();
     for (const f of [...first, ...more]) {
       const with_ = new Set(seen), text = stepFinding(f, whole, rules, 1400, with_);
       if (given.length && used + room(text) > AI.most) continue;
       seen = with_;
       given.push([f.when || "~", text]);
+      gave.push(f.key);
       refs.push(findingRef(f, rules.get(f.rule)));
       used += room(text);
     }
@@ -10155,31 +10374,59 @@ window.JEB_WORKER = function jebWorker() {
       used += room(text);
     }
     given.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-    const text = [`The machine runs ${onNix() ? "Linux or VMware ESXi" : "Windows"}. Trawl, a forensic tool, picked these records. Each finding begins with its reference in square brackets.`, "", ...given.map((x) => x[1]), ...(lines.length ? ["", "Set to start by themselves:", ...lines] : []), "",
+    // Ordinary support from a year ago looks the same to a small model as last night's, so the last question says when
+    // the strong findings are from.
+    const days = step.id === "others" && AI.firm ? AI.strong.map((f) => (f.when || "").slice(0, 10)).filter(Boolean).sort() : [], when = !days.length ? "" : days[0] === days[days.length - 1] ? days[0] : `${days[0]} to ${days[days.length - 1]}`;
+    const text = [`The machine runs ${onNix() ? "Linux or VMware ESXi" : "Windows"}. Trawl, a forensic tool, picked these records. Each finding begins with its reference in square brackets.`, "", ...given.map((x) => x[1]), ...(lines.length ? ["", step.about || "Set to start by themselves:", ...lines] : []), "",
       ...(had.length ? ["You already recorded these, so do not record them again: " + had.map((t) => "\u201c" + t + "\u201d").join(", ") + ".", ""] : []),
-      "The question: " + step.ask,
+      "The question: " + step.ask + (when ? ` The strongest findings on this machine are from ${when}. A record from weeks or months before that is most likely ordinary use.` : ""),
       "Answer with claims, at most 3, in the order they happened. Put records of one act in one claim. If an ordinary explanation fits everything, answer with no claims.",
       "For each claim: refs, the references of the records it rests on. title, a short headline. text, two or three plain sentences: what was done, with which file or command, by which account. against, one short sentence: the ordinary explanation that could also fit, or what the records leave open. sure, \"likely\" only when several records agree."].join("\n");
     AI.asked = new Set(refs);
-    return { text: aiShown(text), refs, shown: given.length, of: step.found.length };
+    const fresh = gave.filter((k) => !AI.gave.has(k)).length;
+    for (const k of gave) AI.gave.add(k);
+    return { text: aiShown(text), refs, shown: given.length, fresh, of: step.found.length, around: step.around ? lines.length : 0 };
+  }
+  // A small model that is given twenty records writes about three acts and passes over a cleared log. So the strong
+  // findings of a kind that no claim rests on are asked about once more, by themselves. Not remote support: what is
+  // ordinary about it was said already, and asked again it gets a claim all the same. Null when there are none.
+  function aiAgain() {
+    aiHas();
+    const whole = findings(), rules = aiRules(whole), byKey = new Map(whole.findings.map((f) => [f.key, f])), had = new Set(AI.claims.flatMap((c) => c.refs.map((r) => AI.refs.get(r).f)).filter((k) => byKey.has(k)).map((k) => byKey.get(k).rule));
+    const found = AI.strong.filter((f) => !had.has(f.rule) && (!support(rules.get(f.rule)) || whole.relevant[f.key]));
+    if (!AI.claims.length || !found.length || AI.steps.some((x) => x.id === "again")) return null;
+    AI.steps.push({ id: "again", name: "Strong findings no claim was made about", found, extra: [],
+      ask: "Trawl counts these records among the strongest on this machine, and nothing you recorded so far rests on them. What was done, by which account, and how does it belong to what you recorded?" });
+    return { id: "again", name: "Strong findings no claim was made about", found: found.length };
   }
   // The claims of one answer, looked over before they are kept. Their time comes from the records and not from the model.
   function aiClaims({ claims }) {
     aiHas();
-    const whole = findings(), byKey = new Map(whole.findings.map((f) => [f.key, f])), out = [], tidy = (v) => (typeof v === "string" ? v.trim() : "");
+    const whole = findings(), byKey = new Map(whole.findings.map((f) => [f.key, f])), strong = new Set(AI.strong.map((f) => f.key)), out = [], tidy = (v) => (typeof v === "string" ? v.trim() : "");
     // The form ends an answer that is too long wherever it is, so what comes after the last full sentence goes.
     const sentences = (v) => { const s = tidy(v), at = Math.max(s.lastIndexOf(". "), s.lastIndexOf("! "), s.lastIndexOf("? ")); return at < 0 || /[.!?)\u201d"']$/.test(s) ? s : s.slice(0, at + 1); };
     for (const c of (Array.isArray(claims) ? claims : []).slice(0, 6)) {
       if (!c || typeof c !== "object") continue;
       const title = tidy(c.title), text = sentences(c.text), refs = [...new Set((Array.isArray(c.refs) ? c.refs : []).map((r) => String(r).replace(/[[\]\s]/g, "").toUpperCase()).filter((r) => AI.asked.has(r)))].sort(), same = refs.join();
       if (!title || !text || !refs.length || AI.claims.some((x) => x.same === same || x.title.toLowerCase() === title.toLowerCase())) continue;
-      const times = refs.map((r) => AI.refs.get(r)).map((x) => (x.f && byKey.has(x.f) ? byKey.get(x.f).when : "")).filter(Boolean).sort(), from = times[0] || "", to = times[times.length - 1] || "";
+      const times = refs.map((r) => AI.refs.get(r)).map((x) => (x.f && byKey.has(x.f) ? byKey.get(x.f).when : x.go.type === "time" ? stampOf(x.go.t) : "")).filter(Boolean).sort(), from = times[0] || "", to = times[times.length - 1] || "";
       const when = from === to ? from : `${from} to ${to.slice(0, 10) === from.slice(0, 10) ? to.slice(11) : to}`;
-      const { claim } = claimTool({ title, text, sure: ["likely", "possible", "unsure"].includes(c.sure) ? c.sure : "unsure", refs, when, against: sentences(c.against) || null });
-      AI.claims.push({ same, title, text, when, sure: claim.sure });
+      // A small model calls nearly everything likely. A claim with no strong record behind it is possible at most.
+      const firm = refs.some((r) => { const f = AI.refs.get(r).f; return r[0] === "F" ? strong.has(f) && (AI.firm || !!whole.relevant[f]) : r[0] !== "E"; }), sure = ["likely", "possible", "unsure"].includes(c.sure) ? c.sure : "unsure";
+      const { claim } = claimTool({ title, text, sure: sure === "likely" && !firm ? "possible" : sure, refs, when, against: sentences(c.against) || null });
+      AI.claims.push({ same, title, text, when, sure: claim.sure, refs, firm });
       out.push(claim);
     }
     return out;
+  }
+  // The strong findings that none of the claims rests on, one row for each kind with the first of it. A small model
+  // passes some over and does not say so.
+  function aiPassed() {
+    aiHas();
+    const rules = aiRules(findings()), had = new Set(AI.claims.flatMap((c) => c.refs.map((r) => AI.refs.get(r).f))), kinds = new Map();
+    const passed = AI.strong.filter((f) => !had.has(f.key)).sort((a, b) => ((a.when || "~") < (b.when || "~") ? -1 : 1));
+    for (const f of passed) (kinds.get(f.rule) || kinds.set(f.rule, []).get(f.rule)).push(f);
+    return { all: AI.strong.length, n: passed.length, rows: [...kinds.values()].map((list) => { const ref = findingRef(list[0], rules.get(list[0].rule)), { label, go } = AI.refs.get(ref); return { ref, label, go, when: list[0].when || "", more: list.length - 1 }; }) };
   }
   // The last question: the story, from the claims alone. ``answer`` is what came back, for the names to be put in.
   function aiSum({ answer = null }) {
@@ -10189,8 +10436,9 @@ window.JEB_WORKER = function jebWorker() {
       const summary = text(answer.summary, 4000), strange = madeUp(answer.summary);
       return summary ? { summary, unanswered: list(answer.unanswered), next: list(answer.next), ...(strange.length ? { strange } : {}) } : null;
     }
-    const rows = [...AI.claims].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0));
-    return { text: ["These claims were made from the records of one machine, in the order it happened:", "", ...rows.map((c, i) => `${i + 1}. ${c.when || "no date"} | ${c.title} (${c.sure}). ${c.text}`), "",
+    const rows = [...AI.claims].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), firm = rows.filter((c) => c.firm), rest = firm.length ? rows.filter((c) => !c.firm) : [], line = (c, i) => `${i + 1}. ${c.when || "no date"} | ${c.title} (${c.sure}). ${c.text}`;
+    return { text: ["These claims were made from the records of one machine, in the order it happened:", "", ...(firm.length ? firm : rows).map(line), "",
+      ...(rest.length ? ["These have only weaker records behind them and may be ordinary. Leave them out of the summary unless they belong to what happened above:", "", ...rest.map(line), ""] : []),
       "From these claims alone, answer with: summary, what most likely happened from first to last, in three to six short sentences. unanswered, up to 4 things these claims leave open. next, up to 4 things the investigator should look at next. Add nothing that no claim says."].join("\n") };
   }
 
@@ -10515,7 +10763,7 @@ window.JEB_WORKER = function jebWorker() {
   // kit]
 
   // [kit
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiClaims, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiAgain, aiClaims, aiPassed, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
   // kit]
   // pii: const operations = { folders, map, cells, hot, files, csv, tick, pack, review, restore, bar, choices };
 

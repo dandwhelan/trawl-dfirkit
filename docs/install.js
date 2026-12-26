@@ -4,7 +4,7 @@
 // app.js calls show() whenever the start page changes, saying whether a case is open.
 "use strict";
 window.TrawlInstall = (() => {
-  const ABOUT = "4 MB"; // written by tools/build_static.py
+  const ABOUT = "5 MB"; // written by tools/build_static.py
   const KEY = "trawl-dfir-app-offered", PREFIX = "trawl-dfir-app-";
   // The program that serves the AI review is on this computer already, and serves no worker to keep it with.
   const can = window.top === window.self && !document.querySelector('meta[name="trawl-ai"]') && /^https?:$/.test(location.protocol) && window.isSecureContext && "serviceWorker" in navigator && "caches" in window;

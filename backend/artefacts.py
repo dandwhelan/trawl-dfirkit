@@ -283,7 +283,7 @@ RULES = [
           weight=3, clock="created", names=("ntds.dit",), outside=("under/windows/ntds",)),
     _rule("lsass-dump", "ran", "Memory dump of the sign-in process",
           "A dump of lsass holds the passwords and tickets of everyone signed in at the time.",
-          "Who made it. Windows writes one itself when the process crashes.",
+          "Who made it. Windows keeps one after a crash only if it was set up to, in a folder named CrashDumps.",
           "Treat the accounts signed in at that time as exposed. Check Defender and Sysmon logs for what made it.",
           weight=3, clock="created", names=("dumpert.dmp", "pplblade.dmp", "notlsass.zip", "livekd.dmp"),
           starts=("lsass",), ends=(".dmp", ".zip", ".rar", ".7z")),
