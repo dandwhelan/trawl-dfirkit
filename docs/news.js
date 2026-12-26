@@ -41,6 +41,7 @@ window.TRAWL_NEWS = [
     { kind: "better", name: "Which account was made", words: "A finding about an account names the account that was made or changed first, and then who did it." },
     { kind: "better", name: "Names for account numbers", words: "Where the registry does not say whose an account number is, Trawl now takes the name from the event logs." },
     { kind: "fixed", name: "Group members in the AI export", words: "A person's name written the way a directory writes it (CN=…) is now swapped for a stand-in as well." },
+    { kind: "fixed", name: "Copies of the sign-in process's memory", words: "Trawl said that Windows makes such a file by itself after a crash. It only does when it was set up to, in a folder named CrashDumps." },
     { kind: "fixed", name: "Dates in the made-up cases", words: "The example break-ins had ordinary files from months after the break-in. None is newer than the case now." },
     { kind: "fixed", name: "AI export and hyphens", words: "With names hidden, it no longer stops at an account or computer with a hyphen in its name." },
     { kind: "new", name: "Collector 0.6.0", words: "It is the same collector as 0.5.0 with a new number, so there is no need to replace it." },
