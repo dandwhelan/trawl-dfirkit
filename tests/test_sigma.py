@@ -15,7 +15,7 @@ SYSMON, SECURITY = "Microsoft-Windows-Sysmon/Operational", "Security"
 
 
 def node(*jobs):
-    done = subprocess.run([NODE, str(ROOT / "tests" / "sigma.js"), str(ROOT)], input=json.dumps(jobs), capture_output=True, text=True, timeout=300)
+    done = subprocess.run([NODE, str(ROOT / "tests" / "sigma.js"), str(ROOT)], input=json.dumps(jobs), capture_output=True, text=True, encoding="utf-8", timeout=300)
     if done.returncode:
         raise AssertionError(done.stderr[-4000:])
     return json.loads(done.stdout)
