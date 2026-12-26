@@ -209,6 +209,12 @@ async function guided() {
   out.strong = (await ask("findings", {})).findings.filter((f) => strong.has(f.rule) && !f.calm).length;
   out.good = await run([each((b) => [one(b)])]);
   out.text = A.asText({ ...out.good.result, looked: new Set() }, "case");
+  // One that is sure of everything, and names every record it is given. The rules whose findings are strong are told.
+  out.sure = await run([each((b) => refsOf(b).map((ref, i) => one(b, { refs: [ref], title: "Title " + i + ref, sure: "likely" })).filter((c, i, all) => i < 2 || i >= all.length - 4))]);
+  out.sureText = A.asText({ ...out.sure.result, looked: new Set() }, "case");
+  out.surePage = A.asPage({ ...out.sure.result, looked: new Set() }, "case");
+  const all = await ask("findings", {}), weight = new Map(all.catalogue.rules.map((r) => [r.id, r.weight]));
+  out.firm = all.findings.filter((f) => !f.calm && !all.aside[f.key] && (weight.get(f.rule) === 3 || all.relevant[f.key])).map((f) => [f.key, f.when, all.catalogue.rules.find((r) => r.id === f.rule).question, !!all.relevant[f.key]]);
   out.page = A.asPage({ ...out.good.result, looked: new Set() }, "case");
   // Loose answers: a reference of another step, one that is not there, the same claim twice, no words, a cut sentence,
   // things in none of the records.
@@ -223,6 +229,9 @@ async function guided() {
   let n = 0;
   out.unread = await run([(body) => (refsOf(body) && ++n <= 3 ? says(null, { stop: "length" }) : each((b) => [one(b)])(body))]);
   out.unreadText = A.asText({ ...out.unread.result, looked: new Set() }, "case");
+  // One that was cut off for its length: the claims that came whole stand, and it is not asked again.
+  out.cut = await run([(body) => ({ ...each((b) => [one(b)])(body), stop: "length", part: !refsOf(body) || refsOf(body)[0] === out.parts[0].refs[0] })]);
+  out.cutText = A.asText({ ...out.cut.result, looked: new Set() }, "case");
   out.noSummary = await run([(body) => (refsOf(body) ? each((b) => [one(b)])(body) : says(null))]);
   out.noSummaryText = A.asText({ ...out.noSummary.result, looked: new Set() }, "case");
   out.nothing = await run([each(() => [])]);
@@ -233,6 +242,18 @@ async function guided() {
   out.none = await run([() => stop("there was nothing to ask")], { ask: async (type, args) => (type === "aiGuide" ? { steps: [], left: 0, zone: "UTC" } : ask(type, args)) });
   out.noneText = A.asText({ ...out.none.result, looked: new Set() }, "case");
   return out;
+}
+
+// A guided look by one that is sure of everything, with a claim for every record, two at a time.
+async function certain() {
+  const says = (answer) => ({ type: "message", stop: "stop", answer, context: 8192, read: 900, cost: 0, run: 0, spent: 0 });
+  const got = await play([(body) => {
+    const p = body.schema.properties;
+    if (!p.claims) return says({ summary: "Something happened.", unanswered: [], next: [] });
+    const refs = p.claims.items.properties.refs.items.enum;
+    return says({ claims: refs.map((ref, i) => ({ refs: refs.slice(i, i + 2), title: "Title " + i + ref, text: "It was done.", against: "", sure: "likely" })).slice(0, 6) });
+  }], { here: { name: "Small", where: "Ollama", longer: "" }, ready: async () => ({ context: 8192 }), hide: true, size: "quick", modelName: "Small" });
+  return { ...got, text: A.asText({ ...got.result, looked: new Set() }, "case") };
 }
 
 // What a review adds to the case report: claims on findings that a person has marked or set aside, one on an event, one
@@ -314,9 +335,16 @@ const shape = (got) => JSON.stringify({ findings: got.findings, relevant: got.re
     out.tools = ["quick", "depth", "full"].map((size) => A.tools(size, questions));
     out.same = before === shape(await ask("findings", {})) && csvBefore === await (await ask("csv", { kind: "findings" })).text();
     // Last, because it opens another case: one long night, and a year of ordinary remote support before it.
-    await new Promise((done) => { loaded = done; global.onmessage({ data: { type: "load", files: window.JEB_SAMPLE.collection("rdp"), rules, includeDeleted: false } }); });
+    const open = (id) => new Promise((done) => { loaded = done; global.onmessage({ data: { type: "load", files: window.JEB_SAMPLE.collection(id), rules, includeDeleted: false } }); });
+    await open("rdp");
     out.guided.night = await ask("aiGuide", { hide: true, room: A.stepRoom(8192) });
     out.guided.rest = (await ask("aiStep", { step: "others" })).text;
+    // Two with nothing strong in them but remote access: a call from a false help desk, and an ordinary machine.
+    out.guided.remote = {};
+    for (const id of ["helpdesk", "quiet"]) {
+      await open(id);
+      out.guided.remote[id] = await certain();
+    }
     process.stdout.write(JSON.stringify(out), () => process.exit(0));
   } catch (e) { stop(String((e && e.stack) || e)); }
 })();
