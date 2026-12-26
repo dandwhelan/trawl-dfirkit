@@ -7,11 +7,11 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: "0.7.0", items: [
-    { kind: "better", name: "Fewer Windows 7 and DC false alarms", words: "WinSxS ntds.dit templates, the built-in shell32 Active Setup command, and Windows 7 Defender stops at shutdown or start are now marked ordinary." },
-    { kind: "better", name: "Quieter account setup noise", words: "Domain creation by ANONYMOUS LOGON near krbtgt, install-day defaultuser0 removal, and automatic None or Users group additions at creation are now calmed or folded." },
-    { kind: "better", name: "Labelled USB drives and discs", words: "Files opened from labelled USB drives and CDs or DVDs are now caught by ev-opened-away." },
-    { kind: "better", name: "File wipers in Prefetch", words: "Prefetch files for Eraser, CCleaner, BleachBit and BCWipe are now flagged as trace-clearing tools." },
-    { kind: "new", name: "Services moved from user folders", words: "A new auto-start LocalSystem service gets its own finding when the change journal shows its program was moved from Downloads, Temp or a user folder." },
+    { kind: "better", name: "Fewer Windows 7 and domain alarms", words: "Template ntds.dit files in WinSxS, Windows' built-in shell32 Active Setup entry and Windows 7 Defender stops during shutdown are now set aside as ordinary." },
+    { kind: "better", name: "Quieter account set-up", words: "Accounts and groups made while setting up a new domain or removing defaultuser0 on install day are marked ordinary. Default None and Users group steps stay with the account's creation." },
+    { kind: "better", name: "USB drives and discs opened from", words: "Files opened from CDs, DVDs or drives that Windows Portable Devices lists as USB now show up alongside removable drives and network shares." },
+    { kind: "better", name: "File wipers in Prefetch", words: "Prefetch records for Eraser, CCleaner, BleachBit and BCWipe are now listed as tools that can clear traces." },
+    { kind: "new", name: "Services moved from user folders", words: "A new service set to start with Windows as SYSTEM gets its own finding when the change journal shows its program was moved out of Downloads, Temp or a user folder." },
     { kind: "better", name: "Fewer false alarms on real machines", words: "Accounts that Windows makes when it is installed, OneDrive tidying up and downloads by Windows and Chrome are now marked as ordinary, or left out." },
     { kind: "new", name: "Learn", words: "Choose Learn in the View menu for what to look for in each kind of break-in, a walk through a made-up one and a few questions." },
     { kind: "new", name: "Three more break-ins", words: "Pick another now has SQL injection on SQL Server, a Linux blog server that runs commands and an attack on an ESXi host." },
