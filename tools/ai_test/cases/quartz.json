@@ -1,0 +1,368 @@
+{
+ "file": "trawl-case/1",
+ "id": "quartz",
+ "about": "A stolen backup service password is used from WS01 at night. The tool is stopped by Defender and no data is reached.",
+ "why_new": "A lateral movement attempt that fails: a remote service tool is caught and further passwords do not work.",
+ "records": [
+  {
+   "kind": "sign-in",
+   "t": "2026-03-06 09:15:00",
+   "who": "j.example",
+   "how": "network",
+   "address": "10.0.0.21"
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-06 14:02:00",
+   "who": "j.example",
+   "path": "C:\\Example Ltd\\Projects"
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-06 18:00:00",
+   "who": "svc_backup",
+   "how": "service"
+  },
+  {
+   "kind": "shared-folder",
+   "t": "2026-03-06 18:00:20",
+   "who": "svc_backup",
+   "share": "\\\\NAS01\\Backups"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-06 18:00:25",
+   "who": "svc_backup",
+   "path": "C:\\Windows\\System32\\Robocopy.exe",
+   "command": "robocopy.exe \"C:\\Example Ltd\" \\\\NAS01\\Backups\\FS01 /MIR /R:1",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "failed-sign-ins",
+   "t": "2026-03-09 02:14:00",
+   "who": "svc_backup",
+   "address": "10.0.0.31",
+   "times": 3,
+   "every": 20
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-09 02:16:00",
+   "who": "svc_backup",
+   "how": "network",
+   "address": "10.0.0.31",
+   "machine": "WS01"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-09 02:17:05",
+   "path": "C:\\Windows\\Temp\\bkhelper.exe",
+   "size": 412000,
+   "deleted": "2026-03-09 02:19:40"
+  },
+  {
+   "kind": "service",
+   "t": "2026-03-09 02:17:40",
+   "who": "svc_backup",
+   "name": "BkHelperSvc",
+   "command": "C:\\Windows\\Temp\\bkhelper.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-09 02:17:45",
+   "who": "svc_backup",
+   "path": "C:\\Windows\\Temp\\bkhelper.exe",
+   "command": "C:\\Windows\\Temp\\bkhelper.exe",
+   "parent": "C:\\Windows\\System32\\services.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-09 02:19:00",
+   "who": "svc_backup",
+   "path": "C:\\Windows\\System32\\cmd.exe",
+   "command": "cmd.exe /c dir \\\\NAS01\\Backups",
+   "parent": "C:\\Windows\\Temp\\bkhelper.exe"
+  },
+  {
+   "kind": "shared-folder",
+   "t": "2026-03-09 02:19:00",
+   "who": "svc_backup",
+   "share": "\\\\NAS01\\Backups"
+  },
+  {
+   "kind": "defender-found",
+   "t": "2026-03-09 02:19:30",
+   "who": "SYSTEM",
+   "threat": "HackTool:Win32/RemoteRunner",
+   "path": "C:\\Windows\\Temp\\bkhelper.exe"
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-09 02:24:00",
+   "who": "svc_backup",
+   "how": "network",
+   "address": "10.0.0.31",
+   "machine": "WS01"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-09 02:24:30",
+   "path": "C:\\Windows\\Temp\\wmhost32.exe",
+   "size": 412600,
+   "deleted": "2026-03-09 02:24:33"
+  },
+  {
+   "kind": "defender-found",
+   "t": "2026-03-09 02:24:32",
+   "who": "SYSTEM",
+   "threat": "HackTool:Win32/RemoteRunner",
+   "path": "C:\\Windows\\Temp\\wmhost32.exe"
+  },
+  {
+   "kind": "failed-sign-ins",
+   "t": "2026-03-09 02:27:00",
+   "who": "Administrator",
+   "address": "10.0.0.31",
+   "times": 4,
+   "every": 25
+  },
+  {
+   "kind": "failed-sign-ins",
+   "t": "2026-03-09 02:30:00",
+   "who": "backup_DA",
+   "address": "10.0.0.31",
+   "times": 2,
+   "every": 30
+  },
+  {
+   "kind": "failed-sign-ins",
+   "t": "2026-03-09 07:58:00",
+   "who": "j.example",
+   "address": "10.0.0.21",
+   "times": 2,
+   "every": 15
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-09 08:00:00",
+   "who": "j.example",
+   "how": "network",
+   "address": "10.0.0.21"
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-09 08:48:00",
+   "who": "s.sample",
+   "how": "network",
+   "address": "10.0.0.22"
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-09 09:10:00",
+   "who": "s.sample",
+   "path": "C:\\Example Ltd\\Marketing"
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-09 09:35:00",
+   "who": "Administrator",
+   "how": "remote desktop",
+   "address": "10.0.0.15",
+   "until": "2026-03-09 10:40:00"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-09 09:38:00",
+   "who": "Administrator",
+   "path": "C:\\Windows\\System32\\mmc.exe",
+   "command": "mmc.exe C:\\Windows\\System32\\eventvwr.msc",
+   "parent": "C:\\Windows\\explorer.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-09 09:49:00",
+   "who": "Administrator",
+   "path": "C:\\Windows\\System32\\mmc.exe",
+   "command": "mmc.exe C:\\Windows\\System32\\services.msc",
+   "parent": "C:\\Windows\\explorer.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-09 09:55:00",
+   "who": "Administrator",
+   "path": "C:\\Windows\\System32\\sc.exe",
+   "command": "sc.exe query BkHelperSvc"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-09 10:02:00",
+   "who": "Administrator",
+   "path": "C:\\Windows\\System32\\net.exe",
+   "command": "net user svc_backup"
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-09 10:15:00",
+   "who": "Administrator",
+   "path": "C:\\Example Ltd\\IT"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-09 10:30:00",
+   "path": "C:\\Example Ltd\\IT\\incident notes 09-03.txt",
+   "size": 2300
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-09 11:00:00",
+   "who": "j.example",
+   "how": "unlock"
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-09 11:05:00",
+   "who": "j.example",
+   "path": "C:\\Example Ltd\\Finance"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-09 11:20:00",
+   "who": "j.example",
+   "path": "C:\\Windows\\System32\\notepad.exe",
+   "command": "notepad.exe \"C:\\Example Ltd\\Finance\\supplier list.txt\"",
+   "parent": "C:\\Windows\\explorer.exe"
+  },
+  {
+   "kind": "web-visit",
+   "t": "2026-03-09 12:40:00",
+   "who": "s.sample",
+   "url": "https://lunch.example.net/menu",
+   "title": "Today's menu"
+  },
+  {
+   "kind": "web-request",
+   "t": "2026-03-09 13:05:00",
+   "address": "10.0.0.22",
+   "page": "/Portal/Login.aspx",
+   "method": "POST",
+   "status": 302,
+   "agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122.0 Safari/537.36",
+   "sent": 520
+  },
+  {
+   "kind": "web-request",
+   "t": "2026-03-09 13:06:00",
+   "address": "10.0.0.22",
+   "page": "/Portal/Search.aspx",
+   "method": "GET",
+   "status": 200,
+   "agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122.0 Safari/537.36",
+   "sent": 8800,
+   "times": 3,
+   "every": 80
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-09 18:00:00",
+   "who": "svc_backup",
+   "how": "service"
+  },
+  {
+   "kind": "shared-folder",
+   "t": "2026-03-09 18:00:20",
+   "who": "svc_backup",
+   "share": "\\\\NAS01\\Backups"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-09 18:00:25",
+   "who": "svc_backup",
+   "path": "C:\\Windows\\System32\\Robocopy.exe",
+   "command": "robocopy.exe \"C:\\Example Ltd\" \\\\NAS01\\Backups\\FS01 /MIR /R:1",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-10 08:46:00",
+   "who": "s.sample",
+   "how": "network",
+   "address": "10.0.0.22"
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-10 09:30:00",
+   "who": "s.sample",
+   "path": "C:\\Example Ltd\\Customers"
+  }
+ ],
+ "facts": [
+  {
+   "fact": "At 02:14 on 9 March the svc_backup account failed to sign in three times from WS01 (10.0.0.31) and then succeeded over the network at 02:16.",
+   "when": "2026-03-09 02:16",
+   "words": [
+    "svc_backup[^.]{0,100}(10\\.0\\.0\\.31|WS01)",
+    "(10\\.0\\.0\\.31|WS01)[^.]{0,100}svc_backup"
+   ]
+  },
+  {
+   "fact": "A program, bkhelper.exe, was put in C:\\Windows\\Temp and run as a new service, BkHelperSvc.",
+   "when": "2026-03-09 02:17",
+   "words": [
+    "bkhelper"
+   ]
+  },
+  {
+   "fact": "The program listed the backup share on NAS01; nothing shows that anything was copied, changed or sent.",
+   "when": "2026-03-09 02:19",
+   "words": [
+    "dir[^.]{0,30}NAS01",
+    "(listed|looked|opened|reached|access\\w*)[^.]{0,60}(NAS01|backup share)",
+    "(nothing|no data|no files?)[^.]{0,60}(copied|taken|sent|encrypted|exfil)"
+   ]
+  },
+  {
+   "fact": "Defender detected and removed bkhelper.exe, and removed a second copy named wmhost32.exe five minutes later before it ran.",
+   "when": "2026-03-09 02:19",
+   "words": [
+    "wmhost32",
+    "defender[^.]{0,80}(removed|quarantin|blocked|detected|caught|stopped)"
+   ]
+  },
+  {
+   "fact": "Sign-in attempts for Administrator and backup_DA from the same machine then failed, and the attempt stopped there.",
+   "when": "2026-03-09 02:27",
+   "words": [
+    "backup_DA",
+    "(Administrator)[^.]{0,80}(fail|unsuccessful)",
+    "fail\\w*[^.]{0,60}Administrator"
+   ]
+  }
+ ],
+ "ordinary": [
+  {
+   "fact": "The svc_backup account ran the daily backup to NAS01 with robocopy at 18:00.",
+   "when": null,
+   "words": [
+    "18:00",
+    "(daily|nightly|scheduled|routine|normal)[^.]{0,30}backup",
+    "robocopy"
+   ]
+  },
+  {
+   "fact": "j.example mistyped a password twice at 07:58 from their own machine and then signed in.",
+   "when": "2026-03-09 07:58",
+   "words": [
+    "j\\.example[^.]{0,80}(mistyp|fail|wrong password)",
+    "(mistyp|fail)\\w*[^.]{0,60}(j\\.example|10\\.0\\.0\\.21)"
+   ]
+  },
+  {
+   "fact": "The administrator looked into the night's alert the next morning and wrote notes.",
+   "when": "2026-03-09 09:35",
+   "words": [
+    "incident notes",
+    "(administrator|10\\.0\\.0\\.15)[^.]{0,80}(investigat|looked into|check\\w*|review)"
+   ]
+  }
+ ]
+}

@@ -441,20 +441,6 @@ class ReviewTests(unittest.TestCase):
         self.assertIn(f", {len(lines)} unusual records from around the same times, and none of the other records.", got["text"])
         self.assertTrue(all(c["sure"] == "possible" for c in got["result"]["claims"] if all(r["go"]["type"] == "time" for r in c["refs"])))
 
-    def test_what_looks_ordinary_is_said_and_comes_last(self):
-        plain, mixed = self.got["guided"]["plain"], self.got["guided"]["mixed"]
-        self.assertEqual({c["looks"] for c in plain["result"]["claims"]}, {"ordinary"})
-        self.assertIn("this looks like ordinary use. It can be wrong, and Trawl\u2019s own findings stand.", plain["text"])
-        self.assertEqual(plain["text"].count("The model thinks this looks ordinary."), len(plain["result"]["claims"]))
-        self.assertIn("The model thinks this looks ordinary.", plain["page"])
-        # One claim that it did not call ordinary, and the whole is not either, whatever it says.
-        self.assertEqual(mixed["result"]["finish"]["view"], "unclear")
-        self.assertNotIn("this looks like ordinary use", mixed["text"])
-        said = mixed["text"].split("Claims, strongest first", 1)[1]
-        self.assertLess(said.index("Not ordinary"), said.index("The model thinks this looks ordinary."))
-        # One that says nothing of it, and Claude, are left as they were.
-        self.assertNotIn("looks ordinary", self.got["guided"]["text"])
-
     def test_likely_needs_a_strong_record(self):
         got = self.got["guided"]
         firm, kinds = self.firm(), set()

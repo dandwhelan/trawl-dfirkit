@@ -22,6 +22,7 @@ global.postMessage = (d) => {
   if (d.id && waiting.has(d.id)) { const [ok, no] = waiting.get(d.id); waiting.delete(d.id); d.error ? no(new Error(d.error)) : ok(d.result); }
 };
 
+require("./case.js").put(window.JEB_SAMPLE, story);  // one of the files in cases/, if it is
 (async () => {
   await new Promise((ok) => { loaded = ok; window.JEB_WORKER(); global.onmessage({ data: { type: "load", files: window.JEB_SAMPLE.collection(story), rules, includeDeleted: false } }); });
   // No key, and no settings file with one: only a model on this computer can be asked.

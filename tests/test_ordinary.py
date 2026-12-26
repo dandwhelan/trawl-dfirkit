@@ -27,7 +27,9 @@ class OrdinaryTests(unittest.TestCase):
         return sorted((f["name"], bool(f["calm"])) for f in self.got["findings"] if f["rule"] in rules)
 
     def test_a_program_is_ordinary_only_by_its_own_name_in_its_own_folder(self):
-        self.assertEqual(self.by_name("ev-autostart"), sorted([("beacon.exe", False), ("beacon.exe", False), ("svc_update.exe", False), ("agent64.exe", False),
+        self.assertEqual(sum(f["name"] == "cmd.exe" and bool(f["calm"]) for f in self.got["findings"] if f["rule"] == "ev-autostart"), 3)
+        self.assertEqual(sum(f["name"] == "cmd.exe" for f in self.got["findings"] if f["rule"] == "ev-autostart"), 7)
+        self.assertEqual([x for x in self.by_name("ev-autostart") if x[0] != "cmd.exe"], sorted([("beacon.exe", False), ("beacon.exe", False), ("svc_update.exe", False), ("agent64.exe", False),
                                                                ("Update.exe", True), ("Zoom.exe", True)]))
 
     def test_a_big_sender_with_a_known_name_somewhere_else(self):
@@ -38,7 +40,13 @@ class OrdinaryTests(unittest.TestCase):
         self.assertEqual({n for n, _ in self.by_name("ev-task")}, {"MSBuild.exe", "backdoor.exe", "ssh.exe", "svc.exe"})
 
     def test_a_download_from_a_place_anyone_can_use(self):
-        self.assertEqual(sum(f["rule"] == "ev-bits" for f in self.got["findings"]), 2)  # not the one from Microsoft's own
+        got = {f["event"]["detail"].split("/", 2)[2][:40]: bool(f["calm"]) for f in self.got["findings"] if f["rule"] == "ev-bits"}  # not the two from Microsoft's own
+        self.assertEqual(got, {"evil.blob.core.windows.net/a.exe": False, "storage.googleapis.com/b.exe": False, "storage.googleapis.com/update-delta/abcd": True,
+                               "storage.googleapis.com/update-delta-x/a.": False, "msftspeechmodelsprod.azureedge.net/SR/a.": True, "msftspeechmodels.azureedge.net/SR/a.bin": False})
+
+    def test_accounts_that_windows_makes_when_it_is_installed(self):
+        got = {f["event"]["who"].split("\\")[-1]: bool(f["calm"]) for f in self.got["findings"] if f["rule"] == "ev-account"}
+        self.assertEqual(got, {"setup": True, "first": True, "now": False, "person": False, "later": False, "like it": False})
 
     def test_services_counted_together_are_all_named(self):
         (f,) = [f for f in self.got["findings"] if f["rule"] == "ev-service-usual"]

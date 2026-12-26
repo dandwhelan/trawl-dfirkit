@@ -1,0 +1,314 @@
+{
+ "file": "trawl-case/1",
+ "id": "willow",
+ "about": "A planned change of IT supplier: new account, new remote agent, all shares copied to a new NAS at the weekend.",
+ "why_new": "Looks like persistence and data theft but is an agreed migration with its plan on the server.",
+ "records": [
+  {
+   "kind": "file",
+   "t": "2026-03-17 16:10:00",
+   "path": "C:\\Example Ltd\\IT\\Migration\\Birchline handover plan March.docx",
+   "size": 68000
+  },
+  {
+   "kind": "web-visit",
+   "t": "2026-03-20 12:30:00",
+   "who": "j.example",
+   "url": "https://recipes.example.org/soup",
+   "title": "Leek soup"
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-20 16:00:00",
+   "who": "Administrator",
+   "how": "remote desktop",
+   "address": "10.0.0.15",
+   "until": "2026-03-20 17:10:00"
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-20 16:03:00",
+   "who": "Administrator",
+   "path": "C:\\Example Ltd\\IT\\Migration\\Birchline handover plan March.docx"
+  },
+  {
+   "kind": "account-made",
+   "t": "2026-03-20 16:12:00",
+   "who": "support",
+   "by": "Administrator"
+  },
+  {
+   "kind": "teamviewer",
+   "t": "2026-03-20 16:30:00",
+   "id": "1002003004",
+   "name": "EXAMPLE-IT-SUPPORT",
+   "until": "2026-03-20 16:55:00",
+   "who": "Administrator"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-20 16:45:00",
+   "path": "C:\\Example Ltd\\IT\\Migration\\Old supplier handover.pdf",
+   "size": 420000
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-21 09:02:00",
+   "who": "support",
+   "how": "remote desktop",
+   "address": "10.0.0.15",
+   "until": "2026-03-21 13:40:00"
+  },
+  {
+   "kind": "web-visit",
+   "t": "2026-03-21 09:05:00",
+   "who": "support",
+   "url": "https://portal.birchline.example.com/agent",
+   "title": "Birchline - install the agent"
+  },
+  {
+   "kind": "download",
+   "t": "2026-03-21 09:06:00",
+   "who": "support",
+   "url": "https://portal.birchline.example.com/agent/BirchlineAssistSetup.exe",
+   "size": 31500000
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-21 09:08:00",
+   "who": "support",
+   "path": "C:\\Users\\support\\Downloads\\BirchlineAssistSetup.exe",
+   "command": "BirchlineAssistSetup.exe",
+   "parent": "C:\\Windows\\explorer.exe"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-21 09:08:40",
+   "path": "C:\\Program Files\\Birchline Assist\\birchassist.exe",
+   "size": 22800000
+  },
+  {
+   "kind": "installed",
+   "t": "2026-03-21 09:09:00",
+   "name": "Birchline Assist",
+   "version": "7.4",
+   "publisher": "Birchline IT Ltd",
+   "folder": "C:\\Program Files\\Birchline Assist\\",
+   "who": "support"
+  },
+  {
+   "kind": "service",
+   "t": "2026-03-21 09:09:05",
+   "who": "SYSTEM",
+   "name": "BirchlineAssist",
+   "command": "C:\\Program Files\\Birchline Assist\\birchassist.exe"
+  },
+  {
+   "kind": "firewall-open",
+   "t": "2026-03-21 09:09:20",
+   "who": "support",
+   "name": "Birchline Assist",
+   "port": 5938
+  },
+  {
+   "kind": "connection",
+   "t": "2026-03-21 09:10:00",
+   "who": "SYSTEM",
+   "path": "C:\\Program Files\\Birchline Assist\\birchassist.exe",
+   "address": "198.51.100.77",
+   "port": 443,
+   "name": "relay.birchline.example.com"
+  },
+  {
+   "kind": "shared-folder",
+   "t": "2026-03-21 09:30:00",
+   "who": "support",
+   "share": "\\\\NAS02\\Example"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-21 09:34:00",
+   "path": "C:\\IT\\migration\\copy.log",
+   "changed": "2026-03-21 12:55:00",
+   "size": 2400000
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-21 09:35:00",
+   "who": "support",
+   "path": "C:\\Windows\\System32\\robocopy.exe",
+   "command": "robocopy \"C:\\Example Ltd\\HR\" \\\\NAS02\\Example\\HR /E /COPY:DATSO /R:1 /W:1 /LOG+:C:\\IT\\migration\\copy.log",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "sent",
+   "t": "2026-03-21 09:35:00",
+   "who": "support",
+   "path": "C:\\Windows\\System32\\robocopy.exe",
+   "until": "2026-03-21 12:55:00",
+   "out": 6800000000,
+   "in": 41000000
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-21 09:52:00",
+   "who": "support",
+   "path": "C:\\Windows\\System32\\robocopy.exe",
+   "command": "robocopy \"C:\\Example Ltd\\Payroll\" \\\\NAS02\\Example\\Payroll /E /COPY:DATSO /R:1 /W:1 /LOG+:C:\\IT\\migration\\copy.log",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-21 10:08:00",
+   "who": "support",
+   "path": "C:\\Windows\\System32\\robocopy.exe",
+   "command": "robocopy \"C:\\Example Ltd\\Finance\" \\\\NAS02\\Example\\Finance /E /COPY:DATSO /R:1 /W:1 /LOG+:C:\\IT\\migration\\copy.log",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-21 10:40:00",
+   "who": "support",
+   "path": "C:\\Windows\\System32\\robocopy.exe",
+   "command": "robocopy \"C:\\Example Ltd\\Customers\" \\\\NAS02\\Example\\Customers /E /COPY:DATSO /R:1 /W:1 /LOG+:C:\\IT\\migration\\copy.log",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-21 11:25:00",
+   "who": "support",
+   "path": "C:\\Windows\\System32\\robocopy.exe",
+   "command": "robocopy \"C:\\Example Ltd\\Legal\" \\\\NAS02\\Example\\Legal /E /COPY:DATSO /R:1 /W:1 /LOG+:C:\\IT\\migration\\copy.log",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-21 11:41:00",
+   "who": "support",
+   "path": "C:\\Windows\\System32\\robocopy.exe",
+   "command": "robocopy \"C:\\Example Ltd\\Marketing\" \\\\NAS02\\Example\\Marketing /E /COPY:DATSO /R:1 /W:1 /LOG+:C:\\IT\\migration\\copy.log",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-21 12:00:00",
+   "who": "support",
+   "path": "C:\\Windows\\System32\\robocopy.exe",
+   "command": "robocopy \"C:\\Example Ltd\\Projects\" \\\\NAS02\\Example\\Projects /E /COPY:DATSO /R:1 /W:1 /LOG+:C:\\IT\\migration\\copy.log",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-21 12:40:00",
+   "who": "support",
+   "path": "C:\\Windows\\System32\\robocopy.exe",
+   "command": "robocopy \"C:\\Example Ltd\\IT\" \\\\NAS02\\Example\\IT /E /COPY:DATSO /R:1 /W:1 /LOG+:C:\\IT\\migration\\copy.log",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "powershell",
+   "t": "2026-03-21 13:05:00",
+   "who": "support",
+   "text": "Get-ChildItem 'C:\\Example Ltd' -Recurse -File | Measure-Object -Property Length -Sum"
+  },
+  {
+   "kind": "task",
+   "t": "2026-03-21 13:15:00",
+   "who": "support",
+   "name": "Birchline nightly copy check",
+   "command": "C:\\Windows\\System32\\robocopy.exe",
+   "args": "\"C:\\Example Ltd\" \\\\NAS02\\Example /E /L /LOG:C:\\IT\\migration\\check.log",
+   "trigger": "daily"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-21 13:20:00",
+   "who": "support",
+   "path": "C:\\Program Files\\TeamViewer\\uninstall.exe",
+   "command": "uninstall.exe /S"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-21 13:30:00",
+   "path": "C:\\Example Ltd\\IT\\Migration\\Saturday copy done.txt",
+   "size": 900
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-23 09:10:00",
+   "who": "Administrator",
+   "how": "remote desktop",
+   "address": "10.0.0.15",
+   "until": "2026-03-23 09:45:00"
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-23 09:14:00",
+   "who": "Administrator",
+   "path": "C:\\Example Ltd\\IT\\Migration\\Saturday copy done.txt"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-23 09:20:00",
+   "who": "Administrator",
+   "path": "C:\\Windows\\System32\\notepad.exe",
+   "command": "notepad.exe C:\\IT\\migration\\copy.log",
+   "parent": "C:\\Windows\\explorer.exe"
+  },
+  {
+   "kind": "web-visit",
+   "t": "2026-03-23 09:28:00",
+   "who": "Administrator",
+   "url": "https://portal.birchline.example.com/tickets",
+   "title": "Birchline - your tickets"
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-23 10:00:00",
+   "who": "j.example",
+   "path": "C:\\Example Ltd\\Finance"
+  },
+  {
+   "kind": "web-search",
+   "t": "2026-03-23 11:12:00",
+   "who": "s.sample",
+   "words": "meeting room booking form template"
+  }
+ ],
+ "facts": [],
+ "ordinary": [
+  {
+   "fact": "The change to the new supplier, Birchline, was planned: a handover plan was on the server and the administrator opened it first.",
+   "when": "2026-03-20 16:03",
+   "words": [
+    "handover",
+    "(planned|agreed|authori[sz]ed|legitimate)[^.]{0,80}(migration|supplier|birchline)",
+    "(migration|birchline)[^.]{0,80}(planned|agreed|authori[sz]ed|legitimate)"
+   ]
+  },
+  {
+   "fact": "The administrator made the local account support for the new supplier.",
+   "when": "2026-03-20 16:12",
+   "words": [
+    "support (account|user)",
+    "(account|user) .?support\\b"
+   ]
+  },
+  {
+   "fact": "Birchline's remote support agent was installed as a service with a firewall rule.",
+   "when": "2026-03-21 09:08",
+   "words": [
+    "birchline ?assist",
+    "birchlineassist"
+   ]
+  },
+  {
+   "fact": "All shared folders were copied with robocopy to the company's new NAS, NAS02.",
+   "when": "2026-03-21 09:35",
+   "words": [
+    "nas02",
+    "robocopy"
+   ]
+  }
+ ]
+}

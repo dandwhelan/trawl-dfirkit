@@ -26,8 +26,17 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 KNOWN = ROOT / "tests" / "stories.json"
-UNSEEN = HERE / "unseen.json"
+SEEN = HERE / "seen.json"      # cases that were unseen once, and that Trawl has been improved on since
+CASES = HERE / "cases"         # the unseen ones, each a file of its own: NEW-CASES.md says how one is written
 LONGEST = 3600  # seconds for one case
+
+
+def cases() -> dict[str, dict]:
+    """The case sets, unseen first. What the unseen ones hold is in their own files."""
+    unseen = {file.stem: json.loads(file.read_text(encoding="utf-8-sig")) for file in sorted(CASES.glob("*.json"))}
+    known = {case: truth for file in (KNOWN, SEEN) for case, truth in json.loads(file.read_text(encoding="utf-8")).items()}
+    known |= {file.stem: json.loads(file.read_text(encoding="utf-8-sig")) for file in sorted((CASES / "known").glob("*.json"))}
+    return {"unseen": unseen, "known": known}
 
 
 def claims_of(text: str) -> list[str]:
@@ -54,7 +63,7 @@ def pasted(folder: Path) -> int:
     """Score what a chat answered to the files of prompts.js, saved under the same names."""
     rows = []
     said = {file.name: file.read_text(encoding="utf-8-sig") for file in sorted(folder.glob("case-*.txt"))}
-    for number, (case, truth) in enumerate(json.loads(UNSEEN.read_text(encoding="utf-8")).items(), 1):
+    for number, (case, truth) in enumerate(cases()["unseen"].items(), 1):
         name = f"case-{number}.txt"
         text = said.get(name, "")
         same = [other for other in said if other != name and text.strip() and said[other] == text]
@@ -97,8 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         return pasted(given.answers.resolve())
     if not given.model:
         parser.error("say which --model, or where the --answers are")
-    sets = {name: json.loads(path.read_text(encoding="utf-8")) for name, path in (("unseen", UNSEEN), ("known", KNOWN)) if path.is_file()}
-    want = [(case, name, truth) for name, cases in sets.items() if given.set in ("all", name) for case, truth in cases.items()]
+    want = [(case, name, truth) for name, of in cases().items() if given.set in ("all", name) for case, truth in of.items()]
     if given.cases:
         chosen = given.cases.split(",")
         want = [w for w in want if w[0] in chosen]

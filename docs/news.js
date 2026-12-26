@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: "0.7.0", items: [
+    { kind: "better", name: "Fewer false alarms on real machines", words: "Accounts that Windows makes when it is installed, OneDrive tidying up and downloads by Windows and Chrome are now marked as ordinary, or left out." },
     { kind: "new", name: "Learn", words: "Choose Learn in the View menu for what to look for in each kind of break-in, a walk through a made-up one and a few questions." },
     { kind: "new", name: "Three more break-ins", words: "Pick another now has SQL injection on SQL Server, a Linux blog server that runs commands and an attack on an ESXi host." },
     { kind: "new", name: "Linux web servers that run commands", words: "Commands typed by a web server's own account on Linux are a finding, with every one of them listed in order." },
@@ -15,7 +16,6 @@ window.TRAWL_NEWS = [
     { kind: "new", name: "One script for the AI", words: "Install-TrawlAI.ps1 or install-trawl-ai.sh gets Trawl, Ollama and a model that fits your computer. It shows the plan and asks once." },
     { kind: "better", name: "Less false certainty from small models", words: "A model on your computer can only call a claim likely with a strong record behind it. It is asked once more about strong findings it passed over." },
     { kind: "better", name: "More for a small model to go on", words: "A quick look by a model on your computer is also shown unusual records from around each finding, such as a page a file was sent to." },
-    { kind: "better", name: "Small models say what looks ordinary", words: "Each claim says whether the model thinks it looks ordinary, apart from how sure it is that it was done. Those come last." },
     { kind: "new", name: "Qwen3.5 9B for graphics cards", words: "The AI installer picks this larger model on an NVIDIA card with 8 GB. It took under a minute a case when we tried it." },
     { kind: "better", name: "What was done in a remote session", words: "With little else to go on, that quick look also asks what was new on the machine around the latest remote sessions." },
     { kind: "new", name: "Five more break-ins to try", words: "Pick another, on the start page, has five more made-up cases, after NemesIIS, Akira, Teams calls and a poisoned npm package." },

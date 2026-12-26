@@ -314,6 +314,10 @@ Frontend (`frontend/src/`):
   (facts and the ordinary look-alikes), kept in step by `tests/test_stories.py`. "Pick another" on the start page lists them and opens the chosen one on
   Investigate (`start: "investigate"` in `Explorer.open`). A new kind of rule
   is worth a file or two there. Keep it made up.
+- A case for testing AI models can be a JSON file of plain records (`tools/ai_test/cases/`), read by `tools/ai_test/case.js`,
+  which hands them to the demo's own writers (`beside` in `docs/sample.js`). `NEW-CASES.md` there is a whole brief for a model
+  that writes them. A new kind of record goes in `KINDS`, that brief and `tests/data/case-every-kind.json`. Nothing about a
+  case in `cases/` may be used to change a rule or a prompt.
 - The time line zooms (`scale`, `move` in `V.investigate`): the wheel when it
   starts over the lanes, a drag, a double click, and `closer` / `wider` for the
   buttons. The closest is one minute (`CLOSEST`). The page lists the findings
@@ -543,9 +547,8 @@ Frontend (`frontend/src/`):
   references of that step, no record claimed twice, the time from the records. `madeUp` names what a claim, by any
   model, has that was in nothing it was shown (`aiShown` keeps that): it is told to the person only and never to the
   model. `besideOf` adds unusual records
-  from around a step's findings that are no finding themselves (`BESIDE`; not there on more than two days). `looks` on a
-  claim and `view` on the summary are the model's word on whether it is ordinary, kept apart from `sure`; they only sort
-  and say, and never leave a claim out. Whatever a guided look leaves out has to be said (`guidedFacts`, `cutShort`).
+  from around a step's findings that are no finding themselves (`BESIDE`; not there on more than two days). Never ask a small model
+  whether a thing looks ordinary: we tried, and it called a theft ordinary and an untouched machine suspicious. Whatever a guided look leaves out has to be said (`guidedFacts`, `cutShort`).
   A small model calls everything "likely", so `aiClaims` lets that stand only with a strong record behind the claim
   (`strong` in `aiSteps`: remote support, `support`, is strong only within a week of something else that is, and never by
   itself), and `aiSum` keeps the weaker claims apart. The question "remote" is not the same as remote support: a web shell

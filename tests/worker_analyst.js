@@ -220,11 +220,6 @@ async function guided() {
   out.passes = await run([each((b) => (/nothing you recorded so far rests on them/.test(b.question) ? [] : [one(b, { refs: refsOf(b).slice(0, 1) })]))]);
   out.passesText = A.asText({ ...out.passes.result, looked: new Set() }, "case");
   out.kinds = Object.fromEntries(all.findings.map((f) => [f.key, f.rule]));
-  // One that calls everything ordinary, and one that does not for its last claim.
-  const calls = async (looks) => { const run_ = await run([(body) => (refsOf(body) ? says({ claims: [one(body, looks(body))] }) : says({ summary: "Upkeep.", view: "ordinary", unanswered: [], next: [] }))]), r = { ...run_.result, looked: new Set() }; return { ...run_, text: A.asText(r, "case"), page: A.asPage(r, "case") }; };
-  out.plain = await calls(() => ({ looks: "ordinary" }));
-  let asked = 0;
-  out.mixed = await calls(() => (++asked === 2 ? { looks: "suspicious", title: "Not ordinary", sure: "unsure" } : { looks: "ordinary" }));
   // Loose answers: a reference of another step, one that is not there, the same claim twice, no words, a cut sentence,
   // things in none of the records.
   let first = null;

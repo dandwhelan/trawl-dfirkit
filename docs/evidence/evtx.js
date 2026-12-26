@@ -342,7 +342,8 @@
     const kerberosFailed = (d) => (isMachine(d.TargetUserName) ? null : { what: "Failed to sign in (Kerberos)", who: asker(d), detail: line(KERBEROS[String(d.Status).toLowerCase()] || "code " + d.Status, ipOf(d) && "from " + ipOf(d)) });
     const ntlmFailed = (d) => (/^0x0$/i.test(d.Status) || !has(d.TargetUserName) || isMachine(d.TargetUserName) ? null : { what: "Failed to sign in (NTLM)", who: d.TargetUserName, detail: line(WHY[String(d.Status).toLowerCase()] || "status " + d.Status, has(d.Workstation) && "workstation " + d.Workstation) });
     const lockedOut = (d) => ({ what: "Account locked out", who: d.TargetUserName || "", detail: has(d.TargetDomainName) ? "Tries came from " + d.TargetDomainName : "" });
-    const renamed = (d) => ({ what: "Account renamed", who: subject(d), detail: list(d.OldTargetUserName + " became " + d.NewTargetUserName, d.TargetSid) });
+    // Windows' setup "renames" every built-in group to the name it has.
+    const renamed = (d) => (d.OldTargetUserName === d.NewTargetUserName ? null : { what: "Account renamed", who: subject(d), detail: list(d.OldTargetUserName + " became " + d.NewTargetUserName, d.TargetSid) });
     const removedFromGroup = (d) => ({ what: "Removed from a group", who: subject(d), detail: (has(d.MemberName) ? d.MemberName : d.MemberSid || "An account") + " removed from " + (account(d.TargetDomainName, d.TargetUserName) || d.TargetSid || "a group") });
     const windowMoved = (what) => (d) => (address(d.ClientAddress) && !/^local$/i.test(d.ClientAddress) ? { what, who: account(d.AccountDomain, d.AccountName), detail: line("from " + address(d.ClientAddress), has(d.ClientName) && "workstation " + d.ClientName) } : null);
     // 4662: the rights to copy every password hash out of a domain controller, named by number. Domain controllers do

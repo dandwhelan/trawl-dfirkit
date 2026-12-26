@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-4TIQhKYCbqIXYp0nbM4cxZGk0FVPFgOKJmp/TfKl0qY=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-v4RC+smQyt2zu/N7BSrbpUl2SPTem8Ba4Ui1dtQOWLk=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -6653,7 +6653,7 @@ window.JEB_WORKER = function jebWorker() {
   const SHARE_SITES = /(?:^|\.)(?:mega\.nz|mega\.io|transfer\.sh|gofile\.io|file\.io|anonfiles\.com|wetransfer\.com|we\.tl|pastebin\.com|paste\.ee|temp\.sh|catbox\.moe|pixeldrain\.com|sendspace\.com|mediafire\.com|dropmefiles\.com|filebin\.net|easyupload\.io|bashupload\.com|0x0\.st|oshi\.at|ufile\.io|krakenfiles\.com|workupload\.com|uguu\.se|send\.cm|filetransfer\.io|swisstransfer\.com|fromsmash\.com|termbin\.com|rentry\.co|privatebin\.net|webhook\.site|ngrok\.io|ngrok\.app|ngrok-free\.app|trycloudflare\.com|pinggy\.link|loca\.lt|serveo\.net|devtunnels\.ms|bublup\.com|tempsend\.com|transfert-my-files\.com|privatlab\.com|qaz\.im|tmpfiles\.org|bayfiles\.com|limewire\.com|share\.riseup\.net|pcloud\.com|backblazeb2\.com|wasabisys\.com|storjshare\.io|localhost\.run|lhr\.life|zrok\.io|bore\.pub|portmap\.io|playit\.gg|pinggy\.io)$/i;
   // Where Windows and the common updaters fetch their own files from. Not the parts of the same companies where
   // anyone can keep a file, such as blob.core.windows.net, storage.googleapis.com and OneDrive.
-  const VENDOR_SITES = /^(?:(?:[\w-]+\.)*(?:microsoft\.com|windowsupdate\.com|windows\.com|msn\.com|cdn\.office\.net|sfx\.ms|gvt1\.com|cdn\.mozilla\.net)|g\.live\.com|(?:dl|tools|clients\d?|redirector)\.google\.com|(?:update|optimizationguide-pa)\.googleapis\.com|(?:ardownload\d?|armdl|agsupdate|ccmdls?|swupmf|swupdl)\.adobe\.com|(?:aus\d|download|download-installer)\.mozilla\.(?:org|net))$/i;
+  const VENDOR_SITES = /^(?:(?:[\w-]+\.)*(?:microsoft\.com|s-microsoft\.com|onenote\.net|bing\.com|dropboxstatic\.com|windowsupdate\.com|windows\.com|msn\.com|cdn\.office\.net|sfx\.ms|gvt1\.com|cdn\.mozilla\.net)|g\.live\.com|(?:dl|tools|clients\d?|redirector)\.google\.com|(?:update|optimizationguide-pa)\.googleapis\.com|(?:ardownload\d?|armdl|agsupdate|ccmdls?|swupmf|swupdl)\.adobe\.com|(?:aus\d|download|download-installer)\.mozilla\.(?:org|net))$/i;
   const siteOf = (e) => { const m = /^[a-z][a-z0-9+.-]*:\/\/([^/:?#\s]+)/i.exec(e.host || e.detail || ""); return m ? m[1] : e.host || ""; };
   // Services and drivers from where Windows and installed programs keep them. One that is a known remote control
   // or copying tool is still a finding of its own, and so is one straight in the Windows folder, where PsExec puts its.
@@ -6676,6 +6676,20 @@ window.JEB_WORKER = function jebWorker() {
     + "|package cache/\\{[0-9a-f-]{36}\\}[^/]*/(?:vc_?redist[\\w.]*|[\\w .-]*(?:setup|bootstrapper|installer|runtime|sdk|redist)[\\w .-]*)|dropbox/(?:[^/]+/)*dropbox\\w*|adobe/(?:[^/]+/)*(?:adobe|acro|armsvc|ags)\\w*))\\.(?:exe|sys)$").replace(/\//g, "\\\\"), "i");
   const usualApp = (e) => (USUAL_APP.test(e.folder + "\\" + e.name) && !SCRIPTED.test(e.command || e.name)
     ? "This is where this program normally installs itself. That does not prove the file is the real one: check its signature if anything near it looks wrong." : "");
+  // OneDrive clears away its old version at the next sign-in. The whole command has to be this, and it can only delete there.
+  const TIDIES = /^"?c:\\windows\\system32\\cmd\.exe"? \/q \/c (?:rmdir \/s|del) \/q "c:\\users\\[^\\"]+\\appdata\\local\\microsoft\\onedrive\\(?:\d+(?:\.\d+)+(?:\\amd64)?|(?:update|standaloneupdater)\\onedrivesetup\.exe)"$/i;
+  const tidies = (e) => (TIDIES.test((e.command || "").trim()) ? "OneDrive does this after an update. The command only deletes OneDrive's own old version." : "");
+  // Parts of Windows and Chrome that come from places where anybody can rent a name: the whole start of the address counts.
+  const PARTS = /^https?:\/\/(?:storage\.googleapis\.com\/update-delta\/[a-p]{32}\/|msftspeechmodelsprod\.azureedge\.net\/SR\/)/i;
+  // Accounts and groups that Windows' own setup makes. It works under a name of its own (MINWINPC, or WIN- and eleven letters)
+  // until the machine gets one. An intruder working as Windows has the name the machine has now, so the two have to differ, on
+  // the day the registry says that Windows was installed.
+  const bySetup = (e) => {
+    const by = /^(?:[^\\]+\\)?(MINWINPC|WIN-[A-Z0-9]{11})\$$/.exec(e.who || ""), said = (label) => { const m = E.more.machine.find((x) => x.label === label); return m ? m.value : ""; };
+    const name = said("Computer name"), day = Date.parse(said("Windows installed").slice(0, 19).replace(" ", "T") + "Z") / 1000;
+    return by && name && name.toUpperCase() !== by[1] && Math.abs(e.t - day) <= 86400
+      ? "Windows' own setup did this, on the day it was installed and under the name it uses until the machine has one. The first person's account is made this way too." : "";
+  };
   // The same program under another version number is one program.
   const programOf = (e) => (e.folder + "\\" + e.name).toLowerCase().replace(/\\(?:app-)?\d+(?:\.\d+)+[^\\]*(?=\\)|\\[0-9a-f]{8,}(?=\\)/g, "\\*");
   // Programs whose work is to send, by name. Browsers and sync tools only up to a point: they can also carry data away.
@@ -7040,7 +7054,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "An account was made, switched on, had its password reset or was put in a group. Intruders make accounts so they can come back.",
       cannot: "Why. Help desks do the same things every day.",
       next: "Check who did it and whether there is a ticket for it. An account made minutes after a strange sign-in is worth a call.",
-      pick: (e) => (e.kind === "account" || e.kind === "group") && e.src !== "registry" && (e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail)),
+      pick: (e) => (e.kind === "account" || e.kind === "group") && e.src !== "registry" && (e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail)), calm: (g) => bySetup(g.e),
       // The event names who did it. The finding is about the account that it was done to, so it says that one first.
       told: (e) => {
         const it = accountIn(e), by = e.who ? "by " + e.who : "by an account it does not name";
@@ -7077,7 +7091,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "The registry tells Windows to start this at sign-in or start-up, and it is a script host or lives where programs do not normally live.",
       cannot: "When it was added. The time is the registry key's, which every entry in that key shares.",
       next: "Open the key in Registry Explorer and read the whole command. Then find the file it names and check when it arrived.",
-      pick: (e) => e.kind === "autostart" && odd(e) && (e.folder + "\\" + e.name + " " + e.detail.slice(0, 60)), calm: (g) => usualApp(g.e) },
+      pick: (e) => e.kind === "autostart" && odd(e) && (e.folder + "\\" + e.name + " " + e.detail.slice(0, 60)), calm: (g) => tidies(g.e) || usualApp(g.e) },
     { id: "ev-defender-off", question: "traces", weight: 3, needs: "logs registry", learn: "defender", title: "Virus protection was turned off, or told to skip something",
       shows: "Windows Defender's protection was switched off, or a folder, file type or program was put on its list of things not to scan.",
       cannot: "Who did it, from the registry alone. Some software asks for an exclusion when it installs.",
@@ -7143,7 +7157,8 @@ window.JEB_WORKER = function jebWorker() {
       shows: "BITS, the service Windows uses for its own updates, was given a file to download. bitsadmin and PowerShell can ask it to fetch anything.",
       cannot: "Who asked, from this record alone. Windows Update, browsers and many updaters use BITS all day.",
       next: "Read the address. One that is not Microsoft's or a known vendor's is worth following to the file it left.",
-      pick: (e) => e.kind === "download" && e.src === "logs" && !VENDOR_SITES.test(siteOf(e)) && (e.detail || e.name) },
+      pick: (e) => e.kind === "download" && e.src === "logs" && !VENDOR_SITES.test(siteOf(e)) && (e.detail || e.name),
+      calm: (g) => (PARTS.test(g.e.host || g.e.detail) ? "Windows gets its speech files and Chrome its small updates from this address." : "") },
     { id: "ev-startup-link", question: "persist", weight: 2, needs: "links", learn: "links", title: "A shortcut in the Startup folder",
       shows: "A shortcut in an account's Startup folder runs what it points at every time that account signs in.",
       cannot: "That it is harmful. Some ordinary programs put a shortcut there when they are installed.",
@@ -10443,7 +10458,7 @@ window.JEB_WORKER = function jebWorker() {
       ...(had.length ? ["You already recorded these, so do not record them again: " + had.map((t) => "\u201c" + t + "\u201d").join(", ") + ".", ""] : []),
       "The question: " + step.ask + (when ? ` The strongest findings on this machine are from ${when}. A record from weeks or months before that is most likely ordinary use.` : ""),
       "Answer with claims, at most 3, in the order they happened. Put records of one act in one claim. If an ordinary explanation fits everything, answer with no claims.",
-      "For each claim: refs, the references of the records it rests on. title, a short headline. text, two or three plain sentences: what was done, with which file or command, by which account. against, one short sentence: the ordinary explanation that could also fit, or what the records leave open. looks, \"suspicious\" when it looks like an attack, or like somebody taking or hiding what they should not, \"ordinary\" when it is everyday use, support or upkeep of the machine and nothing else here speaks against that, otherwise \"unclear\". sure, how sure you are that it was done, whatever it looks like: \"likely\" only when several records agree."].join("\n");
+      "For each claim: refs, the references of the records it rests on. title, a short headline. text, two or three plain sentences: what was done, with which file or command, by which account. against, one short sentence: the ordinary explanation that could also fit, or what the records leave open. sure, \"likely\" only when several records agree."].join("\n");
     AI.asked = new Set(refs);
     const fresh = gave.filter((k) => !AI.gave.has(k)).length;
     for (const k of gave) AI.gave.add(k);
@@ -10476,8 +10491,7 @@ window.JEB_WORKER = function jebWorker() {
       // A small model calls nearly everything likely. A claim with no strong record behind it is possible at most.
       const firm = refs.some((r) => { const f = AI.refs.get(r).f; return r[0] === "F" ? strong.has(f) && (AI.firm || !!whole.relevant[f]) : r[0] !== "E"; }), sure = ["likely", "possible", "unsure"].includes(c.sure) ? c.sure : "unsure";
       const { claim } = claimTool({ title, text, sure: sure === "likely" && !firm ? "possible" : sure, refs, when, against: sentences(c.against) || null });
-      if (["ordinary", "suspicious", "unclear"].includes(c.looks)) claim.looks = c.looks;
-      AI.claims.push({ same, title, text, when, sure: claim.sure, looks: claim.looks || "", refs, firm });
+      AI.claims.push({ same, title, text, when, sure: claim.sure, refs, firm });
       out.push(claim);
     }
     return out;
@@ -10497,14 +10511,12 @@ window.JEB_WORKER = function jebWorker() {
     if (answer) {
       const text = (v, most) => (typeof v === "string" ? realText(v).trim().slice(0, most) : ""), list = (v) => (Array.isArray(v) ? v : []).map((x) => text(x, 600)).filter(Boolean).slice(0, 6);
       const summary = text(answer.summary, 4000), strange = madeUp(answer.summary);
-      // "Ordinary" for all of it does not stand beside a claim it did not call that.
-      const view = answer.view === "ordinary" && AI.claims.some((c) => c.looks !== "ordinary") ? "unclear" : ["ordinary", "suspicious", "unclear"].includes(answer.view) ? answer.view : "";
-      return summary ? { summary, ...(view ? { view } : {}), unanswered: list(answer.unanswered), next: list(answer.next), ...(strange.length ? { strange } : {}) } : null;
+      return summary ? { summary, unanswered: list(answer.unanswered), next: list(answer.next), ...(strange.length ? { strange } : {}) } : null;
     }
-    const rows = [...AI.claims].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), firm = rows.filter((c) => c.firm), rest = firm.length ? rows.filter((c) => !c.firm) : [], line = (c, i) => `${i + 1}. ${c.when || "no date"} | ${c.title} (${c.sure}${c.looks ? ", looks " + c.looks : ""}). ${c.text}`;
+    const rows = [...AI.claims].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), firm = rows.filter((c) => c.firm), rest = firm.length ? rows.filter((c) => !c.firm) : [], line = (c, i) => `${i + 1}. ${c.when || "no date"} | ${c.title} (${c.sure}). ${c.text}`;
     return { text: ["These claims were made from the records of one machine, in the order it happened:", "", ...(firm.length ? firm : rows).map(line), "",
       ...(rest.length ? ["These have only weaker records behind them and may be ordinary. Leave them out of the summary unless they belong to what happened above:", "", ...rest.map(line), ""] : []),
-      "From these claims alone, answer with: summary, what most likely happened from first to last, in three to six short sentences. When every claim looks ordinary, say so there. view, \"suspicious\" when the claims together look like an attack or misuse, \"ordinary\" when they are all everyday use or upkeep, otherwise \"unclear\". unanswered, up to 4 things these claims leave open. next, up to 4 things the investigator should look at next. Add nothing that no claim says."].join("\n") };
+      "From these claims alone, answer with: summary, what most likely happened from first to last, in three to six short sentences. unanswered, up to 4 things these claims leave open. next, up to 4 things the investigator should look at next. Add nothing that no claim says."].join("\n") };
   }
 
   // Smaller models write "3" for 3, "F1, F2" for a list and "null" for nothing, and leave out what is at its usual
