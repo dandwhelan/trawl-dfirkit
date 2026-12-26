@@ -890,6 +890,8 @@
     toolkit: () => ask("toolkit", {}),
     tool: ({ id, ...o }) => ask("tool", { tool: id, ...o }),
     look: (o) => ask("look", o),
+    // The top search box, in everything besides the file list.
+    searchCase: (o) => ask("searchCase", o),
     // kit]
     choices: async (o) => { const job = live, got = await ask("choices", o); job.custom = got.custom; return got; },
     // [kit

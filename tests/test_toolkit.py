@@ -45,6 +45,32 @@ class ToolkitTests(unittest.TestCase):
                     self.assertEqual(sum(view["when"]["n"]) + view["when"]["before"] <= view["total"], True)
                     self.assertLessEqual(len(view["when"]["n"]), 400)
 
+    def test_the_whole_case_search_counts_what_each_list_shows(self):
+        for q, got in self.got["search"]["words"].items():
+            with self.subTest(q):
+                if q == "a":
+                    self.assertFalse(got["ready"])
+                    continue
+                self.assertTrue(got["ready"])
+                self.assertEqual([x["total"] for x in got["lists"]], got["opened"])
+                for x in got["lists"]:
+                    self.assertGreater(x["total"], 0)
+                    self.assertEqual(len(x["rows"]), min(3, x["total"]))
+        words = self.got["search"]["words"]
+        self.assertEqual(words["chisel"]["lists"][0]["total"], words["CHISEL"]["lists"][0]["total"])
+        self.assertTrue(words["chisel"]["findings"]["total"])
+        self.assertTrue(all(f["key"] and f["title"] for f in words["chisel"]["findings"]["rows"]))
+        for row in [r for x in words["chisel"]["lists"] for r in x["rows"]]:
+            self.assertIn("chisel", (row["title"] + row["near"]).lower())
+        none = words["no such words anywhere"]
+        self.assertEqual((none["findings"]["total"], none["lists"]), (0, []))
+
+    def test_a_whole_path_is_found(self):
+        got = self.got["search"]
+        self.assertIn(got["one"]["name"], [f["name"] for f in got["byPath"]])
+        self.assertIsNotNone(got["event"])
+        self.assertIn("logs", [x["go"].get("tool") for x in got["byEvent"]["lists"]])
+
     def test_the_days_are_shared_by_every_tool(self):
         days = self.got["days"]
         self.assertEqual((days["step"], days["n"], days["from"] % 86400), (86400, 42, 0))

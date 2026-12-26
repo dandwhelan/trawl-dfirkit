@@ -119,6 +119,12 @@ through a registry hive key by key, read an event log whole, open a browser's
 own database, or see every file a program loaded. Passwords, keys, cookies and
 tokens are shown as "(hidden)", and files that hold nothing else are not opened.
 
+**The search box at the top** looks through the whole case: the findings, every
+list in the Toolkit, what was running, and the names in the file list. Type an
+address, an account, a program, part of a command or a whole path. The results
+are grouped by where they came from, and each group opens its own list with the
+same search. It does not look inside documents.
+
 ![The Toolkit: every kind of record on the same 42 days](screenshots/toolkit.jpg)
 
 ![One tool: every program with a Prefetch file, by when it last ran](screenshots/toolkit-prefetch.jpg)

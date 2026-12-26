@@ -18,6 +18,22 @@ let id = 0;
 const waiting = new Map();
 const ask = (type, args) => new Promise((done, fail) => { waiting.set(++id, [done, fail]); global.onmessage({ data: { ...args, type, id } }); });
 const stop = (message) => { console.error(message); process.exit(1); };
+// The whole case searched, and each list opened with the same words: the two have to agree.
+const files = async (q) => (await ask("files", { filters: { folder: 0, q, severity: "", rule: "", category: "", form: "", year: "", evidence: "", filetype: "", opened: "", level: "", direct: false, sort: "name", desc: false }, offset: 0, limit: 50 })).files;
+async function searches() {
+  const out = {};
+  for (const q of ["chisel", "CHISEL", "10.", "powershell", "no such words anywhere", "a"]) {
+    const got = await ask("searchCase", { q }), opened = [];
+    for (const l of got.lists || []) {
+      const v = l.go.path ? await ask("look", { path: l.go.path, q: l.go.q, limit: 1 }) : await ask("tool", l.go);
+      opened.push(v.text ? v.text.split(/\r?\n/).filter((x) => x.toLowerCase().includes(l.go.q.toLowerCase())).length : v.total);
+    }
+    out[q] = { ...got, opened };
+  }
+  const one = (await files("")).find((f) => f.folder && f.folder.includes("\\")), whole = one.folder + "\\" + one.name;
+  const event = (await ask("tool", { tool: "logs", limit: 500 })).rows.find((r) => r.folder && r.name);
+  return { words: out, one, byPath: await files("C:\\" + whole.replace(/^[a-z]:\\/i, "")), event, byEvent: event ? await ask("searchCase", { q: event.folder + "\\" + event.name }) : null };
+}
 global.postMessage = async (data) => {
   if (data.type === "error") stop(data.message);
   if (data.id) { const [done, fail] = waiting.get(data.id); return data.error ? fail(new Error(data.error)) : done(data.result); }
@@ -39,6 +55,7 @@ global.postMessage = async (data) => {
     process.stdout.write(JSON.stringify({ ready: kit.ready, days: kit.days, tools: kit.tools, views: tools, opened,
       asked: { filtered: await ask("tool", { tool: "browser", filters: { kind: [what] } }), searched: await ask("tool", { tool: "prefetch", q: "chisel" }), day: await ask("tool", { tool: "prefetch", from, to: from + 86399 }),
         up: await ask("tool", { tool: "journal", sort: "t", desc: false, limit: 5 }), page: await ask("tool", { tool: "journal", offset: 5, limit: 5 }) },
+      search: await searches(),
       secret: await ask("look", { path: "C/no/such" }).then(() => "opened", (e) => e.message) }));
     process.stdout.write("", () => process.exit(0));
   } catch (e) { stop(String(e && e.stack || e)); }

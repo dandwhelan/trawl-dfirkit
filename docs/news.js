@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: ["0.7.0", "0.8.0"], items: [
+    { kind: "new", name: "Search the whole case", words: "The search box at the top now looks in the findings, every list of records and what was running as well as the file names, and groups what it finds by where it was. A whole path works too." },
     { kind: "fixed", name: "Scheduled tasks with a dot in the name", words: "Tasks such as Google's updater, whose names have a version number in them, are now read, so what they run is shown and judged." },
     { kind: "better", name: "The total in Windows' data usage", words: "The nameless number under which Windows adds up what every program sent is now marked ordinary, unless it sent more than the programs with a name did." },
     { kind: "better", name: "Parts of PowerToys, Python and SumatraPDF", words: "COM parts these programs register for one account are now marked ordinary when both the file's path and the part's number are their makers' own." },
