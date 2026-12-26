@@ -45,8 +45,34 @@ class OrdinaryTests(unittest.TestCase):
                                "storage.googleapis.com/update-delta-x/a.": False, "msftspeechmodelsprod.azureedge.net/SR/a.": True, "msftspeechmodels.azureedge.net/SR/a.bin": False})
 
     def test_accounts_that_windows_makes_when_it_is_installed(self):
-        got = {f["event"]["who"].split("\\")[-1]: bool(f["calm"]) for f in self.got["findings"] if f["rule"] == "ev-account"}
-        self.assertEqual(got, {"setup": True, "first": True, "now": False, "person": False, "later": False, "like it": False})
+        from backend.listings import _finding_key
+        rows = [f for f in self.got["findings"] if f["rule"] == "ev-account"]
+        by_who = {}
+        for f in rows:
+            by_who.setdefault(f["event"]["who"].split("\\")[-1], []).append(f)
+        for name, want in (("setup", True), ("first", True), ("now", False), ("person", False), ("later", False), ("like it", False),
+                           ("sneaky", False), ("late_anon", False), ("defaultuser01", False), ("existingacct", False)):
+            self.assertEqual([bool(f["calm"]) for f in by_who[name]], [want], name)
+        # ANONYMOUS LOGON creating krbtgt and adding it to Denied RODC within minutes are both calm.
+        self.assertEqual([(f["event"]["what"], bool(f["calm"])) for f in by_who["krbtgt"]], [("Added to a group", True), ("Account created", True)])
+        # defaultuser0: 3 install-day removals calm; Administrators add and day-5 delete stay standing.
+        d0 = [(f["event"]["what"], f["event"]["detail"][:25], bool(f["calm"])) for f in by_who["defaultuser0"]]
+        self.assertEqual(sorted(d0), sorted([
+            ("Account deleted", "Done by PC-7\\Admin. Accou", True),
+            ("Removed from a group", "Removed from Builtin\\User", True),
+            ("Removed from a group", "Removed from PC-7\\None by", True),
+            ("Added to a group", "Added to Builtin\\Administ", False),
+            ("Account deleted", "Done by PC-7\\Admin. Accou", False),
+        ]))
+        # Folding None and Users into Account created keeps key, n=3, and leaves Administrators separate.
+        newacct = by_who["newacct"]
+        self.assertEqual(len(newacct), 2)
+        created = next(f for f in newacct if f["event"]["what"] == "Account created")
+        admin = next(f for f in newacct if f["event"]["what"] == "Added to a group")
+        self.assertEqual((created["event"]["n"], bool(created["calm"])), (3, False))
+        self.assertEqual(created["key"], _finding_key("ev-account", "Account created PC-7\\sam PC-7\\newacct, S-1-5-21-1-2-3-1300"))
+        self.assertIn("Builtin\\Administrators", admin["event"]["detail"])
+        self.assertFalse(admin["calm"])
 
     def test_opened_away_catches_labelled_usb_and_discs(self):
         from backend.listings import _finding_key

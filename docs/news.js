@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: "0.7.0", items: [
+    { kind: "better", name: "Quieter account setup noise", words: "Domain creation by ANONYMOUS LOGON near krbtgt, install-day defaultuser0 removal, and automatic None or Users group additions at creation are now calmed or folded." },
     { kind: "better", name: "Labelled USB drives and discs", words: "Files opened from labelled USB drives and CDs or DVDs are now caught by ev-opened-away." },
     { kind: "better", name: "File wipers in Prefetch", words: "Prefetch files for Eraser, CCleaner, BleachBit and BCWipe are now flagged as trace-clearing tools." },
     { kind: "new", name: "Services moved from user folders", words: "A new auto-start LocalSystem service gets its own finding when the change journal shows its program was moved from Downloads, Temp or a user folder." },

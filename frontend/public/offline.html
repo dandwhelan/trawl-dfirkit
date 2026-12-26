@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-wn2w1LV1q00QRNFO9i3SgXBkYeH+9n96GQwmyRz4CmA=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-+OeJBYnaSk4X34/1Dt5ot5fcTCSMEG7aQW7yQxUv8qc=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -6694,11 +6694,46 @@ window.JEB_WORKER = function jebWorker() {
   // Accounts and groups that Windows' own setup makes. It works under a name of its own (MINWINPC, or WIN- and eleven letters)
   // until the machine gets one. An intruder working as Windows has the name the machine has now, so the two have to differ, on
   // the day the registry says that Windows was installed.
+  const installDay = () => {
+    const m = E.more.machine.find((x) => x.label === "Windows installed");
+    return m ? Date.parse(m.value.slice(0, 19).replace(" ", "T") + "Z") / 1000 : NaN;
+  };
   const bySetup = (e) => {
-    const by = /^(?:[^\\]+\\)?(MINWINPC|WIN-[A-Z0-9]{11})\$$/.exec(e.who || ""), said = (label) => { const m = E.more.machine.find((x) => x.label === label); return m ? m.value : ""; };
-    const name = said("Computer name"), day = Date.parse(said("Windows installed").slice(0, 19).replace(" ", "T") + "Z") / 1000;
+    const by = /^(?:[^\\]+\\)?(MINWINPC|WIN-[A-Z0-9]{11})\$$/.exec(e.who || ""), m = E.more.machine.find((x) => x.label === "Computer name");
+    const name = m ? m.value : "", day = installDay();
     return by && name && name.toUpperCase() !== by[1] && Math.abs(e.t - day) <= 86400
       ? "Windows' own setup did this, on the day it was installed and under the name it uses until the machine has one. The first person's account is made this way too." : "";
+  };
+  // Active Directory promotes a new domain as ANONYMOUS LOGON, creating krbtgt and filling the built-in groups within seconds.
+  const byDomainSetup = (e) => {
+    if (e.src !== "logs" || (e.kind !== "account" && e.kind !== "group") || !/^(?:NT AUTHORITY\\)?ANONYMOUS LOGON$/i.test(e.who || "")) return "";
+    const near = E.more.events.some((k) => k.src === "logs" && k.kind === "account" && k.what === "Account created" && /(?:^|\\)krbtgt$/i.test(((accountIn(k) || {}).name) || "") && Math.abs(e.t - k.t) <= 600);
+    return near ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
+  };
+  // Windows removes its temporary setup account, defaultuser0, after the first sign-in on the day it was installed.
+  const defaultUserRemoved = (e) => {
+    if (e.src !== "logs") return "";
+    const it = accountIn(e);
+    if (!it || !/^(?:[^\\]+\\)?defaultuser0$/i.test(it.name)) return "";
+    if (!((e.kind === "account" && e.what === "Account deleted") || (e.kind === "group" && it.how === "removed from"))) return "";
+    const day = installDay();
+    return Number.isFinite(day) && Math.abs(e.t - day) <= 86400
+      ? "Windows removes its temporary setup account, defaultuser0, after the first sign-in on the day Windows was installed." : "";
+  };
+  // Fold automatic "added to <domain>\None" and "added to Builtin\Users" into the matching Account created finding.
+  const createdFor = (e) => {
+    if (e.src !== "logs" || e.kind !== "group") return null;
+    const it = accountIn(e);
+    if (!it || it.how !== "added to" || !/^(?:[^\\]+\\None|Builtin\\Users)$/i.test(it.group)) return null;
+    const sidOf = (x) => (x.number || (/^S-1-\d+-/i.test(x.name || "") ? x.name : "")).toUpperCase();
+    const bare = (n) => String(n || "").split("\\").pop().toLowerCase(), sid = sidOf(it), who = (e.who || "").toLowerCase();
+    return E.more.events.find((c) => {
+      if (c.src !== "logs" || c.kind !== "account" || c.what !== "Account created" || Math.abs(e.t - c.t) > 60 || (c.who || "").toLowerCase() !== who) return false;
+      const ci = accountIn(c);
+      if (!ci) return false;
+      const csid = sidOf(ci);
+      return sid && csid ? sid === csid : bare(it.name) === bare(ci.name);
+    }) || null;
   };
   // The same program under another version number is one program.
   const programOf = (e) => (e.folder + "\\" + e.name).toLowerCase().replace(/\\(?:app-)?\d+(?:\.\d+)+[^\\]*(?=\\)|\\[0-9a-f]{8,}(?=\\)/g, "\\*");
@@ -7064,7 +7099,14 @@ window.JEB_WORKER = function jebWorker() {
       shows: "An account was made, switched on, had its password reset or was put in a group. Intruders make accounts so they can come back.",
       cannot: "Why. Help desks do the same things every day.",
       next: "Check who did it and whether there is a ticket for it. An account made minutes after a strange sign-in is worth a call.",
-      pick: (e) => (e.kind === "account" || e.kind === "group") && e.src !== "registry" && (e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail)), calm: (g) => bySetup(g.e),
+      pick: (e) => {
+        if ((e.kind !== "account" && e.kind !== "group") || e.src === "registry") return "";
+        const c = createdFor(e);
+        if (c) { const o = c.was ? { ...c, ...c.was } : c; return o.what + " " + o.who + " " + o.detail; }
+        return e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail);
+      },
+      lead: (e) => e.what === "Account created",
+      calm: (g) => { const e = g.head || g.e; return bySetup(e) || byDomainSetup(e) || defaultUserRemoved(e); },
       // The event names who did it. The finding is about the account that it was done to, so it says that one first.
       told: (e) => {
         const it = accountIn(e), by = e.who ? "by " + e.who : "by an account it does not name";
