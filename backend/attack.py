@@ -258,6 +258,7 @@ RULES = {
     "ev-rdp-tunnel": ("T1572", "T1021.001"),
     "ev-rdp-in": ("T1021.001",),
     "ev-net-outside": ("T1133", "T1078"),
+    "ev-net-outside-many": ("T1133", "T1078"),
     "ev-server-outside": ("T1133", "T1078"),
     "ev-server-access": (),
     "ev-logon-failed": ("T1110",),

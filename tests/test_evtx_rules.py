@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 def run_evtx_worker(log_name: str, channel: str, events: list[dict], include_calm: bool = False) -> list[dict]:
     """Build a synthetic .evtx file in memory, load it in docs/worker.js, and return non-log findings."""
     script = r'''
-const path = require("path");
-const root = process.argv[1], logName = process.argv[2], channel = process.argv[3], evList = JSON.parse(process.argv[4]), incCalm = process.argv[5] === "1";
+const fs = require("fs"), path = require("path");
+const root = process.argv[1], logName = process.argv[2], channel = process.argv[3], evList = JSON.parse(fs.readFileSync(0, "utf8")), incCalm = process.argv[4] === "1";
 global.window = {}; global.self = global;
 for (const n of ["patterns.js", "worker.js", "unpack.js", "hashes.js", "fieldnotes.js"]) try { require(path.join(root, "docs", n)); } catch {}
 require(path.join(root, "docs/evidence/evtx.js"));
@@ -43,7 +43,7 @@ global.postMessage = (d) => {
   process.stdout.write(JSON.stringify(out), () => process.exit(0));
 })().catch((e) => { console.error(e); process.exit(1); });
 '''
-    res = subprocess.run(["node", "-e", script, str(ROOT), log_name, channel, json.dumps(events), "1" if include_calm else "0"], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    res = subprocess.run(["node", "-e", script, str(ROOT), log_name, channel, "1" if include_calm else "0"], input=json.dumps(events), capture_output=True, text=True, encoding="utf-8", timeout=60)
     if res.returncode != 0:
         raise RuntimeError(res.stderr)
     return json.loads(res.stdout)
@@ -413,6 +413,41 @@ class EvtxRuleTests(unittest.TestCase):
             self.assertIn("5 failed sign-ins", f["detail"])
         # Type 10 RDP stays under ev-rdp-outside
         self.assertEqual(len([f for f in got if f["rule"] == "ev-rdp-outside"]), 1)
+
+    def test_ev_net_outside_splits_above_ten_and_keeps_priority_pairs(self):
+        def logon(dt, user, ip, elevated=False, sid="S-1-5-21-1-2-3-1001"):
+            return {
+                "id": 4624, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",
+                "data": {"TargetUserName": user, "TargetDomainName": "EXAMPLE", "TargetUserSid": {"type": "sid", "value": sid},
+                         "LogonType": "3", "IpAddress": ip, "WorkstationName": "WK01",
+                         "ElevatedToken": "%%1842" if elevated else "%%1843"},
+            }
+        # Exactly 10 ordinary pairs: no split, all stay separate weight-3 findings
+        ten = [logon(i, f"user{i:03d}", f"198.51.100.{(i % 250) + 1}") for i in range(10)]
+        got_ten = run_evtx_worker("Security.evtx", "Security", ten)
+        self.assertEqual(len([f for f in got_ten if f["rule"] == "ev-net-outside"]), 10)
+        self.assertEqual(len([f for f in got_ten if f["rule"] == "ev-net-outside-many"]), 0)
+        # 300 newer ordinary pairs + 1 older Administrator sign-in + 1 older user with failed tries
+        events = [
+            logon(0, "Administrator", "203.0.113.10", elevated=True, sid="S-1-5-21-1-2-3-500"),
+            {"id": 4625, "t": self.T + 1, "provider": "Microsoft-Windows-Security-Auditing",
+             "data": {"TargetUserName": "j.example", "TargetDomainName": "EXAMPLE", "LogonType": "3",
+                      "IpAddress": "203.0.113.20", "WorkstationName": "WK02", "Status": "0xc000006d", "SubStatus": "0xc000006a"}},
+            logon(2, "j.example", "203.0.113.20", elevated=False, sid="S-1-5-21-1-2-3-1002"),
+            *[logon(100 + i, f"user{i:03d}", f"198.51.100.{(i % 200) + 1}", elevated=False, sid=f"S-1-5-21-1-2-3-{2000 + i}") for i in range(300)],
+        ]
+        got = run_evtx_worker("Security.evtx", "Security", events)
+        strong = [f for f in got if f["rule"] == "ev-net-outside"]
+        many = [f for f in got if f["rule"] == "ev-net-outside-many"]
+        self.assertEqual(len(strong), 2, strong)
+        for f in strong:
+            self.assertEqual(f["weight"], 3)
+        self.assertTrue(any("203.0.113.10" in f["detail"] and "with administrator rights" in f["detail"] for f in strong), strong)
+        self.assertTrue(any("203.0.113.20" in f["detail"] and "1 failed sign-in" in f["detail"] for f in strong), strong)
+        self.assertEqual(len(many), 1, many)
+        self.assertEqual(many[0]["weight"], 2)
+        self.assertIn("300", many[0]["what"])
+        self.assertIn("300 account and address pairs", many[0]["detail"])
 
     def test_ev_task_psexec_and_password_hiding(self):
         xml = lambda cmd, args: (
