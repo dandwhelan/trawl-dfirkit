@@ -274,7 +274,7 @@ RULES = [
           "The real ones only run from there.",
           "That it is harmful: a copy kept for a legitimate reason looks the same.", _HASH, weight=3, clock="created",
           names=("svchost.exe", "lsass.exe", "csrss.exe", "smss.exe", "winlogon.exe", "services.exe", "spoolsv.exe",
-                 "taskhostw.exe", "wininit.exe", "dllhost.exe", "conhost.exe", "rundll32.exe"),
+                 "taskhostw.exe", "wininit.exe", "dllhost.exe", "conhost.exe", "rundll32.exe", "consent.exe"),
           outside=("under/windows", "under/*windows*", "under/winnt"), needs_folder=True),
     _rule("ntds-copy", "ran", "Copy of the Active Directory database",
           "ntds.dit holds every account and password hash in the domain. A copy outside its own folder "
@@ -342,7 +342,7 @@ RULES = [
                 ".mallox", ".hardbit", ".hardbit2", ".blackbyte", ".blackbytent", ".dragonforce_encrypted", ".elpaco-team",
                 ".safepay", ".interlock", ".1nt3rlock", ".rhysida", ".lynx", ".x2anylock", ".8base", ".play", ".flocked",
                 ".avos2", ".avoslinux", ".clop", ".cuba", ".babyk", ".ryk", ".ryuk", ".dharma", ".wncry", ".wncryt",
-                ".wncrypt", ".wnry")),
+                ".wncrypt", ".wnry", ".sorry")),
     _rule("domain-map", "ran", "Map of the domain, made by a tool",
           "BloodHound writes these: lists of every account, group, computer and right in the domain, used to find the way "
           "to an administrator. The other names are the ones AdFind scripts give the same lists.",

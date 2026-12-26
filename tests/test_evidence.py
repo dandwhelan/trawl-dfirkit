@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -261,6 +261,35 @@ class EvidenceTests(unittest.TestCase):
         # The hives, SRUM and logs are named in the collection's own file list, where Investigate's rules find them.
         self.assertIn("SRUDB.dat", {f["name"] for f in got["findings"]})
 
+    def test_many_documents_given_the_same_ending(self):
+        """Ransomware nobody has a name for: documents of every kind get one more ending, all within minutes."""
+        kinds, start = ("docx", "xlsx", "pdf", "jpg"), datetime(2026, 3, 12, 1, 0, 0)
+
+        def renamed(ending, many=40, apart=2, kinds=kinds, first=1000):
+            out = []
+            for i in range(many):
+                when, name = (start + timedelta(seconds=i * apart)).strftime("%Y-%m-%d %H:%M:%S"), f"Report {i}.{kinds[i % len(kinds)]}"
+                out += [usn(first + i, 70 + i % 3, when, 0x1000, name), usn(first + i, 70 + i % 3, when, 0x80002000, name + ending)]
+            return b"".join(out)
+
+        cases = {
+            "a run": (renamed(".id-7.zqx1"), [("40 documents got the ending .zqx1", "2026-03-12 01:00:00", "From 2026-03-12 01:00:00 to 2026-03-12 01:01:18 UTC, in 3 folders. Among the first: Report 0.docx.id-7.zqx1")]),
+            "two endings": (renamed(".aaa1") + renamed(".bbb2", first=5000), [("40 documents got the ending .aaa1", "2026-03-12 01:00:00", ""), ("40 documents got the ending .bbb2", "2026-03-12 01:00:00", "")]),
+            "copies kept by a program": (renamed(".bak"), []),
+            "put away by number": (renamed(".1"), []),
+            "a few": (renamed(".zqx1", many=29), []),
+            "over a day": (renamed(".zqx1", apart=60), []),
+            "one kind only": (renamed(".zqx1", kinds=("jpg",)), []),
+        }
+        for name, (journal, want) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                got = self.run_worker(*self.files({"C/$Extend/$J": journal, "C/Users/j.example/NTUSER.DAT": b"regf" + bytes(60)}, Path(tmp)))
+                told = sorted((f["event"]["what"], f["when"], f["event"]["detail"]) for f in got["findings"] if f["rule"] == "ev-renamed-many")
+                self.assertEqual([w[:2] for w in want], [t[:2] for t in told])
+                for w, t in zip(want, told):
+                    self.assertTrue(t[2].startswith(w[2]), t[2])
+                self.assertIn("ev-renamed-many", got["rules"])
+
     def test_what_the_other_records_say(self):
         # Stand-in readers: each file is the reader's result. This tests what the worker makes of one.
         day = int(datetime(2026, 3, 13, tzinfo=timezone.utc).timestamp())
@@ -300,7 +329,7 @@ class EvidenceTests(unittest.TestCase):
                 (Path(tmp) / f"r{i}.json").write_text(json.dumps(result), encoding="utf-8")
                 args.append(f"{Path(tmp) / f'r{i}.json'}={path}")
             got = self.run_worker(*args, readers="evidence_stub.js")
-        self.assertFalse([r for r in before["rules"] if r.startswith("ev-")])  # a collection with none of these has no new rules
+        self.assertEqual(["ev-renamed-many"], [r for r in before["rules"] if r.startswith("ev-")])  # a collection with none of these has only the journal's own
         evidence, by_rule = got["evidence"], {}
         for f in got["findings"]:
             by_rule.setdefault(f["rule"], []).append(f)
@@ -349,6 +378,21 @@ class EvidenceTests(unittest.TestCase):
         self.assertTrue(line.startswith("2026-03-13T02:13:20Z,Security log cleared,"))
         self.assertIn("An event log was cleared,Look at first", line)
         self.assertEqual(len(got["list"]), len(got["findings"]) + 1)
+
+    def test_only_the_newest_of_the_logs_put_aside_are_read(self):
+        """Archive-Security-<time>.evtx is a Security log that was full. A busy server can have hundreds of them."""
+        with tempfile.TemporaryDirectory() as tmp:
+            args = ["files"]
+            for i in range(43):
+                log = {"what": "Security event log", "records": 1, "events": [{"t": 1773445260 + i * 3600, "kind": "log-cleared", "what": "Security log cleared", "who": f"a{i:02}", "from": "Security.evtx, event 1102"}]}
+                (Path(tmp) / f"{i}.json").write_text(json.dumps(log), encoding="utf-8")
+                args.append(f"{Path(tmp) / f'{i}.json'}=C/Windows/System32/winevt/Logs/Archive-Security-2026-03-{i // 24 + 14}-{i % 24:02}-41-00-512.evtx")
+            (Path(tmp) / "other.json").write_text(json.dumps(log), encoding="utf-8")
+            args.append(f"{Path(tmp) / 'other.json'}=C/Windows/System32/winevt/Logs/Archive-Other-2026-03-14-00-41-00-512.evtx")
+            got = self.run_worker(*args, readers="evidence_stub.js")
+        self.assertEqual({"files": 44, "read": 40}, {k: got["evidence"]["kinds"]["logs"][k] for k in ("files", "read")})
+        self.assertEqual({f"a{i:02}" for i in range(3, 43)}, {f["event"]["who"] for f in got["findings"] if f["rule"] == "ev-log-cleared"})
+        self.assertEqual(3, len([f for f in got["evidence"]["failed"] if "40 newest" in f["why"]]))
 
     def test_the_case_report(self):
         got = self.run_worker("story:full")

@@ -49,7 +49,7 @@ KIT_ONLY = (
     "tests/data/**/*", "tests/evidence_*.js", "tests/test_evidence*.py", "tests/test_artefacts.py", "tests/test_choices.py", "tests/test_ordinary.py", "tests/test_open_archives.py",
     "analyst.py", "backend/analyst.py", "backend/local_ai.py", "backend/ai_models.json", "tests/test_analyst.py", "tests/test_local_ai.py",
     "docs/sigma.js", "docs/packs.js", "tests/test_sigma.py", "tests/sigma.js", "tests/test_sigma_page.py", "tests/worker_sigma.js",
-    "tests/test_toolkit.py", "tests/test_field_notes.py", "tests/test_remote.py", "tests/worker_remote.js", "tests/test_ai_export.py", "tests/test_collector_places.py", "tests/worker_ai.js", "tests/test_signs.py", "tests/worker_signs.js", "tests/explorer_reads.js", "tests/test_still.py", "tests/worker_still.js", "tests/worker_choices.js", "tests/worker_evidence.js", "tests/worker_findings.js", "tests/worker_ordinary.js",
+    "tests/test_toolkit.py", "tests/test_stories.py", "tests/stories.json", "tests/worker_stories.js", "tests/test_field_notes.py", "tests/test_remote.py", "tests/worker_remote.js", "tests/test_ai_export.py", "tests/test_collector_places.py", "tests/worker_ai.js", "tests/test_signs.py", "tests/worker_signs.js", "tests/explorer_reads.js", "tests/test_still.py", "tests/worker_still.js", "tests/worker_choices.js", "tests/worker_evidence.js", "tests/worker_findings.js", "tests/worker_ordinary.js",
     "tests/worker_toolkit.js", "tests/test_views.py", "tests/test_driver_hashes.py", "tests/worker_drivers.js", "tests/test_make_pii.py", "tools/evidence/*", "tools/make_pii.py",
 )
 # Both sites have the same address, so each keeps its things in the browser under names of its own.

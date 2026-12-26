@@ -137,6 +137,9 @@ The reason has to fit the whole path and the program's own name: a file called
 - A name the journal still has, but the file list has lost, is a finding marked
   **Only in the change journal**. A file sent to the Recycle Bin is found at the
   place it was deleted from.
+- Many documents of several kinds given the same new ending within minutes is a
+  finding, with the minute it began. Ransomware does this, and Trawl need not know
+  the ending. A program that gives every file a name of its own is not seen this way.
 - Zoomed in to three days or less, the list under the time line shows
   everything in view in the order it happened, not just the findings: each
   file created, renamed or deleted, each program run. It can be filtered by
@@ -373,10 +376,16 @@ In Triage, a file behind one of the stronger findings carries a badge, and
 **Signs to investigate** in the side list counts them.
 
 To see it without a listing of your own, open the browser-only version and
-click **Open this break-in**, or **Pick another**. There are seven: a pasted command (ClickFix),
+click **Open this break-in**, or **Pick another**. There are twelve: a pasted command (ClickFix),
 an ASPX web shell on an IIS web site, Remote Desktop open to the internet, a
 stolen VPN password, TeamViewer with a weak password, a fake invoice that
-installs ScreenConnect, and a two-week one with everything in it. Each loads
+installs ScreenConnect, and a two-week one with everything in it. Five more are
+modelled on intrusions reported in 2025 and 2026: a flaw in ASP.NET on IIS
+(NemesIIS) followed by ransomware, an admin tool taken from a lookalike site,
+"IT support" calling on Teams and taking control with Quick Assist, a poisoned
+npm package on a developer's machine, and a VPN sign-in that ends with the
+backups deleted and files encrypted. They are all made up: no real names,
+addresses or indicators. Each loads
 5,000 made-up business files and the files that break-in left, with made-up
 evidence of every kind Trawl reads beside them (a change journal, Prefetch,
 Recycle Bin records, registry hives, event logs, SRUM, server access logs,

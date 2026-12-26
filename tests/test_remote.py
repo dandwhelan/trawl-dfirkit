@@ -13,7 +13,7 @@ from backend import artefacts, remote
 
 ROOT = Path(__file__).resolve().parent.parent
 QUIET = {"remote-other", "pf-remote-other", "ev-remote-other"}
-STORIES = ("paste", "webshell", "rdp", "vpn", "teamviewer", "screenconnect", "full")
+STORIES = ("paste", "webshell", "rdp", "vpn", "teamviewer", "screenconnect", "full", "nemesiis", "installer", "helpdesk", "package", "backup")
 # What has to be found, and the program it has to be called.
 TELLING = {
     "Program Files (x86)\\Quest\\KACE\\konea.exe": "Quest KACE",
