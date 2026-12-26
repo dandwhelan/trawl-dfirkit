@@ -556,6 +556,7 @@ ever asked, never through a proxy, and your key does not go with it.
   in none of its claims. Trawl lists those under the result, so read that list too.
 - *Smaller still does not work.* A model with 0.6 billion parameters, asked for an in-depth review, opened no records at
   all. Use the largest one your computer runs well. We have not tried larger ones.
+  `tools/ai_test/run.py` tests one on our made-up cases, and `tools/ai_test/HANDOVER.md` says how.
 - *Names* are given to it as they are unless you tick "Swap names for stand-ins".
 
 **The money.** Before each question the program works out the most it could cost, and does not send one that could go

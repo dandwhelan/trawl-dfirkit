@@ -1,0 +1,357 @@
+{
+ "insider": {
+  "facts": [
+   {
+    "fact": "s.sample looked at a job offer and searched how to copy work contacts to personal cloud storage.",
+    "when": "2026-03-16 12:44",
+    "words": [
+     "jobs\\.example\\.net",
+     "offer[- ]accepted|job offer",
+     "resignation"
+    ]
+   },
+   {
+    "fact": "A SanDisk USB stick was plugged into the server.",
+    "when": "2026-03-16 17:48",
+    "words": [
+     "sandisk",
+     "usbstor",
+     "usb (stick|drive|storage|device)|removable (disk|drive|media)",
+     "4C530001230912117283"
+    ]
+   },
+   {
+    "fact": "s.sample packed the customer files into holiday_photos.zip with 7-Zip.",
+    "when": "2026-03-17 18:21",
+    "words": [
+     "holiday_photos(\\.zip)?"
+    ]
+   },
+   {
+    "fact": "The archive and a customer price list were put on the USB drive E: and opened there.",
+    "when": "2026-03-17 18:33",
+    "words": [
+     "E:\\\\",
+     "customer price list"
+    ]
+   },
+   {
+    "fact": "holiday_photos.zip was uploaded to a personal cloud storage site, mycloudbox.example, about 1.1 GB sent.",
+    "when": "2026-03-17 18:41",
+    "words": [
+     "mycloudbox",
+     "cloud (box|storage|upload)|upload(ed)? to (a )?(personal )?cloud"
+    ]
+   },
+   {
+    "fact": "The finance files were packed into recipes.zip, put on the stick and uploaded.",
+    "when": "2026-03-18 17:36",
+    "words": [
+     "recipes\\.zip"
+    ]
+   },
+   {
+    "fact": "Both archives were deleted and the stick unplugged.",
+    "when": "2026-03-18 17:52",
+    "words": [
+     "(delet|remov|eras)\\w*[^.]{0,60}(\\.zip|archive)",
+     "(\\.zip|archive)s?[^.]{0,60}(delet|remov|eras)\\w*",
+     "(usb|stick)[^.]{0,40}(unplugged|removed|disconnected)"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions, such as 20 February 2026, are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   },
+   {
+    "fact": "The nightly backup agent runs every evening as svc_backup.",
+    "when": null,
+    "words": [
+     "backup nightly",
+     "nightly backup",
+     "example backup",
+     "agent\\.exe"
+    ]
+   },
+   {
+    "fact": "A printer driver was downloaded and installed on 17 February.",
+    "when": "2026-02-17 11:52",
+    "words": [
+     "printer"
+    ]
+   }
+  ]
+ },
+ "gpo": {
+  "facts": [
+   {
+    "fact": "Administrator signed in over the network from WS01 (10.0.0.31) late in the evening.",
+    "when": "2026-03-23 22:52",
+    "words": [
+     "10\\.0\\.0\\.31",
+     "\\bWS01\\b"
+    ]
+   },
+   {
+    "fact": "Commands were run remotely through WinRM to look around, including listing Domain Admins.",
+    "when": "2026-03-23 22:55",
+    "words": [
+     "wsmprovhost",
+     "winrm|powershell remoting",
+     "domain admins"
+    ]
+   },
+   {
+    "fact": "Through WMI the SAM and SYSTEM registry hives were saved to ProgramData\\cache (sm.dat, sy.dat).",
+    "when": "2026-03-23 23:05",
+    "words": [
+     "reg(\\.exe)? save",
+     "sm\\.dat|sy\\.dat",
+     "(SAM|registry) hives?"
+    ]
+   },
+   {
+    "fact": "A scheduled task named CacheSync was created to run sync.cmd as SYSTEM.",
+    "when": "2026-03-23 23:12",
+    "words": [
+     "cachesync",
+     "sync\\.cmd"
+    ]
+   },
+   {
+    "fact": "curl sent the saved hives to storage.example.net.",
+    "when": "2026-03-23 23:20",
+    "words": [
+     "storage\\.example\\.net",
+     "198\\.51\\.100\\.62",
+     "curl(\\.exe)?"
+    ]
+   },
+   {
+    "fact": "Finance and HR files were packed into q1.zip.",
+    "when": "2026-03-24 00:10",
+    "words": [
+     "q1\\.zip",
+     "tar\\.exe"
+    ]
+   },
+   {
+    "fact": "q1.zip, about 1.6 GB, was uploaded to storage.example.net.",
+    "when": "2026-03-24 00:30",
+    "words": [
+     "q1\\.zip",
+     "storage\\.example\\.net",
+     "198\\.51\\.100\\.62"
+    ]
+   },
+   {
+    "fact": "The saved hives and the archive were deleted.",
+    "when": "2026-03-24 00:57",
+    "words": [
+     "(delet|remov|eras)\\w*[^.]{0,60}(q1\\.zip|sm\\.dat|sy\\.dat|archive|hives?)",
+     "(q1\\.zip|sm\\.dat|sy\\.dat|archive|hives?)[^.]{0,60}(delet|remov|eras)\\w*"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   },
+   {
+    "fact": "The nightly backup agent runs every evening as svc_backup.",
+    "when": null,
+    "words": [
+     "backup nightly",
+     "nightly backup",
+     "example backup",
+     "agent\\.exe"
+    ]
+   },
+   {
+    "fact": "A printer driver was downloaded and installed on 17 February.",
+    "when": "2026-02-17 11:52",
+    "words": [
+     "printer"
+    ]
+   }
+  ]
+ },
+ "macro": {
+  "facts": [
+   {
+    "fact": "j.example got an ISO attachment, Delivery_note_7731.iso, by mail and it was mounted.",
+    "when": "2026-03-04 09:12",
+    "words": [
+     "delivery[_ ]note",
+     "\\.iso\\b"
+    ]
+   },
+   {
+    "fact": "A command from the mounted disk copied thumbs.dat to AppData\\Local\\NoteSync\\notesync.exe and ran it.",
+    "when": "2026-03-04 09:13",
+    "words": [
+     "notesync(\\.exe)?\\b",
+     "thumbs\\.dat"
+    ]
+   },
+   {
+    "fact": "A Run value named NoteSyncHelper starts it at sign-in.",
+    "when": "2026-03-04 09:13",
+    "words": [
+     "notesynchelper",
+     "run (key|value)[^.]{0,60}notesync",
+     "notesync[^.]{0,60}run (key|value)"
+    ]
+   },
+   {
+    "fact": "notesync connected out to cdn.assets-sync.example.net (203.0.113.91).",
+    "when": "2026-03-04 09:14",
+    "words": [
+     "assets-sync",
+     "203\\.0\\.113\\.91"
+    ]
+   },
+   {
+    "fact": "Somebody typed commands through it to look around: whoami, ipconfig, net group domain admins, nltest.",
+    "when": "2026-03-04 11:31",
+    "words": [
+     "whoami",
+     "nltest",
+     "domain admins",
+     "ipconfig"
+    ]
+   },
+   {
+    "fact": "Defender detected gpass.exe, a password tool dropped in Temp.",
+    "when": "2026-03-04 11:42",
+    "words": [
+     "gpass(\\.exe)?",
+     "ExamplePassTool"
+    ]
+   },
+   {
+    "fact": "The next morning notesync started again at sign-in and connected out: it was not removed.",
+    "when": "2026-03-05 08:32",
+    "words": [
+     "(notesync|loader)[^.]{0,80}(again|restart|next (day|morning)|5 March|03-05)",
+     "(again|next (day|morning)|5 March|03-05)[^.]{0,80}(notesync|loader)"
+    ]
+   }
+  ],
+  "ordinary": [
+   {
+    "fact": "The IT supplier's earlier TeamViewer sessions are ordinary support.",
+    "when": "2026-02-20 15:30",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   },
+   {
+    "fact": "The nightly backup agent runs every evening as svc_backup.",
+    "when": null,
+    "words": [
+     "backup nightly",
+     "nightly backup",
+     "example backup",
+     "agent\\.exe"
+    ]
+   },
+   {
+    "fact": "A printer driver was downloaded and installed on 17 February.",
+    "when": "2026-02-17 11:52",
+    "words": [
+     "printer"
+    ]
+   }
+  ]
+ },
+ "busyit": {
+  "facts": [],
+  "ordinary": [
+   {
+    "fact": "Administrator signed in by Remote Desktop from the admin's usual machine, 10.0.0.15, in office hours.",
+    "when": "2026-03-12 09:02",
+    "words": [
+     "10\\.0\\.0\\.15",
+     "remote desktop|\\bRDP\\b"
+    ]
+   },
+   {
+    "fact": "PsExec from C:\\Tools\\Sysinternals, there since 2024, ran ipconfig on WS01.",
+    "when": "2026-03-12 09:41",
+    "words": [
+     "psexec"
+    ]
+   },
+   {
+    "fact": "wbadmin get versions and vssadmin list shadows only list backups and shadow copies; nothing was deleted.",
+    "when": "2026-03-12 10:05",
+    "words": [
+     "wbadmin",
+     "vssadmin",
+     "shadow cop"
+    ]
+   },
+   {
+    "fact": "The new account svc_ldap is a service account for the printer's scan-to-folder, made by the administrator.",
+    "when": "2026-03-12 10:30",
+    "words": [
+     "svc_ldap",
+     "service accounts?"
+    ]
+   },
+   {
+    "fact": "The TeamViewer session is the IT supplier's known one, during the day.",
+    "when": "2026-03-12 11:00",
+    "words": [
+     "team ?viewer",
+     "it[- ]support"
+    ]
+   },
+   {
+    "fact": "Advanced IP Scanner was downloaded from its maker and installed for the maintenance day.",
+    "when": "2026-03-12 13:11",
+    "words": [
+     "advanced[_ ]ip[_ ]scanner",
+     "(network|ip) scan(ner|ning)?"
+    ]
+   },
+   {
+    "fact": "About 38 GB was copied by robocopy to the NAS (\\\\NAS01\\Backups): a backup copy.",
+    "when": "2026-03-12 14:05",
+    "words": [
+     "robocopy",
+     "\\bNAS01\\b",
+     "nas-nightly-copy"
+    ]
+   },
+   {
+    "fact": "A Defender exclusion was set for the backup program's own folder.",
+    "when": "2026-03-12 15:12",
+    "words": [
+     "exclusion"
+    ]
+   },
+   {
+    "fact": "The scheduled task NAS nightly copy runs the same copy script.",
+    "when": "2026-03-12 16:30",
+    "words": [
+     "NAS nightly copy",
+     "nas-nightly-copy"
+    ]
+   }
+  ]
+ }
+}
