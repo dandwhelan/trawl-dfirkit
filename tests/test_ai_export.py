@@ -18,7 +18,7 @@ REAL = ("j.example", "s.sample", "svc_backup", "FS01", "WS21", "WS22", "Example 
 class AiExportTests(unittest.TestCase):
     @staticmethod
     def run_worker(story: str) -> dict:
-        done = subprocess.run([NODE, str(ROOT / "tests" / "worker_ai.js"), str(ROOT), story], capture_output=True, text=True, timeout=120)
+        done = subprocess.run([NODE, str(ROOT / "tests" / "worker_ai.js"), str(ROOT), story], capture_output=True, text=True, encoding="utf-8", timeout=120)
         if done.returncode == 3:
             raise unittest.SkipTest("needs Node 20 or later")
         if done.returncode:

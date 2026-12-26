@@ -35,7 +35,7 @@ ZIPS = {
 class PackListTests(unittest.TestCase):
     def test_each_pack_can_be_told_apart_and_says_its_licence_and_date(self):
         script = "global.window={};require(process.argv[1]);process.stdout.write(JSON.stringify(window.TRAWL_PACKS))"
-        done = subprocess.run([NODE, "-e", script, str(ROOT / "docs" / "packs.js")], capture_output=True, text=True, timeout=60)
+        done = subprocess.run([NODE, "-e", script, str(ROOT / "docs" / "packs.js")], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         packs = json.loads(done.stdout)
         for key in ("name", "url", "file"):
@@ -62,7 +62,7 @@ class PackListTests(unittest.TestCase):
         lines = [line for line in page.splitlines() if line.startswith(("  const isYaml", "  const rulesOnly"))]
         script = "\n".join(lines) + "\nprocess.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(f => rulesOnly(f.map(path => ({ path }))))))"
         cases = [["r/a.yml", "r/x/Kapeka.md", "r/LICENSE"], ["r/a.yml", "r/$IAB12CD.md"], ["r/a.yml", "r/list.txt"], ["r/a.yml", "r/Security.evtx"], ["r/notes.md"]]
-        done = subprocess.run([NODE, "-e", script, json.dumps(cases)], capture_output=True, text=True, timeout=60)
+        done = subprocess.run([NODE, "-e", script, json.dumps(cases)], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout), [True, False, False, False, False])
 
@@ -76,7 +76,7 @@ class AddedRulesTests(unittest.TestCase):
                 with zipfile.ZipFile(Path(folder) / name, "w") as z:
                     for path, text in files.items():
                         z.writestr(path, text)
-            done = subprocess.run([NODE, str(ROOT / "tests" / "worker_sigma.js"), str(ROOT), folder], capture_output=True, text=True, timeout=180)
+            done = subprocess.run([NODE, str(ROOT / "tests" / "worker_sigma.js"), str(ROOT), folder], capture_output=True, text=True, encoding="utf-8", timeout=180)
         if done.returncode == 3:
             raise unittest.SkipTest("this Node.js is too old")
         if done.returncode:
