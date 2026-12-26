@@ -100,6 +100,44 @@ class EvtxRuleTests(unittest.TestCase):
         self.assertIn("test signing", by_rule["ev-boot-options"]["detail"].lower())
         self.assertIn("DC01$", by_rule["ev-anon-computer-password"]["detail"])
 
+    def test_ev_proxy_additions_and_lookalikes(self):
+        proc = lambda dt, img, cmd: {"id": 4688, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",
+            "data": {"SubjectUserName": "sam", "SubjectDomainName": "EXAMPLE", "NewProcessName": img, "CommandLine": cmd, "ParentProcessName": "C:\\Windows\\System32\\cmd.exe"}}
+        events = [
+            # Telling: mshta .hta in user folder
+            proc(0, "C:\\Windows\\System32\\mshta.exe", '"C:\\Windows\\System32\\mshta.exe" "C:\\Users\\Public\\notice.hta"'),
+            # Lookalike: mshta .hta in Program Files
+            proc(5, "C:\\Windows\\System32\\mshta.exe", '"C:\\Windows\\System32\\mshta.exe" "C:\\Program Files\\Example\\guide.hta"'),
+            # Telling: rundll32 shdocvw.dll,OpenURL
+            proc(10, "C:\\Windows\\System32\\rundll32.exe", '"C:\\Windows\\System32\\rundll32.exe" shdocvw.dll,OpenURL C:\\Temp\\link.url'),
+            # Telling: rundll32 Control_RunDLL on .cpl outside System32/SysWOW64
+            proc(15, "C:\\Windows\\System32\\rundll32.exe", '"C:\\Windows\\System32\\rundll32.exe" Shell32.dll,Control_RunDLL "C:\\Users\\sam\\Downloads\\panel.cpl"'),
+            # Lookalike: rundll32 Control_RunDLL on System32 .cpl
+            proc(20, "C:\\Windows\\System32\\rundll32.exe", '"C:\\Windows\\System32\\rundll32.exe" Shell32.dll,Control_RunDLL "C:\\Windows\\System32\\desk.cpl"'),
+            # Telling: explorer /root starting an .exe
+            proc(25, "C:\\Windows\\explorer.exe", 'explorer.exe /root,"C:\\Windows\\System32\\notepad.exe"'),
+            # Lookalike: explorer /root opening a folder
+            proc(30, "C:\\Windows\\explorer.exe", 'explorer.exe /root,"C:\\Users\\sam\\Documents"'),
+            # Telling: msxsl with a user folder
+            proc(35, "C:\\Tools\\msxsl.exe", 'msxsl.exe C:\\Users\\sam\\AppData\\Local\\in.xml C:\\Users\\sam\\AppData\\Local\\run.xsl'),
+            # Lookalike: msxsl in Program Files
+            proc(40, "C:\\Tools\\msxsl.exe", 'msxsl.exe "C:\\Program Files\\Example\\in.xml" "C:\\Program Files\\Example\\style.xsl"'),
+            # Telling: shortened netsh portproxy add
+            proc(45, "C:\\Windows\\System32\\netsh.exe", 'netsh i p a v l=8443 listena=10.0.0.5 connectp=3389 connecta=10.0.0.9'),
+            # Lookalike: ordinary netsh portproxy show
+            proc(50, "C:\\Windows\\System32\\netsh.exe", 'netsh interface portproxy show all'),
+        ]
+        got = [f for f in run_evtx_worker("Security.evtx", "Security", events) if f["rule"] == "ev-proxy"]
+        cmds = [f["command"] for f in got]
+        self.assertEqual(len(got), 6, cmds)
+        self.assertTrue(any("Public\\notice.hta" in c for c in cmds))
+        self.assertTrue(any("shdocvw.dll,OpenURL" in c for c in cmds))
+        self.assertTrue(any("Downloads\\panel.cpl" in c for c in cmds))
+        self.assertTrue(any("/root," in c and "notepad.exe" in c for c in cmds))
+        self.assertTrue(any("msxsl.exe C:\\Users\\sam" in c for c in cmds))
+        self.assertTrue(any("netsh i p a v" in c for c in cmds))
+        self.assertFalse(any("guide.hta" in c or "desk.cpl" in c or "Documents" in c or "style.xsl" in c or "show all" in c for c in cmds))
+
 
 if __name__ == "__main__":
     unittest.main()

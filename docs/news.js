@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: "0.7.0", items: [
+    { kind: "better", name: "More Windows tools used as proxies", words: "Trawl now also flags user-folder mshta files, rundll32 OpenURL and outside .cpl files, explorer /root starting a program, msxsl and shortened netsh port forwards." },
     { kind: "new", name: "Domain restore, SID history and boot checks", words: "The Security log now flags domain restore password changes, SID history additions, lowered boot protections and anonymous computer password changes." },
     { kind: "new", name: "Web installers, exit watches and SQL blocks", words: "The Application log now flags Windows Installer packages loaded from a web address, exit watches on lsass.exe and blocked tries to run xp_cmdshell." },
     { kind: "better", name: "Fewer Windows 7 and domain alarms", words: "Template ntds.dit files in WinSxS, Windows' built-in shell32 Active Setup entry and Windows 7 Defender stops during shutdown are now set aside as ordinary." },
