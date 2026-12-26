@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-IqkpsUoT+cr8o0wpSbXN7EDAS1c6PTksD3nLXDg7Vzw=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-X6MLFETBUomwdKawc4WMZ7bGTMYlGkGOk1N/oV+dlyc=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-IqkpsUoT+cr8o0wpSbXN7EDAS1c6PTksD3nLXDg7Vzw=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-bAvn8Ihyk8KTmsOZipyLQA9SJoXb4QaUmTwhTcMAoM0=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7283,7 +7283,7 @@ window.JEB_WORKER = function jebWorker() {
         return { detail: e.detail ? `${e.detail.replace(/\.$/, "")}. ${tail}` : tail };
       } },
     { id: "ev-net-outside-many", question: "remote", weight: 2, needs: "logs", learn: "logon", title: "Many network sign-ins from internet addresses",
-      shows: "More than ten account and internet address pairs completed Windows network sign-ins (event 4624, logon type 3). The ordinary ones — without administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address — are grouped here.",
+      shows: "More than ten account and internet address pairs completed Windows network sign-ins (event 4624, logon type 3). Pairs without administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address are grouped here.",
       cannot: "Whether every account was expected to connect from those addresses. Pairs with administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address stay separate above.",
       next: "Open Sign-ins and accounts in the Toolkit to review the full list of accounts and addresses, especially outside normal hours.",
       pick: (e) => (!netOutside(e) || !netOutsideIdx || !netOutsideIdx.split || netOutsideIdx.priority.has(netOutsideKey(e))) ? "" : "many",

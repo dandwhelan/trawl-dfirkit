@@ -2703,7 +2703,7 @@ window.JEB_WORKER = function jebWorker() {
         return { detail: e.detail ? `${e.detail.replace(/\.$/, "")}. ${tail}` : tail };
       } },
     { id: "ev-net-outside-many", question: "remote", weight: 2, needs: "logs", learn: "logon", title: "Many network sign-ins from internet addresses",
-      shows: "More than ten account and internet address pairs completed Windows network sign-ins (event 4624, logon type 3). The ordinary ones — without administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address — are grouped here.",
+      shows: "More than ten account and internet address pairs completed Windows network sign-ins (event 4624, logon type 3). Pairs without administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address are grouped here.",
       cannot: "Whether every account was expected to connect from those addresses. Pairs with administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address stay separate above.",
       next: "Open Sign-ins and accounts in the Toolkit to review the full list of accounts and addresses, especially outside normal hours.",
       pick: (e) => (!netOutside(e) || !netOutsideIdx || !netOutsideIdx.split || netOutsideIdx.priority.has(netOutsideKey(e))) ? "" : "many",
