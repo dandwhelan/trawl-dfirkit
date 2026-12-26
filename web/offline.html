@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-nA3Q5l382nmVt/FG/1wPtFgaJRQI/gyFOp8ZM9plJWo=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-NqTsHIAOvmQ0VbwYnZNC+oAgjEaXdEBXjRuAwaxlefc=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7631,6 +7631,21 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What the command returned. An administrator running a tool over WMI or MMC can look similar if it matches these exact patterns.",
       next: "Read the command line and the account it ran under, then look for a network sign-in or file change in the same seconds.",
       pick: oddParent },
+    { id: "ev-sysmon-uac", question: "ran", weight: 3, needs: "logs", learn: "process", title: "A registry key used to bypass User Account Control was written",
+      shows: "Sysmon saw a program write to a per-user registry handler or environment variable that Windows auto-elevating tools read (such as ms-settings, mscfile, exefile, Folder DelegateExecute or user windir/SYSTEMROOT).",
+      cannot: "Whether elevation succeeded. Nothing ordinary writes to these per-user keys.",
+      next: "Check the program that wrote the key and look for elevated shells or tools started in the same seconds.",
+      pick: (e) => e.kind === "sysmon-uac" && ((e.folder + "\\" + e.name).toLowerCase() + " " + e.detail.split(", ")[0].toLowerCase()).slice(0, 160) },
+    { id: "ev-sysmon-defense-off", question: "traces", weight: 3, needs: "logs", learn: "defender", title: "A Windows protection or logging setting was turned off in the registry",
+      shows: "Sysmon saw a program disable User Account Control (EnableLUA), PowerShell Script Block Logging or PowerShell Constrained Language Mode in the registry.",
+      cannot: "What ran after the setting was lowered.",
+      next: "Check which program and account changed the key, and review what ran in the minutes afterwards.",
+      pick: (e) => e.kind === "sysmon-def-off" && ((e.folder + "\\" + e.name).toLowerCase() + " " + e.detail.split(", ")[0].toLowerCase()).slice(0, 160) },
+    { id: "ev-sysmon-reg-persist", question: "persist", weight: 3, needs: "logs", learn: "autostart", title: "A sensitive sign-in, startup or SAM registry value was changed",
+      shows: "Sysmon saw a program alter Winlogon Shell or Userinit, redirect the Startup folder, write an unnamed Run value, or edit a SAM user record outside lsass.exe.",
+      cannot: "Whether the change stayed in place. Nothing ordinary edits SAM records outside lsass.exe or writes unnamed Run values.",
+      next: "Check the program that wrote the value and inspect the target binary or account in the registry.",
+      pick: (e) => e.kind === "sysmon-persist" && ((e.folder + "\\" + e.name).toLowerCase() + " " + e.detail.split(", ")[0].toLowerCase()).slice(0, 160) },
     { id: "ev-sent-command", question: "left", weight: 2, needs: "logs", learn: "process", title: "A command sent a file to another place",
       shows: "A command line uploads a file: with curl, PowerShell, scp, FTP from a list of commands, or Windows' own transfer service, to an address that is not on this network.",
       cannot: "What was in the file, or that it arrived. Some programs send their logs and backups this way.",
