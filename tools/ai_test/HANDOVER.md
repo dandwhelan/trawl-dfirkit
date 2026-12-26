@@ -13,6 +13,13 @@ it asks and what it checks afterwards.
 So far one model was tried: Qwen3 4B Instruct 2507 at 4 bits, with no graphics card. It named 89 of the 102 main facts of
 15 made-up break-ins, in 6 to 32 minutes a case. Trawl was improved on those same cases, so that number flatters it.
 
+Qwen3.5 9B on an RTX 3070 Ti (8 GB) named 90 of the same 102, in under a minute a case. On the first four unseen cases
+(`insider`, `gpo`, `macro` and the harmless `busyit`), run once in December 2026, Qwen3 4B, Qwen3.5 9B and a large Claude model
+in a chat each named 15 of 22 facts. Only 16 were in the records Trawl showed them.
+Trawl was then changed because of that: a question now also has unusual records from around its findings, and a model says
+of each claim whether it looks ordinary. Of the 22 facts 20 are in the records now, and 96 of the 102 known ones, where it
+was 92. **So those four cases are known ones from here on.** The next fair test needs new ones.
+
 **The questions now**
 
 1. How good is it on cases it was never tuned on? They are in `unseen.json`.
@@ -40,10 +47,7 @@ in their name, give the whole name.
 
 - With 8 GB of graphics memory the 4B model (2.5 GB) fits with room to spare. Qwen3.5 9B is 6.6 GB, so it is close. While a
   case runs, `ollama ps` should say `100% GPU`. If it names the CPU as well, part of the model did not fit and it will be
-  much slower: close games and browsers and try again, or use `qwen3:8b` (5.2 GB).
-- `setup_ai.py` does not know Qwen3.5 9B and says so, or that memory is short. You can say yes and look at `ollama ps`. Nobody
-  has tried it with Trawl yet. It can think aloud first, which Trawl tells it not to do. If its answers cannot be read or
-  every question takes minutes, that is the first thing to look at.
+  much slower: close games and browsers and try again.
 - It can be stopped and started again: finished cases are kept. Nothing is sent off the computer and nothing costs money.
 - The answer is one small file for each model: `tools/ai_test/results/<model>/summary.md`.
 

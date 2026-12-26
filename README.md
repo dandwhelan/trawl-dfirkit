@@ -484,8 +484,8 @@ It looks at your computer first. If a model that Trawl can use is already there,
 Otherwise it shows everything it would install and download, how large it is and where it goes, and asks once.
 Ollama comes from `winget` on Windows, Homebrew on macOS and [Ollama's own install script](https://ollama.com/install.sh)
 on Linux, which asks for your password. Without those, it sends you to Ollama's download page. The models it chooses
-from are in `backend/local_models.json`, from 2.5 GB to 19 GB. Only the smallest has been tried by us, and it is the
-one you get without a graphics card. Run the same file again to start Trawl.
+from are in `backend/local_models.json`, from 2.5 GB to 19 GB. We have tried the two smallest: Qwen3 4B, which
+you get without a graphics card, and Qwen3.5 9B, which you get with an NVIDIA card of 8 GB. Run the same file again to start Trawl.
 
 Trawl is put in `%LOCALAPPDATA%\Trawl-DFIR-Kit`, or `~/.local/share/trawl-dfir-kit`. Python 3.9 or later is needed:
 on Windows it offers to install it. From a copy of this repository, `python3 setup_ai.py` does the same.
@@ -493,7 +493,7 @@ on Windows it offers to install it. From a copy of this repository, `python3 set
 | Option | What it does |
 | ------ | ------------ |
 | `--check` | Say what is there and what would be done, and change nothing |
-| `--model qwen3:8b` | Use this model of Ollama's library. With too little memory for it you are warned and asked, not stopped |
+| `--model qwen3.5:9b` | Use this model of Ollama's library. With too little memory for it you are warned and asked, not stopped |
 | `--yes` | Do not ask |
 | `--no-start` | Set up, and do not open Trawl |
 | `--remove` | Take off the models it downloaded or set up, and say how to take off Ollama |
@@ -554,8 +554,14 @@ ever asked, never through a proxy, and your key does not go with it.
   did worst, 4 of 6, on two cases where somebody came in through an ordinary remote help program. It also gets things
   wrong, such as what a tool is for or whether a date is odd. In the longest case 31 of the 69 strongest findings were
   in none of its claims. Trawl lists those under the result, so read that list too.
+- *Is a larger one better?* Qwen3.5 9B (6.6 GB) took under a minute a case on an NVIDIA RTX 3070 Ti with 8 GB, where the
+  4B took minutes with no graphics card. We gave both, and a large Claude model, three new break-ins that Trawl had never been
+  improved on. Each named 15 of the 22 main facts, and only 16 were in the records that Trawl showed them, so the count
+  cannot tell them apart. Their claims can: Claude joined records into one story and called a busy but harmless day
+  ordinary, where the 9B listed ten things that were done and did not say that they looked ordinary, and the 4B got more
+  details wrong. Use the 9B if your graphics card can hold it, and read what it says against the records.
 - *Smaller still does not work.* A model with 0.6 billion parameters, asked for an in-depth review, opened no records at
-  all. Use the largest one your computer runs well. We have not tried larger ones.
+  all. Use the largest one your computer runs well. We have not tried any above 9 billion.
   `tools/ai_test/run.py` tests one on our made-up cases, and `tools/ai_test/HANDOVER.md` says how.
 - *Names* are given to it as they are unless you tick "Swap names for stand-ins".
 

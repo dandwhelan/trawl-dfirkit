@@ -429,12 +429,38 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual({c["sure"] for c in run["result"]["claims"]}, {"possible"})
             self.assertNotIn("The strongest findings on this machine are from", "".join(run["requests"]))
 
+    def test_unusual_records_around_a_finding_are_shown_with_it(self):
+        got = self.got["guided"]["beside"]
+        asked = "".join(json.loads(r)["question"] for r in got["requests"] if "not usual on this machine" in r)
+        records = "".join(part.split("The question:", 1)[0] for part in asked.split("not usual on this machine")[1:])
+        for words in ("Uploading holiday_photos.zip", "Sent 487 MB", "| Deleted | ", "command: 7z.exe a "):
+            self.assertIn(words, records)
+        for words in ("wuauserv", "agent.exe", "Staff intranet", "127.0.0.1", "\\Windows\\Prefetch"):
+            self.assertNotIn(words, records, "it is there on most days, or Windows' own")
+        lines = re.findall(r"^\[E\d+\]", records, re.M)
+        self.assertIn(f", {len(lines)} unusual records from around the same times, and none of the other records.", got["text"])
+        self.assertTrue(all(c["sure"] == "possible" for c in got["result"]["claims"] if all(r["go"]["type"] == "time" for r in c["refs"])))
+
+    def test_what_looks_ordinary_is_said_and_comes_last(self):
+        plain, mixed = self.got["guided"]["plain"], self.got["guided"]["mixed"]
+        self.assertEqual({c["looks"] for c in plain["result"]["claims"]}, {"ordinary"})
+        self.assertIn("this looks like ordinary use. It can be wrong, and Trawl\u2019s own findings stand.", plain["text"])
+        self.assertEqual(plain["text"].count("The model thinks this looks ordinary."), len(plain["result"]["claims"]))
+        self.assertIn("The model thinks this looks ordinary.", plain["page"])
+        # One claim that it did not call ordinary, and the whole is not either, whatever it says.
+        self.assertEqual(mixed["result"]["finish"]["view"], "unclear")
+        self.assertNotIn("this looks like ordinary use", mixed["text"])
+        said = mixed["text"].split("Claims, strongest first", 1)[1]
+        self.assertLess(said.index("Not ordinary"), said.index("The model thinks this looks ordinary."))
+        # One that says nothing of it, and Claude, are left as they were.
+        self.assertNotIn("looks ordinary", self.got["guided"]["text"])
+
     def test_likely_needs_a_strong_record(self):
         got = self.got["guided"]
         firm, kinds = self.firm(), set()
         self.assertLess(len(firm), len(got["firm"]), "the case has ordinary remote support")
         for claim in got["sure"]["result"]["claims"]:
-            strong = any(r["go"]["type"] != "finding" or r["go"]["key"] in firm for r in claim["refs"])
+            strong = any(r["go"]["type"] != "time" and (r["go"]["type"] != "finding" or r["go"]["key"] in firm) for r in claim["refs"])
             kinds.add(strong)
             self.assertEqual(claim["sure"], "likely" if strong else "possible", claim)
         self.assertEqual(kinds, {True, False}, "both kinds were tried")
@@ -535,7 +561,7 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("so it was asked nothing. That does not mean that nothing happened.", guided["noneText"])
 
     def test_it_says_how_much_it_was_shown(self):
-        self.assertRegex(self.got["guided"]["text"], r"The model saw \d+ of the \d+ findings that are worth a look or stronger, and none of the other records\.")
+        self.assertRegex(self.got["guided"]["text"], r"The model saw \d+ of the \d+ findings that are worth a look or stronger, \d+ unusual records from around the same times, and none of the other records\.")
 
     def test_loose_calls_are_taken_as_they_were_meant(self):
         loose = self.got["local"]["loose"]
