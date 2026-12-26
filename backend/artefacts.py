@@ -1283,6 +1283,10 @@ CALM = [
     {"rules": ["ntds-copy"],
      "where": r"^(?:[a-z]:\\)?windows\\winsxs\\(?:amd64|x86|wow64|arm64)_microsoft-windows-(?:d\.\.rvices|directoryservices)-domain-files_31bf3856ad364e35_\d+\.\d+\.\d+\.\d+_none_[0-9a-f]{16}$",
      "files": 0, "why": "Windows keeps a blank Active Directory template file here in the WinSxS component store when the AD DS role is installed."},
+    {"rules": ["ntds-copy"],
+     "where": r"^(?:[a-z]:\\)?windows\\system32$",
+     "files": 0, "template": True,
+     "why": "Windows keeps a blank Active Directory template file here when the AD DS role is installed; it has the same size as the WinSxS template and was made no later than Windows\\NTDS\\ntds.dit."},
     # Files a rule finds by name alone, inside a copy of another drive.
     {"rules": ["ps-history", "anydesk", "teamviewer", "rclone", "transfer-config", "activity", "ssh-known", "ssh-keys", "ssh-private",
                "firewall-log", "browser-firefox", "screenconnect", "remote-tools", "remote-other", "tool-transfer", "setup-passwords"],
@@ -1291,6 +1295,9 @@ CALM = [
 
 _SPECIAL = re.compile(r"[.^$+?()\[\]{}|\\]")
 _UNKNOWN_PATH = re.compile(r"^unknown path(?:\\|$)", re.I)
+_NTDS_LIVE = re.compile(r"^(?:[a-z]:\\)?windows\\ntds$", re.I)
+_NTDS_SYS32 = re.compile(r"^(?:[a-z]:\\)?windows\\system32$", re.I)
+_NTDS_WINSXS = re.compile(r"^(?:[a-z]:\\)?windows\\winsxs\\(?:amd64|x86|wow64|arm64)_microsoft-windows-(?:d\.\.rvices|directoryservices)-domain-files_31bf3856ad364e35_\d+\.\d+\.\d+\.\d+_none_[0-9a-f]{16}$", re.I)
 
 
 def _folders(patterns: list[str]) -> str:
@@ -1345,14 +1352,14 @@ def when(rule: dict, created: str, modified: str, changed: str, born: str, acces
     return next((t for t in (*order, born, changed) if t), "")
 
 
-_CALM = [(frozenset(c["rules"]), re.compile(c["where"]), c["files"], c.get("copy", False), c["why"]) for c in CALM]
+_CALM = [(frozenset(c["rules"]), re.compile(c["where"]), c["files"], c.get("copy", False), c.get("template", False), c["why"]) for c in CALM]
 
 
 def calm(rule: str, folder: str, files: int, flags: str = "") -> str:
     """Why this finding looks ordinary, or nothing."""
     low = folder.lower()
-    return next((why for rules, where, least, copy, why in _CALM
-                 if rule in rules and files >= least and (not copy or "c" in flags) and where.search(low)), "")
+    return next((why for rules, where, least, copy, template, why in _CALM
+                 if rule in rules and files >= least and (not copy or "c" in flags) and (not template or "t" in flags) and where.search(low)), "")
 
 
 def tools(rule: str, folder: str, name: str, names: list[str]) -> str:
@@ -1418,6 +1425,7 @@ class Spotter:
         self._here: dict[str, tuple[int, ...]] = {}
         self.found: dict[tuple, list] = {}
         self.examined = self.gone = 0
+        self._ntds_live = 0
 
     def _pattern(self, r: dict, low: str) -> bool:
         if not r["_starts"] and not r["_ends"]:
@@ -1430,6 +1438,10 @@ class Spotter:
         if gone:
             self.gone += 1
         low = name.lower()
+        if low == "ntds.dit" and not gone and _NTDS_LIVE.match(folder.lower()):
+            t = _seconds(created or modified or born)
+            if t and (not self._ntds_live or t < self._ntds_live):
+                self._ntds_live = t
         here = self._here.get(folder)
         if here is None:
             path = folder.lower()
@@ -1483,6 +1495,18 @@ class Spotter:
                     continue
                 row = [*row[:9], row[9] + "c", *row[10:]]
             by_rule[row[0]].append(row)
+        if self._ntds_live:
+            ntds_i = next((i for i, r in enumerate(self.rules) if r["id"] == "ntds-copy"), -1)
+            if ntds_i in by_rule:
+                rows = by_rule[ntds_i]
+                winsxs_sizes = {r[3] for r in rows if not r[8] and r[3] > 0 and _NTDS_WINSXS.match(r[1].lower())}
+                if winsxs_sizes:
+                    by_rule[ntds_i] = [
+                        [*r[:9], r[9] + "t", *r[10:]]
+                        if (not r[8] and r[3] in winsxs_sizes and _NTDS_SYS32.match(r[1].lower()) and 0 < _seconds(r[10]) <= self._ntds_live)
+                        else r
+                        for r in rows
+                    ]
         return by_rule
 
     def _groups(self, rule: dict, rows: list[list]) -> list[list[list]]:

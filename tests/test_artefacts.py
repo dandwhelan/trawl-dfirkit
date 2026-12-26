@@ -244,6 +244,61 @@ class CatalogueTests(unittest.TestCase):
         odd = sorted((f["folder"], f["size"]) for f in json.loads(run.stdout)["findings"] if f["rule"] == "odd-program")
         self.assertEqual(odd, [("C:\\Users\\Public", 60), ("C:\\Windows\\Temp", 200)])
 
+    def test_ntds_system32_template_calm_only_when_matching_winsxs_and_live(self):
+        winsxs = r"C:\Windows\WinSxS\amd64_microsoft-windows-d..rvices-domain-files_31bf3856ad364e35_10.0.20348.1_none_247a0bbe0c66a485"
+        def eval_case(entries):
+            sp = artefacts.Spotter()
+            for folder, name, size, created in entries:
+                sp.see(folder, name, size, created, created)
+            return {(f["folder"], f["name"]): artefacts.calm(f["rule"], f["folder"], f["files"], f["flags"]) for f in sp.findings() if f["rule"] == "ntds-copy"}
+
+        # Ordinary: matches WinSxS template size (12582912) and made before Windows\NTDS\ntds.dit
+        ordinary = eval_case([
+            (winsxs, "ntds.dit", 12582912, "2021-05-08 08:16:04"),
+            (r"C:\Windows\System32", "ntds.dit", 12582912, "2023-09-24 14:36:26"),
+            (r"C:\Windows\NTDS", "ntds.dit", 25165824, "2023-09-24 14:57:20"),
+        ])
+        self.assertTrue(ordinary[(r"C:\Windows\System32", "ntds.dit")])
+        self.assertTrue(ordinary[(winsxs, "ntds.dit")])
+
+        # Hostile lookalikes: all must stay strong (calm == "")
+        # 1. Different size
+        c1 = eval_case([(winsxs, "ntds.dit", 12582912, "2021-05-08 08:16:04"), (r"C:\Windows\System32", "ntds.dit", 25165824, "2023-09-24 14:36:26"), (r"C:\Windows\NTDS", "ntds.dit", 25165824, "2023-09-24 14:57:20")])
+        self.assertEqual(c1[(r"C:\Windows\System32", "ntds.dit")], "")
+        # 2. Made after Windows\NTDS\ntds.dit
+        c2 = eval_case([(winsxs, "ntds.dit", 12582912, "2021-05-08 08:16:04"), (r"C:\Windows\System32", "ntds.dit", 12582912, "2024-02-05 10:00:00"), (r"C:\Windows\NTDS", "ntds.dit", 25165824, "2023-09-24 14:57:20")])
+        self.assertEqual(c2[(r"C:\Windows\System32", "ntds.dit")], "")
+        # 3. No WinSxS template in collection
+        c3 = eval_case([(r"C:\Windows\System32", "ntds.dit", 12582912, "2023-09-24 14:36:26"), (r"C:\Windows\NTDS", "ntds.dit", 25165824, "2023-09-24 14:57:20")])
+        self.assertEqual(c3[(r"C:\Windows\System32", "ntds.dit")], "")
+        # 4. No Windows\NTDS\ntds.dit in collection
+        c4 = eval_case([(winsxs, "ntds.dit", 12582912, "2021-05-08 08:16:04"), (r"C:\Windows\System32", "ntds.dit", 12582912, "2023-09-24 14:36:26")])
+        self.assertEqual(c4[(r"C:\Windows\System32", "ntds.dit")], "")
+        # 5. Same size & earlier time in Users\Public
+        c5 = eval_case([(winsxs, "ntds.dit", 12582912, "2021-05-08 08:16:04"), (r"C:\Users\Public", "ntds.dit", 12582912, "2023-09-24 14:36:26"), (r"C:\Windows\NTDS", "ntds.dit", 25165824, "2023-09-24 14:57:20")])
+        self.assertEqual(c5[(r"C:\Users\Public", "ntds.dit")], "")
+
+        # Verify worker parity
+        if not shutil.which("node"):
+            self.skipTest("the website's half needs Node")
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "list.csv"
+            source.write_text(
+                "Folder,Name,Size,Modified,Created\n"
+                f"{winsxs},ntds.dit,12582912,2021-05-08 08:16:04,2021-05-08 08:16:04\n"
+                "C:\\Windows\\System32,ntds.dit,12582912,2023-09-24 14:36:26,2023-09-24 14:36:26\n"
+                "C:\\Windows\\NTDS,ntds.dit,25165824,2023-09-24 14:57:20,2023-09-24 14:57:20\n"
+                "C:\\Users\\Public,ntds.dit,12582912,2023-09-24 14:36:26,2023-09-24 14:36:26\n",
+                encoding="utf-8",
+            )
+            run = subprocess.run(["node", str(ROOT / "tests" / "worker_findings.js"), str(ROOT), str(source), "2023-09-24"],
+                                 capture_output=True, text=True, encoding="utf-8", timeout=120)
+        if run.returncode == 3:
+            self.skipTest("needs Node 20 or later")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        got = {f["folder"]: bool(f["calm"]) for f in json.loads(run.stdout)["findings"] if f["rule"] == "ntds-copy"}
+        self.assertEqual(got, {winsxs: True, "C:\\Windows\\System32": True, "C:\\Users\\Public": False})
+
     def test_the_signs_from_public_lists(self):
         """On the server and on the website alike: every telling name gives its own finding, and nothing ordinary does."""
         files = [f for names in TELLING.values() for f in names] + ORDINARY

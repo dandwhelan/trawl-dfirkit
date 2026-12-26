@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "a08acdaf84fb9bb9a67271d26bde7f79a39fbbc23a2c95545c3202bed91c1177";
+const VERSION = "d6f5ae3e72a5576a524acaf7204d4e50e40120714333d14af8bb08cbc934ed23";
 const FILES = [
   ["index.html", "b5e62d00dcacf390fa1e3415dc016cf19ffdb7fbc5250fdacb4d0213b9f2ba98"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -23,8 +23,8 @@ const FILES = [
   ["install.css", "e59927ad556f00bd778f961d2a4d5a6f7db15a6d95b50dad724b5918d1b71050"],
   ["analyst.css", "aa3a44c1c58855d3f8a9168e47df36d110ba8581489e3611dc48352be1b3f2dd"],
   ["look.js", "b6e58ce3c20b6df88fed809fe08299015c42b7fac9803d557ccaf783b9f08181"],
-  ["patterns.js", "c35bf784d17a322388aa069c388f9b6d403393cde6538358df69a01e614c3a55"],
-  ["worker.js", "199f59bb41b306fb540e67c6dd3bc24d384c8ded8ac9ec0aa3f235a38433608e"],
+  ["patterns.js", "1f1b1ca73b27a4ee310322aa4b360be68a55e892dcccc4252b649b7cb2431ee0"],
+  ["worker.js", "307c4f12d59f903952d5b783d68d009e50a77ae70fc7c85dc7850834f2aa11b2"],
   ["sigma.js", "3b9243bf05c06b72cea90fbb4b3fe5f1da7be49a41294447f6af8b700ac44a4f"],
   ["packs.js", "1c54a8aea2afd6f14a518d0f7066a5a9297bb8bc70460d9aa7282e0097808283"],
   ["unpack.js", "8137fe928256ee4912e7d10441e2646151db3808d36ca23db01bfa82a28ed94e"],
@@ -57,11 +57,11 @@ const FILES = [
   ["remember.js", "e9bd2c4914672048f167d07c7a3d3316f349949b80aae7391d8645e9fde3c50b"],
   ["preview.js", "cbbfc891f1ecbc0aeb8ebaf3cdeb957d672ac83b4ff473cc6e4d09479d8b7088"],
   ["install.js", "372feb13ca0811e777ae4de96ed6e4394a117e22b96405a159c91eb472115e0d"],
-  ["news.js", "6005b62ac6e446c410a25078856b8889fb8ce0896f196cc0659cbba3986031a9"],
+  ["news.js", "bbd019adecc7c6ba90afd959e204230ba5b48eeccf09a54e55d8f7082b0d9ea8"],
   ["analyst.js", "86990477e05fb6b57a272bc6ce607201a1b5d17a80901662a4d1c47864915c03"],
   ["app.js", "634e5c5d89a41acfedf175721b2c8e468aa83571c22ea4787664adcdcdc51fd2"],
   ["privacy.html", "30eea7cfd29c54e7545ad03cf1300b712d20afdcd64dba06ef3b65f5109a548f"],
-  ["offline.js", "d32c4dd84a84c169a0d2dfaae802b51b42ade0c840ce498f70f3bd285335f100"],
+  ["offline.js", "42323e4e6a591227cc536242203d4b1c7b75b2be0297c3884c4f1b744ebcbc40"],
   ["icons/icon-192.png", "998de2ce64fc87af470764f2e4b129766f45f3d02871ba5a28739098671945b3"],
   ["icons/icon-512.png", "19736dc3fe4ef9ff5f4ba3fca6b6f141470d82ec0d98e3bcf72d27a7b0a10a80"],
   ["licences/apache-2.0.txt", "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"]

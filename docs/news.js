@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: ["0.7.0", "0.8.0"], items: [
+    { kind: "better", name: "System32 ntds.dit template check", words: "A Windows\\System32\\ntds.dit file is marked ordinary only when it matches the WinSxS template size and predates Windows\\NTDS\\ntds.dit." },
     { kind: "fixed", name: "PowerShell policy probes in Temp", words: "Tiny PowerShell __PSScriptPolicyTest files under 200 bytes directly in Temp folders are no longer flagged as odd programs." },
     { kind: "fixed", name: "Unknown path ignored as misplaced", words: "System program names whose parent folder could not be worked out (Unknown path) are no longer flagged as misplaced outside Windows." },
     { kind: "new", name: "Network sign-ins from the internet", words: "Successful Windows network sign-ins from public internet addresses now get their own finding and note failed tries from the same address." },

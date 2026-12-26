@@ -452,6 +452,10 @@ window.JEB_WORKER = function jebWorker() {
     L.examined++;
     if (more.gone) L.goneSeen++;
     const low = name.toLowerCase(), hits = rulesFor(f, folder, low);
+    if (low === "ntds.dit" && !more.gone && /^(?:[a-z]:\\)?windows\\ntds$/i.test(folder.toLowerCase())) {
+      const t = secondsOf(more.created || modified || more.born);
+      if (t && (!L.ntdsLive || t < L.ntdsLive)) L.ntdsLive = t;
+    }
     if (E && !more.gone && (low.endsWith(".lnk") || low.endsWith(".rdp") || ownTime(folder, low)) && E.lnk.size < 20000) E.lnk.set(folder.toLowerCase() + "\\" + low, [more.created, modified]);
     if (!hits) return;
     const path = folder.toLowerCase();
@@ -4717,7 +4721,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // Why a finding from the file list looks ordinary, or nothing. As artefacts.calm.
   function calmOf(rule, folder, files, flags) {
-    const low = folder.toLowerCase(), why = A.calm.find((c) => c.rules.includes(rule) && files >= c.files && (!c.copy || flags.includes("c")) && c.rx.test(low));
+    const low = folder.toLowerCase(), why = A.calm.find((c) => c.rules.includes(rule) && files >= c.files && (!c.copy || flags.includes("c")) && (!c.template || flags.includes("t")) && c.rx.test(low));
     return why ? why.why : "";
   }
   // The programs a finding of a rule from backend/remote.py is about. As artefacts.tools.
@@ -5011,6 +5015,13 @@ window.JEB_WORKER = function jebWorker() {
         if (copies.size && r.check !== "copy" && copies.has(rootOf(row.folder))) { if (r.whereRx) continue; row = { ...row, flags: row.flags + "c" }; }
         if (!byRule.has(row.rule)) byRule.set(row.rule, []);
         byRule.get(row.rule).push(row);
+      }
+      const NTDS_SYS32 = /^(?:[a-z]:\\)?windows\\system32$/i;
+      const NTDS_WINSXS = /^(?:[a-z]:\\)?windows\\winsxs\\(?:amd64|x86|wow64|arm64)_microsoft-windows-(?:d\.\.rvices|directoryservices)-domain-files_31bf3856ad364e35_\d+\.\d+\.\d+\.\d+_none_[0-9a-f]{16}$/i;
+      const ntdsIdx = A.rules.findIndex((r) => r.id === "ntds-copy");
+      if (L.ntdsLive && ntdsIdx >= 0 && byRule.has(ntdsIdx)) {
+        const rows = byRule.get(ntdsIdx), winsxsSizes = new Set(rows.filter((x) => !x.gone && x.size > 0 && NTDS_WINSXS.test(x.folder.toLowerCase())).map((x) => x.size));
+        if (winsxsSizes.size) byRule.set(ntdsIdx, rows.map((x) => (!x.gone && winsxsSizes.has(x.size) && NTDS_SYS32.test(x.folder.toLowerCase()) && secondsOf(x.at) > 0 && secondsOf(x.at) <= L.ntdsLive ? { ...x, flags: x.flags + "t" } : x)));
       }
       const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
       const found = [];
