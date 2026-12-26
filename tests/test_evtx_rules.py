@@ -280,6 +280,24 @@ class EvtxRuleTests(unittest.TestCase):
         self.assertEqual(len(got), 2, got)
         self.assertFalse(any("4ED3A719" in f["detail"] for f in got))
 
+    def test_sysmon_uac_folder_handler_self_registration_and_lookalikes(self):
+        reg13 = lambda dt, img, target, val: {"id": 13, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"EventType": "SetValue", "User": "EXAMPLE\\sam", "Image": img, "TargetObject": target, "Details": val}}
+        key = "HKU\\S-1-5-21-1-2-3-1000_Classes\\Folder\\shell\\open\\command\\(Default)"
+        events = [
+            # Ordinary: Program Files app registering itself as a Folder handler
+            reg13(0, "C:\\Program Files\\Example Editor\\editor.exe", key, '"C:\\Program Files\\Example Editor\\editor.exe" "%1"'),
+            # Hostile 1: Program Files app pointing Folder handler at a different program
+            reg13(5, "C:\\Program Files\\Example Editor\\editor.exe", key, "C:\\Windows\\System32\\cmd.exe /c whoami"),
+            # Hostile 2: user-folder program registering itself as a Folder handler
+            reg13(10, "C:\\Users\\sam\\AppData\\Local\\Temp\\editor.exe", key, '"C:\\Users\\sam\\AppData\\Local\\Temp\\editor.exe" "%1"'),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-sysmon-uac"]
+        self.assertEqual(len(got), 2, got)
+        cmds = [f["command"] for f in got]
+        self.assertTrue(any("cmd.exe" in c for c in cmds))
+        self.assertTrue(any("Temp\\editor.exe" in c for c in cmds))
+
     def test_sysmon_defense_off_registry_and_lookalikes(self):
         reg = lambda eid, dt, etype, img, target, val="": {"id": eid, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
             "data": {"EventType": etype, "User": "EXAMPLE\\sam", "Image": img, "TargetObject": target, "Details": val}}

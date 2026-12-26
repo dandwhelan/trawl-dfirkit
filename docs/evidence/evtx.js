@@ -480,6 +480,7 @@
       if (!target) return null;
       if (e.id === 13 && SYSMON_UAC_REG.test(target)) {
         if (/\\delegateexecute$/i.test(target) && val && !/^\(empty\)$/i.test(val)) return null;
+        if (/\\folder\\shell\\(?:open|runas)\\command(?:\\\(default\))?$/i.test(target) && /^c:\\program files(?: \(x86\))?\\/i.test(img) && program(val).toLowerCase() === img.toLowerCase()) return null;
         return { what: "User Account Control registry hijack written", who: d.User || "", path: img, command: val, detail: line(target, has(val) && "set to " + flat(val).slice(0, 140)), as: "sysmon-uac" };
       }
       if (SYSMON_DEF_REG.test(target) && ((e.id === 13 && ZERO_VAL.test(val)) || (e.id === 12 && /^delete/i.test(type)))) {
