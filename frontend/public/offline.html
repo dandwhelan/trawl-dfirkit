@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-4TIQhKYCbqIXYp0nbM4cxZGk0FVPFgOKJmp/TfKl0qY=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-k2BD8Rxr631eY2AhMbNhcKkbpUvpL3Fl8c4ReuecA9U=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10443,7 +10443,7 @@ window.JEB_WORKER = function jebWorker() {
       ...(had.length ? ["You already recorded these, so do not record them again: " + had.map((t) => "\u201c" + t + "\u201d").join(", ") + ".", ""] : []),
       "The question: " + step.ask + (when ? ` The strongest findings on this machine are from ${when}. A record from weeks or months before that is most likely ordinary use.` : ""),
       "Answer with claims, at most 3, in the order they happened. Put records of one act in one claim. If an ordinary explanation fits everything, answer with no claims.",
-      "For each claim: refs, the references of the records it rests on. title, a short headline. text, two or three plain sentences: what was done, with which file or command, by which account. against, one short sentence: the ordinary explanation that could also fit, or what the records leave open. looks, \"suspicious\" when it looks like an attack, or like somebody taking or hiding what they should not, \"ordinary\" when it is everyday use, support or upkeep of the machine and nothing else here speaks against that, otherwise \"unclear\". sure, how sure you are that it was done, whatever it looks like: \"likely\" only when several records agree."].join("\n");
+      "For each claim: refs, the references of the records it rests on. title, a short headline. text, two or three plain sentences: what was done, with which file or command, by which account. against, one short sentence: the ordinary explanation that could also fit, or what the records leave open. sure, \"likely\" only when several records agree."].join("\n");
     AI.asked = new Set(refs);
     const fresh = gave.filter((k) => !AI.gave.has(k)).length;
     for (const k of gave) AI.gave.add(k);
@@ -10476,8 +10476,7 @@ window.JEB_WORKER = function jebWorker() {
       // A small model calls nearly everything likely. A claim with no strong record behind it is possible at most.
       const firm = refs.some((r) => { const f = AI.refs.get(r).f; return r[0] === "F" ? strong.has(f) && (AI.firm || !!whole.relevant[f]) : r[0] !== "E"; }), sure = ["likely", "possible", "unsure"].includes(c.sure) ? c.sure : "unsure";
       const { claim } = claimTool({ title, text, sure: sure === "likely" && !firm ? "possible" : sure, refs, when, against: sentences(c.against) || null });
-      if (["ordinary", "suspicious", "unclear"].includes(c.looks)) claim.looks = c.looks;
-      AI.claims.push({ same, title, text, when, sure: claim.sure, looks: claim.looks || "", refs, firm });
+      AI.claims.push({ same, title, text, when, sure: claim.sure, refs, firm });
       out.push(claim);
     }
     return out;
@@ -10497,14 +10496,12 @@ window.JEB_WORKER = function jebWorker() {
     if (answer) {
       const text = (v, most) => (typeof v === "string" ? realText(v).trim().slice(0, most) : ""), list = (v) => (Array.isArray(v) ? v : []).map((x) => text(x, 600)).filter(Boolean).slice(0, 6);
       const summary = text(answer.summary, 4000), strange = madeUp(answer.summary);
-      // "Ordinary" for all of it does not stand beside a claim it did not call that.
-      const view = answer.view === "ordinary" && AI.claims.some((c) => c.looks !== "ordinary") ? "unclear" : ["ordinary", "suspicious", "unclear"].includes(answer.view) ? answer.view : "";
-      return summary ? { summary, ...(view ? { view } : {}), unanswered: list(answer.unanswered), next: list(answer.next), ...(strange.length ? { strange } : {}) } : null;
+      return summary ? { summary, unanswered: list(answer.unanswered), next: list(answer.next), ...(strange.length ? { strange } : {}) } : null;
     }
-    const rows = [...AI.claims].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), firm = rows.filter((c) => c.firm), rest = firm.length ? rows.filter((c) => !c.firm) : [], line = (c, i) => `${i + 1}. ${c.when || "no date"} | ${c.title} (${c.sure}${c.looks ? ", looks " + c.looks : ""}). ${c.text}`;
+    const rows = [...AI.claims].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), firm = rows.filter((c) => c.firm), rest = firm.length ? rows.filter((c) => !c.firm) : [], line = (c, i) => `${i + 1}. ${c.when || "no date"} | ${c.title} (${c.sure}). ${c.text}`;
     return { text: ["These claims were made from the records of one machine, in the order it happened:", "", ...(firm.length ? firm : rows).map(line), "",
       ...(rest.length ? ["These have only weaker records behind them and may be ordinary. Leave them out of the summary unless they belong to what happened above:", "", ...rest.map(line), ""] : []),
-      "From these claims alone, answer with: summary, what most likely happened from first to last, in three to six short sentences. When every claim looks ordinary, say so there. view, \"suspicious\" when the claims together look like an attack or misuse, \"ordinary\" when they are all everyday use or upkeep, otherwise \"unclear\". unanswered, up to 4 things these claims leave open. next, up to 4 things the investigator should look at next. Add nothing that no claim says."].join("\n") };
+      "From these claims alone, answer with: summary, what most likely happened from first to last, in three to six short sentences. unanswered, up to 4 things these claims leave open. next, up to 4 things the investigator should look at next. Add nothing that no claim says."].join("\n") };
   }
 
   // Smaller models write "3" for 3, "F1, F2" for a list and "null" for nothing, and leave out what is at its usual

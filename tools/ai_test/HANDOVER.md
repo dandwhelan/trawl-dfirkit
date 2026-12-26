@@ -16,8 +16,9 @@ So far one model was tried: Qwen3 4B Instruct 2507 at 4 bits, with no graphics c
 Qwen3.5 9B on an RTX 3070 Ti (8 GB) named 90 of the same 102, in under a minute a case. On the first four unseen cases
 (`insider`, `gpo`, `macro` and the harmless `busyit`), run once in December 2026, Qwen3 4B, Qwen3.5 9B and a large Claude model
 in a chat each named 15 of 22 facts. Only 16 were in the records Trawl showed them.
-Trawl was then changed because of that: a question now also has unusual records from around its findings, and a model says
-of each claim whether it looks ordinary. Of the 22 facts 20 are in the records now, and 96 of the 102 known ones, where it
+Trawl was then changed because of that: a question now also has unusual records from around its findings. Asking a model
+of each claim whether it looks ordinary was tried too and taken out again: Qwen3 4B called seven of its eight claims in
+the insider case ordinary, the theft among them, and the quiet machine suspicious. Of the 22 facts 20 are in the records now, and 96 of the 102 known ones, where it
 was 92. **So those four cases are known ones from here on.** The next fair test needs new ones.
 
 **The questions now**

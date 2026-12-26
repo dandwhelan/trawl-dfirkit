@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "e86532f7c9266fa82c9284af28d704297fda32c136e763a694a99442c8ab8a80";
+const VERSION = "d165854955639d81e94a4cd1a6160e086457287f827b364c4dedc0b025ededb8";
 const FILES = [
   ["index.html", "b5e62d00dcacf390fa1e3415dc016cf19ffdb7fbc5250fdacb4d0213b9f2ba98"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -24,7 +24,7 @@ const FILES = [
   ["analyst.css", "aa3a44c1c58855d3f8a9168e47df36d110ba8581489e3611dc48352be1b3f2dd"],
   ["look.js", "b6e58ce3c20b6df88fed809fe08299015c42b7fac9803d557ccaf783b9f08181"],
   ["patterns.js", "efdd810bddf6728bcf0001449fa317b6e838a0daa09f462ba93f21e4d53ab60e"],
-  ["worker.js", "e1321084a6026ea217629d276cce1cc591a4d0554f16038a266a7f4df2a5d2a6"],
+  ["worker.js", "936043f11c6beb7d5e63602131b36170a91ba54be92f7165f1ce117ae79c03d5"],
   ["sigma.js", "3b9243bf05c06b72cea90fbb4b3fe5f1da7be49a41294447f6af8b700ac44a4f"],
   ["packs.js", "1c54a8aea2afd6f14a518d0f7066a5a9297bb8bc70460d9aa7282e0097808283"],
   ["unpack.js", "8137fe928256ee4912e7d10441e2646151db3808d36ca23db01bfa82a28ed94e"],
@@ -57,11 +57,11 @@ const FILES = [
   ["remember.js", "e9bd2c4914672048f167d07c7a3d3316f349949b80aae7391d8645e9fde3c50b"],
   ["preview.js", "cbbfc891f1ecbc0aeb8ebaf3cdeb957d672ac83b4ff473cc6e4d09479d8b7088"],
   ["install.js", "372feb13ca0811e777ae4de96ed6e4394a117e22b96405a159c91eb472115e0d"],
-  ["news.js", "1691017a802d770b3b315e8c60fcba9f3aaff0e9180e4d511c2e051896ffe829"],
-  ["analyst.js", "addf58a7823c3e43eeebeaeacc78577abf9e37dcc0fd171fdeb6bc4e41c8d105"],
+  ["news.js", "0fed8f1f22cc9f7f8e5d0db3471554b2cb144d356fdabd2290b6a527645d34c7"],
+  ["analyst.js", "df1b93e43d774b10612e4fd6c6c1f6052d41f7280a5f9c20cc1023461551159b"],
   ["app.js", "634e5c5d89a41acfedf175721b2c8e468aa83571c22ea4787664adcdcdc51fd2"],
   ["privacy.html", "30eea7cfd29c54e7545ad03cf1300b712d20afdcd64dba06ef3b65f5109a548f"],
-  ["offline.js", "2801b983339e30bf5ece1387254d95fcdf638049b5d872147bedd7c81f08f5a2"],
+  ["offline.js", "87ae99f13ebcdd2ea2a939c3780509a1d62018222075f707536f9cf34d262005"],
   ["icons/icon-192.png", "998de2ce64fc87af470764f2e4b129766f45f3d02871ba5a28739098671945b3"],
   ["icons/icon-512.png", "19736dc3fe4ef9ff5f4ba3fca6b6f141470d82ec0d98e3bcf72d27a7b0a10a80"],
   ["licences/apache-2.0.txt", "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"]

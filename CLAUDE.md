@@ -543,9 +543,8 @@ Frontend (`frontend/src/`):
   references of that step, no record claimed twice, the time from the records. `madeUp` names what a claim, by any
   model, has that was in nothing it was shown (`aiShown` keeps that): it is told to the person only and never to the
   model. `besideOf` adds unusual records
-  from around a step's findings that are no finding themselves (`BESIDE`; not there on more than two days). `looks` on a
-  claim and `view` on the summary are the model's word on whether it is ordinary, kept apart from `sure`; they only sort
-  and say, and never leave a claim out. Whatever a guided look leaves out has to be said (`guidedFacts`, `cutShort`).
+  from around a step's findings that are no finding themselves (`BESIDE`; not there on more than two days). Never ask a small model
+  whether a thing looks ordinary: we tried, and it called a theft ordinary and an untouched machine suspicious. Whatever a guided look leaves out has to be said (`guidedFacts`, `cutShort`).
   A small model calls everything "likely", so `aiClaims` lets that stand only with a strong record behind the claim
   (`strong` in `aiSteps`: remote support, `support`, is strong only within a week of something else that is, and never by
   itself), and `aiSum` keeps the weaker claims apart. The question "remote" is not the same as remote support: a web shell
