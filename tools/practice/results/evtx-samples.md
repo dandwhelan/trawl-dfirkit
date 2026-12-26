@@ -1,6 +1,6 @@
 # EVTX-ATTACK-SAMPLES — Trawl Evaluation
 
-Tested on `main` (`79747f5`) with no code or rule changes against [sbousseaden/EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES) (**278** `.evtx` files), kept outside the repository and treated as untrusted data. No sample files or verbatim log payloads are committed or copied here.
+Tested on `main` (`a0d42e2`, after PR #35) with no code or rule changes against [sbousseaden/EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES) (**278** `.evtx` files), kept outside the repository and treated as untrusted data. No sample files or verbatim log payloads are committed or copied here. (Counts and per-file results are identical to `79747f5`.)
 
 - **Repository licence**: **GNU General Public License v3.0 (GPL-3.0)** (`LICENSE.GPL` in the upstream repository). Because of the GPL-3.0 licence and untrusted-data handling rules, no sample files or raw event text from the repository are included in Trawl.
 - **How tested**: Each `.evtx` file was parsed by `docs/evidence/evtx.js` and evaluated individually by `docs/worker.js` using the file's primary Windows channel name so `from` matches real Windows log paths. File-existence findings that fire solely because a log file is present (`event-logs`, `sysmon`, `ps-logs`, `rdp-logs`, `defender`, `bits`) were excluded so only real event-driven findings count as hits.
