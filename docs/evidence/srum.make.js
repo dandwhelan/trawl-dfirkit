@@ -15,8 +15,8 @@
 // `usage` is the network data usage table, a row for a program, an account and an hour: `t` is when the
 // hour ended (Unix seconds, or "2026-03-12 21:00:00", UTC), `path` the program as SRUM names it, `sid` the
 // account, `sent` and `received` bytes. `kind: "service"` makes `path` a service's name and `kind: "app"`
-// a Store app's. `apps` is the application resource usage table: `foreground` is seconds in front of the
-// person, `read` and `written` bytes on disk (counted as foreground when there is a `foreground`, else as
+// a Store app's, and `nameless: 901` in place of a `path` is a number that no name was kept for. `apps` is
+// the application resource usage table: `foreground` is seconds in front of the person, `read` and `written` bytes on disk (counted as foreground when there is a `foreground`, else as
 // background). `connections` is the network connectivity table: `start` is when the connection began,
 // `seconds` how long it had lasted by `t` (worked out when left out), `wifi: true` for Wi-Fi, not a wire.
 // `programs` is names to list with no rows of their own. `dirty: true` writes a database that was not
@@ -839,7 +839,7 @@
       rows(b, first.net, usage.length, 4, (n, p) => {
         const r = usage[n];
         view.setFloat64(p + 8, days(r.t), true);            // TimeStamp, then AppId, UserId, InterfaceLuid, L2ProfileId
-        put32(b, p + 16, program(r)); put32(b, p + 20, account(r)); via(r, p + 24);
+        put32(b, p + 16, r.nameless || program(r)); put32(b, p + 20, account(r)); via(r, p + 24);
         put64(b, p + 40, whole(r.sent)); put64(b, p + 48, whole(r.received));   // BytesSent, BytesRecvd
       });
       rows(b, first.apps, apps.length, 4, (n, p) => {
