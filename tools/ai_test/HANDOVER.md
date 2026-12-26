@@ -83,7 +83,8 @@ Paste this into Claude Code, started in the `trawl-dfirkit` folder:
   one for the next test. Never change its facts after seeing an answer.
 - **Tune on the known cases only** (`tests/stories.json`), one change at a time, and run the same cases before and after.
   Answers differ a little from run to run, so one fact more or less on one case shows nothing.
-- **Count false alarms as well.** `quiet` and `busyit` are not break-ins. A claim called likely there is a mistake.
+- **Count false alarms as well.** `quiet` and `busyit` are not break-ins. Read what was claimed there: likely may
+  only mean that a thing was done. It is a false alarm when the claim calls it an attack.
 - **The score only looks for words.** Before saying that a model is good, read its claims on two cases by hand.
 - Nothing done for a small model may change what Claude is sent. Trawl never has the model's words in its own findings.
 - When a model has been measured, change its line in `backend/local_models.json` and the README's "How good is a small

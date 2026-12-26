@@ -53,6 +53,24 @@ class ScoreTest(unittest.TestCase):
             self.assertRegex(shown.getvalue(), r"\| unseen \| 0 of \d+ \| 2 \| 1 \|")
             self.assertEqual(shown.getvalue().count("not finished"), len(json.loads(run.UNSEEN.read_text(encoding="utf-8"))) - 1)
 
+    def test_a_chat_may_lay_its_claims_out_in_its_own_way(self):
+        for first, second in (("1. ", "2. "), ("", ""), ("  - ", "  - "), ("\u2022 ", "\u2022 ")):
+            with self.subTest(first=first), tempfile.TemporaryDirectory() as made:
+                said = SAID.split("s\n", 1)[1].replace("- A tool", first + "A tool").replace("\n\n- Something", "\n" + second + "Something")
+                (Path(made) / "case-1.txt").write_text(said, encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()) as shown:
+                    run.main(["--answers", made])
+                self.assertRegex(shown.getvalue(), r"\| unseen \| 0 of \d+ \| 2 \| 1 \|")
+
+    def test_one_answer_saved_twice_is_said_and_not_counted(self):
+        with tempfile.TemporaryDirectory() as made:
+            for name in ("case-1.txt", "case-2.txt"):
+                (Path(made) / name).write_text(SAID, encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as shown:
+                run.main(["--answers", made])
+            self.assertIn("case-2.txt is the same as case-1.txt", shown.getvalue())
+            self.assertIn("in 0 finished cases", shown.getvalue())
+
     def test_every_case_is_there_once_and_the_unseen_ones_are_hidden(self):
         unseen, known = (json.loads(p.read_text(encoding="utf-8")) for p in (run.UNSEEN, run.KNOWN))
         self.assertFalse(set(unseen) & set(known))
