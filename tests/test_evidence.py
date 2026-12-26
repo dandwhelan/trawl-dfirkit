@@ -469,6 +469,60 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(len(got["evidence"]["failed"]), 1)
         self.assertIn("drive D", got["evidence"]["failed"][0]["why"])
 
+    def test_moved_service_finding(self):
+        """An auto-start LocalSystem service moved from Downloads, Temp or a user folder gets ev-service-moved."""
+        mft = ("EntryNumber,SequenceNumber,InUse,ParentEntryNumber,ParentSequenceNumber,ParentPath,FileName,Extension,FileSize,"
+               "IsDirectory,IsAds,Created0x10,Created0x30,LastModified0x10,LastRecordChange0x10,LastAccess0x10\n"
+               "10,1,True,5,1,.,Windows,,0,True,False,2026-03-01 00:00:00,,2026-03-01 00:00:00,2026-03-01 00:00:00,\n"
+               "11,1,True,10,1,.\\Windows,System32,,0,True,False,2026-03-01 00:00:00,,2026-03-01 00:00:00,2026-03-01 00:00:00,\n"
+               "12,1,True,10,1,.\\Windows,Temp,,0,True,False,2026-03-01 00:00:00,,2026-03-01 00:00:00,2026-03-01 00:00:00,\n"
+               "13,1,True,10,1,.\\Windows,WinSxS,,0,True,False,2026-03-01 00:00:00,,2026-03-01 00:00:00,2026-03-01 00:00:00,\n"
+               "14,1,True,5,1,.,Users,,0,True,False,2026-03-01 00:00:00,,2026-03-01 00:00:00,2026-03-01 00:00:00,\n"
+               "15,1,True,14,1,.\\Users,sam,,0,True,False,2026-03-01 00:00:00,,2026-03-01 00:00:00,2026-03-01 00:00:00,\n"
+               "16,1,True,15,1,.\\Users\\sam,Downloads,,0,True,False,2026-03-01 00:00:00,,2026-03-01 00:00:00,2026-03-01 00:00:00,\n"
+               "17,1,True,15,1,.\\Users\\sam,Desktop,,0,True,False,2026-03-01 00:00:00,,2026-03-01 00:00:00,2026-03-01 00:00:00,\n"
+               "18,1,True,5,1,.,Program Files,,0,True,False,2026-03-01 00:00:00,,2026-03-01 00:00:00,2026-03-01 00:00:00,\n"
+               "19,1,True,18,1,.\\Program Files,App,,0,True,False,2026-03-01 00:00:00,,2026-03-01 00:00:00,2026-03-01 00:00:00,\n"
+               "101,1,True,11,1,.\\Windows\\System32,upd.exe,.exe,4096,False,False,2026-03-13 02:00:00,,2026-03-13 02:00:00,2026-03-13 02:00:00,\n")
+        journal = b"".join([
+            usn(101, 16, "2026-03-13 02:00:00", 0x1000, "upd.exe"),
+            usn(101, 11, "2026-03-13 02:00:00", 0x80002000, "upd.exe"),
+            usn(102, 12, "2026-03-13 02:01:00", 0x1000, "tmp.exe"),
+            usn(102, 11, "2026-03-13 02:01:00", 0x80002000, "helper.exe"),
+            usn(103, 17, "2026-03-13 02:02:00", 0x1000, "drop.exe"),
+            usn(103, 19, "2026-03-13 02:02:00", 0x80002000, "appsvc.exe"),
+            # Lookalikes that must stay in ev-service-usual:
+            usn(104, 13, "2026-03-13 02:03:00", 0x1000, "pkg.exe"),
+            usn(104, 11, "2026-03-13 02:03:00", 0x80002000, "pkg.exe"),
+            usn(105, 16, "2026-03-13 02:04:00", 0x1000, "demand.exe"),
+            usn(105, 11, "2026-03-13 02:04:00", 0x80002000, "demand.exe"),
+            usn(106, 16, "2026-03-13 02:05:00", 0x1000, "lowsvc.exe"),
+            usn(106, 11, "2026-03-13 02:05:00", 0x80002000, "lowsvc.exe"),
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            reader = Path(tmp) / "logs_stub.js"
+            reader.write_text(
+                'window.TRAWL_READERS = { evtx: () => ({ read: () => ({ what: "made up", records: 1, events: ['
+                '{ t: 1773367500, kind: "service-installed", what: "Service installed", who: "SYSTEM", path: "C:\\\\Windows\\\\System32\\\\upd.exe", detail: "upd, runs as LocalSystem, auto start, user mode service", from: "System.evtx, event 7045" },'
+                '{ t: 1773367501, kind: "service-installed", what: "Service installed", who: "SYSTEM", path: "C:\\\\Windows\\\\System32\\\\helper.exe", detail: "hlp, runs as LocalSystem, starts with Windows, user mode service", from: "System.evtx, event 7045" },'
+                '{ t: 1773367502, kind: "service-installed", what: "Service installed", who: "SYSTEM", path: "C:\\\\Program Files\\\\App\\\\appsvc.exe", detail: "app, runs as LocalSystem, auto start, user mode service", from: "System.evtx, event 7045" },'
+                '{ t: 1773367503, kind: "service-installed", what: "Service installed", who: "SYSTEM", path: "C:\\\\Windows\\\\System32\\\\pkg.exe", detail: "pkg, runs as LocalSystem, auto start, user mode service", from: "System.evtx, event 7045" },'
+                '{ t: 1773367504, kind: "service-installed", what: "Service installed", who: "SYSTEM", path: "C:\\\\Windows\\\\System32\\\\demand.exe", detail: "dem, runs as LocalSystem, demand start, user mode service", from: "System.evtx, event 7045" },'
+                '{ t: 1773367505, kind: "service-installed", what: "Service installed", who: "SYSTEM", path: "C:\\\\Windows\\\\System32\\\\lowsvc.exe", detail: "low, runs as NT AUTHORITY\\\\LocalService, auto start, user mode service", from: "System.evtx, event 7045" },'
+                '{ t: 1773367506, kind: "service-installed", what: "Service installed", who: "SYSTEM", path: "C:\\\\Windows\\\\System32\\\\plain.exe", detail: "pln, runs as LocalSystem, auto start, user mode service", from: "System.evtx, event 7045" }'
+                '] }) }) };\n',
+                encoding="utf-8",
+            )
+            made = {"mft.csv": mft.encode("utf-8"), "C/$Extend/$J": journal, "C/Windows/System32/winevt/Logs/System.evtx": b"x"}
+            got = self.run_worker(*self.files(made, Path(tmp)), readers=str(reader))
+        moved = {f["name"]: f["event"]["detail"] for f in got["findings"] if f["rule"] == "ev-service-moved"}
+        self.assertEqual(sorted(moved), ["appsvc.exe", "helper.exe", "upd.exe"])
+        self.assertIn("Users\\sam\\Downloads", moved["upd.exe"])
+        self.assertIn("tmp.exe moved here from Windows\\Temp", moved["helper.exe"])
+        self.assertIn("drop.exe moved here from Users\\sam\\Desktop", moved["appsvc.exe"])
+        (usual,) = [f for f in got["findings"] if f["rule"] == "ev-service-usual"]
+        self.assertEqual(usual["event"]["what"], "4 services and drivers were installed")
+
     def test_several_listings_are_not_a_collection(self):
         with tempfile.TemporaryDirectory() as tmp:
             made = {"one.csv": b"Path,Size\nC:\\a\\b.txt,10\n", "two.csv": b"Path,Size\nC:\\a\\c.txt,10\n"}
