@@ -13,6 +13,10 @@ TRUTH = json.loads((ROOT / "tests" / "stories.json").read_text(encoding="utf-8")
 # Four numbers with dots that are versions, not addresses.
 VERSIONS = {"2.0.32.0", "1.22.0.0", "9.8.1.0", "4.0.30319"}
 # The ranges kept for examples, and the ones for inside a network.
+# Not in the list the start page shows: an ordinary machine on which nothing happened.
+HIDDEN = ["quiet"]
+# The ones that are a Linux server or an ESXi host, and not the Windows drive.
+NIX = ["roller", "esxi"]
 ALLOWED = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")]
 
 
@@ -38,7 +42,10 @@ class TextTests(unittest.TestCase):
     def test_every_fact_is_well_formed(self):
         for story, told in TRUTH.items():
             with self.subTest(story):
-                self.assertTrue(4 <= len(told["facts"]) <= 8)
+                if story in HIDDEN:
+                    self.assertEqual([], told["facts"])
+                else:
+                    self.assertTrue(4 <= len(told["facts"]) <= 8)
                 self.assertTrue(1 <= len(told["ordinary"]) <= 3)
             for one in told["facts"] + told["ordinary"]:
                 with self.subTest(story, fact=one["fact"]):
@@ -67,7 +74,7 @@ class LoadTests(unittest.TestCase):
         self.assertTrue(self.got["usual"])
 
     def test_every_story_has_its_truth(self):
-        self.assertEqual(sorted(TRUTH), sorted(s["id"] for s in self.got["stories"]))
+        self.assertEqual(sorted(TRUTH), sorted([s["id"] for s in self.got["stories"]] + HIDDEN))
 
     def test_the_later_ones_tell_six_to_eight_steps(self):
         for story in self.got["stories"][7:]:
@@ -92,12 +99,25 @@ class LoadTests(unittest.TestCase):
         """What the later stories showed was missing when they were first written."""
         rules = {story: set(got["rules"]) for story, got in self.got["loaded"].items()}
         for story, wanted in {"webshell": {"ev-server-command"}, "nemesiis": {"ev-server-command", "ev-machine-key", "ev-proxy", "ev-task", "ev-renamed-many", "encrypted-files"},
-                              "installer": {"misplaced", "ev-renamed-many", "ransom-note"}, "backup": {"ev-renamed-many", "ransom-note", "ev-recovery"}}.items():
+                              "installer": {"misplaced", "ev-renamed-many", "ransom-note"}, "backup": {"ev-renamed-many", "ransom-note", "ev-recovery"},
+                              "sqli": {"ev-sql-shell", "ev-server-command", "ev-web-tried", "ev-web-shell", "tool-attack", "ev-task", "sql-errorlog", "ev-sent-command"},
+                              "roller": {"ev-served-linux", "ev-nix-miner", "ev-nix-stay", "ev-ssh-outside", "ev-account", "ev-nix-root", "ev-nix-key", "ev-nix-sent", "ev-nix-logs", "ev-nix-history"},
+                              "esxi": {"ev-esxi-open", "ev-esxi-stop", "ev-esxi-snapshots", "ev-esxi-encrypt", "ev-esxi-guard-off", "ev-nix-logs", "esxi-disk-renamed"}}.items():
             with self.subTest(story):
                 self.assertEqual(set(), wanted - rules[story])
         for story in set(rules) - {"nemesiis", "installer", "backup"}:
             with self.subTest(story):
                 self.assertNotIn("ev-renamed-many", rules[story])
+
+    def test_the_quiet_machine_is_not_offered_and_raises_nothing_new(self):
+        """Its strong findings are the ones every made-up Windows server has: the IT supplier's TeamViewer."""
+        self.assertNotIn("quiet", [s["id"] for s in self.got["stories"]])
+        self.assertEqual(set(), set(self.got["loaded"]["quiet"]["strong"]) - {"ev-remote-in", "pf-remote"})
+
+    def test_the_linux_ones_are_read_as_linux(self):
+        for story, got in self.got["loaded"].items():
+            with self.subTest(story):
+                self.assertEqual(story in NIX, got["nix"])
 
 
 if __name__ == "__main__":

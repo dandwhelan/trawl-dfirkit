@@ -7,6 +7,9 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-25", collector: ["0.4.0", "0.5.0", "0.6.0"], items: [
+    { kind: "new", name: "Three more break-ins", words: "Pick another now has SQL injection on SQL Server, a Linux blog server that runs commands and an attack on an ESXi host." },
+    { kind: "new", name: "Linux web servers that run commands", words: "Commands typed by a web server's own account on Linux are a finding, with every one of them listed in order." },
+    { kind: "new", name: "Files sent by a command", words: "A Windows command that uploads a file with curl, PowerShell, scp or FTP is a finding, with the whole command." },
     { kind: "new", name: "What's new", words: "The button at the top right of the start page lists what has been added, improved and fixed." },
     { kind: "new", name: "Three views of Investigate", words: "Simple tells what happened in plain words, Analyst is the time line and Expert is one table." },
     { kind: "new", name: "AI review", words: "In the copy you run yourself with analyst.py, Claude can read a case and say what it thinks happened, naming its records." },

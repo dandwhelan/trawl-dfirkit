@@ -6,9 +6,10 @@ if (typeof File === "undefined") process.exit(3); // needs Node 20 or later
 global.window = {}; global.self = global;
 const warned = [];
 console.warn = (...said) => warned.push(said.map(String).join(" "));
-for (const name of ["patterns.js", "worker.js", "sample.js"]) require(path.join(root, "docs", name));
+for (const name of ["patterns.js", "worker.js", "sample.js", "unpack.js"]) require(path.join(root, "docs", name));
 const evidence = path.join(root, "docs", "evidence");
 for (const f of fs.readdirSync(evidence).sort()) if (f.endsWith(".js")) require(path.join(evidence, f));
+global.TRAWL_OPEN = new Function("return (" + window.TRAWL_UNPACK.toString() + ")()")(); // a bodyfile is read by this
 global.TRAWL_READ = {};
 for (const [kind, reader] of Object.entries(window.TRAWL_READERS)) global.TRAWL_READ[kind] = new Function("return (" + reader.toString() + ")()")();
 const R = window.JEB_RULES, on = new Set(R.defaultRegions), keep = (x) => !x.region || on.has(x.region);
@@ -27,11 +28,12 @@ global.postMessage = (d) => {
   const S = window.JEB_SAMPLE, out = { stories: S.stories, loaded: {} };
   const read = async (f) => ({ name: f.name, text: await f.text() });
   out.usual = (await read(S.file())).text === (await read(S.file("full"))).text;
-  for (const { id: story } of S.stories) {
+  for (const story of [...S.stories.map((s) => s.id), "quiet"]) { // the quiet one is not in the list
     const files = S.collection(story);
     const done = await new Promise((ok) => { heard = ok; global.onmessage({ data: { type: "load", files, rules, includeDeleted: false } }); });
-    const found = await ask("findings"), told = await ask("evidence");
-    out.loaded[story] = { warnings: done.summary.warnings, failed: told.failed, days: [...new Set(found.findings.map((f) => (f.when || "").slice(0, 10)))], rules: [...new Set(found.findings.filter((f) => !f.calm).map((f) => f.rule))] };
+    const found = await ask("findings"), told = await ask("evidence"), weight = new Map(found.catalogue.rules.map((r) => [r.id, r.weight]));
+    out.loaded[story] = { warnings: done.summary.warnings, failed: told.failed, days: [...new Set(found.findings.map((f) => (f.when || "").slice(0, 10)))], rules: [...new Set(found.findings.filter((f) => !f.calm).map((f) => f.rule))],
+      strong: [...new Set(found.findings.filter((f) => !f.calm && weight.get(f.rule) === 3).map((f) => f.rule))], nix: !!found.nix };
   }
   out.warned = warned;
   process.stdout.write(JSON.stringify(out), () => process.exit(0));

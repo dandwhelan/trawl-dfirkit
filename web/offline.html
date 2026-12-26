@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-NXTedBE9o1IY6hGjcAdwOmxKlLw6E7nYjoLX7tKJ/lM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-EHovpKbugUJQHBo06oVuY0u62HGxC0I4E5NgoV0LV2w=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-NXTedBE9o1IY6hGjcAdwOmxKlLw6E7nYjoLX7tKJ/lM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-whIey5neZut/UOrxZWdg+YeC150k+jd6DEDFR4zjkcs=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -6617,6 +6617,20 @@ window.JEB_WORKER = function jebWorker() {
     if (busy) return typed && LOOKS_ROUND.test(e.name + " " + saidBy(e)) ? busy[1].toLowerCase() : "";
     return !typed ? "" : SITE_ACCOUNT.test(e.who) ? "w3wp" : BASE_ACCOUNT.test(e.who) ? "sqlservr" : "";
   };
+  // The same on Linux. These accounts are made for a web server or a database, so only the server itself types with one. Web
+  // sites do run commands (to make a PDF, to send mail), so what counts is a command for looking round, for reading the site's
+  // passwords or for fetching a file, and one alone is not enough unless its sign says that it is worse.
+  const SITE_ON_NIX = /^(?:www-data|apache2?|nginx|httpd?|wwwrun|lighttpd|caddy|tomcat\d*|jetty|jboss|wildfly|php-fpm|confluence\d*|jira\d*|postgres|mysql|account number (?:33|48))$/i; // www-data on Debian and apache on Red Hat, in a log without names
+  const bareOf = (text) => text.replace(/^(?:\/(?:usr\/)?bin\/)?(?:ba|da)?sh -c /, "").replace(/^\/(?:usr\/)?bin\//, "").trim();
+  const NIX_LOOKS = /^(?:id|whoami|sudo -l|uname -a|hostname -I)(?=$|\s*[;&|])|^(?:cat|head|less|more|strings|grep)\s(?:.{0,200}[\s\/])?(?:etc\/(?:passwd|shadow|sudoers)|wp-config\.php|configuration\.php|settings\.php|config(?:\.inc)?\.php|\.env|database\.yml|tomcat-users\.xml|context\.xml|application\.(?:yml|properties)|[\w-]{1,60}\.properties)(?=$|[\s;&|])|^(?:curl|wget)\s(?=.{0,300}\bhttps?:\/\/(?!localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.))(?=.{0,300}\s-(?:\w{0,6}[oO]|-output(?:-document)?)[\s=]{0,3}(?!-|\/dev\/null)\S)/;
+  const NIX_WORSE = /^(?:reverse|coded|fetch-run|miner|tool|spawn|tunnel|creds|root|suid|key|history|tmp-run)$/;
+  const servedNix = (e) => e.src === "linux" && e.kind === "process" && SITE_ON_NIX.test(e.who) && (NIX_WORSE.test(e.sign) || NIX_LOOKS.test(bareOf(asTyped(e)))) && e.who.toLowerCase();
+  // A Windows command that sends a file to an address on the internet, or runs FTP from a list of commands.
+  const HERE_ONLY = String.raw`(?!localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)`;
+  const SENDS = new RegExp([
+    String.raw`\bcurl(?:\.exe)?"?\s(?=.{0,400}\b(?:https?|ftps?|sftp):\/\/(?:[^\s\/@"']{1,100}@)?${HERE_ONLY})(?=(?:.{0,400}\s)?(?:-T\s?|--upload-file[\s=]|(?:-F|--form)[\s=]{0,3}["']?[\w-]{1,40}=["']?@|(?:-d|--data(?:-binary|-raw)?)[\s=]{0,3}["']?@))`,
+    String.raw`\b(?:invoke-(?:restmethod|webrequest)|irm|iwr)\b(?=.{0,400}\s-infile\s)(?=.{0,400}\bhttps?:\/\/${HERE_ONLY})`, String.raw`\.uploadfile(?:async|taskasync)?\(\s*["']?(?:https?|ftp):\/\/${HERE_ONLY}`, String.raw`\bstart-bitstransfer\b.{0,300}-transfertype\s+upload`, String.raw`\bbitsadmin(?:\.exe)?"?\s.{0,200}\/upload\b`,
+    String.raw`\b(?:scp|pscp|psftp|sftp)(?:\.exe)?"?\s.{0,300}@${HERE_ONLY}(?:\d{1,3}\.){3}\d{1,3}\b`, String.raw`\bftp(?:\.exe)?"?\s.{0,60}-s:`].join("|"), "i");
   // What a service that was turned off was there for, when it was not to protect: getting files back, or writing things down.
   const guarded = (e) => (e.kind !== "service-stopped" ? "" : /shadow|backup|system restore|veeam/i.test(e.detail) ? "recovery" : /event ?log|sysmon/i.test(e.detail) ? "records" : "");
 
@@ -6802,6 +6816,12 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "How much went, or that it finished. Backups are often sent this way.",
       next: "Read what was sent and where. Then look for an archive made just before.",
       pick: did("sent") },
+    { id: "ev-served-linux", question: "remote", weight: 3, needs: "linux", learn: "shellhistory", title: "A web server's own account ran commands",
+      shows: "Commands for looking round, reading a site's passwords or fetching a file were run by an account made for a web server or a database. Nobody signs in with one, so whoever typed these was sending them through the server: by a web shell, or by a hole that lets a request run commands.",
+      cannot: "Which request it was. The audit log only writes commands down where it was told to, so finding none does not mean that none were run.",
+      next: "Take the minute of the first one and read the web server's log just before it. Then follow the account: what it fetched, what it ran, and what it set to start again.",
+      pick: servedNix, each: (e) => `${stampOf(e.t)}  ${e.who}  ${e.command.slice(0, 200)}`, many: "commands run by a server's own account",
+      keep: (g) => !!g.e.sign && NIX_WORSE.test(g.e.sign) || new Set(g.each.map((line) => bareOf(line.split("  ").slice(2).join("  ").replace(/["'\\]/g, "")))).size > 1 },
     { id: "ev-esxi-stop", question: "ran", weight: 3, needs: "linux", learn: "esxi", title: "Virtual machines were switched off by force",
       shows: "A command switched off virtual machines from the ESXi host's own shell. Ransomware does this first, because a disk in use cannot be encrypted.",
       cannot: "That it was an attack. An administrator does this to a machine that hangs, one at a time.",
@@ -7283,6 +7303,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What the request was, or that it was an attack: a few business web sites and database jobs run commands of their own. Only commands are told here, not code that ran inside the server program itself. If this Windows was not set to write down the programs that start, there is nothing to see.",
       next: "Take the minute of the first one and read the web server's log just before it. Then read what started in the minutes after. If the site is ASP.NET, install the updates and make new machine keys as well: keys that were read let somebody back in after the update.",
       pick: servedBy, many: "commands started by a server program", each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
+    { id: "ev-sent-command", question: "left", weight: 2, needs: "logs", learn: "process", title: "A command sent a file to another place",
+      shows: "A command line uploads a file: with curl, PowerShell, scp, FTP from a list of commands, or Windows' own transfer service, to an address that is not on this network.",
+      cannot: "What was in the file, or that it arrived. Some programs send their logs and backups this way.",
+      next: "Read the file's name and where it went. Then look for the archive being made in the minutes before, and for how much the program sent.",
+      pick: (e) => fresh(e) && SENDS.test(saidBy(e)) && !PROXIES.test(saidBy(e)) && saidBy(e).slice(0, 160) },
     { id: "ev-mail-command", question: "persist", weight: 2, needs: "logs", learn: "exchange", title: "An Exchange management command worth reading",
       shows: "A command that exports a mailbox, changes where Exchange keeps its pages, forwards mail or gives an account new rights. The well-known Exchange attacks left a web shell with commands like these.",
       cannot: "Who was behind the account. Mail administrators use every one of them.",

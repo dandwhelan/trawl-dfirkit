@@ -301,8 +301,11 @@ Frontend (`frontend/src/`):
   `--q0` to `--q6` in `web/explorer.css`: a new question needs one, in light and
   dark.
 - The website's demo is `docs/sample.js`: 5,000 made-up business files and
-  twelve made-up break-ins (`STORIES`), written out as an MFTECmd CSV so it has
-  every time and deleted records. Each story has the words the chooser shows,
+  made-up break-ins (`STORIES`), written out as an MFTECmd CSV so it has
+  every time and deleted records. A story with `linux: true` is not that drive:
+  its `nix()` gives the whole machine, loaded as a bodyfile and the logs beside
+  it. A `hidden` one (`quiet`, on which nothing happens) is not offered on the
+  start page, and `collection(id)` still builds it. Each story has the words the chooser shows,
   its `steps` (what "The story" button tells) and `tell()`, which writes the
   files it left on top of `server()`, the ordinary machine. `file(id)` builds
   one, the same every time; with no id it is `full`, the long one, which has every kind
@@ -496,7 +499,8 @@ Frontend (`frontend/src/`):
   move. `COMMANDS` in `tests/worker_signs.js` has each with its ordinary use beside it.
 - `ev-server-command` asks what started a program and which account it had: `servedBy(e)` gives the server, which is
   also the finding's key. A site being compiled (`csc`, `vbc`) and what a server's own add-ons start stay out: `SERVED`
-  in `tests/worker_signs.js` has both.
+  in `tests/worker_signs.js` has both. On Linux it is `ev-served-linux`: `servedNix(e)` goes by the account
+  (`SITE_ON_NIX`), and one command alone is only told when its sign is one of `NIX_WORSE`.
 - `ev-renamed-many` is the one event rule made from the change journal. `noteEnding` counts renames that only add an
   ending while the journal is read, and `sayEndings` makes one event for each ending that came in a run. No list of
   endings is in it, only the usual ones that are left out (`USUAL_ENDING`).
