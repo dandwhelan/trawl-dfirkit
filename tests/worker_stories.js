@@ -33,7 +33,8 @@ global.postMessage = (d) => {
     const done = await new Promise((ok) => { heard = ok; global.onmessage({ data: { type: "load", files, rules, includeDeleted: false } }); });
     const found = await ask("findings"), told = await ask("evidence"), weight = new Map(found.catalogue.rules.map((r) => [r.id, r.weight]));
     out.loaded[story] = { warnings: done.summary.warnings, failed: told.failed, days: [...new Set(found.findings.map((f) => (f.when || "").slice(0, 10)))], rules: [...new Set(found.findings.filter((f) => !f.calm).map((f) => f.rule))],
-      strong: [...new Set(found.findings.filter((f) => !f.calm && weight.get(f.rule) === 3).map((f) => f.rule))], nix: !!found.nix };
+      strong: [...new Set(found.findings.filter((f) => !f.calm && weight.get(f.rule) === 3).map((f) => f.rule))], nix: !!found.nix,
+      newest: ((await S.file(story).text()).match(/\b20\d\d-\d\d-\d\d(?= \d\d:)/g) || []).reduce((a, b) => (a > b ? a : b), "") };
   }
   out.warned = warned;
   process.stdout.write(JSON.stringify(out), () => process.exit(0));

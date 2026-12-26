@@ -95,6 +95,15 @@ class LoadTests(unittest.TestCase):
                     with self.subTest(story, fact=one["fact"]):
                         self.assertIn(one["when"][:10], self.got["loaded"][story]["days"])
 
+    def test_no_file_is_newer_than_the_day_the_machine_was_collected(self):
+        """The Windows ones are all in March 2026. The Linux ones have their times as numbers, and no date to read here."""
+        for story, got in self.got["loaded"].items():
+            with self.subTest(story):
+                if got["nix"]:
+                    self.assertEqual("", got["newest"])
+                else:
+                    self.assertTrue("2026-03-01" < got["newest"] < "2026-04-01", got["newest"])
+
     def test_what_each_of_them_has_to_raise(self):
         """What the later stories showed was missing when they were first written."""
         rules = {story: set(got["rules"]) for story, got in self.got["loaded"].items()}

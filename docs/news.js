@@ -38,6 +38,7 @@ window.TRAWL_NEWS = [
     { kind: "better", name: "A shorter start page", words: "Where to drop a file and the collector are up front, and a page says what happens to your files." },
     { kind: "better", name: "Linux wording and times", words: "Advice on Linux and ESXi names their own records, and local times are no longer called UTC." },
     { kind: "better", name: "Ordinary findings apart", words: "The report and the findings CSV list what looks ordinary apart, with the reason." },
+    { kind: "fixed", name: "Dates in the made-up cases", words: "The example break-ins had ordinary files from months after the break-in. None is newer than the case now." },
     { kind: "fixed", name: "AI export and hyphens", words: "With names hidden, it no longer stops at an account or computer with a hyphen in its name." },
     { kind: "new", name: "Collector 0.6.0", words: "It is the same collector as 0.5.0 with a new number, so there is no need to replace it." },
     { kind: "new", name: "The collector asks you", words: "Started without switches, it asks what to collect, from which drives and where to save." },
