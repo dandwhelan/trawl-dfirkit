@@ -349,6 +349,7 @@ RULES = {
     "ev-boot-options": ("T1685",),
     "ev-anon-computer-password": ("T1068", "T1098"),
     "ev-server-command": ("T1190", "T1505.003", "T1059"),
+    "ev-odd-parent": ("T1059", "T1059.003", "T1218"),
     "ev-served-linux": ("T1190", "T1505.003", "T1059.004"),
     "ev-sent-command": ("T1048", "T1567"),
     "ev-mail-command": ("T1114.002", "T1098.002"),

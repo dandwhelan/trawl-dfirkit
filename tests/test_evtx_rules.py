@@ -138,6 +138,33 @@ class EvtxRuleTests(unittest.TestCase):
         self.assertTrue(any("netsh i p a v" in c for c in cmds))
         self.assertFalse(any("guide.hta" in c or "desk.cpl" in c or "Documents" in c or "style.xsl" in c or "show all" in c for c in cmds))
 
+    def test_odd_parent_shell_rule_and_lookalikes(self):
+        sys1 = lambda dt, img, cmd, par, pcmd="": {"id": 1, "t": self.T + dt, "provider": "Microsoft-Windows-Sysmon",
+            "data": {"User": "EXAMPLE\\sam", "Image": img, "CommandLine": cmd, "ParentImage": par, "ParentCommandLine": pcmd or par}}
+        events = [
+            # Telling: winlogon, wuauclt, ftp, WmiPrvSE->ADMIN$, mmc -Embedding
+            sys1(0, "C:\\Windows\\System32\\cmd.exe", "cmd.exe", "C:\\Windows\\System32\\winlogon.exe"),
+            sys1(5, "C:\\Windows\\System32\\cmd.exe", "cmd.exe /c dir", "C:\\Windows\\System32\\wuauclt.exe"),
+            sys1(10, "C:\\Windows\\System32\\cmd.exe", "cmd.exe /c hostname", "C:\\Windows\\System32\\ftp.exe"),
+            sys1(15, "C:\\Windows\\System32\\cmd.exe", "cmd.exe /Q /c whoami 1> \\\\127.0.0.1\\ADMIN$\\__out 2>&1", "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"),
+            sys1(20, "C:\\Windows\\System32\\cmd.exe", "cmd.exe /c ipconfig", "C:\\Windows\\System32\\mmc.exe", "C:\\Windows\\System32\\mmc.exe -Embedding"),
+            # Lookalikes that must NOT fire
+            sys1(25, "C:\\Windows\\System32\\cmd.exe", "cmd.exe /c echo ok", "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"),
+            sys1(30, "C:\\Windows\\System32\\cmd.exe", "cmd.exe /c dir", "C:\\Windows\\System32\\mmc.exe", "C:\\Windows\\System32\\mmc.exe services.msc"),
+            sys1(35, "C:\\Windows\\System32\\cmd.exe", "cmd.exe /c dir", "C:\\Windows\\System32\\svchost.exe"),
+            sys1(40, "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "powershell.exe -NoProfile", "C:\\Windows\\System32\\wsmprovhost.exe"),
+            sys1(45, "C:\\Windows\\System32\\cmd.exe", "cmd.exe /c ipconfig", "C:\\Windows\\System32\\winrshost.exe"),
+            sys1(50, "C:\\Windows\\System32\\cmd.exe", "cmd.exe", "C:\\Windows\\explorer.exe"),
+        ]
+        got = [f for f in run_evtx_worker("Microsoft-Windows-Sysmon%4Operational.evtx", "Microsoft-Windows-Sysmon/Operational", events) if f["rule"] == "ev-odd-parent"]
+        self.assertEqual(len(got), 5, got)
+        details = [f["detail"] for f in got]
+        self.assertTrue(any("winlogon.exe" in d for d in details))
+        self.assertTrue(any("wuauclt.exe" in d for d in details))
+        self.assertTrue(any("ftp.exe" in d for d in details))
+        self.assertTrue(any("WmiPrvSE.exe" in d for d in details))
+        self.assertTrue(any("mmc.exe -Embedding" in d for d in details))
+
 
 if __name__ == "__main__":
     unittest.main()

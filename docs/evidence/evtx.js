@@ -322,7 +322,8 @@
     }
     const say = (what, detail) => () => ({ what, detail: detail || "" });
 
-    const sysmonStart = (d) => ({ what: "Program started", who: d.User || "", path: d.Image || "", command: has(d.CommandLine) ? d.CommandLine : "", detail: line(has(d.ParentImage) && "started by " + d.ParentImage) });
+    const sysmonStart = (d) => ({ what: "Program started", who: d.User || "", path: d.Image || "", command: has(d.CommandLine) ? d.CommandLine : "",
+      detail: line(has(d.ParentImage) && "started by " + d.ParentImage + (has(d.ParentCommandLine) && /\s[-/]embedding\b/i.test(d.ParentCommandLine) ? " -Embedding" : "")) });
     // Initiated says which end began it: this computer, or the other one.
     const place = (ip, port) => address(ip) + (has(port) ? ":" + port : "");
     const sysmonNet = (d) => ({ what: d.Initiated === "false" ? "Network connection accepted" : "Network connection made", who: d.User || "", path: d.Image || "",

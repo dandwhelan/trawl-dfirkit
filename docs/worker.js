@@ -2297,6 +2297,18 @@ window.JEB_WORKER = function jebWorker() {
   // Parts that OneDrive and the Teams add-in register for one account, by their whole path.
   const USUAL_PART = /^users\\[^\\]+\\appdata\\local\\microsoft\\(?:onedrive\\[\d.]+\\(?:amd64\\|i386\\|arm64\\)?(?:filesyncshell(?:64)?|filecoauthlib(?:64)?|filesyncapi(?:64)?|filecoauth)\.(?:dll|exe)|teamsmeetingaddin\\[\d.]+\\x(?:64|86)\\microsoft\.teams\.addinloader\.dll|teamsmeetingadd-?in\\[\d.]+\\x(?:64|86)\\microsoft\.teams\.addinloader\.dll)$/i;
   const usualPart = (e) => (USUAL_PART.test(e.folder + "\\" + e.name) && !SCRIPTED.test(e.command || e.name) ? "OneDrive and Teams register this part for each account. That does not prove the file is the real one: check its signature if anything near it looks wrong." : "");
+  // A shell or script host started by a parent that has no reason to start one (boot, sign-in, accessibility, updater, FTP,
+  // WMI writing back to the local ADMIN$ share, or DCOM-embedded MMC). Commands an older rule already has stay with it.
+  const SHELL_HOST = /^(?:cmd|powershell|pwsh|wscript|cscript|mshta)\.exe$/i;
+  const ODD_PARENT = /started by (?:[^,]*\\)?(smss|winlogon|osk|sethc|utilman|wuauclt|ftp)\.exe\b/i;
+  const oddParent = (e) => {
+    if (e.kind !== "process" || !SHELL_HOST.test(e.name) || !fresh(e) || PROXIES.test(saidBy(e)) || BLINDS.test(saidBy(e)) || SENDS.test(saidBy(e)) || servedBy(e)) return "";
+    const m = ODD_PARENT.exec(e.detail);
+    if (m) return m[1].toLowerCase() + " -> " + e.name.toLowerCase();
+    if (/started by (?:[^,]*\\)?wmiprvse\.exe\b/i.test(e.detail) && /\\127\.0\.0\.1\\admin\$/i.test(saidBy(e))) return "wmiprvse -> " + e.name.toLowerCase();
+    if (/started by (?:[^,]*\\)?mmc\.exe -embedding\b/i.test(e.detail)) return "mmc -embedding -> " + e.name.toLowerCase();
+    return "";
+  };
   // Programs that answer strangers, and what none of them needs in order to do it: a shell, or a tool people type into one.
   // A page that is compiled when it is first asked for (csc, vbc, cvtres) is not among them. The second list are servers whose
   // ordinary add-ons do run commands, so there the command has to be one for looking round, fetching or signing in.
@@ -3055,6 +3067,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What the request was, or that it was an attack: a few business web sites and database jobs run commands of their own. Only commands are told here, not code that ran inside the server program itself. If this Windows was not set to write down the programs that start, there is nothing to see.",
       next: "Take the minute of the first one and read the web server's log just before it. Then read what started in the minutes after. If the site is ASP.NET, install the updates and make new machine keys as well: keys that were read let somebody back in after the update.",
       pick: servedBy, many: "commands started by a server program", by: (g) => `The server program is ${g.key}.exe. `, each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
+    { id: "ev-odd-parent", question: "ran", weight: 3, needs: "logs", learn: "process", title: "A shell or script host was started by an unusual parent",
+      shows: "A command shell or script host was started by a Windows program that does not normally start one: sign-in or accessibility tools, Windows Update, FTP, DCOM-embedded MMC, or WMI writing output to the local ADMIN$ share.",
+      cannot: "What the command returned. An administrator running a tool over WMI or MMC can look similar if it matches these exact patterns.",
+      next: "Read the command line and the account it ran under, then look for a network sign-in or file change in the same seconds.",
+      pick: oddParent },
     { id: "ev-sent-command", question: "left", weight: 2, needs: "logs", learn: "process", title: "A command sent a file to another place",
       shows: "A command line uploads a file: with curl, PowerShell, scp, FTP from a list of commands, or Windows' own transfer service, to an address that is not on this network.",
       cannot: "What was in the file, or that it arrived. Some programs send their logs and backups this way.",
