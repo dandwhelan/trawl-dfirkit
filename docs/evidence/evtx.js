@@ -417,7 +417,10 @@
     }
     const SQL = /^MSSQL(?:SERVER|\$)/i, sqlAt = (v) => { const m = /CLIENT: ([^\]]+)/i.exec(v || ""); return m && !/local machine/i.test(m[1]) ? address(m[1].trim()) : ""; };
     const sqlSetting = (d, e) => (SQL.test(e.provider) && /^(?:xp_cmdshell|Ole Automation Procedures|clr enabled|external scripts enabled|Ad Hoc Distributed Queries)$/i.test(String(d[0]).trim()) && String(d[2]).trim() === "1" && String(d[1]).trim() !== "1" ? { what: "SQL Server allowed to run other programs", detail: String(d[0]).trim() + " turned on" } : null);
+    const sqlBlocked = (d, e) => (SQL.test(e.provider) && /\bxp_cmdshell\b/i.test(String(d[1] || d[2] || "")) ? { what: "SQL Server blocked xp_cmdshell", detail: "xp_cmdshell blocked because it is turned off" } : null);
     const sqlFailed = (d, e) => (SQL.test(e.provider) ? { what: "Failed to sign in (SQL Server)", who: String(d[0] || ""), detail: line(flat(d[1]).replace(/^Reason: /i, "").replace(/\.\s*$/, "").slice(0, 120), sqlAt(d[2]) && "from " + sqlAt(d[2])) } : null);
+    const remoteMsi = (d, e) => { const url = String(d[0] || "").trim(); return /^https?:\/\//i.test(url) ? { what: "Installer package loaded from a web address", who: owner(e.sid), detail: url } : null; };
+    const exitMonitor = (d, e) => { const watched = String(d.param1 || d[0] || "").trim(), by = String(d.param2 || d[1] || "").trim(); return /(?:^|\\)lsass\.exe$/i.test(watched) ? { what: "Windows was told to watch lsass.exe exit", who: owner(e.sid), path: by, detail: line("watched " + watched, by && "using " + by) } : null; };
     // ScreenConnect's own service writes in the Application log who joined, and what was run or sent.
     const CONNECT = /^ScreenConnect(?: Client| Security Manager)?\b/i;
     const connect = (what) => (d, e) => (CONNECT.test(e.provider) ? { what, detail: flat(Object.values(d).join(" ")).slice(0, 280) } : null);
@@ -523,7 +526,10 @@
       ["Application", 326, "ESENT", "database-copy", databaseUsed("Copy of a directory database opened")],
       ["Application", 327, "ESENT", "database-copy", databaseUsed("Copy of a directory database closed")],
       ["Application", 15457, "", "sql-setting", sqlSetting],
+      ["Application", 15281, "", "sql-blocked", sqlBlocked],
       ["Application", 18456, "", "logon-failed", sqlFailed],
+      ["Application", [1040, 1042], "MsiInstaller", "remote-msi", remoteMsi],
+      ["Application", 3001, "Microsoft-Windows-ProcessExitMonitor", "lsass-exit", exitMonitor],
       ["Application", 100, "", "remote-session", connect("ScreenConnect: someone came in")],
       ["Application", 101, "", "remote-session", connect("ScreenConnect: someone left")],
       ["Application", 200, "", "remote-session", connect("ScreenConnect: a command was run")],
