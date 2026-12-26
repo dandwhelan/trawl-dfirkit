@@ -458,6 +458,7 @@ window.JEB_WORKER = function jebWorker() {
     const back = !!(created && born && created < born);
     for (const i of hits) {
       const r = A.rules[i];
+      if (r.id === "misplaced" && (!path || /^unknown path(?:\\|$)/i.test(path))) continue;
       if (skips(r, low, size) || size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
       if (r.check === "backdated" && !(back && zero)) continue;
       if (r.check === "after-disk" && !A.afterDisk.test(low)) continue;

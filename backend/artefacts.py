@@ -1286,6 +1286,7 @@ CALM = [
 ]
 
 _SPECIAL = re.compile(r"[.^$+?()\[\]{}|\\]")
+_UNKNOWN_PATH = re.compile(r"^unknown path(?:\\|$)", re.I)
 
 
 def _folders(patterns: list[str]) -> str:
@@ -1443,6 +1444,8 @@ class Spotter:
         back = bool(created and born and created < born)
         for i in dict.fromkeys(hits):
             r = self.rules[i]
+            if r["id"] == "misplaced" and (not path or _UNKNOWN_PATH.match(path)):
+                continue
             if (low in r["_skip"] or (r["_skip_like"] and size <= 1024 and r["_skip_like"].search(low)) or size < r["min_size"]
                     or (r["_outside"] and r["_outside"].search(path))):
                 continue

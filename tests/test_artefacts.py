@@ -178,6 +178,33 @@ class CatalogueTests(unittest.TestCase):
         self.assertTrue(self.found((temp, "run.ps1")))
         self.assertIn("tool-scan", {r for r, _, _ in self.found(("Users\\sam\\Downloads", "netscan64.exe"))})
 
+    def test_misplaced_ignores_unknown_path_only(self):
+        # Ordinary: unresolved parent folder from an orphaned $MFT record
+        self.assertEqual(self.found(("Unknown path", "svchost.exe")), set())
+        self.assertEqual(self.found(("Unknown path\\System32", "lsass.exe")), set())
+        # Hostile lookalikes: real paths outside Windows still fire
+        self.assertIn("misplaced", {r for r, _, _ in self.found(("C:\\ProgramData", "svchost.exe"))})
+        self.assertIn("misplaced", {r for r, _, _ in self.found(("C:\\Users\\Public\\Unknown path", "svchost.exe"))})
+        if not shutil.which("node"):
+            self.skipTest("the website's half needs Node")
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "list.csv"
+            source.write_text(
+                "Folder,Name,Size,Modified,Created\n"
+                "Unknown path,svchost.exe,5000,2024-03-13 10:00:00,2024-03-13 09:00:00\n"
+                "Unknown path\\System32,lsass.exe,5000,2024-03-13 10:00:00,2024-03-13 09:00:00\n"
+                "C:\\ProgramData,svchost.exe,5000,2024-03-13 10:00:00,2024-03-13 09:00:00\n"
+                "C:\\Users\\Public\\Unknown path,lsass.exe,5000,2024-03-13 10:00:00,2024-03-13 09:00:00\n",
+                encoding="utf-8",
+            )
+            run = subprocess.run(["node", str(ROOT / "tests" / "worker_findings.js"), str(ROOT), str(source), "2024-03-13"],
+                                 capture_output=True, text=True, encoding="utf-8", timeout=120)
+        if run.returncode == 3:
+            self.skipTest("needs Node 20 or later")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        misplaced = sorted((f["folder"], f["name"]) for f in json.loads(run.stdout)["findings"] if f["rule"] == "misplaced")
+        self.assertEqual(misplaced, [("C:\\ProgramData", "svchost.exe"), ("C:\\Users\\Public\\Unknown path", "lsass.exe")])
+
     def test_the_signs_from_public_lists(self):
         """On the server and on the website alike: every telling name gives its own finding, and nothing ordinary does."""
         files = [f for names in TELLING.values() for f in names] + ORDINARY
