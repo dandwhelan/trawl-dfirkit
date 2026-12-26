@@ -2158,10 +2158,29 @@ window.JEB_WORKER = function jebWorker() {
     return by && name && name.toUpperCase() !== by[1] && Math.abs(e.t - day) <= 86400
       ? "Windows' own setup did this, on the day it was installed and under the name it uses until the machine has one. The first person's account is made this way too." : "";
   };
+  const sidOf = (x) => (x.number || (/^S-1-\d+-/i.test(x.name || "") ? x.name : "")).toUpperCase();
+  const bareAccount = (n) => String(n || "").split("\\").pop().toLowerCase();
+  let createdIdx = null;
+  function buildCreatedIndex(events) {
+    const bySid = new Map(), byName = new Map(), noSid = new Map(), krbtgt = [];
+    for (const c of events) {
+      if (c.src !== "logs" || c.kind !== "account" || c.what !== "Account created") continue;
+      const ci = accountIn(c);
+      if (!ci) continue;
+      const sid = sidOf(ci), name = bareAccount(ci.name), who = (c.who || "").toLowerCase();
+      if (name === "krbtgt") krbtgt.push(c.t);
+      const entry = { e: c, t: c.t, who, sid, name };
+      if (sid) { let l = bySid.get(sid); if (!l) bySid.set(sid, l = []); l.push(entry); }
+      else if (name) { let l = noSid.get(name); if (!l) noSid.set(name, l = []); l.push(entry); }
+      if (name) { let l = byName.get(name); if (!l) byName.set(name, l = []); l.push(entry); }
+    }
+    return { bySid, byName, noSid, krbtgt };
+  }
   // Active Directory promotes a new domain as ANONYMOUS LOGON, creating krbtgt and filling the built-in groups within seconds.
   const byDomainSetup = (e) => {
     if (e.src !== "logs" || (e.kind !== "account" && e.kind !== "group") || !/^(?:NT AUTHORITY\\)?ANONYMOUS LOGON$/i.test(e.who || "")) return "";
-    const near = E.more.events.some((k) => k.src === "logs" && k.kind === "account" && k.what === "Account created" && /(?:^|\\)krbtgt$/i.test(((accountIn(k) || {}).name) || "") && Math.abs(e.t - k.t) <= 600);
+    const idx = createdIdx || buildCreatedIndex(E.more.events);
+    const near = idx.krbtgt.some((t) => Math.abs(e.t - t) <= 600);
     return near ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
   };
   // Windows 7's own built-in Active Setup entry for shell32.dll. Every event in the group must match both key and command.
@@ -2195,15 +2214,14 @@ window.JEB_WORKER = function jebWorker() {
     if (e.src !== "logs" || e.kind !== "group") return null;
     const it = accountIn(e);
     if (!it || it.how !== "added to" || !/^(?:[^\\]+\\None|Builtin\\Users)$/i.test(it.group)) return null;
-    const sidOf = (x) => (x.number || (/^S-1-\d+-/i.test(x.name || "") ? x.name : "")).toUpperCase();
-    const bare = (n) => String(n || "").split("\\").pop().toLowerCase(), sid = sidOf(it), who = (e.who || "").toLowerCase();
-    return E.more.events.find((c) => {
-      if (c.src !== "logs" || c.kind !== "account" || c.what !== "Account created" || Math.abs(e.t - c.t) > 60 || (c.who || "").toLowerCase() !== who) return false;
-      const ci = accountIn(c);
-      if (!ci) return false;
-      const csid = sidOf(ci);
-      return sid && csid ? sid === csid : bare(it.name) === bare(ci.name);
-    }) || null;
+    const sid = sidOf(it), name = bareAccount(it.name), who = (e.who || "").toLowerCase();
+    const idx = createdIdx || buildCreatedIndex(E.more.events);
+    const lists = sid ? [idx.bySid.get(sid), idx.noSid.get(name)] : [idx.byName.get(name)];
+    for (const list of lists) {
+      if (!list) continue;
+      for (const c of list) if (Math.abs(e.t - c.t) <= 60 && c.who === who) return c.e;
+    }
+    return null;
   };
   // The same program under another version number is one program.
   const programOf = (e) => (e.folder + "\\" + e.name).toLowerCase().replace(/\\(?:app-)?\d+(?:\.\d+)+[^\\]*(?=\\)|\\[0-9a-f]{8,}(?=\\)/g, "\\*");
@@ -3076,6 +3094,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const r of EV_RULES) {
       if (!wanted(r) || isOff(r.id)) continue;
       rules.push(r);
+      createdIdx = r.id === "ev-account" ? buildCreatedIndex(X.events) : null;
       const nix = r.needs.split(" ").includes("linux"); // a rule about Windows never sees a Linux event
       const groups = new Map();
       for (const e of r.byHash ? X.known : X.events) {
@@ -3114,6 +3133,7 @@ window.JEB_WORKER = function jebWorker() {
             ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
       }
     }
+    createdIdx = null;
     for (const r of LIST_RULES) {
       if (!have.has(r.needs) || isOff(r.id)) continue;
       rules.push(r);

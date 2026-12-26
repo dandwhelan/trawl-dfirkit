@@ -190,6 +190,36 @@ const stop = (dt, detail = "Windows Defender", ev = "System.evtx, event 7036") =
         self.assertEqual(got["win7_5001"], [["Defender real-time protection turned off", "", False]])
         self.assertEqual(got["win7_fw"], [["Protection service stopped", "Windows Firewall", False]])
 
+    def test_account_index_stays_fast_on_large_logs(self):
+        script = r'''
+const path = require("path"), root = process.argv[1];
+global.window = {}; global.self = global;
+for (const n of ["patterns.js", "worker.js"]) require(path.join(root, "docs", n));
+const T = Date.UTC(2026, 2, 7, 9) / 1000, events = [];
+for (let i = 0; i < 200; i++) events.push({ t: T + i, kind: "account", what: "Account created", who: "PC-7\\sam", path: "", detail: `PC-7\\u${i}, S-1-5-21-1-2-3-${1000 + i}`, from: "Security.evtx, event 4720" });
+for (let i = 0; i < 3000; i++) events.push({ t: T + (i % 500), kind: "group", what: "Added to a group", who: i % 10 === 0 ? "NT AUTHORITY\\ANONYMOUS LOGON" : "PC-7\\sam", path: "", detail: `S-1-5-21-1-2-3-${1000 + (i % 200)} added to ${i % 2 ? "Builtin\\Users" : "PC-7\\None"}`, from: "Security.evtx, event 4732" });
+while (events.length < 200000) events.push({ t: T + (events.length % 86400), kind: "logon", what: "Signed in over the network", who: "PC-7\\bob", path: "", detail: "from 10.0.0.5", from: "Security.evtx, event 4624" });
+global.TRAWL_READ = { evtx: { read: () => ({ what: "m", records: events.length, events }) } };
+const R = window.JEB_RULES, on = new Set(R.defaultRegions), keep = (x) => !x.region || on.has(x.region);
+const rules = { ...R, patterns: R.patterns.filter(keep), detectors: R.detectors.filter(keep), folderDetectors: R.folderDetectors.filter(keep) };
+const files = [{ path: "C/Windows/System32/winevt/Logs/Security.evtx", file: new File(["x"], "Security.evtx") }];
+let id = 0; const w = new Map();
+const ask = (type, a) => new Promise((ok, no) => { w.set(++id, [ok, no]); global.onmessage({ data: { ...a, type, id } }); });
+(async () => {
+  await new Promise((ok) => {
+    global.postMessage = (d) => { if (d.type === "done") ok(d); if (d.id && w.has(d.id)) { const [a, b] = w.get(d.id); w.delete(d.id); d.error ? b(Error(d.error)) : a(d.result); } };
+    window.JEB_WORKER();
+    global.onmessage({ data: { type: "load", files, rules, includeDeleted: false } });
+  });
+  const t0 = Date.now(), got = await ask("findings", {});
+  process.stdout.write(JSON.stringify({ ms: Date.now() - t0, total: got.findings.length }), () => process.exit(0));
+})();
+'''
+        res = subprocess.run(["node", "-e", script, str(ROOT)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        got = json.loads(res.stdout)
+        self.assertLess(got["ms"], 2000, got)
+
     def test_the_page_and_the_worker_make_the_same_number_from_a_path(self):
         found = [re.search(r"function markOf\(text\) \{.*?\n  \}", (ROOT / p).read_text(encoding="utf-8"), re.S)[0] for p in ("web/visuals.js", "docs/worker.js")]
         self.assertEqual(*found)
