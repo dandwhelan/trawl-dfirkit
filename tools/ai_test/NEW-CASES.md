@@ -25,6 +25,14 @@ Write **five cases, each a JSON file of its own**:
 
 Give back only the JSON, one code block for each case, with its file name above it. No explanations between them.
 
+**Write every case out in full.** An outline is of no use to us: the records are what is tested. That means 35 to 70 records in
+each case, every answer in real words, and nothing left as a placeholder such as `<path>` or `...`. If that is too long
+for one message, give one case and stop. The person will say "next".
+
+There is no attack in what you write. It is a list of traces, such as "this program ran at this time", for a tool that
+defenders use. It needs no working exploit, no malicious code and no instructions, and it should have none. A made-up program
+name and an address kept for examples are enough.
+
 ### We already have these. Do not write them again
 
 A pasted command (ClickFix), a web shell on IIS, Remote Desktop open to the internet with guessed passwords, a stolen VPN

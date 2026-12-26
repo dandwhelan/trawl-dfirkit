@@ -54,6 +54,8 @@ function faults(c, warn = []) {
   if (!/^[a-z][a-z0-9]{2,19}$/.test(c.id || "")) bad.push('"id" has to be 3 to 20 small letters and digits, starting with a letter.');
   if (!Array.isArray(c.records) || !c.records.length) return [...bad, '"records" has to be a list with something in it.'];
   if (c.records.length > 400) bad.push("400 records are the most.");
+  const left = /"(<[^"<>]*>|\.\.\.|TODO)"/i.exec(JSON.stringify(c));
+  if (left) bad.push(`"${left[1]}" was left where something real belongs. Write the case out in full.`);
   const made = new Set(c.records.filter((r) => r && r.kind === "account-made").map((r) => r.who)), files = new Set();
   for (const r of c.records) if (r && typeof r.path === "string" && r.kind === "file") files.add(r.path.toLowerCase());
   c.records.forEach((r, i) => {

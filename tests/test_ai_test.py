@@ -119,7 +119,7 @@ class CaseTest(unittest.TestCase):
         for record, words in (({"kind": "program", "who": "bob", "path": path}, "is not an account here"), ({"kind": "program", "who": "SYSTEM", "path": path, "colour": "x"}, 'it has no "colour"'),
                               ({"kind": "program", "who": "SYSTEM"}, '"path" is missing'), ({"kind": "program", "who": "SYSTEM", "path": path, "t": "2026-04-02 10:00:00"}, "has to be a time"),
                               ({"kind": "connection", "who": "SYSTEM", "path": path, "address": "8.8.8.8", "port": 53}, "8.8.8.8 could be somebody's"),
-                              ({"kind": "web-visit", "who": "s.sample", "url": "https://a.shop.com/", "title": "A"}, "a.shop.com could be a real site"), ({"kind": "magic"}, "there is no such kind")):
+                              ({"kind": "web-visit", "who": "s.sample", "url": "https://a.shop.com/", "title": "A"}, "a.shop.com could be a real site"), ({"kind": "magic"}, "there is no such kind"), ({"kind": "program", "who": "SYSTEM", "path": "<placeholder>"}, "was left where something real belongs")):
             with self.subTest(words), tempfile.TemporaryDirectory() as made:
                 file = Path(made) / "c.json"
                 file.write_text(json.dumps({**good, "records": [{"t": "2026-03-10 10:00:00", **record}]}), encoding="utf-8")
