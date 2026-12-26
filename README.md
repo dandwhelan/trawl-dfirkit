@@ -547,10 +547,15 @@ ever asked, never through a proxy, and your key does not go with it.
 - *What Trawl cannot see to.* Trawl leaves out the models that Ollama runs in its cloud. It cannot see whether the
   program keeps a log, or whether LM Studio passes the work on to another of your computers (LM Link). Look at the
   program's own settings if the evidence has to stay on this computer.
-- *Size matters.* We tried two small ones on a made-up break-in, with no graphics card, before the quick look was made
-  this way. One with 4 billion parameters, choosing for itself what to look at, took 20 to 35 minutes, and either
-  missed how the intruder got in or never closed the review properly. One with 0.6 billion, asked for an in-depth
-  review, opened no records at all. Use the largest one your computer runs well.
+- *How good is a small one?* We gave the quick look to Qwen3 4B Instruct 2507 (4 billion parameters, 2.5 GB) on our 15
+  made-up break-ins, with no graphics card, on 4 processor cores. Its claims named 89 of the 102 main facts at least in
+  part, and a case took 6 to 32 minutes. On a machine where nothing had happened it called nothing likely. That is
+  counted by a script that looks for words, and we improved Trawl on these same cases, so expect less on a real one. It
+  did worst, 4 of 6, on two cases where somebody came in through an ordinary remote help program. It also gets things
+  wrong, such as what a tool is for or whether a date is odd. In the longest case 31 of the 69 strongest findings were
+  in none of its claims. Trawl lists those under the result, so read that list too.
+- *Smaller still does not work.* A model with 0.6 billion parameters, asked for an in-depth review, opened no records at
+  all. Use the largest one your computer runs well. We have not tried larger ones.
 - *Names* are given to it as they are unless you tick "Swap names for stand-ins".
 
 **The money.** Before each question the program works out the most it could cost, and does not send one that could go
