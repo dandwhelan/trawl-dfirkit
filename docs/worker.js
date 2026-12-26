@@ -2087,6 +2087,7 @@ window.JEB_WORKER = function jebWorker() {
     && outside(e) && !!e.who && !/^(?:[^\\]+\\)?ANONYMOUS LOGON$/i.test(e.who) && (!/\$$/.test(e.who) || createdAsUser(e.who));
   const netOutsideKey = (e) => e.who.toLowerCase() + " from " + addressOf(e.detail).toLowerCase();
   const netElevated = (e) => /\bwith administrator rights\b/i.test(e.detail);
+  const netCreatedDollar = (e) => /\$$/.test(e.who) && createdAsUser(e.who);
   let failedByIp = null, netOutsideIdx = null;
   function buildFailedByAddress(events) {
     const m = new Map();
@@ -2098,17 +2099,25 @@ window.JEB_WORKER = function jebWorker() {
     return m;
   }
   function buildNetOutsideIndex(events, failedMap) {
+    const adminNames = new Set(["administrator"]);
+    if (E && E.more) {
+      for (const [sid, name] of E.more.accounts) if (/-500$/i.test(sid) && name) adminNames.add(bareAccount(name));
+      for (const [sid, a] of E.more.logged) if (/-500$/i.test(sid) && a && a.name) adminNames.add(bareAccount(a.name));
+    }
+    const isBuiltInAdmin = (e) => adminNames.has(bareAccount(e.who)) || /-500$/i.test(e.who || "");
     const pairs = new Map();
     for (const e of events) {
       if (!netOutside(e)) continue;
       const k = netOutsideKey(e), ip = addressOf(e.detail).toLowerCase();
       let info = pairs.get(k);
-      if (!info) pairs.set(k, info = { elevated: false, hasFailed: !!(failedMap && failedMap.get(ip)) });
+      if (!info) pairs.set(k, info = { elevated: false, admin: false, dollar: false, failed: (failedMap && failedMap.get(ip)) || 0 });
       if (netElevated(e)) info.elevated = true;
+      if (isBuiltInAdmin(e)) info.admin = true;
+      if (netCreatedDollar(e)) info.dollar = true;
     }
     const priority = new Set();
-    for (const [k, info] of pairs) if (info.elevated || info.hasFailed) priority.add(k);
-    return { split: pairs.size > 10, priority, otherPairs: pairs.size - priority.size };
+    for (const [k, info] of pairs) if (info.elevated || info.admin || info.dollar || info.failed >= 10) priority.add(k);
+    return { split: pairs.size > 10, priority, info: pairs, otherPairs: pairs.size - priority.size };
   }
   const ODD_PLACE = /^(?:users\\|programdata\\|windows\\temp(?:\\|$)|windows\\tasks(?:\\|$)|temp(?:\\|$)|perflogs(?:\\|$)|\$recycle\.bin\\|\\\\)/i;
   const SCRIPTED = /\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl|msiexec)(?:\.exe)?\b/i;
@@ -2679,6 +2688,14 @@ window.JEB_WORKER = function jebWorker() {
         return (!netOutsideIdx || !netOutsideIdx.split || netOutsideIdx.priority.has(k)) ? k : "";
       },
       lead: netElevated,
+      sort: (a, b) => {
+        const ia = netOutsideIdx && netOutsideIdx.info.get(a.key), ib = netOutsideIdx && netOutsideIdx.info.get(b.key);
+        return (Number(!!(ib && ib.elevated)) - Number(!!(ia && ia.elevated)))
+          || (Number(!!(ib && ib.admin)) - Number(!!(ia && ia.admin)))
+          || ((ib ? ib.failed : 0) - (ia ? ia.failed : 0))
+          || (b.last - a.last) || side(a.key, b.key);
+      },
+      capNote: (hidden) => `${hidden.toLocaleString("en-GB")} more qualifying ${hidden === 1 ? "pair is" : "pairs are"} not shown.`,
       told: (e) => {
         const ip = addressOf(e.detail), n = failedByIp ? (failedByIp.get(ip.toLowerCase()) || 0) : 0;
         if (!n) return null;
@@ -2686,16 +2703,16 @@ window.JEB_WORKER = function jebWorker() {
         return { detail: e.detail ? `${e.detail.replace(/\.$/, "")}. ${tail}` : tail };
       } },
     { id: "ev-net-outside-many", question: "remote", weight: 2, needs: "logs", learn: "logon", title: "Many network sign-ins from internet addresses",
-      shows: "More than ten account and internet address pairs completed Windows network sign-ins (event 4624, logon type 3) without administrator rights or failed sign-ins from the same address, so they are grouped here.",
-      cannot: "Whether every account was expected to connect from those addresses. Any sign-in with administrator rights or failed tries from the same address stays separate above.",
+      shows: "More than ten account and internet address pairs completed Windows network sign-ins (event 4624, logon type 3). The ordinary ones — without administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address — are grouped here.",
+      cannot: "Whether every account was expected to connect from those addresses. Pairs with administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address stay separate above.",
       next: "Open Sign-ins and accounts in the Toolkit to review the full list of accounts and addresses, especially outside normal hours.",
       pick: (e) => (!netOutside(e) || !netOutsideIdx || !netOutsideIdx.split || netOutsideIdx.priority.has(netOutsideKey(e))) ? "" : "many",
       many: "network sign-ins from internet addresses", names: true,
       by: () => {
         const p = netOutsideIdx ? netOutsideIdx.otherPairs : 0;
-        return p ? `${p.toLocaleString("en-GB")} account and address ${p === 1 ? "pair" : "pairs"} without administrator rights or failed sign-ins. ` : "";
+        return p ? `${p.toLocaleString("en-GB")} other account and address ${p === 1 ? "pair" : "pairs"} grouped here. ` : "";
       },
-      told: (e) => ({ detail: `1 account and address pair without administrator rights or failed sign-ins. ${e.detail}` }) },
+      told: (e) => ({ detail: `1 other account and address pair grouped here. ${e.detail}` }) },
     { id: "ev-server-outside", question: "remote", weight: 3, needs: "ual", learn: "ual", title: "An account reached this server from an internet address",
       shows: "Windows Server counted an account using one of its roles, such as file sharing, from a public internet address.",
       cannot: "What was done, or that it was the account's owner. Behind a VPN or a gateway the address is that device, not the person.",
@@ -3307,19 +3324,23 @@ window.JEB_WORKER = function jebWorker() {
         if (r.many && (!g.fresh || (e.began || e.t) >= (g.fresh.began || g.fresh.t))) g.fresh = e;
         if ((r.many || r.byHash) && e.began && e.began < g.first) g.first = e.began;
       }
-      const kept = [...groups.values()].filter((g) => !r.keep || r.keep(g)).sort((a, b) => b.last - a.last);
+      const kept = [...groups.values()].filter((g) => !r.keep || r.keep(g));
+      kept.sort(r.sort && kept.length > R.artefacts.cap ? r.sort : (a, b) => b.last - a.last);
       if (!kept.length) continue;
       totals[r.id] = kept.length;
+      const over = r.capNote && kept.length > R.artefacts.cap ? r.capNote(kept.length - R.artefacts.cap, kept.length) : "";
       for (const g of kept.slice(0, R.artefacts.cap)) {
         const e = g.head || g.e, names = [...g.who].sort();
         const many = r.many && g.n > 1 && g.fresh;
         const what = r.total ? `Sent ${sizeText(g.sent)}, received ${sizeText(g.received)}, over ${g.n.toLocaleString("en-GB")} ${g.n === 1 ? "hour" : "hours"}` : many ? `${g.n.toLocaleString("en-GB")} ${r.many}` : e.what;
         const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
-        const told = (!many && r.told && r.told(e)) || {}, kept = many ? g.fresh : e, newest = kept.name ? (r.names ? kept.who || "no account name" : kept.name) : kept.who || "no account name";
+        const told = (!many && r.told && r.told(e)) || {}, shownEvent = many ? g.fresh : e, newest = shownEvent.name ? (r.names ? shownEvent.who || "no account name" : shownEvent.name) : shownEvent.who || "no account name";
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
+        const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : "");
+        const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
         found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
-          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who: told.who || who, detail: told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
+          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who: told.who || who, detail, from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
             ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
       }
     }
@@ -6630,7 +6651,7 @@ window.JEB_WORKER = function jebWorker() {
             whole.relevant[f.key] ? "<span class=\"tag kept\">Marked relevant</span>" : "", state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", more.length ? "<br><small>" + esc(more.join(". ")) + ".</small>" : "",
             f.event && f.event.from ? "<br><small>Read in <span class=\"p\">" + esc(f.event.from) + "</span></small>" : "", "</li>\n");
         }
-        put("</ul>\n", total > Math.min(rows.length, 25) && !r.many ? "<p><small>" + n(total - Math.min(rows.length, 25)) + " more are in the findings download.</small></p>\n" : "", "</div>\n");
+        put("</ul>\n", total > Math.min(rows.length, 25) && !r.many ? "<p><small>" + (total > rows.length ? n(rows.length - Math.min(rows.length, 25)) + " more are in the findings download; " + n(total - rows.length) + (total - rows.length === 1 ? " is" : " are") + " not shown." : n(total - Math.min(rows.length, 25)) + " more are in the findings download.") + "</small></p>\n" : "", "</div>\n");
       }
     }
     if (ai) {

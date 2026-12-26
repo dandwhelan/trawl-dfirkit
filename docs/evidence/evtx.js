@@ -174,7 +174,7 @@
       const type = +d.LogonType, name = d.TargetUserName || "";
       if (type === 0 || type === 5 || SYSTEM[d.TargetUserSid] || /^(?:DWM|UMFD)-/i.test(name)) return null;
       if (/\$$/.test(name)) {
-        if (type === 3 && memory && memory.dollarLogons.length < 5000) {
+        if (type === 3 && memory && memory.dollarLogons && memory.dollarLogons.length < 5000) {
           memory.dollarLogons.push([e.t, name.toLowerCase(), { what: "Signed in over the network", who: account(d.TargetDomainName, name), detail: line(...from(d), d.ElevatedToken === "%%1842" && "with administrator rights") }, e.id]);
         }
         return null;
@@ -1044,7 +1044,7 @@
       function meet(sid, name) {
         if (!has(name) || !/^S-1-(?:5-21|12-1)-[\d-]+$/i.test(sid || "") || /\$$/.test(name)) return;
         const old = met.get(sid);
-        if (old ? rT >= old.t : met.size < 5000) met.set(sid, { name: name.slice(0, 80), t: rT });
+        if (old ? rT >= old.t : met.size < 5000 || /-500$/.test(sid)) met.set(sid, { name: name.slice(0, 80), t: rT });
       }
       function record(p, len) {
         parse(p, len);

@@ -415,27 +415,37 @@ class EvtxRuleTests(unittest.TestCase):
         self.assertEqual(len([f for f in got if f["rule"] == "ev-rdp-outside"]), 1)
 
     def test_ev_net_outside_splits_above_ten_and_keeps_priority_pairs(self):
-        def logon(dt, user, ip, elevated=False, sid="S-1-5-21-1-2-3-1001"):
-            return {
-                "id": 4624, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",
-                "data": {"TargetUserName": user, "TargetDomainName": "EXAMPLE", "TargetUserSid": {"type": "sid", "value": sid},
-                         "LogonType": "3", "IpAddress": ip, "WorkstationName": "WK01",
-                         "ElevatedToken": "%%1842" if elevated else "%%1843"},
-            }
+        def logon(dt, user, ip, elevated=False, sid="S-1-5-21-1-2-3-1001", include_elevated=True):
+            data = {"TargetUserName": user, "TargetDomainName": "EXAMPLE", "TargetUserSid": {"type": "sid", "value": sid},
+                    "LogonType": "3", "IpAddress": ip, "WorkstationName": "WK01"}
+            if include_elevated:
+                data["ElevatedToken"] = "%%1842" if elevated else "%%1843"
+            return {"id": 4624, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing", "data": data}
+        def fail(dt, user, ip):
+            return {"id": 4625, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",
+                    "data": {"TargetUserName": user, "TargetDomainName": "EXAMPLE", "LogonType": "3",
+                             "IpAddress": ip, "WorkstationName": "WK02", "Status": "0xc000006d", "SubStatus": "0xc000006a"}}
+
         # Exactly 10 ordinary pairs: no split, all stay separate weight-3 findings
         ten = [logon(i, f"user{i:03d}", f"198.51.100.{(i % 250) + 1}") for i in range(10)]
         got_ten = run_evtx_worker("Security.evtx", "Security", ten)
         self.assertEqual(len([f for f in got_ten if f["rule"] == "ev-net-outside"]), 10)
         self.assertEqual(len([f for f in got_ten if f["rule"] == "ev-net-outside-many"]), 0)
-        # 300 newer ordinary pairs + 1 older Administrator sign-in + 1 older user with failed tries
+
+        # 300 users who each failed once (< 10 failures -> grouped) + 1 older Administrator sign-in
         events = [
             logon(0, "Administrator", "203.0.113.10", elevated=True, sid="S-1-5-21-1-2-3-500"),
-            {"id": 4625, "t": self.T + 1, "provider": "Microsoft-Windows-Security-Auditing",
-             "data": {"TargetUserName": "j.example", "TargetDomainName": "EXAMPLE", "LogonType": "3",
-                      "IpAddress": "203.0.113.20", "WorkstationName": "WK02", "Status": "0xc000006d", "SubStatus": "0xc000006a"}},
-            logon(2, "j.example", "203.0.113.20", elevated=False, sid="S-1-5-21-1-2-3-1002"),
-            *[logon(100 + i, f"user{i:03d}", f"198.51.100.{(i % 200) + 1}", elevated=False, sid=f"S-1-5-21-1-2-3-{2000 + i}") for i in range(300)],
+            # 9 failures from one address -> still grouped (< 10)
+            *[fail(10 + j, "ninefail", "203.0.113.19") for j in range(9)],
+            logon(20, "ninefail", "203.0.113.19", elevated=False, sid="S-1-5-21-1-2-3-1019"),
+            # 10 failures from one address -> stays separate (>= 10)
+            *[fail(30 + j, "tenfail", "203.0.113.20") for j in range(10)],
+            logon(45, "tenfail", "203.0.113.20", elevated=False, sid="S-1-5-21-1-2-3-1020"),
         ]
+        for i in range(300):
+            ip = f"198.51.{100 + (i // 200)}.{(i % 200) + 1}"
+            events.append(fail(100 + i * 2, f"user{i:03d}", ip))
+            events.append(logon(101 + i * 2, f"user{i:03d}", ip, elevated=False, sid=f"S-1-5-21-1-2-3-{2000 + i}"))
         got = run_evtx_worker("Security.evtx", "Security", events)
         strong = [f for f in got if f["rule"] == "ev-net-outside"]
         many = [f for f in got if f["rule"] == "ev-net-outside-many"]
@@ -443,11 +453,84 @@ class EvtxRuleTests(unittest.TestCase):
         for f in strong:
             self.assertEqual(f["weight"], 3)
         self.assertTrue(any("203.0.113.10" in f["detail"] and "with administrator rights" in f["detail"] for f in strong), strong)
-        self.assertTrue(any("203.0.113.20" in f["detail"] and "1 failed sign-in" in f["detail"] for f in strong), strong)
+        self.assertTrue(any("203.0.113.20" in f["detail"] and "10 failed sign-ins" in f["detail"] for f in strong), strong)
         self.assertEqual(len(many), 1, many)
         self.assertEqual(many[0]["weight"], 2)
-        self.assertIn("300", many[0]["what"])
-        self.assertIn("300 account and address pairs", many[0]["detail"])
+        self.assertIn("301", many[0]["what"])
+        self.assertIn("301 other account and address pairs", many[0]["detail"])
+
+    def test_ev_net_outside_without_elevated_token_keeps_builtin_admin_sid_and_dollar(self):
+        # Log with NO ElevatedToken field on any 4624 event
+        def logon_no_elev(dt, user, ip, sid):
+            return {
+                "id": 4624, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",
+                "data": {"TargetUserName": user, "TargetDomainName": "EXAMPLE", "TargetUserSid": {"type": "sid", "value": sid},
+                         "LogonType": "3", "IpAddress": ip, "WorkstationName": "WK01"},
+            }
+        events = [
+            logon_no_elev(0, "Administrator", "203.0.113.11", "S-1-5-21-1-2-3-1999"),   # built-in by name
+            logon_no_elev(5, "boss", "203.0.113.12", "S-1-5-21-1-2-3-500"),            # built-in by -500 SID (renamed)
+            {"id": 4720, "t": self.T + 10, "provider": "Microsoft-Windows-Security-Auditing",
+             "data": {"SubjectUserName": "admin", "SubjectDomainName": "EXAMPLE", "TargetUserName": "backup$",
+                      "TargetDomainName": "EXAMPLE", "TargetSid": {"type": "sid", "value": "S-1-5-21-1-2-3-1555"}}},
+            logon_no_elev(15, "backup$", "203.0.113.13", "S-1-5-21-1-2-3-1555"),       # $ user created via 4720
+            *[logon_no_elev(100 + i, f"staff{i:02d}", f"198.51.100.{i + 1}", f"S-1-5-21-1-2-3-{3000 + i}") for i in range(12)],
+        ]
+        got = run_evtx_worker("Security.evtx", "Security", events)
+        strong = [f for f in got if f["rule"] == "ev-net-outside"]
+        many = [f for f in got if f["rule"] == "ev-net-outside-many"]
+        self.assertEqual(len(strong), 3, strong)
+        details = " | ".join(f["detail"] for f in strong)
+        self.assertIn("203.0.113.11", details)
+        self.assertIn("203.0.113.12", details)
+        self.assertIn("203.0.113.13", details)
+        self.assertEqual(len(many), 1, many)
+        self.assertIn("12 other account and address pairs", many[0]["detail"])
+
+    def test_ev_net_outside_over_200_orders_admin_then_failures_and_reports_hidden(self):
+        def logon(dt, user, ip, elevated=None, sid="S-1-5-21-1-2-3-1001"):
+            data = {"TargetUserName": user, "TargetDomainName": "EXAMPLE", "TargetUserSid": {"type": "sid", "value": sid},
+                    "LogonType": "3", "IpAddress": ip, "WorkstationName": "WK01"}
+            if elevated is not None:
+                data["ElevatedToken"] = "%%1842" if elevated else "%%1843"
+            return {"id": 4624, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing", "data": data}
+        def fail(dt, user, ip):
+            return {"id": 4625, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",
+                    "data": {"TargetUserName": user, "TargetDomainName": "EXAMPLE", "LogonType": "3",
+                             "IpAddress": ip, "WorkstationName": "WK02", "Status": "0xc000006d", "SubStatus": "0xc000006a"}}
+
+        events = [
+            # Older elevated user with 0 failures
+            logon(0, "elev_low", "203.0.113.1", elevated=True, sid="S-1-5-21-1-2-3-1101"),
+            # Elevated user with 25 failures -> must be #1
+            *[fail(10 + j, "elev_hi", "203.0.113.2") for j in range(25)],
+            logon(40, "elev_hi", "203.0.113.2", elevated=True, sid="S-1-5-21-1-2-3-1102"),
+            # Older built-in Administrator with no ElevatedToken -> must come before non-admin brute-force pairs
+            logon(50, "Administrator", "203.0.113.3", elevated=None, sid="S-1-5-21-1-2-3-500"),
+        ]
+        # 202 non-admin pairs: 5 with 10 failures (dropped), 195 with 12 failures, 1 with 20, 1 with 40 (total qualifying = 205 -> 5 not shown)
+        t = 100
+        for i in range(202):
+            ip = f"198.51.{100 + (i // 200)}.{(i % 200) + 1}"
+            nfail = 10 if i < 5 else (40 if i == 201 else (20 if i == 200 else 12))
+            for _ in range(nfail):
+                events.append(fail(t, f"brute{i:03d}", ip))
+                t += 1
+            events.append(logon(t, f"brute{i:03d}", ip, elevated=False, sid=f"S-1-5-21-1-2-3-{4000 + i}"))
+            t += 1
+        got = run_evtx_worker("Security.evtx", "Security", events)
+        strong = [f for f in got if f["rule"] == "ev-net-outside"]
+        self.assertEqual(len(strong), 200)
+        # Check exact top ordering: elev_hi (elevated, 25 fails), elev_low (elevated, 0 fails), Administrator (-500), then highest failures (40, 20, 12...)
+        self.assertIn("203.0.113.2", strong[0]["detail"])
+        self.assertIn("203.0.113.1", strong[1]["detail"])
+        self.assertIn("203.0.113.3", strong[2]["detail"])
+        self.assertIn("40 failed sign-ins", strong[3]["detail"])
+        self.assertIn("20 failed sign-ins", strong[4]["detail"])
+        self.assertIn("12 failed sign-ins", strong[-1]["detail"])
+        self.assertFalse(any("10 failed sign-ins" in f["detail"] for f in strong))
+        # Says how many qualifying pairs are not shown
+        self.assertIn("5 more qualifying pairs are not shown", strong[0]["detail"])
 
     def test_ev_net_outside_catches_dollar_name_created_as_user(self):
         events = [
