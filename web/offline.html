@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-c5YMsMgjKTHoRac7oJeBuQLsSMBT8wvoshDYPylLFKc=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-/bowbjnoEyF1VvZGHiuM9C/3QtyFCgjd33xt+PFwt/M=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -6468,6 +6468,7 @@ window.JEB_WORKER = function jebWorker() {
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "", bare: !!p && p.bare,
         detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), began: e.first > 0 ? Math.floor(e.first) : 0,
+        ...(e.apart >= 0 ? { apart: e.apart } : {}),
         ...(s.kind === "links" && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
         ...(s.kind === "weblog" ? { path: s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0 } : s.kind === "linux" ? { path: s.path, sign: text(e.sign, 30) } : {}) });
     }
@@ -6788,6 +6789,9 @@ window.JEB_WORKER = function jebWorker() {
   // Programs whose work is to send, by name. Browsers and sync tools only up to a point: they can also carry data away.
   const usualSender = (g) => {
     const name = g.e.name.toLowerCase(), safe = USUAL_SERVICE.test(g.e.folder + "\\");
+    // The reader says how far this one is from the sum of the programs that have a name (``apart``). What a program sends
+    // without a name is on top of that sum, so it stays.
+    if (!g.e.folder && /^program \d+$/.test(name)) return g.apart < 0.5 * GB ? "This is not one program. Hour by hour it is what all the programs with a name sent, added together, and each of those is counted by itself." : "";
     // A name is easy to copy, so it counts only where the real program is kept.
     // SRUM gives a service by its own name, with no folder and no ending.
     if (!safe && !usualApp(g.e) && (g.e.folder || /\.exe$/.test(name))) return "";
@@ -7730,8 +7734,8 @@ window.JEB_WORKER = function jebWorker() {
         const key = r.pick(e.was ? { ...e, ...e.was } : e);
         if (!key) continue;
         let g = groups.get(key);
-        if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, e, head: null, who: new Set() });
-        g.n++; g.sent += e.sent; g.received += e.received;
+        if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, apart: 0, e, head: null, who: new Set() });
+        g.n++; g.sent += e.sent; g.received += e.received; g.apart += e.apart === undefined ? e.sent : e.apart;
         if (r.calm && !r.many && !r.total) (g.all || (g.all = [])).push(e);
         // So many within one hour. Events come in time order.
         if (r.burst && !g.burst) { (g.times || (g.times = [])).push(e.t); if (g.times.length > r.burst) g.times.shift(); g.burst = g.times.length === r.burst && e.t - g.times[0] <= 3600; }

@@ -33,7 +33,9 @@ class OrdinaryTests(unittest.TestCase):
                                                                ("Update.exe", True), ("Zoom.exe", True)]))
 
     def test_a_big_sender_with_a_known_name_somewhere_else(self):
-        self.assertEqual(self.by_name("ev-sent", "ev-sent-most"), [("slack.exe", False), ("sync.exe", False), ("teams.exe", False), ("zoom.exe", True)])
+        self.assertEqual(self.by_name("ev-sent", "ev-sent-most"), [("program 1", True), ("program 7", False), ("program 8", False), ("slack.exe", False), ("sync.exe", False),
+                                                                    ("teams.exe", False), ("zoom.exe", True)])
+
 
     def test_tasks(self):
         self.assertEqual(self.by_name("tasks"), [("Updater9.0.1{A1}", True), ("Updater9.0.2{A2}", False), ("build", False), ("intel", False),
