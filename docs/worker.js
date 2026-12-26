@@ -102,6 +102,7 @@ window.JEB_WORKER = function jebWorker() {
     attackOf = (rule) => (OFF.has("attack") ? [] : T.rules[rule] || []).map((number) => [number, T.techniques[number][0]]);
     if (R.artefacts) {
       const rules = R.artefacts.rules.map((r) => ({ ...r, nameSet: new Set(r.names), skipSet: new Set(r.skip), skipLike: r.skip_like ? new RegExp(r.skip_like) : null,
+        skipWhere: r.skip_where ? new RegExp(r.skip_where) : null,
         whereRx: r.where ? new RegExp(r.where) : null, outsideRx: r.outside ? new RegExp(r.outside) : null }));
       const byName = new Map(), byEnd = new Map(), placed = [];
       const put = (map, key, i) => { if (!map.has(key)) map.set(key, []); map.get(key).push(i); };
@@ -427,7 +428,7 @@ window.JEB_WORKER = function jebWorker() {
     return [...order, born, changed].find((t) => t) || "";
   }
   // A name a rule says it does not mean. One with a random part is only meant when the file is small.
-  const skips = (r, low, size = 0) => r.skipSet.has(low) || (!!r.skipLike && size <= 1024 && r.skipLike.test(low));
+  const skips = (r, low, size = 0, path = "") => r.skipSet.has(low) || (!!r.skipLike && size < (r.skip_max || 1025) && (!r.skipWhere || r.skipWhere.test(path)) && r.skipLike.test(low));
   // Whether a plain name is in a folder it means something in. As remote.in_place.
   const inPlace = (r, folder, low) => { const places = r.places[low]; return !places || !!folder && places.some((p) => ("\\" + folder.toLowerCase() + "\\" + low).endsWith("\\" + p)); };
   // The folder that holds what looks like a drive, for a folder inside one.
@@ -459,7 +460,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const i of hits) {
       const r = A.rules[i];
       if (r.id === "misplaced" && (!path || /^unknown path(?:\\|$)/i.test(path))) continue;
-      if (skips(r, low, size) || size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
+      if (skips(r, low, size, path) || size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
       if (r.check === "backdated" && !(back && zero)) continue;
       if (r.check === "after-disk" && !A.afterDisk.test(low)) continue;
       const at = clockOf(r, created, modified, changed, born, accessed);
@@ -1592,7 +1593,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const i of hits) {
       const r = A.rules[i];
       if (r.check === "copy" && D.known) L.copies.add(rootOf(D.path)); // a copy that has been deleted since
-      if (r.many || skips(r, low) || (r.outsideRx && D.known && r.outsideRx.test(path)) || (r.needs_folder && !D.known)) continue;
+      if (r.many || skips(r, low, 0, D.known ? path : "") || (r.outsideRx && D.known && r.outsideRx.test(path)) || (r.needs_folder && !D.known)) continue;
       const key = i + "|" + path + "\\" + low;
       let hit = E.hits.get(key);
       if (!hit) {
@@ -3505,7 +3506,7 @@ window.JEB_WORKER = function jebWorker() {
       const known = L.byPath.get(folder), f = known === undefined ? -1 : known;
       for (const i of rulesFor(f, folder, low) || []) {
         const r = A.rules[i];
-        if (r.many || r.check || skips(r, low, rec.size) || rec.size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
+        if (r.many || r.check || skips(r, low, rec.size, path) || rec.size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
         L.spots.set(i + "|" + path + "\\" + low + "|b" + rec.file, { ...blank, rule: i, f, folder: copy(folder), name: copy(name), size: rec.size,
           gone: 1, at: stampOf(rec.at), source: "bin", binned: rec.file });
       }

@@ -205,6 +205,45 @@ class CatalogueTests(unittest.TestCase):
         misplaced = sorted((f["folder"], f["name"]) for f in json.loads(run.stdout)["findings"] if f["rule"] == "misplaced")
         self.assertEqual(misplaced, [("C:\\ProgramData", "svchost.exe"), ("C:\\Users\\Public\\Unknown path", "lsass.exe")])
 
+    def test_odd_program_skips_tiny_ps_policy_test_in_temp_only(self):
+        # Ordinary: exact __PSScriptPolicyTest pattern, < 200 bytes, directly in Windows\Temp
+        self.assertEqual(self.found(("Windows\\Temp", "__PSScriptPolicyTest_ab12cd34.ef5.ps1"), size=0), set())
+        self.assertEqual(self.found(("Windows\\Temp", "__PSScriptPolicyTest_ab12cd34.ef5.ps1"), size=199), set())
+        self.assertEqual(self.found(("Windows\\Temp", "__PSScriptPolicyTest_ab12cd34.ef5.psm1"), size=60), set())
+        # Hostile lookalikes: 200+ bytes, wrong name/ext, or outside Windows\Temp
+        for folder, name, size in (
+            ("Windows\\Temp", "__PSScriptPolicyTest_ab12cd34.ef5.ps1", 200),
+            ("Windows\\Temp", "__PSScriptPolicyTest_ab12cd34.ef5.ps1", 500),
+            ("Windows\\Temp", "__PSScriptPolicyTest_stage2.ps1", 60),
+            ("Windows\\Temp", "__PSScriptPolicyTest_ab12cd34.ef5.exe", 60),
+            ("Users\\Public", "__PSScriptPolicyTest_ab12cd34.ef5.ps1", 60),
+            ("Users\\Public\\Temp", "__PSScriptPolicyTest_ab12cd34.ef5.ps1", 60),
+            ("ProgramData", "__PSScriptPolicyTest_ab12cd34.ef5.ps1", 60),
+        ):
+            with self.subTest(folder=folder, name=name, size=size):
+                self.assertIn("odd-program", {r for r, _, _ in self.found((folder, name), size=size)})
+        # Subfolder of Windows\Temp is outside odd-program's in/windows/temp
+        self.assertEqual(self.found(("Windows\\Temp\\sub", "__PSScriptPolicyTest_ab12cd34.ef5.ps1"), size=60), set())
+        if not shutil.which("node"):
+            self.skipTest("the website's half needs Node")
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "list.csv"
+            source.write_text(
+                "Folder,Name,Size,Modified,Created\n"
+                "C:\\Windows\\Temp,__PSScriptPolicyTest_ab12cd34.ef5.ps1,0,2024-03-13 10:00:00,2024-03-13 09:00:00\n"
+                "C:\\Windows\\Temp,__PSScriptPolicyTest_ab12cd34.ef5.ps1,199,2024-03-13 10:00:00,2024-03-13 09:00:00\n"
+                "C:\\Windows\\Temp,__PSScriptPolicyTest_ab12cd34.ef5.ps1,200,2024-03-13 10:00:00,2024-03-13 09:00:00\n"
+                "C:\\Users\\Public,__PSScriptPolicyTest_ab12cd34.ef5.ps1,60,2024-03-13 10:00:00,2024-03-13 09:00:00\n",
+                encoding="utf-8",
+            )
+            run = subprocess.run(["node", str(ROOT / "tests" / "worker_findings.js"), str(ROOT), str(source), "2024-03-13"],
+                                 capture_output=True, text=True, encoding="utf-8", timeout=120)
+        if run.returncode == 3:
+            self.skipTest("needs Node 20 or later")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        odd = sorted((f["folder"], f["size"]) for f in json.loads(run.stdout)["findings"] if f["rule"] == "odd-program")
+        self.assertEqual(odd, [("C:\\Users\\Public", 60), ("C:\\Windows\\Temp", 200)])
+
     def test_the_signs_from_public_lists(self):
         """On the server and on the website alike: every telling name gives its own finding, and nothing ordinary does."""
         files = [f for names in TELLING.values() for f in names] + ORDINARY

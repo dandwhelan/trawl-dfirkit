@@ -73,11 +73,12 @@ _NOT_TAKEN = ("That it was read or copied. Last opened is only the latest time, 
 
 
 def _rule(id: str, question: str, title: str, shows: str, cannot: str, next: str, *, names=(), starts=(), ends=(),
-          where=(), outside=(), skip=(), min_size=0, check="", weight=1, clock="modified", many=False,
+          where=(), outside=(), skip=(), skip_max=1025, skip_where=(), min_size=0, check="", weight=1, clock="modified", many=False,
           times=("Created", "Last changed"), system="windows", expect=False, needs_folder=False, pack=0, places=None) -> dict:
     return {"id": id, "question": question, "title": title, "shows": shows, "cannot": cannot, "next": next,
             "names": list(names), "starts": list(starts), "ends": list(ends), "where": list(where),
-            "outside": list(outside), "skip": list(skip), "min_size": min_size, "check": check, "weight": weight,
+            "outside": list(outside), "skip": list(skip), "skip_max": skip_max, "skip_where": list(skip_where),
+            "min_size": min_size, "check": check, "weight": weight,
             "clock": clock, "many": many, "times": list(times), "system": system, "expect": expect,
             # A record that gives a name and no folder says nothing for this rule.
             "needs_folder": needs_folder,
@@ -261,6 +262,9 @@ RULES = [
           "That it is harmful. Installers and updaters leave files in some of these folders too.",
           "Collect the file and check its hash. Compare its created time with the other findings.",
           weight=2, clock="created", ends=_PROGRAMS,
+          skip=("__psscriptpolicytest_????????.???.ps1", "__psscriptpolicytest_????????.???.psm1"),
+          skip_max=200,
+          skip_where=(r"^(?:[a-z]:\\)?(?:windows|users\\[^\\]+\\appdata\\local)\\temp$",),
           where=("under/users/public", "under/perflogs", "in/programdata", "in/windows/temp", "in/windows/tasks",
                  "in/users/*/appdata/roaming", "under/windows/system32/spool/drivers/color")),
     _rule("lookalike", "ran", "Program named to look like part of Windows",
@@ -1320,7 +1324,8 @@ def table() -> dict:
         "calm": CALM,
         "remote": remote.table(),
         "questions": [{"id": q, "title": title, "ask": ask} for q, title, ask in QUESTIONS],
-        "rules": [{**r, "where": _folders(r["where"]), "outside": _folders(r["outside"]), "skip_like": _alike(r["skip"])} for r in RULES],
+        "rules": [{**r, "where": _folders(r["where"]), "outside": _folders(r["outside"]), "skip_like": _alike(r["skip"]),
+                   "skip_where": "|".join(r["skip_where"])} for r in RULES],
     }
 
 
@@ -1391,6 +1396,7 @@ class Spotter:
             r["_names"] = frozenset(r["names"])
             r["_skip"] = frozenset(r["skip"])
             r["_skip_like"] = re.compile(r["skip_like"]) if r["skip_like"] else None
+            r["_skip_where"] = re.compile(r["skip_where"]) if r["skip_where"] else None
             r["_starts"], r["_ends"] = tuple(r["starts"]), tuple(r["ends"])
             r["_outside"] = re.compile(r["outside"]) if r["outside"] else None
             if r["where"]:
@@ -1446,7 +1452,7 @@ class Spotter:
             r = self.rules[i]
             if r["id"] == "misplaced" and (not path or _UNKNOWN_PATH.match(path)):
                 continue
-            if (low in r["_skip"] or (r["_skip_like"] and size <= 1024 and r["_skip_like"].search(low)) or size < r["min_size"]
+            if (low in r["_skip"] or (r["_skip_like"] and size < r["skip_max"] and (not r["_skip_where"] or r["_skip_where"].search(path)) and r["_skip_like"].search(low)) or size < r["min_size"]
                     or (r["_outside"] and r["_outside"].search(path))):
                 continue
             if r["check"] == "backdated" and not (back and zero):
