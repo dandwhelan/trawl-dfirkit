@@ -19,11 +19,11 @@ in a chat each named 15 of 22 facts. Only 16 were in the records Trawl showed th
 Trawl was then changed because of that: a question now also has unusual records from around its findings. Asking a model
 of each claim whether it looks ordinary was tried too and taken out again: Qwen3 4B called seven of its eight claims in
 the insider case ordinary, the theft among them, and the quiet machine suspicious. Of the 22 facts 20 are in the records now, and 96 of the 102 known ones, where it
-was 92. **So those four cases are known ones from here on.** The next fair test needs new ones.
+was 92. **So those four are known ones from here on** (`seen.json`).
 
 **The questions now**
 
-1. How good is it on cases it was never tuned on? They are in `unseen.json`.
+1. How good is it on cases it was never tuned on? They are the files in `cases/`.
 2. Is a larger model better, and how long does it take on a graphics card? The two to compare are Qwen3 4B, tried here
    already, and Qwen3.5 9B.
 3. How far are they from a large model in a chat, such as Claude, given the same records?
@@ -84,8 +84,8 @@ Paste this into Claude Code, started in the `trawl-dfirkit` folder:
 ## Rules for the assistant
 
 - **Keep the unseen cases unseen.** Never change a prompt, a rule or the choice of records because of how a model did on
-  a case in `unseen.json`. Once that is done the case is a known one: move it to the known set and say so, and write a new
-  one for the next test. Never change its facts after seeing an answer.
+  a case in `cases/`. Once that is done the case is a known one: say so, move it to `cases/known/`, and have new ones written
+  for the next test, by a model that has not worked on Trawl. `NEW-CASES.md` is the whole brief for it. Never change its facts after seeing an answer.
 - **Tune on the known cases only** (`tests/stories.json`), one change at a time, and run the same cases before and after.
   Answers differ a little from run to run, so one fact more or less on one case shows nothing.
 - **Count false alarms as well.** `quiet` and `busyit` are not break-ins. Read what was claimed there: likely may
@@ -101,8 +101,9 @@ Paste this into Claude Code, started in the `trawl-dfirkit` folder:
 | What | Where |
 | --- | --- |
 | The runner, what it does for one case, and the prompts for a chat | `run.py`, `review.js`, `prompts.js` here |
-| The made-up cases | `docs/sample.js`, `STORIES` |
-| What each case should show | `tests/stories.json` (known), `unseen.json` here |
+| The made-up cases that are known | `docs/sample.js`, `STORIES` |
+| What each of those should show | `tests/stories.json`, `seen.json` here |
+| The unseen cases, records and answers in one file each | `cases/`, read by `case.js`; `NEW-CASES.md` says how to write one |
 | The questions a small model is asked | `guided` in `docs/analyst.js` |
 | Which records it gets, and the checks on its claims | `aiGuide`, `aiSteps`, `aiStep`, `aiClaims`, `aiAgain`, `aiSum` in `docs/worker.js` |
 | Talking to Ollama, LM Studio and llama.cpp | `backend/local_ai.py` |

@@ -1,0 +1,426 @@
+{
+ "file": "trawl-case/1",
+ "id": "lantern",
+ "about": "Shared administrator password used from a colleague's PC; small encrypted archives sent out each evening by a renamed copy tool.",
+ "why_new": "Slow exfiltration on a schedule, from an inside PC with a known password; no malware, no ransom.",
+ "records": [
+  {
+   "kind": "file",
+   "t": "2025-01-14 10:00:00",
+   "path": "C:\\Program Files\\7-Zip\\7z.exe",
+   "size": 560000
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-09 09:05:00",
+   "who": "Administrator",
+   "how": "remote desktop",
+   "address": "10.0.0.15",
+   "until": "2026-03-09 09:40:00"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-09 09:12:00",
+   "who": "Administrator",
+   "path": "C:\\Windows\\System32\\mmc.exe",
+   "command": "mmc.exe diskmgmt.msc",
+   "parent": "C:\\Windows\\explorer.exe"
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-09 09:20:00",
+   "who": "Administrator",
+   "path": "C:\\Example Ltd\\IT"
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-09 22:41:12",
+   "who": "Administrator",
+   "how": "remote desktop",
+   "address": "10.0.0.22",
+   "until": "2026-03-09 23:19:00"
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-09 22:44:00",
+   "who": "Administrator",
+   "path": "C:\\Example Ltd\\Finance"
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-09 22:46:00",
+   "who": "Administrator",
+   "path": "C:\\Example Ltd\\Customers"
+  },
+  {
+   "kind": "web-visit",
+   "t": "2026-03-09 22:49:00",
+   "who": "Administrator",
+   "url": "https://tools.example.net/portable",
+   "title": "Portable tools - downloads"
+  },
+  {
+   "kind": "download",
+   "t": "2026-03-09 22:50:10",
+   "who": "Administrator",
+   "url": "https://tools.example.net/portable/rc-portable.zip",
+   "size": 19800000
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-09 22:52:00",
+   "who": "Administrator",
+   "path": "C:\\Program Files\\7-Zip\\7z.exe",
+   "command": "7z.exe x C:\\Users\\Administrator\\Downloads\\rc-portable.zip -oC:\\ProgramData\\Microsoft\\Windows\\DeviceCache",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-09 22:52:05",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "size": 58400000
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-09 22:58:00",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\cache.dat",
+   "size": 412
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-09 23:01:00",
+   "who": "Administrator",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "command": "wuauhost.exe --config C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\cache.dat lsd vault:",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "name-lookup",
+   "t": "2026-03-09 23:01:02",
+   "who": "Administrator",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "name": "files.vaultbox.example.org",
+   "address": "203.0.113.61"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-09 23:08:00",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\sync.cmd",
+   "size": 388
+  },
+  {
+   "kind": "task",
+   "t": "2026-03-09 23:12:00",
+   "who": "Administrator",
+   "name": "Microsoft\\Windows\\DeviceCache\\CacheSync",
+   "command": "C:\\Windows\\System32\\cmd.exe",
+   "args": "/c C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\sync.cmd",
+   "trigger": "daily",
+   "hidden": true
+  },
+  {
+   "kind": "download",
+   "t": "2026-03-10 11:14:00",
+   "who": "j.example",
+   "url": "https://pdfreader.example.com/get/PdfReaderSetup.exe",
+   "size": 24100000
+  },
+  {
+   "kind": "sign-in",
+   "t": "2026-03-10 14:02:00",
+   "who": "Administrator",
+   "how": "remote desktop",
+   "address": "10.0.0.15",
+   "until": "2026-03-10 14:30:00"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-10 14:05:00",
+   "who": "Administrator",
+   "path": "C:\\Windows\\System32\\cleanmgr.exe",
+   "command": "cleanmgr.exe /d C:",
+   "parent": "C:\\Windows\\explorer.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-10 22:30:01",
+   "who": "SYSTEM",
+   "path": "C:\\Windows\\System32\\cmd.exe",
+   "command": "cmd.exe /c C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\sync.cmd",
+   "parent": "C:\\Windows\\System32\\svchost.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-10 22:30:04",
+   "who": "SYSTEM",
+   "path": "C:\\Program Files\\7-Zip\\7z.exe",
+   "command": "7z.exe a -v95m -mhe -p***** C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\thumbs_10.db \"C:\\Example Ltd\\Finance\" -r",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-10 22:33:10",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\thumbs_10.db",
+   "deleted": "2026-03-10 23:14:00",
+   "size": 88400000
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-10 22:33:15",
+   "who": "SYSTEM",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "command": "wuauhost.exe copy C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\thumbs_10.db vault:in --bwlimit 2500k --config C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\cache.dat",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "connection",
+   "t": "2026-03-10 22:33:17",
+   "who": "SYSTEM",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "address": "203.0.113.61",
+   "port": 443,
+   "name": "files.vaultbox.example.org"
+  },
+  {
+   "kind": "sent",
+   "t": "2026-03-10 22:33:17",
+   "who": "SYSTEM",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "until": "2026-03-10 22:45:00",
+   "out": 91052000,
+   "in": 1060800
+  },
+  {
+   "kind": "web-visit",
+   "t": "2026-03-11 10:02:00",
+   "who": "s.sample",
+   "url": "https://www.supplier-orders.example.com/account",
+   "title": "Your orders"
+  },
+  {
+   "kind": "web-search",
+   "t": "2026-03-11 15:20:00",
+   "who": "s.sample",
+   "words": "excel pivot table group by month"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-11 22:30:01",
+   "who": "SYSTEM",
+   "path": "C:\\Windows\\System32\\cmd.exe",
+   "command": "cmd.exe /c C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\sync.cmd",
+   "parent": "C:\\Windows\\System32\\svchost.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-11 22:30:04",
+   "who": "SYSTEM",
+   "path": "C:\\Program Files\\7-Zip\\7z.exe",
+   "command": "7z.exe a -v95m -mhe -p***** C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\thumbs_11.db \"C:\\Example Ltd\\Customers\" -r",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-11 22:33:10",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\thumbs_11.db",
+   "deleted": "2026-03-11 23:14:00",
+   "size": 94100000
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-11 22:33:15",
+   "who": "SYSTEM",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "command": "wuauhost.exe copy C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\thumbs_11.db vault:in --bwlimit 2500k --config C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\cache.dat",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "connection",
+   "t": "2026-03-11 22:33:17",
+   "who": "SYSTEM",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "address": "203.0.113.61",
+   "port": 443,
+   "name": "files.vaultbox.example.org"
+  },
+  {
+   "kind": "sent",
+   "t": "2026-03-11 22:33:17",
+   "who": "SYSTEM",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "until": "2026-03-11 22:45:00",
+   "out": 96923000,
+   "in": 1129200
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-12 10:30:00",
+   "who": "s.sample",
+   "path": "C:\\Example Ltd\\Marketing"
+  },
+  {
+   "kind": "opened",
+   "t": "2026-03-12 11:00:00",
+   "who": "j.example",
+   "path": "C:\\Example Ltd\\Finance"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-12 22:30:01",
+   "who": "SYSTEM",
+   "path": "C:\\Windows\\System32\\cmd.exe",
+   "command": "cmd.exe /c C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\sync.cmd",
+   "parent": "C:\\Windows\\System32\\svchost.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-12 22:30:04",
+   "who": "SYSTEM",
+   "path": "C:\\Program Files\\7-Zip\\7z.exe",
+   "command": "7z.exe a -v95m -mhe -p***** C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\thumbs_12.db \"C:\\Example Ltd\\Payroll\" -r",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-12 22:33:10",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\thumbs_12.db",
+   "deleted": "2026-03-12 23:14:00",
+   "size": 71900000
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-12 22:33:15",
+   "who": "SYSTEM",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "command": "wuauhost.exe copy C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\thumbs_12.db vault:in --bwlimit 2500k --config C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\cache.dat",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "connection",
+   "t": "2026-03-12 22:33:17",
+   "who": "SYSTEM",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "address": "203.0.113.61",
+   "port": 443,
+   "name": "files.vaultbox.example.org"
+  },
+  {
+   "kind": "sent",
+   "t": "2026-03-12 22:33:17",
+   "who": "SYSTEM",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "until": "2026-03-12 22:45:00",
+   "out": 74057000,
+   "in": 862800
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-13 22:30:01",
+   "who": "SYSTEM",
+   "path": "C:\\Windows\\System32\\cmd.exe",
+   "command": "cmd.exe /c C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\sync.cmd",
+   "parent": "C:\\Windows\\System32\\svchost.exe"
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-13 22:30:04",
+   "who": "SYSTEM",
+   "path": "C:\\Program Files\\7-Zip\\7z.exe",
+   "command": "7z.exe a -v95m -mhe -p***** C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\thumbs_13.db \"C:\\Example Ltd\\Legal\" -r",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "file",
+   "t": "2026-03-13 22:33:10",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\thumbs_13.db",
+   "deleted": "2026-03-13 23:14:00",
+   "size": 83600000
+  },
+  {
+   "kind": "program",
+   "t": "2026-03-13 22:33:15",
+   "who": "SYSTEM",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "command": "wuauhost.exe copy C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\thumbs_13.db vault:in --bwlimit 2500k --config C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\cache.dat",
+   "parent": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "kind": "connection",
+   "t": "2026-03-13 22:33:17",
+   "who": "SYSTEM",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "address": "203.0.113.61",
+   "port": 443,
+   "name": "files.vaultbox.example.org"
+  },
+  {
+   "kind": "sent",
+   "t": "2026-03-13 22:33:17",
+   "who": "SYSTEM",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\DeviceCache\\wuauhost.exe",
+   "until": "2026-03-13 22:45:00",
+   "out": 86108000,
+   "in": 1003200
+  }
+ ],
+ "facts": [
+  {
+   "fact": "The Administrator account signed in by Remote Desktop late at night from 10.0.0.22, s.sample's computer, not the usual 10.0.0.15.",
+   "when": "2026-03-09 22:41",
+   "words": [
+    "(10\\.0\\.0\\.22|s\\.sample'?s (pc|computer|machine|workstation))[^.]{0,80}(night|22:4|administrator|remote desktop|rdp)",
+    "(administrator|remote desktop|rdp)[^.]{0,80}10\\.0\\.0\\.22"
+   ]
+  },
+  {
+   "fact": "A portable copy tool was downloaded and put under ProgramData with a Windows-like name, wuauhost.exe.",
+   "when": "2026-03-09 22:52",
+   "words": [
+    "wuauhost",
+    "rc-portable"
+   ]
+  },
+  {
+   "fact": "A hidden scheduled task, CacheSync, was made to run sync.cmd every evening.",
+   "when": "2026-03-09 23:12",
+   "words": [
+    "cachesync",
+    "sync\\.cmd",
+    "(scheduled|hidden) task"
+   ]
+  },
+  {
+   "fact": "Each evening 7-Zip packed one shared folder (Finance, Customers, Payroll, Legal) into an encrypted archive.",
+   "when": "2026-03-10 22:30",
+   "words": [
+    "thumbs_\\d",
+    "(7-?zip|7z)[^.]{0,80}(archive|finance|payroll|customers|legal|encrypt)"
+   ]
+  },
+  {
+   "fact": "The archives were uploaded to files.vaultbox.example.org (203.0.113.61), about 340 MB over four evenings.",
+   "when": "2026-03-10 22:33",
+   "words": [
+    "vaultbox",
+    "203\\.0\\.113\\.61",
+    "exfiltrat"
+   ]
+  }
+ ],
+ "ordinary": [
+  {
+   "fact": "The administrator cleared disk space with Disk Cleanup from the usual computer.",
+   "when": "2026-03-10 14:05",
+   "words": [
+    "cleanmgr|disk ?clean"
+   ]
+  },
+  {
+   "fact": "j.example downloaded a PDF reader installer and did not run it on the server.",
+   "when": "2026-03-10 11:14",
+   "words": [
+    "pdfreader|pdf reader"
+   ]
+  }
+ ]
+}

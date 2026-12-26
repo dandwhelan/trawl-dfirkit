@@ -5,7 +5,7 @@
 "use strict";
 const path = require("path"), fs = require("fs"), root = path.join(__dirname, "..", ".."), [out, only] = process.argv.slice(2);
 if (!out) { console.log("node tools/ai_test/prompts.js <folder>"); process.exit(2); }
-const cases = Object.keys(JSON.parse(fs.readFileSync(path.join(__dirname, "unseen.json"), "utf8")));
+const cases = require("./case.js").files().map((f) => path.basename(f, ".json"));
 if (!only) {  // the worker holds one case, so each has a program of its own
   fs.mkdirSync(out, { recursive: true });
   for (let i = 1; i <= cases.length; i++) require("child_process").execFileSync(process.execPath, [__filename, out, String(i)], { stdio: "inherit" });
@@ -46,6 +46,7 @@ Not answered
 
 The word in brackets is Likely, Possible or Unsure. Call a claim Likely only with strong records behind it.
 `;
+require("./case.js").put(window.JEB_SAMPLE, cases[only - 1]);
 (async () => {
   await new Promise((ok) => { loaded = ok; window.JEB_WORKER(); global.onmessage({ data: { type: "load", files: window.JEB_SAMPLE.collection(cases[only - 1]), rules, includeDeleted: false } }); });
   const { steps } = await ask("aiGuide", { hide: false, scope: null, room: { first: 4000, most: 5000 } }), parts = [];  // as for a model that reads 8,000 tokens
