@@ -314,6 +314,10 @@ Frontend (`frontend/src/`):
   (facts and the ordinary look-alikes), kept in step by `tests/test_stories.py`. "Pick another" on the start page lists them and opens the chosen one on
   Investigate (`start: "investigate"` in `Explorer.open`). A new kind of rule
   is worth a file or two there. Keep it made up.
+- A case for testing AI models can be a JSON file of plain records (`tools/ai_test/cases/`), read by `tools/ai_test/case.js`,
+  which hands them to the demo's own writers (`beside` in `docs/sample.js`). `NEW-CASES.md` there is a whole brief for a model
+  that writes them. A new kind of record goes in `KINDS`, that brief and `tests/data/case-every-kind.json`. Nothing about a
+  case in `cases/` may be used to change a rule or a prompt.
 - The time line zooms (`scale`, `move` in `V.investigate`): the wheel when it
   starts over the lanes, a drag, a double click, and `closer` / `wider` for the
   buttons. The closest is one minute (`CLOSEST`). The page lists the findings
