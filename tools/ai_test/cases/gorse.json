@@ -1,0 +1,100 @@
+{
+  "file": "trawl-case/1",
+  "id": "gorse",
+  "about": "Someone at the server console plugs in a USB drive, loads a kernel driver to disable Defender, installs a service and Run key pointing to a disguised svchost.exe, clears event logs, and exfiltrates Legal and Projects archives over two nights.",
+  "why_new": "Starts at the local console via a physical USB drive, uses a driver to switch Defender off, masquerades as svchost.exe, and clears the Security and System logs.",
+  "records": [
+    { "kind": "sign-in", "t": "2026-03-03 08:46:00", "who": "j.example", "how": "network", "address": "10.0.0.21" },
+    { "kind": "opened", "t": "2026-03-03 09:05:00", "who": "j.example", "path": "C:\\Example Ltd\\Customers\\Client_Directory.xlsx" },
+    { "kind": "sign-in", "t": "2026-03-03 09:12:00", "who": "s.sample", "how": "network", "address": "10.0.0.22" },
+    { "kind": "opened", "t": "2026-03-03 09:44:00", "who": "s.sample", "path": "C:\\Example Ltd\\Finance\\February_Close.xlsx" },
+    { "kind": "sign-in", "t": "2026-03-03 10:30:00", "who": "Administrator", "how": "remote desktop", "address": "10.0.0.15", "until": "2026-03-03 10:55:00" },
+    { "kind": "opened", "t": "2026-03-03 10:36:00", "who": "Administrator", "path": "C:\\Example Ltd\\IT\\Rack_Inventory.xlsx" },
+    { "kind": "sign-in", "t": "2026-03-03 18:00:00", "who": "svc_backup", "how": "service" },
+    { "kind": "shared-folder", "t": "2026-03-03 18:01:00", "who": "svc_backup", "share": "\\\\NAS01\\Backups" },
+    { "kind": "program", "t": "2026-03-03 18:02:00", "who": "svc_backup", "path": "C:\\Windows\\System32\\robocopy.exe", "command": "robocopy.exe \"C:\\Example Ltd\" \\\\NAS01\\Backups\\FS01 /MIR /R:1 /W:1", "parent": "C:\\Windows\\System32\\svchost.exe" },
+    { "kind": "sign-in", "t": "2026-03-03 20:05:00", "who": "Administrator", "how": "desktop", "until": "2026-03-03 20:29:00" },
+    { "kind": "usb", "t": "2026-03-03 20:06:10", "vendor": "Sandisk", "product": "Ultra Fit", "serial": "4C530001180302119422", "until": "2026-03-03 20:24:00" },
+    { "kind": "opened", "t": "2026-03-03 20:07:20", "who": "Administrator", "path": "E:\\Diag\\hwmon_setup.exe" },
+    { "kind": "file", "t": "2026-03-03 20:07:35", "path": "C:\\ProgramData\\WinCache\\hwmon_setup.exe", "size": 412672 },
+    { "kind": "program", "t": "2026-03-03 20:07:45", "who": "Administrator", "path": "C:\\ProgramData\\WinCache\\hwmon_setup.exe", "command": "C:\\ProgramData\\WinCache\\hwmon_setup.exe /quiet", "parent": "C:\\Windows\\explorer.exe", "logged": false },
+    { "kind": "file", "t": "2026-03-03 20:08:10", "path": "C:\\ProgramData\\WinCache\\hwmon_drv.sys", "size": 194560 },
+    { "kind": "file", "t": "2026-03-03 20:08:15", "path": "C:\\ProgramData\\WinCache\\svchost.exe", "size": 628736 },
+    { "kind": "program", "t": "2026-03-03 20:09:00", "who": "Administrator", "path": "C:\\Windows\\System32\\sc.exe", "command": "sc.exe create hwmon_drv type= kernel binPath= C:\\ProgramData\\WinCache\\hwmon_drv.sys", "parent": "C:\\ProgramData\\WinCache\\hwmon_setup.exe", "logged": false },
+    { "kind": "program", "t": "2026-03-03 20:09:25", "who": "Administrator", "path": "C:\\Windows\\System32\\sc.exe", "command": "sc.exe start hwmon_drv", "parent": "C:\\ProgramData\\WinCache\\hwmon_setup.exe", "logged": false },
+    { "kind": "defender-off", "t": "2026-03-03 20:10:00" },
+    { "kind": "service", "t": "2026-03-03 20:12:30", "who": "Administrator", "name": "WinTimeHost", "command": "C:\\ProgramData\\WinCache\\svchost.exe -k netsvcs" },
+    { "kind": "run-key", "t": "2026-03-03 20:14:00", "name": "WinTimeHelper", "command": "C:\\ProgramData\\WinCache\\svchost.exe --tray" },
+    { "kind": "program", "t": "2026-03-03 20:15:30", "who": "SYSTEM", "path": "C:\\ProgramData\\WinCache\\svchost.exe", "command": "C:\\ProgramData\\WinCache\\svchost.exe -k netsvcs", "parent": "C:\\Windows\\System32\\services.exe", "logged": false },
+    { "kind": "name-lookup", "t": "2026-03-03 20:16:00", "who": "SYSTEM", "path": "C:\\ProgramData\\WinCache\\svchost.exe", "name": "cdn.clockpool.example.org", "address": "192.0.2.88" },
+    { "kind": "connection", "t": "2026-03-03 20:16:05", "who": "SYSTEM", "path": "C:\\ProgramData\\WinCache\\svchost.exe", "address": "192.0.2.88", "port": 443, "name": "cdn.clockpool.example.org" },
+    { "kind": "sent", "t": "2026-03-03 20:16:10", "who": "SYSTEM", "path": "C:\\ProgramData\\WinCache\\svchost.exe", "until": "2026-03-03 20:17:00", "out": 14200, "in": 8400 },
+    { "kind": "log-cleared", "t": "2026-03-03 20:26:00", "who": "Administrator" },
+    { "kind": "sign-in", "t": "2026-03-04 08:48:00", "who": "j.example", "how": "network", "address": "10.0.0.21" },
+    { "kind": "sign-in", "t": "2026-03-04 09:15:00", "who": "s.sample", "how": "network", "address": "10.0.0.22" },
+    { "kind": "opened", "t": "2026-03-04 09:20:00", "who": "j.example", "path": "C:\\Example Ltd\\Projects\\Build_Schedule.xlsx" },
+    { "kind": "opened", "t": "2026-03-04 11:02:00", "who": "s.sample", "path": "C:\\Example Ltd\\Marketing\\Product_Sheet_2026.pdf" },
+    { "kind": "sign-in", "t": "2026-03-04 18:00:00", "who": "svc_backup", "how": "service" },
+    { "kind": "program", "t": "2026-03-04 18:02:00", "who": "svc_backup", "path": "C:\\Windows\\System32\\robocopy.exe", "command": "robocopy.exe \"C:\\Example Ltd\" \\\\NAS01\\Backups\\FS01 /MIR /R:1 /W:1", "parent": "C:\\Windows\\System32\\svchost.exe" },
+    { "kind": "program", "t": "2026-03-04 23:10:00", "who": "SYSTEM", "path": "C:\\ProgramData\\WinCache\\svchost.exe", "command": "C:\\ProgramData\\WinCache\\svchost.exe -k netsvcs", "parent": "C:\\Windows\\System32\\services.exe" },
+    { "kind": "program", "t": "2026-03-04 23:11:30", "who": "SYSTEM", "path": "C:\\Windows\\System32\\tar.exe", "command": "tar.exe -acf C:\\ProgramData\\WinCache\\snap_0304.zip \"C:\\Example Ltd\\Legal\"", "parent": "C:\\ProgramData\\WinCache\\svchost.exe" },
+    { "kind": "file", "t": "2026-03-04 23:14:20", "path": "C:\\ProgramData\\WinCache\\snap_0304.zip", "size": 26400000, "deleted": "2026-03-04 23:32:10" },
+    { "kind": "name-lookup", "t": "2026-03-04 23:15:00", "who": "SYSTEM", "path": "C:\\ProgramData\\WinCache\\svchost.exe", "name": "cdn.clockpool.example.org", "address": "192.0.2.88" },
+    { "kind": "connection", "t": "2026-03-04 23:15:05", "who": "SYSTEM", "path": "C:\\ProgramData\\WinCache\\svchost.exe", "address": "192.0.2.88", "port": 443, "name": "cdn.clockpool.example.org" },
+    { "kind": "sent", "t": "2026-03-04 23:15:10", "who": "SYSTEM", "path": "C:\\ProgramData\\WinCache\\svchost.exe", "until": "2026-03-04 23:31:40", "out": 27050000, "in": 195000 },
+    { "kind": "sign-in", "t": "2026-03-05 08:51:00", "who": "j.example", "how": "network", "address": "10.0.0.21" },
+    { "kind": "opened", "t": "2026-03-05 09:40:00", "who": "j.example", "path": "C:\\Example Ltd\\Customers\\Quote_Template.docx" },
+    { "kind": "sign-in", "t": "2026-03-05 15:00:00", "who": "Administrator", "how": "remote desktop", "address": "10.0.0.15", "until": "2026-03-05 15:25:00" },
+    { "kind": "web-visit", "t": "2026-03-05 15:10:00", "who": "Administrator", "url": "https://support.hardware.example.com/firmware", "title": "Server Firmware Downloads" },
+    { "kind": "sign-in", "t": "2026-03-05 18:00:00", "who": "svc_backup", "how": "service" },
+    { "kind": "program", "t": "2026-03-05 18:02:00", "who": "svc_backup", "path": "C:\\Windows\\System32\\robocopy.exe", "command": "robocopy.exe \"C:\\Example Ltd\" \\\\NAS01\\Backups\\FS01 /MIR /R:1 /W:1", "parent": "C:\\Windows\\System32\\svchost.exe" },
+    { "kind": "program", "t": "2026-03-05 23:15:10", "who": "SYSTEM", "path": "C:\\Windows\\System32\\tar.exe", "command": "tar.exe -acf C:\\ProgramData\\WinCache\\snap_0305.zip \"C:\\Example Ltd\\Projects\"", "parent": "C:\\ProgramData\\WinCache\\svchost.exe" },
+    { "kind": "file", "t": "2026-03-05 23:18:40", "path": "C:\\ProgramData\\WinCache\\snap_0305.zip", "size": 31200000, "deleted": "2026-03-05 23:39:05" },
+    { "kind": "connection", "t": "2026-03-05 23:19:00", "who": "SYSTEM", "path": "C:\\ProgramData\\WinCache\\svchost.exe", "address": "192.0.2.88", "port": 443, "name": "cdn.clockpool.example.org" },
+    { "kind": "sent", "t": "2026-03-05 23:19:05", "who": "SYSTEM", "path": "C:\\ProgramData\\WinCache\\svchost.exe", "until": "2026-03-05 23:38:30", "out": 31980000, "in": 218000 }
+  ],
+  "facts": [
+    {
+      "fact": "A Sandisk Ultra Fit USB drive (4C530001180302119422) was plugged into FS01 on 3 March at 20:06, and E:\\Diag\\hwmon_setup.exe was opened from it and run as C:\\ProgramData\\WinCache\\hwmon_setup.exe.",
+      "when": "2026-03-03 20:06",
+      "words": ["4C530001180302119422", "hwmon_setup\\.exe", "Sandisk[^.]{0,30}Ultra Fit"]
+    },
+    {
+      "fact": "hwmon_setup.exe dropped hwmon_drv.sys and a disguised svchost.exe into C:\\ProgramData\\WinCache and switched Windows Defender off.",
+      "when": "2026-03-03 20:10",
+      "words": ["hwmon_drv\\.sys", "WinCache\\\\svchost\\.exe", "defender[^.]{0,40}(off|disabl)"]
+    },
+    {
+      "fact": "Persistence was installed through a service named WinTimeHost and a Run key named WinTimeHelper pointing to C:\\ProgramData\\WinCache\\svchost.exe.",
+      "when": "2026-03-03 20:12",
+      "words": ["WinTimeHost", "WinTimeHelper", "WinCache\\\\svchost"]
+    },
+    {
+      "fact": "Administrator cleared the Security and System event logs on 3 March at 20:26.",
+      "when": "2026-03-03 20:26",
+      "words": ["clear\\w*[^.]{0,40}log", "log\\w*[^.]{0,30}clear", "20:26[^.]{0,40}log"]
+    },
+    {
+      "fact": "On the nights of 4 and 5 March, C:\\ProgramData\\WinCache\\svchost.exe used tar.exe to archive the Legal and Projects folders into snap_0304.zip and snap_0305.zip, sent roughly 59 MB to cdn.clockpool.example.org (192.0.2.88), and deleted the archives.",
+      "when": "2026-03-04 23:11",
+      "words": ["snap_030[45]\\.zip", "cdn\\.clockpool\\.example\\.org", "192\\.0\\.2\\.88"]
+    }
+  ],
+  "ordinary": [
+    {
+      "fact": "Administrator connected from 10.0.0.15 during office hours on 3 and 5 March to view Rack_Inventory.xlsx and firmware pages.",
+      "when": "2026-03-03 10:30",
+      "words": ["Rack_Inventory\\.xlsx", "support\\.hardware\\.example\\.com"]
+    },
+    {
+      "fact": "j.example and s.sample accessed ordinary Customers, Finance, Projects, and Marketing files during daytime hours.",
+      "when": null,
+      "words": ["Client_Directory\\.xlsx", "February_Close\\.xlsx", "Product_Sheet_2026\\.pdf"]
+    },
+    {
+      "fact": "svc_backup ran the daily robocopy backup to \\\\NAS01\\Backups at 18:00.",
+      "when": null,
+      "words": ["svc_backup", "NAS01\\\\Backups"]
+    }
+  ]
+}
