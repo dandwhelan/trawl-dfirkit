@@ -18,6 +18,9 @@ const e=path.join(root,"docs/evidence");for(const f of fs.readdirSync(e))if(f.en
 fs.writeFileSync(p,Buffer.from(await g.file.arrayBuffer()))}})()"""
 
 
+PLACE = "(?:test data|code|old Windows|Windows|Program Files|ProgramData|AppData|Downloads|a user's folder|Recycle Bin|elsewhere|no folder)"
+
+
 @unittest.skipUnless(NODE, "Node is not installed")
 class CountsTests(unittest.TestCase):
     def test_only_rules_and_numbers_are_printed(self):
@@ -36,9 +39,10 @@ class CountsTests(unittest.TestCase):
         self.assertRegex(done.stdout, r"Machine 1: \d+ findings stand out, [1-9]\d* of them strong\. \d+ are marked ordinary\. 0 files could not be read\.")
         self.assertIn("Machine 2:", done.stdout)
         self.assertRegex(done.stdout, r"(?m)^3 +\d+ +\d+ +ev-")
+        self.assertRegex(done.stdout, r"tool-[a-z]+: .*(?:Downloads|a user's folder|ProgramData|Windows|elsewhere) \d")
         # Every line has one of these shapes and nothing else, so no name can be in it.
         for line in done.stdout.splitlines():
-            self.assertRegex(line, r"^(?:|Machine \d+: [\d a-z,.A]+|weight  stand out  ordinary  rule|[0-3] +\d+ +\d+ +[a-z0-9-]+)$")
+            self.assertRegex(line, r"^(?:|Machine \d+: [\d a-z,.A]+|weight  stand out  ordinary  rule: where those that stand out are|[0-3] +\d+ +\d+ +[a-z0-9-]+(?:: PLACE \d+(?:, PLACE \d+)*)?)$".replace("PLACE", PLACE))
         self.assertIsNone(re.search(r"private-name|example|\\|:\\|@", done.stdout, re.I))
 
     def test_what_cannot_be_opened_is_not_named(self):
