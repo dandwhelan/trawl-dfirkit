@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-5p8exKG+ZqIQfoyiqPZFkZ6shQjpRmPXAHDvQya7pLo=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-mtUDYS666ZTr3A7cEgi9FUucFhF7Ap2yfxQhPw13D/g=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-wn2w1LV1q00QRNFO9i3SgXBkYeH+9n96GQwmyRz4CmA=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -6466,6 +6466,7 @@ window.JEB_WORKER = function jebWorker() {
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "", bare: !!p && p.bare,
         detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), began: e.first > 0 ? Math.floor(e.first) : 0,
+        ...(s.kind === "links" && e.kind === "opened" && /^[abd-z]:\\/i.test(e.path || "") ? { away: true } : {}),
         ...(s.kind === "weblog" ? { path: s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0 } : s.kind === "linux" ? { path: s.path, sign: text(e.sign, 30) } : {}) });
     }
     for (const g of got.programs || []) {
@@ -7179,11 +7180,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it is harmful. Some ordinary programs put a shortcut there when they are installed.",
       next: "Read what it runs and with which arguments. A script host, or a program in a user or temporary folder, comes first.",
       pick: (e) => e.kind === "shortcut" && /\\startup(?:$|,|\\)/i.test(e.from) && (e.from + " " + e.folder + "\\" + e.name) },
-    { id: "ev-opened-away", question: "devices", weight: 2, needs: "links", learn: "links", title: "A file was opened from a USB drive or a network share",
-      shows: "A shortcut or jump list on this machine points at a file on a removable drive or on another machine's share.",
+    { id: "ev-opened-away", question: "devices", weight: 2, needs: "links", learn: "links", title: "A file was opened from a USB drive, disc or network share",
+      shows: "A shortcut or jump list on this machine points at a file on a removable drive, a CD or DVD, or another machine's share.",
       cannot: "That the file was copied. It shows the file was opened from there, with the drive's label and serial number.",
       next: "Match the drive's serial number to the USB drives in the registry. Sensitive names on a removable drive are worth a call.",
-      pick: (e) => e.kind === "opened" && (e.src === "links") && /removable drive|network share/i.test(e.detail) && (e.folder + "\\" + e.name).toLowerCase() },
+      pick: (e) => e.kind === "opened" && (e.src === "links") && (/(?:removable drive|network share|cd or dvd)/i.test(e.detail) || (e.away && /\bdrive label\b/i.test(e.detail))) && (e.folder + "\\" + e.name).toLowerCase() },
     { id: "ev-browsed-away", question: "devices", weight: 2, needs: "registry", learn: "shellbags", title: "A folder on a USB drive or a network share was browsed",
       shows: "File Explorer remembers this account opening a folder that is not on the machine's own drive. It keeps the record after the drive is unplugged.",
       cannot: "Which files were opened or copied. Only the newest folder in each branch has the time it was opened.",

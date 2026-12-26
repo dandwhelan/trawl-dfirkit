@@ -48,6 +48,12 @@ class OrdinaryTests(unittest.TestCase):
         got = {f["event"]["who"].split("\\")[-1]: bool(f["calm"]) for f in self.got["findings"] if f["rule"] == "ev-account"}
         self.assertEqual(got, {"setup": True, "first": True, "now": False, "person": False, "later": False, "like it": False})
 
+    def test_opened_away_catches_labelled_usb_and_discs(self):
+        from backend.listings import _finding_key
+        got = {f["name"]: f["key"] for f in self.got["findings"] if f["rule"] == "ev-opened-away"}
+        self.assertEqual(sorted(got), ["archive.zip", "plan.docx", "proposal.docx"])
+        self.assertEqual(got["plan.docx"], _finding_key("ev-opened-away", "secret\\plan.docx"))
+
     def test_services_counted_together_are_all_named(self):
         (f,) = [f for f in self.got["findings"] if f["rule"] == "ev-service-usual"]
         self.assertEqual([re.search(r"\w+\.exe", n)[0] for n in f["names"]], ["csvc.exe", "bsvc.exe", "asvc.exe"])
