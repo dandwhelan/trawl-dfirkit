@@ -73,11 +73,12 @@ _NOT_TAKEN = ("That it was read or copied. Last opened is only the latest time, 
 
 
 def _rule(id: str, question: str, title: str, shows: str, cannot: str, next: str, *, names=(), starts=(), ends=(),
-          where=(), outside=(), skip=(), min_size=0, check="", weight=1, clock="modified", many=False,
+          where=(), outside=(), skip=(), skip_max=1025, skip_where=(), min_size=0, check="", weight=1, clock="modified", many=False,
           times=("Created", "Last changed"), system="windows", expect=False, needs_folder=False, pack=0, places=None) -> dict:
     return {"id": id, "question": question, "title": title, "shows": shows, "cannot": cannot, "next": next,
             "names": list(names), "starts": list(starts), "ends": list(ends), "where": list(where),
-            "outside": list(outside), "skip": list(skip), "min_size": min_size, "check": check, "weight": weight,
+            "outside": list(outside), "skip": list(skip), "skip_max": skip_max, "skip_where": list(skip_where),
+            "min_size": min_size, "check": check, "weight": weight,
             "clock": clock, "many": many, "times": list(times), "system": system, "expect": expect,
             # A record that gives a name and no folder says nothing for this rule.
             "needs_folder": needs_folder,
@@ -261,6 +262,9 @@ RULES = [
           "That it is harmful. Installers and updaters leave files in some of these folders too.",
           "Collect the file and check its hash. Compare its created time with the other findings.",
           weight=2, clock="created", ends=_PROGRAMS,
+          skip=("__psscriptpolicytest_????????.???.ps1", "__psscriptpolicytest_????????.???.psm1"),
+          skip_max=200,
+          skip_where=(r"^(?:[a-z]:\\)?(?:windows|users\\[^\\]+\\appdata\\local)\\temp$",),
           where=("under/users/public", "under/perflogs", "in/programdata", "in/windows/temp", "in/windows/tasks",
                  "in/users/*/appdata/roaming", "under/windows/system32/spool/drivers/color")),
     _rule("lookalike", "ran", "Program named to look like part of Windows",
@@ -1279,6 +1283,10 @@ CALM = [
     {"rules": ["ntds-copy"],
      "where": r"^(?:[a-z]:\\)?windows\\winsxs\\(?:amd64|x86|wow64|arm64)_microsoft-windows-(?:d\.\.rvices|directoryservices)-domain-files_31bf3856ad364e35_\d+\.\d+\.\d+\.\d+_none_[0-9a-f]{16}$",
      "files": 0, "why": "Windows keeps a blank Active Directory template file here in the WinSxS component store when the AD DS role is installed."},
+    {"rules": ["ntds-copy"],
+     "where": r"^(?:[a-z]:\\)?windows\\system32$",
+     "files": 0, "template": True,
+     "why": "Windows keeps a blank Active Directory template file here when the AD DS role is installed; it has the same size as the WinSxS template and was made no later than Windows\\NTDS\\ntds.dit."},
     # Files a rule finds by name alone, inside a copy of another drive.
     {"rules": ["ps-history", "anydesk", "teamviewer", "rclone", "transfer-config", "activity", "ssh-known", "ssh-keys", "ssh-private",
                "firewall-log", "browser-firefox", "screenconnect", "remote-tools", "remote-other", "tool-transfer", "setup-passwords"],
@@ -1286,6 +1294,10 @@ CALM = [
 ]
 
 _SPECIAL = re.compile(r"[.^$+?()\[\]{}|\\]")
+_UNKNOWN_PATH = re.compile(r"^unknown path(?:\\|$)", re.I)
+_NTDS_LIVE = re.compile(r"^(?:[a-z]:\\)?windows\\ntds$", re.I)
+_NTDS_SYS32 = re.compile(r"^(?:[a-z]:\\)?windows\\system32$", re.I)
+_NTDS_WINSXS = re.compile(r"^(?:[a-z]:\\)?windows\\winsxs\\(?:amd64|x86|wow64|arm64)_microsoft-windows-(?:d\.\.rvices|directoryservices)-domain-files_31bf3856ad364e35_\d+\.\d+\.\d+\.\d+_none_[0-9a-f]{16}$", re.I)
 
 
 def _folders(patterns: list[str]) -> str:
@@ -1319,7 +1331,8 @@ def table() -> dict:
         "calm": CALM,
         "remote": remote.table(),
         "questions": [{"id": q, "title": title, "ask": ask} for q, title, ask in QUESTIONS],
-        "rules": [{**r, "where": _folders(r["where"]), "outside": _folders(r["outside"]), "skip_like": _alike(r["skip"])} for r in RULES],
+        "rules": [{**r, "where": _folders(r["where"]), "outside": _folders(r["outside"]), "skip_like": _alike(r["skip"]),
+                   "skip_where": "|".join(r["skip_where"])} for r in RULES],
     }
 
 
@@ -1339,14 +1352,14 @@ def when(rule: dict, created: str, modified: str, changed: str, born: str, acces
     return next((t for t in (*order, born, changed) if t), "")
 
 
-_CALM = [(frozenset(c["rules"]), re.compile(c["where"]), c["files"], c.get("copy", False), c["why"]) for c in CALM]
+_CALM = [(frozenset(c["rules"]), re.compile(c["where"]), c["files"], c.get("copy", False), c.get("template", False), c["why"]) for c in CALM]
 
 
 def calm(rule: str, folder: str, files: int, flags: str = "") -> str:
     """Why this finding looks ordinary, or nothing."""
     low = folder.lower()
-    return next((why for rules, where, least, copy, why in _CALM
-                 if rule in rules and files >= least and (not copy or "c" in flags) and where.search(low)), "")
+    return next((why for rules, where, least, copy, template, why in _CALM
+                 if rule in rules and files >= least and (not copy or "c" in flags) and (not template or "t" in flags) and where.search(low)), "")
 
 
 def tools(rule: str, folder: str, name: str, names: list[str]) -> str:
@@ -1390,6 +1403,7 @@ class Spotter:
             r["_names"] = frozenset(r["names"])
             r["_skip"] = frozenset(r["skip"])
             r["_skip_like"] = re.compile(r["skip_like"]) if r["skip_like"] else None
+            r["_skip_where"] = re.compile(r["skip_where"]) if r["skip_where"] else None
             r["_starts"], r["_ends"] = tuple(r["starts"]), tuple(r["ends"])
             r["_outside"] = re.compile(r["outside"]) if r["outside"] else None
             if r["where"]:
@@ -1411,6 +1425,7 @@ class Spotter:
         self._here: dict[str, tuple[int, ...]] = {}
         self.found: dict[tuple, list] = {}
         self.examined = self.gone = 0
+        self._ntds_live = 0
 
     def _pattern(self, r: dict, low: str) -> bool:
         if not r["_starts"] and not r["_ends"]:
@@ -1423,6 +1438,10 @@ class Spotter:
         if gone:
             self.gone += 1
         low = name.lower()
+        if low == "ntds.dit" and not gone and _NTDS_LIVE.match(folder.lower()):
+            t = _seconds(created or modified or born)
+            if t and (not self._ntds_live or t < self._ntds_live):
+                self._ntds_live = t
         here = self._here.get(folder)
         if here is None:
             path = folder.lower()
@@ -1443,7 +1462,9 @@ class Spotter:
         back = bool(created and born and created < born)
         for i in dict.fromkeys(hits):
             r = self.rules[i]
-            if (low in r["_skip"] or (r["_skip_like"] and size <= 1024 and r["_skip_like"].search(low)) or size < r["min_size"]
+            if r["id"] == "misplaced" and _UNKNOWN_PATH.match(path):
+                continue
+            if (low in r["_skip"] or (r["_skip_like"] and size < r["skip_max"] and (not r["_skip_where"] or r["_skip_where"].search(path)) and r["_skip_like"].search(low)) or size < r["min_size"]
                     or (r["_outside"] and r["_outside"].search(path))):
                 continue
             if r["check"] == "backdated" and not (back and zero):
@@ -1474,6 +1495,18 @@ class Spotter:
                     continue
                 row = [*row[:9], row[9] + "c", *row[10:]]
             by_rule[row[0]].append(row)
+        if self._ntds_live:
+            ntds_i = next((i for i, r in enumerate(self.rules) if r["id"] == "ntds-copy"), -1)
+            if ntds_i in by_rule:
+                rows = by_rule[ntds_i]
+                winsxs_sizes = {r[3] for r in rows if not r[8] and r[3] > 0 and _NTDS_WINSXS.match(r[1].lower())}
+                if winsxs_sizes:
+                    by_rule[ntds_i] = [
+                        [*r[:9], r[9] + "t", *r[10:]]
+                        if (not r[8] and r[3] in winsxs_sizes and _NTDS_SYS32.match(r[1].lower()) and 0 < _seconds(r[10]) <= self._ntds_live)
+                        else r
+                        for r in rows
+                    ]
         return by_rule
 
     def _groups(self, rule: dict, rows: list[list]) -> list[list[list]]:

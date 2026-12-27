@@ -7,6 +7,12 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-26", collector: ["0.7.0", "0.8.0"], items: [
+    { kind: "better", name: "Defender threats show the process name", words: "Defender threat findings (events 1116 and 1117) now also show the process that ran or touched the flagged file when a path is present." },
+    { kind: "new", name: "Scheduled tasks running PsExec remotely", words: "A scheduled task that runs PsExec or PAExec against other computers now gets its own strong finding, with passwords hidden." },
+    { kind: "better", name: "System32 ntds.dit template check", words: "A Windows\\System32\\ntds.dit file is marked ordinary only when it matches the WinSxS template size and predates Windows\\NTDS\\ntds.dit." },
+    { kind: "fixed", name: "PowerShell policy probes in Temp", words: "Tiny PowerShell __PSScriptPolicyTest files under 200 bytes directly in Temp folders are no longer flagged as odd programs." },
+    { kind: "fixed", name: "Unknown path ignored as misplaced", words: "System program names whose parent folder could not be worked out (Unknown path) are no longer flagged as misplaced outside Windows." },
+    { kind: "new", name: "Network sign-ins from the internet", words: "Successful Windows network sign-ins from public internet addresses now get their own finding, note failed tries, and group excess ordinary pairs without losing admin or brute-forced ones." },
     { kind: "new", name: "Search the whole case", words: "The search box at the top now looks in the findings, every list of records and what was running as well as the file names, and groups what it finds by where it was. A whole path works too." },
     { kind: "fixed", name: "Scheduled tasks with a dot in the name", words: "Tasks such as Google's updater, whose names have a version number in them, are now read, so what they run is shown and judged." },
     { kind: "better", name: "The total in Windows' data usage", words: "The nameless number under which Windows adds up what every program sent is now marked ordinary, unless it sent more than the programs with a name did." },

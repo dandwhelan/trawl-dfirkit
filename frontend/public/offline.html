@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-bbB4UVnLxk2cs/CLchTBSbz/NVe/zwJrR+ZUGxl8Jac=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-XVLqrBpP1F/ae8LKzt8+RTNaahTVAW+CHEZbsLREbBE=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-IqkpsUoT+cr8o0wpSbXN7EDAS1c6PTksD3nLXDg7Vzw=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-bAvn8Ihyk8KTmsOZipyLQA9SJoXb4QaUmTwhTcMAoM0=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -3274,7 +3274,9 @@ window.Explorer = (() => {
           bin ? el("p", { className: "small" }, `This is where the file was before it was deleted. Its record in the Recycle Bin is ${f.binned}, and the file itself is the $R file beside it.`) : "",
           f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
           f.names && f.names.length ? el("details", { className: "finding-names" }, el("summary", {}, event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
-          more > data.catalogue.cap && !r.many ? el("p", { className: "small finding-cap" }, `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
+          more > data.catalogue.cap && !r.many ? el("p", { className: "small finding-cap" }, r.id === "ev-net-outside"
+            ? `Only the first ${num(data.catalogue.cap)} of ${num(more)} are shown (administrator rights first, then most failures); ${num(more - data.catalogue.cap)} ${more - data.catalogue.cap === 1 ? "is" : "are"} not shown.`
+            : `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
           el("div", { className: "finding-body" },
             el("div", { className: "finding-main" },
               el("p", { className: "finding-shows" }, r.shows),
@@ -4680,6 +4682,7 @@ window.JEB_WORKER = function jebWorker() {
     attackOf = (rule) => (OFF.has("attack") ? [] : T.rules[rule] || []).map((number) => [number, T.techniques[number][0]]);
     if (R.artefacts) {
       const rules = R.artefacts.rules.map((r) => ({ ...r, nameSet: new Set(r.names), skipSet: new Set(r.skip), skipLike: r.skip_like ? new RegExp(r.skip_like) : null,
+        skipWhere: r.skip_where ? new RegExp(r.skip_where) : null,
         whereRx: r.where ? new RegExp(r.where) : null, outsideRx: r.outside ? new RegExp(r.outside) : null }));
       const byName = new Map(), byEnd = new Map(), placed = [];
       const put = (map, key, i) => { if (!map.has(key)) map.set(key, []); map.get(key).push(i); };
@@ -5005,7 +5008,7 @@ window.JEB_WORKER = function jebWorker() {
     return [...order, born, changed].find((t) => t) || "";
   }
   // A name a rule says it does not mean. One with a random part is only meant when the file is small.
-  const skips = (r, low, size = 0) => r.skipSet.has(low) || (!!r.skipLike && size <= 1024 && r.skipLike.test(low));
+  const skips = (r, low, size = 0, path = "") => r.skipSet.has(low) || (!!r.skipLike && size < (r.skip_max || 1025) && (!r.skipWhere || r.skipWhere.test(path)) && r.skipLike.test(low));
   // Whether a plain name is in a folder it means something in. As remote.in_place.
   const inPlace = (r, folder, low) => { const places = r.places[low]; return !places || !!folder && places.some((p) => ("\\" + folder.toLowerCase() + "\\" + low).endsWith("\\" + p)); };
   // The folder that holds what looks like a drive, for a folder inside one.
@@ -5029,6 +5032,10 @@ window.JEB_WORKER = function jebWorker() {
     L.examined++;
     if (more.gone) L.goneSeen++;
     const low = name.toLowerCase(), hits = rulesFor(f, folder, low);
+    if (low === "ntds.dit" && !more.gone && /^(?:[a-z]:\\)?windows\\ntds$/i.test(folder.toLowerCase())) {
+      const t = secondsOf(more.created || modified || more.born);
+      if (t && (!L.ntdsLive || t < L.ntdsLive)) L.ntdsLive = t;
+    }
     if (E && !more.gone && (low.endsWith(".lnk") || low.endsWith(".rdp") || ownTime(folder, low)) && E.lnk.size < 20000) E.lnk.set(folder.toLowerCase() + "\\" + low, [more.created, modified]);
     if (!hits) return;
     const path = folder.toLowerCase();
@@ -5036,7 +5043,8 @@ window.JEB_WORKER = function jebWorker() {
     const back = !!(created && born && created < born);
     for (const i of hits) {
       const r = A.rules[i];
-      if (skips(r, low, size) || size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
+      if (r.id === "misplaced" && /^unknown path(?:\\|$)/i.test(path)) continue;
+      if (skips(r, low, size, path) || size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
       if (r.check === "backdated" && !(back && zero)) continue;
       if (r.check === "after-disk" && !A.afterDisk.test(low)) continue;
       const at = clockOf(r, created, modified, changed, born, accessed);
@@ -6170,7 +6178,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const i of hits) {
       const r = A.rules[i];
       if (r.check === "copy" && D.known) L.copies.add(rootOf(D.path)); // a copy that has been deleted since
-      if (r.many || skips(r, low) || (r.outsideRx && D.known && r.outsideRx.test(path)) || (r.needs_folder && !D.known)) continue;
+      if (r.many || skips(r, low, 0, D.known ? path : "") || (r.outsideRx && D.known && r.outsideRx.test(path)) || (r.needs_folder && !D.known)) continue;
       const key = i + "|" + path + "\\" + low;
       let hit = E.hits.get(key);
       if (!hit) {
@@ -6654,6 +6662,43 @@ window.JEB_WORKER = function jebWorker() {
   const outside = (e) => { const a = addressOf(e.detail); return !!a && !PRIVATE.test(a); };
   const cameFrom = (e) => addressOf(e.src === "linux" ? e.host : e.detail); // in a Linux detail an address can be part of a command
   const outsideHost = (e) => { const a = addressOf(e.host); return !!a && !PRIVATE.test(a); };
+  const createdAsUser = (who) => !!(createdIdx && createdIdx.byName.has(bareAccount(who)));
+  const netOutside = (e) => e.src === "logs" && e.kind === "logon" && e.what === "Signed in over the network" && /\bevent 4624\b/i.test(e.from)
+    && outside(e) && !!e.who && !/^(?:[^\\]+\\)?ANONYMOUS LOGON$/i.test(e.who) && (!/\$$/.test(e.who) || createdAsUser(e.who));
+  const netOutsideKey = (e) => e.who.toLowerCase() + " from " + addressOf(e.detail).toLowerCase();
+  const netElevated = (e) => /\bwith administrator rights\b/i.test(e.detail);
+  const netCreatedDollar = (e) => /\$$/.test(e.who) && createdAsUser(e.who);
+  let failedByIp = null, netOutsideIdx = null;
+  function buildFailedByAddress(events) {
+    const m = new Map();
+    for (const e of events) {
+      if (e.src !== "logs" || e.kind !== "logon-failed") continue;
+      const ip = addressOf(e.detail).toLowerCase();
+      if (ip) m.set(ip, (m.get(ip) || 0) + 1);
+    }
+    return m;
+  }
+  function buildNetOutsideIndex(events, failedMap) {
+    const adminNames = new Set(["administrator"]);
+    if (E && E.more) {
+      for (const [sid, name] of E.more.accounts) if (/-500$/i.test(sid) && name) adminNames.add(bareAccount(name));
+      for (const [sid, a] of E.more.logged) if (/-500$/i.test(sid) && a && a.name) adminNames.add(bareAccount(a.name));
+    }
+    const isBuiltInAdmin = (e) => adminNames.has(bareAccount(e.who)) || /-500$/i.test(e.who || "");
+    const pairs = new Map();
+    for (const e of events) {
+      if (!netOutside(e)) continue;
+      const k = netOutsideKey(e), ip = addressOf(e.detail).toLowerCase();
+      let info = pairs.get(k);
+      if (!info) pairs.set(k, info = { elevated: false, admin: false, dollar: false, failed: (failedMap && failedMap.get(ip)) || 0 });
+      if (netElevated(e)) info.elevated = true;
+      if (isBuiltInAdmin(e)) info.admin = true;
+      if (netCreatedDollar(e)) info.dollar = true;
+    }
+    const priority = new Set();
+    for (const [k, info] of pairs) if (info.elevated || info.admin || info.dollar || info.failed >= 10) priority.add(k);
+    return { split: pairs.size > 10, priority, info: pairs, otherPairs: pairs.size - priority.size };
+  }
   const ODD_PLACE = /^(?:users\\|programdata\\|windows\\temp(?:\\|$)|windows\\tasks(?:\\|$)|temp(?:\\|$)|perflogs(?:\\|$)|\$recycle\.bin\\|\\\\)/i;
   const SCRIPTED = /\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl|msiexec)(?:\.exe)?\b/i;
   const odd = (e) => (e.name && ODD_PLACE.test(e.folder + "\\")) || SCRIPTED.test(e.command || e.name);
@@ -6711,6 +6756,15 @@ window.JEB_WORKER = function jebWorker() {
   const usualTask = (e) => /^"?(?:c:\\windows|%windir%|%systemroot%)\\explorer\.exe"? \/nouaccheck$/i.test((e.command || "").trim()) || (USUAL_SERVICE.test(e.folder + "\\") || !!usualApp(e)) && !SCRIPTED.test(e.command || e.name) && !RUNS_ANYTHING.test(e.name) && !ARGUMENT_WORTH.test((e.command || "").replace(/^\s*(?:"[^"]*"|\S+)/, "")) && !toolFile(e);
   // A task worth a finding of its own: a script, a program out of its place, or one of the above given work to do.
   const oddTask = (e) => odd(e) || (!!e.name && (!!e.folder || /^\s*"?[a-z]:\\[^\\]+$/i.test(e.command || "")) && !USUAL_SERVICE.test(e.folder + "\\") && !usualApp(e)) || (RUNS_ANYTHING.test(e.name) && /\s\S/.test((e.command || "").trim().replace(/^(?:"[^"]*"|\S+)/, "")) );
+  const PSEXEC_TASK_BIN = /^(?:p[as]exec(?:64)?)(?:\.exe)?$/i;
+  const PSEXEC_REMOTE_ARG = /(?:^|\s)(?:\\\\(?!(?:localhost|127\.0\.0\.1|\.)(?:[\s,"']|$))(?:\*|[a-z0-9_.-]+(?:,[a-z0-9_.-]+)*)(?=[\s"']|$)|@(?:"[^"\r\n]+"|[^\s"']+))/i;
+  const taskPsexec = (e) => {
+    if (e.kind !== "task") return false;
+    const cmd = (e.command || "").trim(), q = /^"([^"]+)"/.exec(cmd);
+    const exe = q ? q[1] : (/^[^\r\n]*?\.(?:exe|com|bat|cmd|ps1|vbs|js|hta|msi)(?=\s|$)/i.exec(cmd) || [cmd.split(/\s/)[0]])[0];
+    if (!PSEXEC_TASK_BIN.test(exe.split("\\").pop())) return false;
+    return PSEXEC_REMOTE_ARG.test(cmd.slice(q ? q[0].length : exe.length));
+  };
   // Programs that put themselves in a data folder. The whole path has to fit, down to the program's own name.
   const USUAL_APP = new RegExp(("^(?:users/[^/]+/appdata/(?:" + ["discord", "slack", "githubdesktop"].map((x) => `local/${x}/(?:app-[\\d.]+/)?(?:update|${x})`).join("|")
     + "|(?:local|roaming)/spotify/spotify(?:migrator|launcher)?|local/microsoft/onedrive/(?:[\\d.]+/)?(?:onedrive\\w*|filecoauth|filesynchelper|microsoft\\.sharepoint)|local/microsoft/teams/(?:current/|stage/)?(?:update|teams)"
@@ -7204,6 +7258,41 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That the person was who the account says. An intruder already inside moves between machines this way.",
       next: "Ask whether this account is expected to use Remote Desktop here, and from that machine. Then look at the machine it came from.",
       pick: (e) => rdpIn(e) && !outside(e) && !LOOPBACK.test(addressOf(e.detail)) && (e.who + " from " + (addressOf(e.detail) || "an address not given")), lead: signedIn },
+    { id: "ev-net-outside", question: "remote", weight: 3, needs: "logs", learn: "logon", title: "Network sign-in from an internet address",
+      shows: "An account completed a Windows network sign-in (event 4624, logon type 3) from a public internet address.",
+      cannot: "What was done in the session, or whether the address belongs to a legitimate user behind a gateway or VPN.",
+      next: "Check whether the account should sign in from that address, and look for failed sign-ins before it and Remote Desktop or file-share use right after.",
+      pick: (e) => {
+        if (!netOutside(e)) return "";
+        const k = netOutsideKey(e);
+        return (!netOutsideIdx || !netOutsideIdx.split || netOutsideIdx.priority.has(k)) ? k : "";
+      },
+      lead: netElevated,
+      sort: (a, b) => {
+        const ia = netOutsideIdx && netOutsideIdx.info.get(a.key), ib = netOutsideIdx && netOutsideIdx.info.get(b.key);
+        return (Number(!!(ib && ib.elevated)) - Number(!!(ia && ia.elevated)))
+          || (Number(!!(ib && ib.admin)) - Number(!!(ia && ia.admin)))
+          || ((ib ? ib.failed : 0) - (ia ? ia.failed : 0))
+          || (b.last - a.last) || side(a.key, b.key);
+      },
+      capNote: (hidden) => `${hidden.toLocaleString("en-GB")} more qualifying ${hidden === 1 ? "pair is" : "pairs are"} not shown.`,
+      told: (e) => {
+        const ip = addressOf(e.detail), n = failedByIp ? (failedByIp.get(ip.toLowerCase()) || 0) : 0;
+        if (!n) return null;
+        const tail = `The same address also had ${n.toLocaleString("en-GB")} failed ${n === 1 ? "sign-in" : "sign-ins"}.`;
+        return { detail: e.detail ? `${e.detail.replace(/\.$/, "")}. ${tail}` : tail };
+      } },
+    { id: "ev-net-outside-many", question: "remote", weight: 2, needs: "logs", learn: "logon", title: "Many network sign-ins from internet addresses",
+      shows: "More than ten account and internet address pairs completed Windows network sign-ins (event 4624, logon type 3). Pairs without administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address are grouped here.",
+      cannot: "Whether every account was expected to connect from those addresses. Pairs with administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address stay separate above.",
+      next: "Open Sign-ins and accounts in the Toolkit to review the full list of accounts and addresses, especially outside normal hours.",
+      pick: (e) => (!netOutside(e) || !netOutsideIdx || !netOutsideIdx.split || netOutsideIdx.priority.has(netOutsideKey(e))) ? "" : "many",
+      many: "network sign-ins from internet addresses", names: true,
+      by: () => {
+        const p = netOutsideIdx ? netOutsideIdx.otherPairs : 0;
+        return p ? `${p.toLocaleString("en-GB")} other account and address ${p === 1 ? "pair" : "pairs"} grouped here. ` : "";
+      },
+      told: (e) => ({ detail: `1 other account and address pair grouped here. ${e.detail}` }) },
     { id: "ev-server-outside", question: "remote", weight: 3, needs: "ual", learn: "ual", title: "An account reached this server from an internet address",
       shows: "Windows Server counted an account using one of its roles, such as file sharing, from a public internet address.",
       cannot: "What was done, or that it was the account's owner. Behind a VPN or a gateway the address is that device, not the person.",
@@ -7266,6 +7355,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "When it was added. The time is when the service's registry key last changed, and an update changes it too.",
       next: "Open SYSTEM in Registry Explorer and read the service's ImagePath. Then find the file it names and check when it arrived.",
       pick: (e) => e.kind === "service" && oddService(e) && (e.folder + "\\" + e.name + " " + e.command.slice(0, 80)), calm: (g) => usualApp(g.e) },
+    { id: "ev-task-psexec", question: "persist", weight: 3, needs: "logs tasks", learn: "tasks", title: "A scheduled task runs PsExec against other computers",
+      shows: "A scheduled task is set up to run PsExec (or PAExec) against one or more other computers, or a list of computers. Any password in the command is hidden.",
+      cannot: "Whether it succeeded or who placed the file there. IT staff occasionally schedule PsExec tasks too.",
+      next: "Check who registered the task and which computers it targets. Inspect those computers for PSEXESVC and the program the task pushed.",
+      pick: (e) => taskPsexec(e) && ((e.from || "").split(",")[0] + " " + (e.detail || "").split(";")[0]).toLowerCase() },
     { id: "ev-task", question: "persist", weight: 2, needs: "logs tasks", learn: "tasks", title: "A scheduled task runs a script, or a program from an unusual folder",
       shows: "A task is set to run something by itself: a script host such as PowerShell, a program that can be told to run anything, or one kept where programs do not normally live.",
       cannot: "That it is harmful. Updaters for some ordinary software look the same.",
@@ -7780,7 +7874,14 @@ window.JEB_WORKER = function jebWorker() {
     for (const r of EV_RULES) {
       if (!wanted(r) || isOff(r.id)) continue;
       rules.push(r);
-      createdIdx = r.id === "ev-account" || r.id === "ev-anon-computer-password" ? buildCreatedIndex(X.events) : null;
+      createdIdx = r.id === "ev-account" || r.id === "ev-anon-computer-password" || r.id === "ev-net-outside" || r.id === "ev-net-outside-many" ? buildCreatedIndex(X.events) : null;
+      if (r.id === "ev-net-outside" || r.id === "ev-net-outside-many") {
+        failedByIp = buildFailedByAddress(X.events);
+        netOutsideIdx = buildNetOutsideIndex(X.events, failedByIp);
+      } else {
+        failedByIp = null;
+        netOutsideIdx = null;
+      }
       const nix = r.needs.split(" ").includes("linux"); // a rule about Windows never sees a Linux event
       const groups = new Map();
       for (const e of r.byHash ? X.known : X.events) {
@@ -7803,23 +7904,29 @@ window.JEB_WORKER = function jebWorker() {
         if (r.many && (!g.fresh || (e.began || e.t) >= (g.fresh.began || g.fresh.t))) g.fresh = e;
         if ((r.many || r.byHash) && e.began && e.began < g.first) g.first = e.began;
       }
-      const kept = [...groups.values()].filter((g) => !r.keep || r.keep(g)).sort((a, b) => b.last - a.last);
+      const kept = [...groups.values()].filter((g) => !r.keep || r.keep(g));
+      kept.sort(r.sort && kept.length > R.artefacts.cap ? r.sort : (a, b) => b.last - a.last);
       if (!kept.length) continue;
       totals[r.id] = kept.length;
+      const over = r.capNote && kept.length > R.artefacts.cap ? r.capNote(kept.length - R.artefacts.cap, kept.length) : "";
       for (const g of kept.slice(0, R.artefacts.cap)) {
         const e = g.head || g.e, names = [...g.who].sort();
         const many = r.many && g.n > 1 && g.fresh;
         const what = r.total ? `Sent ${sizeText(g.sent)}, received ${sizeText(g.received)}, over ${g.n.toLocaleString("en-GB")} ${g.n === 1 ? "hour" : "hours"}` : many ? `${g.n.toLocaleString("en-GB")} ${r.many}` : e.what;
         const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
-        const told = (!many && r.told && r.told(e)) || {}, kept = many ? g.fresh : e, newest = kept.name ? (r.names ? kept.who || "no account name" : kept.name) : kept.who || "no account name";
+        const told = (!many && r.told && r.told(e)) || {}, shownEvent = many ? g.fresh : e, newest = shownEvent.name ? (r.names ? shownEvent.who || "no account name" : shownEvent.name) : shownEvent.who || "no account name";
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
+        const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : "");
+        const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
         found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
-          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who: told.who || who, detail: told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
+          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who: told.who || who, detail, from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
             ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
       }
     }
     createdIdx = null;
+    failedByIp = null;
+    netOutsideIdx = null;
     for (const r of LIST_RULES) {
       if (!have.has(r.needs) || isOff(r.id)) continue;
       rules.push(r);
@@ -8085,7 +8192,7 @@ window.JEB_WORKER = function jebWorker() {
       const known = L.byPath.get(folder), f = known === undefined ? -1 : known;
       for (const i of rulesFor(f, folder, low) || []) {
         const r = A.rules[i];
-        if (r.many || r.check || skips(r, low, rec.size) || rec.size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
+        if (r.many || r.check || skips(r, low, rec.size, path) || rec.size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
         L.spots.set(i + "|" + path + "\\" + low + "|b" + rec.file, { ...blank, rule: i, f, folder: copy(folder), name: copy(name), size: rec.size,
           gone: 1, at: stampOf(rec.at), source: "bin", binned: rec.file });
       }
@@ -9348,7 +9455,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // Why a finding from the file list looks ordinary, or nothing. As artefacts.calm.
   function calmOf(rule, folder, files, flags) {
-    const low = folder.toLowerCase(), why = A.calm.find((c) => c.rules.includes(rule) && files >= c.files && (!c.copy || flags.includes("c")) && c.rx.test(low));
+    const low = folder.toLowerCase(), why = A.calm.find((c) => c.rules.includes(rule) && files >= c.files && (!c.copy || flags.includes("c")) && (!c.template || flags.includes("t")) && c.rx.test(low));
     return why ? why.why : "";
   }
   // The programs a finding of a rule from backend/remote.py is about. As artefacts.tools.
@@ -9642,6 +9749,13 @@ window.JEB_WORKER = function jebWorker() {
         if (copies.size && r.check !== "copy" && copies.has(rootOf(row.folder))) { if (r.whereRx) continue; row = { ...row, flags: row.flags + "c" }; }
         if (!byRule.has(row.rule)) byRule.set(row.rule, []);
         byRule.get(row.rule).push(row);
+      }
+      const NTDS_SYS32 = /^(?:[a-z]:\\)?windows\\system32$/i;
+      const NTDS_WINSXS = /^(?:[a-z]:\\)?windows\\winsxs\\(?:amd64|x86|wow64|arm64)_microsoft-windows-(?:d\.\.rvices|directoryservices)-domain-files_31bf3856ad364e35_\d+\.\d+\.\d+\.\d+_none_[0-9a-f]{16}$/i;
+      const ntdsIdx = A.rules.findIndex((r) => r.id === "ntds-copy");
+      if (L.ntdsLive && ntdsIdx >= 0 && byRule.has(ntdsIdx)) {
+        const rows = byRule.get(ntdsIdx), winsxsSizes = new Set(rows.filter((x) => !x.gone && x.size > 0 && NTDS_WINSXS.test(x.folder.toLowerCase())).map((x) => x.size));
+        if (winsxsSizes.size) byRule.set(ntdsIdx, rows.map((x) => (!x.gone && winsxsSizes.has(x.size) && NTDS_SYS32.test(x.folder.toLowerCase()) && secondsOf(x.at) > 0 && secondsOf(x.at) <= L.ntdsLive ? { ...x, flags: x.flags + "t" } : x)));
       }
       const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
       const found = [];
@@ -11169,7 +11283,7 @@ window.JEB_WORKER = function jebWorker() {
             whole.relevant[f.key] ? "<span class=\"tag kept\">Marked relevant</span>" : "", state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", more.length ? "<br><small>" + esc(more.join(". ")) + ".</small>" : "",
             f.event && f.event.from ? "<br><small>Read in <span class=\"p\">" + esc(f.event.from) + "</span></small>" : "", "</li>\n");
         }
-        put("</ul>\n", total > Math.min(rows.length, 25) && !r.many ? "<p><small>" + n(total - Math.min(rows.length, 25)) + " more are in the findings download.</small></p>\n" : "", "</div>\n");
+        put("</ul>\n", total > Math.min(rows.length, 25) && !r.many ? "<p><small>" + (total > rows.length ? n(rows.length - Math.min(rows.length, 25)) + " more are in the findings download; " + n(total - rows.length) + (total - rows.length === 1 ? " is" : " are") + " not shown." : n(total - Math.min(rows.length, 25)) + " more are in the findings download.") + "</small></p>\n" : "", "</div>\n");
       }
     }
     if (ai) {

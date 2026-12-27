@@ -108,7 +108,7 @@ EXPECTED = {
         (5, 600, "powershell", "PowerShell started", "", "C:\\Windows\\system32\\wsmprovhost.exe", "C:\\Windows\\system32\\wsmprovhost.exe -Embedding", "ServerRemoteHost, version 1.0.0.0"),
     ],
     "Microsoft-Windows-Windows Defender%4Operational.evtx": [
-        (0, 1116, "defender-found", "Defender found a threat", "FS01\\j.example", "C:\\Users\\Public\\mimikatz.exe", None, "HackTool:Win32/Mimikatz.D, High, Tool, action: Not Applicable"),
+        (0, 1116, "defender-found", "Defender found a threat", "FS01\\j.example", "C:\\Users\\Public\\mimikatz.exe", None, "HackTool:Win32/Mimikatz.D, High, Tool, action: Not Applicable, by C:\\Windows\\explorer.exe"),
         (1, 1117, "defender-found", "Defender acted on a threat", "FS01\\j.example", "C:\\Users\\Public\\tools.zip", None, "HackTool:Win32/Mimikatz.D, High, Tool, action: Quarantine, inside it: mimikatz.exe"),
         (2, 5001, "defender-off", "Defender real-time protection turned off", "", "", None, ""),
         (3, 5010, "defender-off", "Defender spyware scanning turned off", "", "", None, ""),

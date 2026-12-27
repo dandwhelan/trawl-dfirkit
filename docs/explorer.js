@@ -1500,7 +1500,9 @@ window.Explorer = (() => {
           bin ? el("p", { className: "small" }, `This is where the file was before it was deleted. Its record in the Recycle Bin is ${f.binned}, and the file itself is the $R file beside it.`) : "",
           f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
           f.names && f.names.length ? el("details", { className: "finding-names" }, el("summary", {}, event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
-          more > data.catalogue.cap && !r.many ? el("p", { className: "small finding-cap" }, `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
+          more > data.catalogue.cap && !r.many ? el("p", { className: "small finding-cap" }, r.id === "ev-net-outside"
+            ? `Only the first ${num(data.catalogue.cap)} of ${num(more)} are shown (administrator rights first, then most failures); ${num(more - data.catalogue.cap)} ${more - data.catalogue.cap === 1 ? "is" : "are"} not shown.`
+            : `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
           el("div", { className: "finding-body" },
             el("div", { className: "finding-main" },
               el("p", { className: "finding-shows" }, r.shows),
