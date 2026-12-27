@@ -56,7 +56,7 @@ class RememberTest(unittest.TestCase):
 
     def test_clearing_takes_everything_and_settings_only_when_asked(self):
         kept = {"gone": True, "databases": ["trawl-dfir"], "session": ["other"]}
-        self.assertEqual(self.out["wiped"]["false"], {**kept, "local": ["jeb-countries", "trawl-look", "trawl-shade", "trawl-dfir-tour-offered", "other"]})
+        self.assertEqual(self.out["wiped"]["false"], {**kept, "local": ["jeb-countries", "trawl-look", "trawl-shade", "trawl-light", "trawl-dfir-tour-offered", "other"]})
         self.assertEqual(self.out["wiped"]["true"], {**kept, "local": ["other"]})
         self.assertTrue(self.out["wipedOff"])  # storage is off, so there was nothing
 
@@ -79,7 +79,7 @@ class PageTest(unittest.TestCase):
         # pii: for name in ("app.js", "explorer.js", "look.js"):
             script = (DOCS / name).read_text(encoding="utf-8")
             if "localStorage" in script:
-                used |= set(re.findall(r'"((?:jeb|trawl|trawl-dfir)-(?:countries|tour-offered|look|shade|lists-off|app-offered|view|news-seen))"', script))
+                used |= set(re.findall(r'"((?:jeb|trawl|trawl-dfir)-(?:countries|tour-offered|look|shade|light|lists-off|app-offered|view|news-seen))"', script))
                 self.assertLessEqual(set(re.findall(r'localStorage\.setItem\("([^"]+)"', script)), known)
         self.assertEqual(used - {"trawl-look"}, known - {"trawl-look"})
 
