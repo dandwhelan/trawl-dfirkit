@@ -39,7 +39,43 @@ const BUSY = [
   { t: "02:09:00", threat: { name: "Example.Stopped", src: BAD, dst: "10.0.0.10", blocked: true } },
 ];
 
-if (what === "formats") {
+// One or two made-up lines of each other layout: [name, lines].
+const O = "203.0.113.66", I = "10.0.0.10";
+const LAYOUTS = [
+  ["bridge", [`Feb  1 00:00:02 bridge kernel: INBOUND TCP: IN=br0 PHYSIN=eth0 OUT=br0 PHYSOUT=eth1 SRC=${O} DST=${I} LEN=40 PROTO=TCP SPT=4000 DPT=139 SYN URGP=0`]],
+  ["asa-acl", [`Mar  1 10:00:00 fw1 %ASA-4-106023: Deny udp src v1:outside:${O}/5000 dst inside:${I}/53 by access-group "outside_acl" [0x0, 0x0]`]],
+  ["ftd-event", [`2026-03-01T10:00:00Z ftd1 %FTD-1-430003: AccessControlRuleAction: Allow, SrcIP: ${I}, DstIP: ${O}, SrcPort: 5000, DstPort: 443, Protocol: tcp, InitiatorBytes: 5000, ResponderBytes: 9000`]],
+  ["forti-webfilter", [`date=2026-03-01 time=10:00:00 devname="fw1" logid="0316013056" type="utm" subtype="webfilter" action="blocked" srcip=${I} srcport=5000 dstip=${O} dstport=443 proto=6`]],
+  ["forti-json", [JSON.stringify({ date: "2026-03-01", time: "10:00:00", logid: "0000000013", devname: "fw1", type: "traffic", subtype: "forward", action: "accept", srcip: I, srcport: "5000", dstip: O, dstport: "443", proto: "6" })]],
+  ["pan-globalprotect", [`1,2026/03/01 10:00:00,0001,GLOBALPROTECT,0,2305,2026/03/01 10:00:00,vsys1,gateway-auth,login,,,example\\sam,GB,PC1,${O},0.0.0.0,10.0.9.9,0.0.0.0,id,sn,5.2,Windows,"10",1,,,"",failure,,0,,0,GW,1,0x0`]],
+  ["pan-userid", [`1,2026/03/01 10:00:00,0001,USERID,login,2305,2026/03/01 10:00:00,vsys1,${I},example\\sam,,0,1,10800`]],
+  ["juniper", [`<14>1 2026-03-01T10:00:00Z srx RT_FLOW - RT_FLOW_SESSION_DENY [junos@1 source-address="${O}" source-port="5000" destination-address="${I}" destination-port="3389" protocol-id="6" policy-name="deny-all"]`]],
+  ["junos-ssh", [`<37>1 2026-03-01T10:00:00Z srx sshd - SSHD_LOGIN_FAILED [junos@1 username="sam" source-address="${O}"]`]],
+  ["ios", [`<190>12: Mar  1 2026 10:00:00.000: %SEC-6-IPACCESSLOGP: list 110 denied tcp ${O}(5000) -> ${I}(22), 1 packet`]],
+  ["meraki", [`<134>1 1772359200.1 MX84 flows deny src=${O} dst=${I} mac=00:00:5E:00:53:01 protocol=tcp sport=5000 dport=445`]],
+  ["barracuda", [`<129>2026-03-01 10:00:00.000 +0000  cuda NF ALER TCP ${O} 5000 ${I} 80 DENY EXAMPLE_RULE MGMT interface traffic:deny`]],
+  ["cloudgen", [JSON.stringify({ timestamp: 1772359200, action: "End", fw_rule: "LAN-2-INTERNET", src_ip: I, src_port: 5000, dst_ip: O, dst_port: 443, fwd_bytes: 4000, rev_bytes: 9000 })]],
+  ["stormshield", [`id=firewall time="2026-03-01 10:00:00" fw="sn1" tz=+0000 ipproto=tcp src=${O} srcport=5000 dst=${I} dstport=22 action=block ruleid=7`]],
+  ["arista", [`<174>Mar  1 10:00:00 INFO  uvm[0]:  {"timeStamp":"2026-03-01 10:00:00.1","login":"admin","clientAddress":"${O}","class":"class com.untangle.uvm.event.AdminLoginEvent","succeeded":false}`]],
+  ["forticlient", [`March 1 10:00:00 pc.example proto=tcp service=http status=deny src=${I} dst=${O} src_port=5000 dst_port=80 traff_direct=external logon_user=sam`]],
+  ["pulse", [`<174>1 2026-03-01T10:00:00+00:00 10.0.0.1 PulseSecure: - - - 2026-03-01 10:00:00 - vpn1 - [${O}] sam(REALM)[] - Primary authentication failed for sam/REALM from ${O}`]],
+  ["f5", [JSON.stringify({ errdefs_msgno: "23003", date_time: "2026-03-01T10:00:00.000Z", action: "Reject", src_ip: O, src_port: "5000", dest_ip: I, dest_port: "80", acl_rule_name: "r1" })]],
+  ["citrix", [`<134> 03/01/2026:10:00:00 GMT NS1 0-PPE-0 : default AAA LOGIN_FAILED 1 0 : User sam - Client_ip ${O} - Failure_reason "bad"`]],
+  ["citrix-command", [`<134> 03/01/2026:10:00:00 GMT NS1 0-PPE-0 : default CLI CMD_EXECUTED 2 0 : User sam - Remote_ip ${O} - Command "add system user eve ${S}" - Status "Success"`]],
+  ["checkpoint-packets", [`<134>1 2026-03-01T10:00:00Z gw CheckPoint 1 - [action:"Drop"; time:"1772359200"; packets:" <${O},5000,${I},1990,6;eth0>"]`]],
+  ["watchguard-vpn", [`<150>Mar  1 10:00:00 FW (2026-03-01T10:00:00) sessiond[1]: msg_id="3E00-0003" SSL VPN user sam@Firebox-DB from ${O} log in attempt was rejected.`]],
+  ["sophos-proxy", [`2026:03:01-10:00:00 utm httpproxy[1]: id="0001" sys="SecureWeb" sub="http" action="block" method="GET" srcip="${I}" dstip="${O}" url="http://example.com/"`]],
+];
+
+if (what === "layouts") {
+  const all = {};
+  for (const [name, lines] of LAYOUTS) {
+    const bytes = file(...lines), r = R.read(bytes, where("x.log"));
+    const v = r && R.look(bytes, where("x.log")).view({ limit: 10 });
+    all[name] = { what: r && r.what, mine: R.mine(file(...lines, ...lines, ...lines)), rows: v ? v.rows.map((x) => x.cells.slice(1, 5)) : [], logins: brief(r) && r.events.filter((e) => /^fw-(?:login|vpn|changed)$/.test(e.kind)).map((e) => [e.kind, e.host]), secret: !!r && JSON.stringify([r, v]).includes(S) };
+  }
+  out(all);
+} else if (what === "formats") {
   const all = {};
   for (const w of WRITERS) {
     const bytes = M[w]({ items: BUSY }), quiet = M[w]({ quiet: 3000 });

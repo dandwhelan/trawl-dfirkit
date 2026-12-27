@@ -49,13 +49,15 @@
     const TYPED = new RegExp("\\b(" + SECRETS + "|key)(\\s+(?:(?:encrypted|ciphertext|cleartext|level \\d+|[057]) +)?)(\"[^\"]{0,300}\"?|'(?=[^']*')[^']{0,300}'|[^\\s;,'\"]+)", "gi");
     function mask(s, command) {
       let out = String(s);
-      if (command) out = out.replace(TYPED, (_, name, mid) => name + mid + HIDDEN);
+      if (command) out = out.replace(/\b((?:add|set) (?:system|aaa) user [^\s"]{1,100} )(?!-)("[^"]{0,300}"?|[^\s"]+)/gi, (_, start) => start + HIDDEN)
+        .replace(/(\s-\w{0,30}(?:password|passwd|passphrase|secret|key)\s+)("[^"]{0,300}"?|[^\s"]+)/gi, (_, name) => name + HIDDEN)
+        .replace(TYPED, (_, name, mid) => name + mid + HIDDEN);
       return out.replace(/\bENC +[\w+/=]{8,}/g, "ENC " + HIDDEN)
         .replace(SAID, (_, name, mid) => name + mid + HIDDEN)
         .replace(/\$(?:1|2[aby]|5|6|8|9|sha512)\$[^\s,;"'\]]{4,}/g, HIDDEN)
         .replace(/:\/\/[^\s/@?#]{1,200}@/g, "://" + HIDDEN + "@");
     }
-    const commandish = (s) => /executed|cfgattr|cfgpath|,CONFIG,| command |Configuration Change/.test(s);
+    const commandish = (s) => /executed|CMD_EXECUTED|logged command|cfgattr|cfgpath|,CONFIG,| command |Configuration Change/.test(s);
 
     // ---- addresses
     const INSIDE = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.|::1?$|fe[89ab][0-9a-f]:|f[cd][0-9a-f]{2}:)/i;
@@ -104,6 +106,26 @@
     const SERVICE = new Set([20, 21, 22, 23, 25, 53, 67, 80, 88, 110, 123, 135, 139, 143, 161, 389, 443, 445, 465, 500, 514, 587, 636, 853, 993, 995, 1194, 1433, 1812, 3306, 3389, 4500, 5060, 5222, 5228, 8000, 8080, 8443]);
 
     // ---- times. A line with no year gets one of a made-up run of years from 2504, put right when the file is read.
+    // The addresses a message names, in the order it names them, when no more is known about its layout.
+    const BOTH = /\b(?:local|faddr|laddr|gaddr)\b/i;
+    const ENDPOINT = new RegExp("(^|[^\\w.])(" + IPANY + ")(?:\\/(\\d{1,5})(?!\\d)|\\((\\d{1,5})\\)|:(\\d{1,5})(?![\\d.:]))?", "g");
+    function ends(s) {
+      const found = [];
+      // What stands in brackets is mostly the address a translation shows.
+      const plain = s.length > 2000 ? s.slice(0, 2000) : s;
+      const text = plain.replace(/\((?:[^()]{0,200})\)/g, (m) => (/^\(\d+\)$/.test(m) ? m : " "));
+      ENDPOINT.lastIndex = 0;
+      for (let m = ENDPOINT.exec(text), k = 0; m && found.length < 2 && k < 20; m = ENDPOINT.exec(text), k++) {
+        let raw = m[2], at = m[3] || m[4] || m[5] || "";
+        if (raw.indexOf(":") >= 0) {
+          if (raw.indexOf("::") < 0 && raw.split(":").length < 6) continue;
+          raw = raw.replace(/\.+$/, "");
+        }
+        const a = address(raw);
+        if (a && !(found.length && found[0][0] === a && found[0][1] === port(at))) found.push([a, port(at)]);
+      }
+      return found;
+    }
     const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
     const REAL = Date.UTC(1990, 0, 1) / 1000, FAR = Date.UTC(2400, 0, 1) / 1000, FIRST = 2504;
     function time(y, mo, d, h, mi, s) {
@@ -113,6 +135,7 @@
     }
     const offset = (z) => { if (!z || /^(?:z|utc|gmt)$/i.test(z)) return 0; const m = /^([+-])(\d\d):?(\d\d)$/.exec(z); return m ? (m[1] === "+" ? 1 : -1) * (m[2] * 3600 + m[3] * 60) : NaN; };
     const HEAD = /^(?:<\d{1,3}>)?(?:\d{1,10}: )?(?:1 )?(?:(\d{4})[-:/](\d\d)[-:/](\d\d)[T -](\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?|(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +(\d{1,2}) (?:(\d{4}) )?(\d\d):(\d\d):(\d\d))/;
+    const LATER = /(?:[\s:\[])(?:(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?|(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +(\d{1,2}) (?:(\d{4}) )?(\d\d):(\d\d):(\d\d))/;
     function years() {
       let turn = 0, was = -1, last = 0;
       return {
@@ -177,7 +200,9 @@
       let windows = null, box = false;
       // The time at the start of a line, as syslog writes it.
       function head(line, r) {
-        const m = HEAD.exec(line);
+        let m = HEAD.exec(line);
+        // A log server may put its own words first, so look a little further along.
+        if (!m) m = LATER.exec(line.slice(0, 120));
         if (!m) return "";
         if (m[1]) { const off = offset(m[7]); const t = time(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]); r.t = t ? t - (off || 0) : 0; r.local = !m[7]; }
         else { const mo = MONTHS[m[8]]; r.t = m[10] ? time(+m[10], mo, +m[9], +m[11], +m[12], +m[13]) : clock.of(mo, +m[9], +m[11], +m[12], +m[13]); r.local = true; }
@@ -262,7 +287,8 @@
         const tail = line.slice(at);
         if (proto === "tcp") r.syn = / SYN /.test(tail) && !/ ACK /.test(tail) ? 1 : 0;
         const inn = get(/IN=(\S*)/), out = get(/OUT=(\S*)/);
-        r.packet = true; r.dir = !inn && out ? "out" : "";
+        // A firewall that bridges has the same name on both sides, so the rule's own words are what say which way.
+        r.packet = true; r.dir = !inn && out ? "out" : /^out(?:bound)?\b/i.test(before) ? "out" : /^in(?:bound)?\b/i.test(before) ? "in" : "";
         r.rule = tidy(before.replace(/^\[|\]$|:$/g, ""), 80);
         r.msg = tidy(`${before} in ${inn || "-"} out ${out || "-"}`, 200);
         return /\[UFW /.test(before) ? "UFW" : unifi ? "UniFi" : "iptables or nftables";
@@ -289,12 +315,13 @@
         return change(r, what, user, ip, c);
       }
       function cisco(line, p, r) {
-        const m = /^%(ASA|FTD|PIX)-(?:\w+-)?(\d)-(\d{6}): ?/.exec(line.slice(p, p + 40));
+        const m = /^%(ASA|FTD|PIX|NGIPS)-(?:\w+-)?(\d)-(\d{6}): ?/.exec(line.slice(p, p + 40));
         if (!m) return "";
-        const id = m[3], s = line.slice(p + m[0].length), kind = m[1] === "FTD" ? "Cisco FTD" : "Cisco ASA";
+        const id = m[3], s = line.slice(p + m[0].length), kind = m[1] === "FTD" || m[1] === "NGIPS" ? "Cisco FTD" : "Cisco ASA";
         head(line, r);
         r.msg = tidy(mask(`${id}: ${s}`, id.startsWith("1110")), 300);
         let g;
+        if (id.startsWith("4300")) { firepower(id, s, r); return kind; }
         if ((id === "302013" || id === "302015") && (g = ASA.built.exec(s))) {
           const inward = g[1].toLowerCase() === "inbound", a = [g[5], g[6]], b = [g[8], g[9]], from = inward ? a : b, to = inward ? b : a;
           if (conn(r, 1, from[0], from[1], to[0], to[1], g[2].toLowerCase())) { r.dir = inward ? "in" : "out"; if (conns.size >= MOST.conns) conns.clear(); conns.set(g[3], inward); }
@@ -310,25 +337,341 @@
         else if ((id === "710003" || id === "710002") && (g = ASA.byAcl.exec(s))) conn(r, g[2] === "denied" ? 2 : 1, g[3], g[4], g[5], g[6] === "ssh" ? 22 : g[6] === "https" ? 443 : g[6] === "telnet" ? 23 : g[6], g[1].toLowerCase());
         else if ((id === "605004" || id === "605005") && (g = ASA.login.exec(s))) login(r, g[1] === "permitted", g[3], g[2], "management");
         else if ((id === "611101" || id === "611102") && (g = new RegExp("(succeeded|failed): (?:IP (?:address)?[ :=]*)?(" + IPANY + "), Uname: (\\S{1,100})").exec(s))) login(r, g[1] === "succeeded", g[3], g[2], "management");
-        else if ((id === "113005" || id === "113015") && (g = new RegExp("user = ([^:]{0,100}?) : user IP = (" + IPANY + ")").exec(s))) login(r, false, g[1], g[2], "the VPN", true);
+        else if ((id === "113005" || id === "113015") && (g = new RegExp("user = ([^:]{0,100}?) ?: user IP = (" + IPANY + ")").exec(s))) login(r, false, g[1], g[2], "the VPN", true);
         else if ((id === "113039" || id === "722051") && (g = new RegExp("User <([^>]{0,100})> IP <(" + IPANY + ")>").exec(s))) login(r, true, g[1], g[2], "the VPN", true);
         else if (id === "113019" && (g = new RegExp("IP = (" + IPANY + "),.{0,400}?Bytes xmt: (\\d+), Bytes rcv: (\\d+)").exec(s))) { r.sort = "carried"; r.ip = address(g[1]); r.sent = bytesOf(g[2]); r.rcvd = bytesOf(g[3]); }
         else if ((id === "111008" || id === "111009") && (g = /User '([^']{0,100})' executed (?:the )?'(.{1,600}?)'(?: command)?\.?$/.exec(s))) { if (id === "111008") command(r, tidy(mask(g[2], true), 200), g[1], ""); }
         else if (id === "111010" && (g = new RegExp("User '([^']{0,100})', running '[^']{0,40}' from IP (" + IPANY + "), executed '(.{1,600}?)'\\.?$").exec(s))) command(r, tidy(mask(g[3], true), 200), g[1], g[2]);
+        else if ((id === "113004" || id === "113012") && (g = /(?:authentication|authorization|accounting) Successful.{0,200}?user = (\S{1,100})/i.exec(s))) { if (!/accounting|authorization/i.test(s)) login(r, true, g[1], "", "the VPN", true); }
+        else if ((id === "716038" || id === "716039") && (g = new RegExp("User <([^>]{0,100})> IP <(" + IPANY + ")> Authentication: (successful|rejected)", "i").exec(s))) login(r, g[3] === "successful", g[1], g[2], "the VPN", true);
+        else if (id === "113008" && (g = /transaction status (ACCEPT|REJECT): user = (\S{1,100})/.exec(s))) login(r, g[1] === "ACCEPT", g[2], "", "the VPN", true);
+        else if ((id === "716038" || id === "716039") && (g = /Authentication: (successful|rejected).{0,200}?\buser = (\S{1,100})/i.exec(s))) login(r, g[1] === "successful", g[2], "", "the VPN", true);
+        rest(s, r);
         return kind;
       }
 
-      // ---- FortiGate
-      function forti(line, r) {
+      // FTD's own events, 430001 to 430005: "Name: value, Name: value".
+      const FP = /(?:^|, )([A-Za-z_][\w ]{0,40}?): ([^,]{0,300})/g;
+      function firepower(id, s, r) {
+        const k = Object.create(null);
+        FP.lastIndex = 0;
+        for (let m = FP.exec(s), n = 0; m && n < 80; m = FP.exec(s), n++) if (k[m[1]] === undefined) k[m[1]] = m[2];
+        const proto = (k.Protocol || "").toLowerCase(), blocked = /block|drop/i.test(`${k.AccessControlRuleAction || ""} ${k.InlineResult || ""} ${k.FileAction || ""}`);
+        const name = id === "430001" ? k.Message : k.ThreatName || (/malware/i.test(k.SHA_Disposition || "") ? k.FileName || "a file marked as malware" : "");
+        if ((id === "430001" || id === "430004" || id === "430005") && name && (id !== "430004" || k.ThreatName || /malware/i.test(k.SHA_Disposition || ""))) {
+          threat(r, name, blocked, k.Priority === "1" ? "high" : "medium");
+          r.src = address(k.SrcIP); r.dst = address(k.DstIP); r.sport = port(k.SrcPort); r.dport = port(k.DstPort); r.proto = proto;
+          return;
+        }
+        const act = blocked ? 2 : /allow|trust|fastpath/i.test(k.AccessControlRuleAction || "") ? 1 : 0;
+        if (!conn(r, act, k.SrcIP, k.SrcPort, k.DstIP, k.DstPort, proto)) return;
+        r.sent = bytesOf(k.InitiatorBytes); r.rcvd = bytesOf(k.ResponderBytes);
+        r.rule = tidy(k.AccessControlRuleName, 80);
+        // The event at the start of a connection and the one at its end are about the same one.
+        if (id === "430002") r.sort = act === 2 ? "conn" : "";
+        else if (id !== "430003") r.sort = "";
+      }
+
+      // ---- other makes that name their fields: one place reads them all
+      // The first of these names that a record has. Makers call the same thing by different names.
+      const SRC = ["source-address", "src_ip", "source_ip", "src", "client_ip", "client-ip", "CClientAddr", "ipSource", "clientAddress", "srcip", "ip_client"];
+      const DST = ["destination-address", "dst_ip", "destination_ip", "dest_ip", "dst", "server_ip", "SServerAddr", "ipDestination", "vip", "dstip"];
+      const SPORT = ["source-port", "src_port", "source_port", "srcport", "sport", "CClientPort", "sportItype", "client_port"];
+      const DPORT = ["destination-port", "dst_port", "destination_port", "dest_port", "dstport", "dport", "SServerPort", "CServerPort", "dportIcode", "port"];
+      const WHO = ["username", "user", "logon_user", "login", "user_name"];
+      const pick = (k, names) => { for (const name of names) { const v = k[name]; if (v !== undefined && v !== "" && v !== "N/A") return String(v); } return ""; };
+      // Fills in a record from named fields. `act`: 1 let through, 2 refused, 0 not said.
+      function named(k, r, act) {
+        const s = pick(k, SRC).split(":"), d = pick(k, DST).split(":");
+        const src = s.length === 2 ? s[0] : pick(k, SRC), dst = d.length === 2 ? d[0] : pick(k, DST);
+        const sport = pick(k, SPORT) || (s.length === 2 ? s[1] : ""), dport = pick(k, DPORT) || (d.length === 2 ? d[1] : "");
+        let proto = (k["protocol-name"] || k.protocolName || k.trans_proto || k.ipproto || k.protocol || k.proto || k["protocol-id"] || "").toString().toLowerCase().replace(/\/.*/, "");
+        proto = proto === "6" ? "tcp" : proto === "17" ? "udp" : proto === "1" ? "icmp" : proto;
+        if (!conn(r, act, src, sport, dst, dport, proto)) { r.src = address(src); r.dst = address(dst); r.sport = port(sport); r.dport = port(dport); r.proto = proto; return false; }
+        return true;
+      }
+      const verdict = (s) => (/den(?:y|ied)|drop|block|reject|close redirect/i.test(s) ? 2 : /allow|permit|accept|pass/i.test(s) ? 1 : 0);
+      const epoch = (r, v) => { const t = +v; if (t > 9e8 && t < 4e9) { r.t = Math.floor(t); r.local = false; return true; } if (t > 9e11 && t < 4e12) { r.t = Math.floor(t / 1000); r.local = false; return true; } return false; };
+      const written = (r, v) => { const m = /(\d{4})[-/ ](\d\d)[-/ ](\d\d)[T ](\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z| ?[+-]\d\d:?\d\d)?/.exec(v || ""); return !!m && stamp(r, `${m[1]}-${m[2]}-${m[3]}`, `${m[4]}:${m[5]}:${m[6]}`, (m[7] || "").trim()); };
+
+      // Juniper SRX, in the structured form and the plain one.
+      const SD = /([\w-]{1,40})="((?:[^"\\]|\\.)*)"/g, SRX_PLAIN = new RegExp("(" + IPANY + ")/(\\d{1,5})\\s?->\\s?(" + IPANY + ")/(\\d{1,5})");
+      function juniper(line, r) {
+        const m = /\b(RT_FLOW|RT_IDP|RT_IDS|RT_UTM|RT_AAMW|RT_SECINTEL)\b.{0,40}?\b([A-Z][A-Z_]{5,60})\b/.exec(line);
+        const what = m ? m[2] : (/\b(UI_LOGIN_EVENT|UI_AUTH_EVENT|UI_COMMIT|UI_CFG_AUDIT_OTHER|KMD_PM_SA_ESTABLISHED|KMD_VPN_UP_ALARM_USER|SSHD_LOGIN_FAILED)\b/.exec(line) || [])[1];
+        head(line, r);
+        const k = Object.create(null);
+        SD.lastIndex = 0;
+        for (let g = SD.exec(line), n = 0; g && n < 100; g = SD.exec(line), n++) if (k[g[1]] === undefined) k[g[1]] = g[2];
+        if (k["epoch-time"]) epoch(r, k["epoch-time"]);
+        r.msg = tidy(mask([what, k["attack-name"] || k["malware-info"], k.reason, k["policy-name"], k.url].filter(Boolean).join(" ")), 300);
+        if (!what) return "Juniper SRX";
+        if (/^RT_FLOW_SESSION_/.test(what)) {
+          const plain = !k["source-address"] && SRX_PLAIN.exec(line);
+          if (plain) { k["source-address"] = plain[1]; k["source-port"] = plain[2]; k["destination-address"] = plain[3]; k["destination-port"] = plain[4]; }
+          const id = k["session-id-32"] || k["session-id"];
+          if (named(k, r, /DENY/.test(what) ? 2 : 1)) {
+            r.sent = bytesOf(k["bytes-from-client"]); r.rcvd = bytesOf(k["bytes-from-server"]); r.rule = k["policy-name"] || "";
+            if (/CREATE/.test(what) && id) { if (conns.size >= MOST.conns) conns.clear(); conns.set("j" + id, true); }
+            else if (/CLOSE/.test(what) && id && conns.delete("j" + id)) r.sort = "bytes";
+          }
+        } else if (what === "UI_LOGIN_EVENT") login(r, true, k.username, k["source-address"] || k["client-address"], "management");
+        else if (what === "SSHD_LOGIN_FAILED") login(r, false, k.username, k["source-address"], "SSH");
+        else if (what === "UI_AUTH_EVENT") { r.user = tidy(k.username, 100); }
+        else if (/^UI_(?:COMMIT|CFG)/.test(what)) change(r, "settings", k.username, "", r.msg);
+        else if (/ATTACK|MALWARE|AAMW|VIRUS|INFECTED|RT_SCREEN|SECINTEL|DETECTED/.test(m ? m[1] + "_" + what : what) && (k["attack-name"] || k["malware-info"] || k.name || k.category || k["threat-severity"] !== undefined)) {
+          threat(r, k["attack-name"] || k["malware-info"] || k.name || [k.category, k["sub-category"]].filter(Boolean).join(" "), verdict(`${k.action || ""} ${k["action-detail"] || ""}`) === 2, k["threat-severity"] === "10" ? "high" : "medium");
+          r.src = address(pick(k, SRC)); r.dst = address(pick(k, DST)); r.sport = port(pick(k, SPORT)); r.dport = port(pick(k, DPORT));
+        } else {
+          const act = /BLOCK|DENY/.test(what) ? 2 : /PERMIT/.test(what) ? 1 : verdict(k.action || "");
+          if (named(k, r, act)) r.sort = "";
+          if (!r.src) r.src = address(k["client-ip"] || k["remote-address"]);
+          if (!r.dst) r.dst = address(k["local-address"]);
+          r.user = tidy(pick(k, WHO), 100);
+        }
+        return "Juniper SRX";
+      }
+
+      // Cisco IOS routers and switches that filter.
+      const IOS_LIST = new RegExp("list (\\S{1,80}) (permitted|denied) (\\w+) (" + IPANY + ")(?:\\((\\d+)\\))?(?: \\([^)]{0,80}\\))? -> (" + IPANY + ")(?:\\((\\d+)\\))?");
+      const IOS_SESS = new RegExp("(?:(tcp|udp|icmp) session|Stop (\\w+) session).{0,60}?initiator \\((" + IPANY + "):(\\d+)\\).{0,40}?sent (\\d+) bytes.{0,40}?responder \\((" + IPANY + "):(\\d+)\\).{0,40}?sent (\\d+) bytes", "i");
+      function ios(line, p, r) {
+        const m = /^%([A-Z][A-Z0-9_]{1,30})-(\d)-([A-Z0-9_]{2,40}): ?/.exec(line.slice(p, p + 90));
+        if (!m) return "";
+        const what = m[1] + "-" + m[3], s = line.slice(p + m[0].length);
+        // The switch or router says when itself, after whatever a log server put first.
+        const own = /(?:^|[*.:] ?)(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +(\d{1,2}) (?:(\d{4}) )?(\d\d):(\d\d):(\d\d)(?:\.\d+)?( UTC)?[^%]{0,12}$/.exec(line.slice(0, p).slice(-60));
+        if (own && own[3]) { r.t = time(+own[3], MONTHS[own[1]], +own[2], +own[4], +own[5], +own[6]); r.local = !own[7]; }
+        else head(line, r);
+        r.msg = tidy(mask(`${what}: ${s}`, what === "PARSER-CFGLOG_LOGGEDCMD"), 300);
+        let g;
+        if (/ACCESSLOG/.test(m[3]) && (g = IOS_LIST.exec(s))) { if (conn(r, g[2] === "denied" ? 2 : 1, g[4], g[5], g[6], g[7], g[3].toLowerCase())) { r.rule = "list " + g[1]; r.packet = true; } }
+        else if (m[1] === "FW" && (g = IOS_SESS.exec(s))) { if (conn(r, 1, g[3], g[4], g[6], g[7], (g[1] || g[2] || "tcp").toLowerCase())) { r.sent = bytesOf(g[5]); r.rcvd = bytesOf(g[8]); } }
+        else if (m[1] === "SEC_LOGIN" && /LOGIN_(?:SUCCESS|FAILED)/.test(m[3]) && (g = /\[user: ([^\]]{0,100})\] \[Source: ([^\]]{0,45})\]/.exec(s))) login(r, /SUCCESS/.test(m[3]), g[1], g[2], "management");
+        else if (what === "SYS-CONFIG_I" && (g = /by (\S{1,100}) on \S+(?: \(([^)]{2,45})\))?/.exec(s))) change(r, "settings", g[1], g[2] || "", tidy(s, 200));
+        else if (what === "PARSER-CFGLOG_LOGGEDCMD" && (g = /User:(\S{1,100}) +logged command:(.{1,600})/.exec(s))) command(r, tidy(mask(g[2].replace(/^!exec: */, ""), true), 200), g[1], "");
+        else if (m[1] === "PARSER" || /CLEARLOG|LOG_CLEAR/.test(what)) { if (/CLEAR/.test(what)) change(r, "log-cleared", "", "", tidy(s, 200)); }
+        else rest(s, r);
+        return "Cisco IOS";
+      }
+
+      // Cisco Meraki: "seconds name kind fields".
+      const MERAKI = /(?:^|>)(?:1 )?(\d{10})\.\d+ (\S{1,64}) (flows|firewall|cellular_firewall|vpn_firewall|urls|security_event|ids-alerts|ip_flow_start|ip_flow_end|events|airmarshal_events) /;
+      function meraki(line, m, r) {
+        epoch(r, m[1]);
+        const what = m[3], s = line.slice(m.index + m[0].length), k = pairs(s);
+        r.msg = tidy(mask(`${what} ${s}`), 300);
+        if (what === "flows" || /firewall$/.test(what) || /^ip_flow_/.test(what)) {
+          const said = /^(\w+) /.exec(s), rule = /pattern: (.{0,80})/.exec(s);
+          const act = verdict((said ? said[1] : "") + " " + (rule ? rule[1] : "")) || (rule && /^0\b/.test(rule[1]) ? 1 : rule && /^1\b/.test(rule[1]) ? 2 : 0);
+          if (named(k, r, act)) { if (what === "ip_flow_end") r.sort = ""; r.rule = rule ? rule[1] : ""; }
+        } else if (what === "urls") { if (named(k, r, 1)) r.sort = ""; }
+        else if (what === "security_event" || what === "ids-alerts") {
+          const name = /message: (.{1,200})/.exec(s), file = /name='?([^']{1,150}?)'? (?:sha256|disposition)/.exec(s);
+          named(k, r, 0);
+          if (name || file || k.signature) {
+            const src = r.src, dst = r.dst, sport = r.sport, dport = r.dport;
+            threat(r, name ? name[1] : file ? file[1] : "signature " + k.signature, k.decision === "blocked" || /block/.test(k.action || "") && k.decision !== "allowed", k.priority === "1" ? "high" : "medium");
+            r.src = src; r.dst = dst; r.sport = sport; r.dport = dport;
+          } else r.sort = "";
+        } else {
+          const up = /Peer (?:ident|IP)?.{0,40}|established between/.test(s);
+          let g;
+          if ((g = /client (?:vpn|VPN).{0,80}?(?:user id|identity) '?([^'\s]{1,100})'?.{0,80}?(?:remote ip|from) '?([0-9a-fA-F.:]{3,45})/.exec(s))) login(r, !/fail|disconnect/i.test(s), g[1], g[2], "the VPN", true);
+          else if (/type=(?:anyconnect_vpn_auth_success|anyconnect_vpn_auth_failure|vpn_auth)/.test(s) && (g = /(?:Peer IP=|client_ip=')([0-9a-fA-F.:]{3,45})/.exec(s))) login(r, !/fail/i.test(s), (/(?:user|identity)[\[=]'?([^'\]\s]{1,100})/i.exec(s) || [])[1], g[1], "the VPN", true);
+          else { rest(s, r); if (!r.src) r.src = address(k.ip_src || String(k.peer_contact || "").replace(/:\d+$/, "")); if (up) r.sort = ""; }
+        }
+        return "Meraki";
+      }
+
+      // Barracuda web application firewall and network firewall.
+      const CUDA = /(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)\.\d+ ([+-]\d{4}) +(\S{1,64}) (TR|NF|WF|AUDIT|SYS) /;
+      function barracuda(line, m, r) {
+        stamp(r, m[1], m[2], m[3]);
+        const s = line.slice(m.index + m[0].length);
+        r.msg = tidy(mask(`${m[5]} ${s}`), 300);
+        let g;
+        if (m[5] === "NF" && (g = new RegExp("^\\S+ (TCP|UDP|ICMP) (" + IPANY + ") (\\d+) (" + IPANY + ") (\\d+) (ALLOW|DENY) (\\S{1,80})", "i").exec(s))) { if (conn(r, g[6] === "DENY" ? 2 : 1, g[2], g[3], g[4], g[5], g[1].toLowerCase())) r.rule = g[7]; }
+        else if (m[5] === "WF" && (g = new RegExp("^\\S+ (\\S{1,80}) (" + IPANY + ") (\\d+) (" + IPANY + ") (\\d+) \\S+ \\S+ (LOG|DENY|WARNING)", "i").exec(s))) { threat(r, g[1].toLowerCase().replace(/_/g, " "), g[6] === "DENY", "medium"); r.src = address(g[2]); r.dst = address(g[4]); r.sport = port(g[3]); r.dport = port(g[5]); }
+        else if (m[5] === "TR" && (g = new RegExp("^(" + IPANY + ") (\\d+) (" + IPANY + ") (\\d+) ").exec(s))) { r.src = address(g[3]); r.sport = port(g[4]); r.dst = address(g[1]); r.dport = port(g[2]); r.proto = "tcp"; }
+        else if (m[5] === "AUDIT" && (g = new RegExp("^(\\S{1,100}) (\\S{1,20}) (" + IPANY + ") \\d+ (LOGIN|LOGOUT|UNSUCCESSFUL_LOGIN|LOGIN_FAILED|CONFIG)\\b").exec(s))) {
+          if (g[4] === "CONFIG") change(r, "settings", g[1], g[3], tidy(s, 200));
+          else if (g[4] !== "LOGOUT") login(r, g[4] === "LOGIN", g[1], g[3], "management");
+          else r.src = address(g[3]);
+        }
+        return "Barracuda";
+      }
+
+      // Pulse Secure and Ivanti Connect Secure.
+      const PULSE = new RegExp(" - \\[(" + IPANY + ")\\] ([^\\[\\]]{0,120}?)\\(([^)]{0,80})\\)\\[[^\\]]{0,200}\\] - (.{0,600})");
+      function pulse(line, r) {
+        const t = / (\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) - /.exec(line);
+        const zone = /\d\d:\d\d:\d\d([+-]\d\d:\d\d) /.exec(line);
+        if (t) stamp(r, t[1], t[2], zone ? zone[1] : ""); else head(line, r);
+        const m = PULSE.exec(line);
+        if (!m) return "Connect Secure";
+        const said = m[4], user = m[2] === "System" ? "" : m[2], ip = m[1];
+        r.msg = tidy(mask(said), 300);
+        if (/^(?:Primary|Secondary) authentication (successful|failed)|^Login (succeeded|failed)|login (succeeded|failed) for|^(?:Agent|Admin) login (succeeded|failed)/i.test(said)) {
+          // The line that says the password was right is followed by one for the session, which is the sign-in.
+          if (/^(?:Primary|Secondary) authentication successful/i.test(said)) { r.src = address(ip); r.user = tidy(user, 100); }
+          else login(r, !/fail/i.test(said), user, ip, /admin/i.test(m[3] + said) ? "management" : "the VPN", !/admin/i.test(m[3] + said));
+        } else { r.src = address(ip); r.user = tidy(user, 100); }
+        return "Connect Secure";
+      }
+
+      // Citrix ADC and NetScaler.
+      const CITRIX = /(\d\d)\/(\d\d)\/(\d{4}):(\d\d):(\d\d):(\d\d)( GMT)? +(\S{1,64}) (\d+-PPE-\d+) : (?:\S+ )?(\w{1,20}) (\w{1,40}) /;
+      function citrix(line, m, r) {
+        // The box writes month/day/year unless it was told otherwise.
+        const first = +m[1], second = +m[2], month = first > 12 ? second : first, day = first > 12 ? first : second;
+        r.t = time(+m[3], month - 1, day, +m[4], +m[5], +m[6]); r.local = !m[7];
+        return citrixSaid(line.slice(m.index + m[0].length), m[10], m[11], r);
+      }
+      // What a Citrix line says, after its time: the part that wrote it, the kind of record and the words.
+      function citrixSaid(s, part, what, r) {
+        r.msg = tidy(mask(`${part} ${what} ${s}`, what === "CMD_EXECUTED"), 300);
+        if (part === "APPFW") {
+          threat(r, what.replace(/^APPFW_/, "").toLowerCase(), /<blocked>/.test(s), "medium");
+          r.src = (ends(s)[0] || [""])[0];
+          return "Citrix ADC";
+        }
+        const get = (re) => { const g = re.exec(s); return g ? g[1] : ""; };
+        const user = get(/\bUser (\S{1,100})/), client = get(new RegExp("(?:Client_ip|Remote_ip|Remote ip =) (" + IPANY + ")"));
+        const from = new RegExp("\\bSource (" + IPANY + "):(\\d+)").exec(s), to = new RegExp("\\bDestination (" + IPANY + "):(\\d+)").exec(s);
+        if (what === "LOGIN" || what === "LOGIN_FAILED") login(r, what === "LOGIN", user, client, part === "GUI" || part === "CLI" ? "management" : "the VPN", part === "SSLVPN" || part === "AAATM");
+        else if (what === "CMD_EXECUTED") command(r, tidy(mask(get(/Command "(.{1,600}?)" - Status/), true), 200), user, client);
+        else if (from && to) { if (conn(r, 1, from[1], from[2], to[1], to[2], /UDP/.test(what) ? "udp" : "tcp")) { r.sent = bytesOf(get(/Total_bytes_(?:send|sent) (\d+)/)); r.rcvd = bytesOf(get(/Total_bytes_recv (\d+)/)); r.sort = ""; } r.user = tidy(user, 100); }
+        else { rest(s, r); if (client && !r.src) r.src = address(client); r.user = tidy(user, 100); }
+        return "Citrix ADC";
+      }
+
+      // FortiClient, and Stormshield, which both write name=value.
+      function forticlient(line, r) {
         const k = pairs(line);
+        head(line, r);
+        if (!named(k, r, verdict(k.status || ""))) return "FortiClient";
+        r.user = tidy(k.logon_user, 100); r.msg = tidy(mask([k.status, k.service, k.app_name, k.msg].filter(Boolean).join(" ")), 200);
+        return "FortiClient";
+      }
+      function stormshield(line, r) {
+        const k = pairs(line);
+        if (!written(r, `${k.time || ""}${k.tz || ""}`)) head(line, r);
+        r.msg = tidy(mask([k.logtype, k.action, k.msg].filter(Boolean).join(" ")), 300);
+        if (k.src && k.dst) {
+          if (k.logtype === "alarm") { const stopped = k.action === "block"; named(k, r, 0); const src = r.src, dst = r.dst, sport = r.sport, dport = r.dport; threat(r, k.msg, stopped, k.pri === "1" ? "medium" : "low"); r.src = src; r.dst = dst; r.sport = sport; r.dport = dport; }
+          else if (named(k, r, verdict(k.action || ""))) { r.sent = bytesOf(k.sent); r.rcvd = bytesOf(k.rcvd); r.rule = k.ruleid ? "rule " + k.ruleid : ""; }
+        } else if (k.user && /auth/i.test(`${k.logtype} ${k.msg}`)) login(r, !/fail|error|denied/i.test(`${k.error || ""} ${k.msg || ""}`), k.user, k.src, "the network");
+        else r.src = address(k.src);
+        return "Stormshield";
+      }
+
+      // Records written as JSON: Arista, Barracuda CloudGen and F5 BIG-IP.
+      function object(o, r) {
+        const k = Object.create(null);
+        let seen = 0;
+        const take = (from) => { for (const name of Object.keys(from)) { const v = from[name]; if (seen++ > 300) return; if (v === null || v === undefined) continue; if (typeof v !== "object") { if (k[name] === undefined) k[name] = String(v); } else if (name === "sessionEvent" || name === "httpRequestEvent") take(v); } };
+        take(o);
+        const arista = /com\.untangle\./.test(k.class || "");
+        const f5 = k.telemetryEventCategory || k.device_product || k.errdefs_msgno;
+        const cuda = k.fw_rule !== undefined || (k.component === "firewall" && k.src_ip);
+        if (!arista && !f5 && !cuda) return "";
+        const when = k.timeStamp || k.date_time || k.event_timestamp || k.f5telemetry_timestamp || k.req_start_time || k.timestamp;
+        if (!written(r, when) && !epoch(r, k.timestamp) && when) head(String(when), r);
+        const kind = arista ? "Arista NG Firewall" : f5 ? "F5 BIG-IP" : "Barracuda CloudGen";
+        const what = (k.class || "").split(".").pop();
+        r.msg = tidy(mask([what, k.action, k.operation, k.msg || k.description, k.name || k.requestLine || k.http_uri, k.Access_Policy_Result].filter(Boolean).join(" ")), 300);
+        if (what === "AdminLoginEvent") { login(r, k.succeeded === "true", k.login, k.clientAddress, "management"); return kind; }
+        if (k.Access_Policy_Result) { r.src = address(pick(k, SRC)); return kind; }
+        if (k.type && k.operation && k.description) {
+          threat(r, k.description, /block|drop|deny/i.test(k.operation), +k.threat_severity >= 3 ? "high" : "medium"); r.src = address(k.src_ip); r.dst = address(k.dst_ip); r.dport = port(k.port); r.user = tidy(k.user, 100); return kind;
+        }
+        if (/IntrusionPrevention/.test(what)) { threat(r, k.msg, k.blocked === "true", "medium"); r.src = address(k.ipSource); r.dst = address(k.ipDestination); r.sport = port(k.sportItype); r.dport = port(k.dportIcode); return kind; }
+        const act = k.blocked === "true" || k.flagged === "blocked" ? 2 : k.blocked === "false" || k.entitled !== undefined ? 1 : /^(?:reject|drop|block|denied?)/i.test(k.action || "") || /block|fail/i.test(k.action || "") ? 2 : cuda ? 1 : verdict(k.action || "");
+        if (named(k, r, act)) {
+          r.sent = bytesOf(k.fwd_bytes || k.p2sBytes || k.bytes_in); r.rcvd = bytesOf(k.rev_bytes || k.s2pBytes || k.bytes_out);
+          r.rule = tidy(k.fw_rule || k.acl_rule_name || "", 80);
+          // Only one record for each connection is counted.
+          if (!(arista && what === "SessionEvent") && !(cuda && k.action === "End") && !(f5 && k.acl_rule_name)) r.sort = act === 2 ? "conn" : "";
+        }
+        r.user = tidy(pick(k, ["user", "username"]), 100);
+        return kind;
+      }
+
+      // Which of those a line is from, if any.
+      function other(line, r) {
+        let m;
+        const open = line.indexOf("{");
+        if (open >= 0 && (line.indexOf("com.untangle.") > 0)) { let o; try { o = JSON.parse(line.slice(open)); } catch (e) { return ""; } return object(o, r); }
+        if (/\bRT_(?:FLOW|IDP|IDS|UTM|AAMW|SECINTEL)\b|\bUI_(?:LOGIN_EVENT|AUTH_EVENT|COMMIT|CFG_AUDIT_OTHER)\b|\bKMD_(?:PM_SA_ESTABLISHED|VPN_UP_ALARM_USER)\b|\bSSHD_LOGIN_FAILED \[junos@/.test(line)) return juniper(line, r);
+        if (line.indexOf("PulseSecure: ") >= 0 || line.indexOf(" PulseSecure ") >= 0) return pulse(line, r);
+        if (line.indexOf("-PPE-") > 0 && (m = CITRIX.exec(line))) return citrix(line, m, r);
+        if (line.indexOf("id=firewall ") >= 0 && line.indexOf(" tz=") > 0 && line.indexOf(" fw=\"") > 0) return stormshield(line, r);
+        if (line.indexOf("logon_user=") >= 0 && line.indexOf("traff_direct=") >= 0) return forticlient(line, r);
+        if ((m = MERAKI.exec(line))) return meraki(line, m, r);
+        if ((m = CUDA.exec(line))) return barracuda(line, m, r);
+        if (line.indexOf("%") >= 0 && (m = /%(?:SEC|SEC_LOGIN|SYS|FW|PARSER|SSH|AAA|ZONE|APPFW|IPV6|IPV6_ACL|FMANFP)-\d-[A-Z0-9_]+:/.exec(line))) return ios(line, m.index, r);
+        if (line.indexOf("errdefs_msgno=") >= 0) return object(pairs(line), r);
+        if (line.indexOf("CEF:0|Citrix|") >= 0) {
+          const k = pairs(line), name = line.slice(line.indexOf("CEF:0|Citrix|")).split("|")[5] || "";
+          head(line, r);
+          threat(r, name.replace(/^APPFW_/, "").toLowerCase(), k.act === "blocked", "medium");
+          r.src = address(k.src); r.sport = port(k.spt); r.msg = tidy(mask(`${name} ${k.act || ""} ${k.request || ""}`), 300);
+          return "Citrix ADC";
+        }
+        if (line.indexOf("-PPE-") > 0 && (m = /-PPE-\d+ - - default (\w{1,20}) (\w{1,40}) \d+ \d+ : /.exec(line))) { head(line, r); return citrixSaid(line.slice(m.index + m[0].length), m[1], m[2], r); }
+        const fw = line.indexOf("FW: ");
+        if (fw >= 0 && (m = new RegExp("^FW: +(\\S{1,30}) +([ADR]) +(\\w{1,6}) +(" + IPANY + ") +(" + IPANY + ") +(\\d{1,5}) +(\\d{1,5})").exec(line.slice(fw)))) {
+          head(line, r);
+          const ports = m[3] === "tcp" || m[3] === "udp";
+          if (conn(r, m[2] === "A" ? 1 : 2, m[4], ports ? m[6] : 0, m[5], ports ? m[7] : 0, m[3].toLowerCase())) { r.packet = true; r.msg = tidy(line.slice(fw), 200); }
+          return "Juniper SRX";
+        }
+        return "";
+      }
+
+      // A message with no layout of its own here still says which addresses it is about.
+      function rest(s, r) {
+        if (r.sort === "conn" || r.sort === "bytes" || r.sort === "carried" || r.sort === "threat" || r.sort === "change") return;
+        if (r.sort === "login") { if (!r.dst) { const e = ends(s); if (e.length > 1) { r.dst = e[1][0]; r.sport = e[0][1]; r.dport = e[1][1]; } } return; }
+        // The addresses in a quoted packet are the ones an ICMP error is about.
+        const inside = s.indexOf("Original IP payload:");
+        let e = ends(inside > 0 ? s.slice(inside) : s);
+        const far = /\bfaddr ([^\s/]{2,45})\/(\d+)/.exec(s), near = /\bladdr ([^\s/]{2,45})\/(\d+)/.exec(s);
+        if (far && near) {
+          // gaddr is the address a translation shows, so it is neither end.
+          e = [[address(far[1]), 0], [address(near[1]), 0]];
+          if (/\boutbound\b|Teardown/i.test(s)) e.reverse();
+        }
+        const both = /Local:(\S{1,100}) Remote:(\S{1,100})/.exec(s);
+        if (both) {
+          const half = (v) => { const c = v.lastIndexOf(":"); return [address(v.slice(0, c)), port(v.slice(c + 1))]; };
+          e = [half(both[1]), half(both[2])];
+        }
+        if (e.length === 1 && s.indexOf(" to ") >= 0 && s.indexOf(e[0][0]) > s.indexOf(" to ")) e = [["", 0], e[0]];
+        const one = e[0] || ["", 0], two = e[1] || ["", 0], refused = /\b(?:Deny|Denied|denied|discarded|Dropped|Dropping)\b/.test(s);
+        r.src = one[0]; r.dst = two[0]; r.sport = one[1]; r.dport = two[1];
+        const p = /\b(TCP|UDP|ICMP|SCTP)\b/i.exec(s);
+        r.proto = p ? p[1].toLowerCase() : "";
+        const moved = /\bbytes (\d{1,15})\b/.exec(s);
+        r.moved = moved ? bytesOf(moved[1]) : 0;
+        if (refused && (r.src || r.dst)) { r.sort = "conn"; r.act = 2; r.syn = /no connection|reverse path|ICMP|flags/i.test(s) ? 0 : -1; }
+      }
+
+      // ---- FortiGate
+      function forti(line, r, given) {
+        const k = given || pairs(line);
         if (!k.type) return "";
-        if (k.eventtime && /^\d{10,19}$/.test(k.eventtime)) { r.t = +k.eventtime.slice(0, 10); r.local = false; }
-        else if (!stamp(r, k.date, k.time, k.tz)) head(line, r);
+        const dated = stamp(r, k.date, k.time, k.tz);
+        // The event's own time is exact. Where it is days away from the date on the line it is not to be believed.
+        if (k.eventtime && /^\d{10,19}$/.test(k.eventtime) && (!dated || Math.abs(+k.eventtime.slice(0, 10) - r.t) < 2 * 86400)) { r.t = +k.eventtime.slice(0, 10); r.local = false; }
+        else if (!dated) head(line, r);
         const action = (k.action || "").toLowerCase(), sub = (k.subtype || "").toLowerCase(), desc = k.logdesc || "";
         const ui = /\(([0-9a-fA-F.:]{3,45})\)/.exec(k.ui || ""), from = k.srcip || (ui ? ui[1] : "") || k.remip || "";
         r.msg = tidy(mask([sub, action, desc, k.msg, k.cfgpath, k.cfgobj, k.cfgattr].filter(Boolean).join(" "), !!k.cfgattr), 300);
         if (k.type === "traffic") {
-          if (conn(r, /^(?:deny|blocked|ip-conn)$/.test(action) ? 2 : action ? 1 : 0, k.srcip, k.srcport, k.dstip, k.dstport, k.proto === "6" ? "tcp" : k.proto === "17" ? "udp" : k.proto === "1" ? "icmp" : k.proto || "")) {
+          // "ip-conn" was allowed and nothing answered. utmaction says a security check stopped it afterwards.
+          if (conn(r, /^(?:deny|blocked)$/.test(action) || /^(?:block|blocked|reset|drop)/.test(k.utmaction || "") ? 2 : action ? 1 : 0, k.srcip, k.srcport, k.dstip, k.dstport, k.proto === "6" ? "tcp" : k.proto === "17" ? "udp" : k.proto === "1" ? "icmp" : k.proto || "")) {
             r.sent = bytesOf(k.sentdelta !== undefined ? k.sentdelta : k.sentbyte); r.rcvd = bytesOf(k.rcvddelta !== undefined ? k.rcvddelta : k.rcvdbyte);
             r.dir = k.srcintfrole === "wan" ? "in" : k.dstintfrole === "wan" ? "out" : "";
             r.rule = k.policyid !== undefined ? "policy " + k.policyid : "";
@@ -340,13 +683,15 @@
             r.src = address(k.srcip); r.dst = address(k.dstip);
           }
         } else if (k.type === "event") {
-          if (/vpn/.test(sub)) {
+          if (action === "login" && k.status) login(r, k.status === "success", k.user, from, "management");
+          else if (/^(?:authentication|fsso-logon|auth-logon)$/.test(action) && !/vpn/.test(sub)) { if (action !== "authentication" || k.status === "success" || k.status === "failure") login(r, k.status !== "failure", k.user, from, "the network"); }
+          else if (/user login/i.test(desc || k.desc || "") && /login|fail|success|accepted/i.test(`${action} ${desc || k.desc} ${k.msg || ""}`)) login(r, !/fail|denied/i.test(`${desc || k.desc} ${k.msg || ""} ${k.authmsg || ""}`), k.user, k.remote_ip || from || (/\(([0-9a-fA-F.:]{3,45})\)/.exec(k.userfrom || "") || [])[1], "management");
+          else if (/vpn/.test(sub)) {
             const user = k.user && k.user !== "N/A" ? k.user : k.xauthuser || "";
             if (action === "tunnel-up") login(r, true, user, k.remip, "the VPN", true);
             else if (/ssl-login-fail|ssl-exit-fail|login-fail/.test(action) || /login fail/i.test(desc)) login(r, false, user, k.remip, "the VPN", true);
             else if (action === "tunnel-down" && (k.sentbyte || k.rcvdbyte)) { r.sort = "carried"; r.ip = address(k.remip); r.sent = bytesOf(k.sentbyte); r.rcvd = bytesOf(k.rcvdbyte); }
-          } else if (action === "login" && k.status) login(r, k.status === "success", k.user, from, "management");
-          else if (/backup|backed up/i.test(action + " " + desc + " " + (k.msg || "")) && /config/i.test(desc + " " + (k.msg || ""))) change(r, "backup", k.user, from, r.msg);
+          } else if (/backup|backed up/i.test(action + " " + desc + " " + (k.msg || "")) && /config/i.test(desc + " " + (k.msg || ""))) change(r, "backup", k.user, from, r.msg);
           else if (/log(?:s)? (?:was |were )?(?:cleared|erased|deleted)|(?:cleared|erased) .{0,20}logs?\b/i.test(desc + " " + (k.msg || ""))) change(r, "log-cleared", k.user, from, r.msg);
           else if (k.cfgpath) {
             const where = k.cfgpath;
@@ -354,26 +699,73 @@
             change(r, off ? "logging-off" : /^(?:system\.admin|user\.)/.test(where) ? (action === "add" ? "account-made" : action === "delete" ? "account-removed" : "account-changed") : /^firewall\./.test(where) ? "rules" : "settings", k.user, from, r.msg);
           }
         }
+        if (r.sort !== "conn") {
+          if (r.sort !== "threat" && !r.src) r.src = address(from || k.remote_ip);
+          if (!r.dst) r.dst = address(k.dstip || k.locip);
+          r.sport = port(k.srcport || k.remport || k.remote_port); r.dport = port(k.dstport || k.locport);
+          if (!r.proto) r.proto = k.proto === "6" ? "tcp" : k.proto === "17" ? "udp" : "";
+          r.sent = r.sent || bytesOf(k.sentbyte); r.rcvd = r.rcvd || bytesOf(k.rcvdbyte);
+          if (!r.sort && /^(?:block|blocked|dropped|reset|deny)$/.test(action)) r.act = 2;
+        }
         return "FortiGate";
       }
 
       // ---- Palo Alto
+      const PANW = /^(?:TRAFFIC|THREAT|SYSTEM|CONFIG|GLOBALPROTECT|USERID|AUTHENTICATION|AUTH|DECRYPTION|HIPMATCH|IPTAG|CORRELATION|GTP|SCTP|START|END)$/;
+      // A command an administrator ran, from the audit log: "time,audit,version,how,account,command,result".
+      function audit(line, f, r) {
+        const d = /(\d{4}\/\d\d\/\d\d) (\d\d:\d\d:\d\d),audit,/.exec(line);
+        if (d) stamp(r, d[1], d[2], ""); else head(line, r);
+        const user = f[3] || "", said = tidy(mask(f[4] || "", true), 250);
+        r.msg = said; r.user = tidy(user, 100);
+        if (/<export>|\bexport (?:configuration|config)\b|\bscp export\b|\btftp export\b/i.test(said)) change(r, "backup", user, "", said);
+        else if (/<clear><log|\bclear log\b/i.test(said)) change(r, "log-cleared", user, "", said);
+        return "Palo Alto";
+      }
       function palo(line, r) {
         const f = commas(line);
         let base = -1;
-        for (let i = 3; i < 6 && i < f.length; i++) if (f[i] === "TRAFFIC" || f[i] === "THREAT" || f[i] === "SYSTEM" || f[i] === "CONFIG") { base = i - 3; break; }
+        for (let i = 2; i < 6 && i < f.length; i++) {
+          if (PANW.test(f[i])) { base = i - 3; break; }
+          if (f[i] === "audit" && /^\d{3,5}$/.test(f[i + 1] || "")) return audit(line, f.slice(i), r);
+        }
         if (base < 0) return "";
-        const v = (i) => f[i + base] || "", type = v(3), sub = v(4).toLowerCase(), when = v(6) || v(1);
+        const v = (i) => f[i + base] || "", type = v(3) === "AUTH" ? "AUTHENTICATION" : v(3), sub = v(4).toLowerCase(), when = v(6) || v(1);
         const d = /(\d{4}\/\d\d\/\d\d) (\d\d:\d\d:\d\d)/.exec(when);
         if (d) stamp(r, d[1], d[2], ""); else head(line, r);
         if (type === "TRAFFIC") {
           const action = v(30).toLowerCase();
-          if (conn(r, action === "allow" ? 1 : action ? 2 : 0, v(7), v(24), v(8), v(25), v(29).toLowerCase())) { r.sent = bytesOf(v(32)); r.rcvd = bytesOf(v(33)); r.rule = v(11); r.msg = tidy(`${sub} ${action} ${v(14)}`, 200); }
+          if (conn(r, sub === "drop" || sub === "deny" ? 2 : action === "allow" ? 1 : action ? 2 : 0, v(7), v(24), v(8), v(25), v(29).toLowerCase())) { r.sent = bytesOf(v(32)); r.rcvd = bytesOf(v(33)); r.rule = v(11); r.msg = tidy(`${sub} ${action} ${v(14)}`, 200); }
         } else if (type === "THREAT") {
           const action = v(30).toLowerCase(), back = v(35).toLowerCase() === "server-to-client";
           r.rule = v(11); r.msg = tidy(mask(`${sub} ${action} ${v(32)} ${v(31)}`), 300);
           if (/^(?:virus|spyware|vulnerability|wildfire|wildfire-virus)$/.test(sub) && !(/wildfire/.test(sub) && /benign/i.test(v(33)))) threat(r, v(32), !/^(?:alert|allow)$/.test(action), v(34));
           r.src = address(v(back ? 8 : 7)); r.dst = address(v(back ? 7 : 8));
+          r.sport = port(v(back ? 25 : 24)); r.dport = port(v(back ? 24 : 25)); r.proto = v(29).toLowerCase();
+          if (!r.sort && action && !/^(?:alert|allow)$/.test(action)) r.act = 2;
+        } else if (type === "GLOBALPROTECT") {
+          // 8 what happened, 9 the step, 12 the account, 14 the computer, 15 the address it came from, 28 how it went.
+          const what = v(8), good = v(28).toLowerCase() === "success", bad = /fail/i.test(v(28));
+          r.msg = tidy(mask([what, v(9), v(14), v(29)].filter(Boolean).join(" ")), 200);
+          if (bad && /auth|login|connected/i.test(what + " " + v(9))) login(r, false, v(12), v(15), "the VPN", true);
+          else if (good && /^(?:gateway-connected|gateway-auth)$/.test(what)) login(r, true, v(12), v(15), "the VPN", true);
+          else { r.src = address(v(15)); r.user = tidy(v(12), 100); }
+          // The address the computer was given inside the network.
+          r.dst = address(v(17)); if (r.dst === "0.0.0.0") r.dst = "";
+        } else if (type === "AUTHENTICATION") {
+          const said = `${v(18)} ${v(19)} ${v(20)}`;
+          r.msg = tidy(mask(said), 250);
+          if (/fail|denied|invalid/i.test(said)) login(r, false, v(9), v(8), "the network");
+          else if (/succe/i.test(said)) login(r, true, v(9), v(8), "the network");
+          else { r.src = address(v(8)); r.user = tidy(v(9), 100); }
+        } else if (type === "USERID" || type === "IPTAG") {
+          r.src = address(v(8)); r.user = type === "USERID" ? tidy(v(9), 100) : "";
+          r.msg = tidy(`${type === "USERID" ? "Account at this address" : "Address tagged " + v(9)}: ${sub}`, 200);
+        } else if (type === "HIPMATCH") { r.src = address(v(11)); r.user = tidy(v(7), 100); r.msg = tidy(`Computer check of ${v(9)}`, 200);
+        } else if (type === "CORRELATION") { r.src = address(v(7)); r.msg = tidy(mask(f.slice(base + 8).join(" ")), 200);
+        } else if (type !== "SYSTEM" && type !== "CONFIG") {
+          // Decryption and tunnel records are laid out as traffic is. The traffic log counts the connection.
+          r.src = address(v(7)); r.dst = address(v(8)); r.sport = port(v(24)); r.dport = port(v(25)); r.proto = v(29).toLowerCase(); r.msg = tidy(`${type} ${sub}`, 100);
         } else if (type === "CONFIG") {
           const cmd = v(9).toLowerCase(), path = v(13).trim();
           r.msg = tidy(`${cmd} ${path}`, 200);
@@ -399,13 +791,25 @@
         for (let m = CP.exec(line); m && n < 200; m = CP.exec(line), n++) k[m[1].trim().toLowerCase()] = m[2];
         if (n < 3) k = Object.fromEntries(line.split("|").map((x) => { const e = x.indexOf("="); return [x.slice(Math.max(0, x.lastIndexOf(" ", e)) + (x.lastIndexOf(" ", e) >= 0 ? 1 : 0), e).toLowerCase(), x.slice(e + 1)]; }));
         if (/^\d{10}$/.test(k.time || "")) { r.t = +k.time; r.local = false; } else head(line, r);
-        const action = (k.action || "").toLowerCase(), product = k.product || "";
+        const action = (k.action || "").toLowerCase(), product = k.product || k.productname || "";
+        const srv = k.service || k.svc, from = k.s_port || k.sport_svc, what = `${action} ${k.operation || ""}`;
         r.msg = tidy(mask([product, k.action, k.operation, k.protection_name || k.attack, k.objectname].filter(Boolean).join(" ")), 300);
-        if (/log ?in/.test(action) || /log ?in|authentication/i.test(k.operation || "")) login(r, !/fail|reject|deny/.test(action + " " + (k.status || "").toLowerCase()), k.user || k.administrator, k.src || k.client_ip, /vpn|mobile/i.test(product) ? "the VPN" : "management", /vpn|mobile/i.test(product));
+        if (/log ?out/i.test(what)) { r.user = tidy(k.user || k.administrator, 100); r.src = address(k.src || k.client_ip); }
+        else if (/log ?in/.test(action) || /log ?in|authentication/i.test(k.operation || "")) login(r, !/fail|reject|deny|wrong password/i.test(`${action} ${k.status || ""} ${k.audit_status || ""} ${k.additional_info || ""}`), k.user || k.administrator, k.src || k.client_ip, /vpn|mobile/i.test(product) ? "the VPN" : "management", /vpn|mobile/i.test(product));
         else if (k.operation && (k.administrator || k.client_ip)) change(r, /delete|modify|create|add|set/i.test(k.operation) ? (/administrator|user/i.test(k.objecttype || "") ? "account-changed" : "rules") : "settings", k.administrator, k.client_ip, r.msg);
         else if (k.protection_name || /ips|smartdefense|anti-bot|anti-virus|threat/i.test(product)) { if (threat(r, k.protection_name || k.attack || k.malware_family, /prevent|drop|reject|block/.test(action), k.severity)) { r.src = address(k.src); r.dst = address(k.dst); if (r.severity === "1") r.severity = "low"; } }
-        else if (action && conn(r, /accept|allow|encrypt|decrypt/.test(action) ? 1 : /drop|reject|block|prevent/.test(action) ? 2 : 0, k.src, k.s_port, k.dst, k.service, k.proto === "6" ? "tcp" : k.proto === "17" ? "udp" : k.proto || "")) {
+        else if (action && conn(r, /accept|allow|encrypt|decrypt/.test(action) ? 1 : /drop|reject|block|prevent/.test(action) ? 2 : 0, k.src, from, k.dst, srv, k.proto === "6" ? "tcp" : k.proto === "17" ? "udp" : k.proto || "")) {
           r.sent = bytesOf(k.client_outbound_bytes || k.sent_bytes); r.rcvd = bytesOf(k.client_inbound_bytes || k.received_bytes); r.rule = k.rule_name || k.rule || "";
+        }
+        if (r.sort !== "conn") {
+          // A rule that drops matched packets keeps them as <from,port,to,port,protocol;interface>.
+          const packet = !k.src && /<([^,<>]{2,45}),(\d{1,5}),([^,<>]{2,45}),(\d{1,5}),(\d{1,3});/.exec(k.packets || "");
+          if (packet && !r.sort && conn(r, 2, packet[1], packet[2], packet[3], packet[4], packet[5] === "6" ? "tcp" : packet[5] === "17" ? "udp" : "")) r.packet = true;
+          else {
+            if (r.sort !== "threat" && !r.src) r.src = address(k.src || k.client_ip);
+            if (!r.dst) r.dst = address(k.dst);
+            r.sport = port(from); r.dport = port(srv);
+          }
         }
         return "Check Point";
       }
@@ -415,7 +819,7 @@
         const k = pairs(line), m = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)( UTC)?/.exec(k.time || "");
         if (m) stamp(r, m[1], m[2], m[3] ? "UTC" : ""); else head(line, r);
         const said = k.msg || "", a = String(k.src || "").split(":"), b = String(k.dst || "").split(":"), proto = String(k.proto || "").split("/")[0];
-        const src = k.src && k.src.split(":").length > 4 ? k.src : a[0], dst = k.dst && k.dst.split(":").length > 4 ? k.dst : b[0];
+        const src = k.src && k.src.split(":").length > 4 ? k.src : a[0] || k.srcV6, dst = k.dst && k.dst.split(":").length > 4 ? k.dst : b[0] || k.dstV6;
         r.msg = tidy(mask(said), 300);
         if (/(?:administrator|user|vpn).{0,40}login (?:allowed|denied|failed)|login (?:allowed|denied|failed).{0,40}(?:administrator|user)/i.test(said)) login(r, /allowed/i.test(said), k.usr || k.user, src, /vpn/i.test(said) ? "the VPN" : "management", /vpn/i.test(said));
         else if (/(?:IPS|Anti-Virus|Anti-Spyware|Botnet).{0,40}(?:Alert|Detected|Prevention)/i.test(said)) { threat(r, k.ipscat || k.spycat || (k.sid ? said + " " + k.sid : said), /prevention|blocked|dropped/i.test(said), ""); r.src = address(src); r.dst = address(dst); }
@@ -423,6 +827,11 @@
         else if (/(?:settings|configuration).{0,30}(?:exported|backed up)/i.test(said)) change(r, "backup", k.usr, src, r.msg);
         else if (/(?:rule|configuration|settings).{0,30}(?:added|modified|deleted|changed|imported)/i.test(said)) change(r, /rule/i.test(said) ? "rules" : "settings", k.usr, src, r.msg);
         else if (conn(r, /drop|den(?:y|ied)|block|reject|discard/i.test(said + " " + (k.fw_action || "")) ? 2 : /connection (?:opened|closed)|allowed|forward/i.test(said + " " + (k.fw_action || "")) ? 1 : 0, src, a[1], dst, b[1], proto)) { r.sent = bytesOf(k.sent); r.rcvd = bytesOf(k.rcvd); r.rule = k.rule || ""; }
+        if (r.sort !== "conn") {
+          if (r.sort !== "threat" && !r.src) r.src = address(src);
+          if (!r.dst) r.dst = address(dst);
+          r.sport = port(a[1]); r.dport = port(b[1]);
+        }
         return "SonicWall";
       }
 
@@ -434,28 +843,55 @@
           const utm = /(\d{4}):(\d\d):(\d\d)-(\d\d:\d\d:\d\d)/.exec(line.slice(0, 80));
           if (utm) stamp(r, `${utm[1]}-${utm[2]}-${utm[3]}`, utm[4], ""); else head(line, r);
         }
-        const type = k.log_type || k.sys || "", part = k.log_component || k.sub || "", state = (k.status || k.log_subtype || k.action || "").toLowerCase(), from = k.src_ip || k.srcip || "", to = k.dst_ip || k.dstip || "";
+        const type = k.log_type || k.sys || "", part = k.log_component || k.sub || "", state = (k.status || k.log_subtype || k.action || "").toLowerCase(), from = k.src_ip || k.srcip || k.sourceip || "", to = k.dst_ip || k.dstip || k.destinationip || "";
         r.msg = tidy(mask([type, part, k.log_subtype, k.message || k.name].filter(Boolean).join(" ")), 300);
+        if (type === "SecureWeb") {
+          // The web proxy of the older UTM: one line for each request.
+          const url = String(k.url || ""), at = /^https?:\/\/[^/:]{1,255}:(\d{1,5})/i.exec(url);
+          if (conn(r, k.action === "block" ? 2 : k.action === "pass" ? 1 : 0, from, k.srcport, to, at ? at[1] : /^https:/i.test(url) ? 443 : /^http:/i.test(url) ? 80 : k.dstport, "tcp")) r.msg = tidy(mask(`${k.action || ""} ${k.method || ""} ${url || k.name || ""}`), 300);
+          else { r.src = address(from); r.dst = address(to); }
+          return "Sophos";
+        }
         if (/idp|ips|anti-?virus|atp|virus|threat/i.test(type + " " + part) && (k.signature_msg || k.virus || k.threatname || k.malware)) { threat(r, k.signature_msg || k.virus || k.threatname || k.malware, /drop|block|deny|denied|clean|quarantine|virus/.test(state + " " + (k.log_subtype || "").toLowerCase()), k.severity || k.priority); r.src = address(from); r.dst = address(to); }
         else if (/authentication|admin|gui|cli|ssl ?vpn|ipsec/i.test(part) && /success|fail/.test(state)) login(r, /success/.test(state), k.user_name || k.user, from, /vpn|ipsec/i.test(part) ? "the VPN" : "management", /vpn|ipsec/i.test(part));
         else if (from && to && conn(r, /den|drop|reject|block/.test(state + " " + (k.log_subtype || "").toLowerCase()) ? 2 : /allow|accept|pass/.test(state + " " + (k.log_subtype || "").toLowerCase()) ? 1 : 0, from, k.src_port || k.srcport, to, k.dst_port || k.dstport, (k.protocol || (k.proto === "6" ? "tcp" : k.proto === "17" ? "udp" : k.proto || "")).toLowerCase())) { r.sent = bytesOf(k.sent_bytes || k.bytes_sent); r.rcvd = bytesOf(k.recv_bytes || k.bytes_received); r.rule = k.fw_rule_id || k.fwrule || ""; }
         else if (/backup/i.test(r.msg) && /download|export|taken/i.test(r.msg)) change(r, "backup", k.user_name || k.user, from, r.msg);
         else if (/(?:added|updated|deleted|changed|modified)\b/i.test(k.message || "") && /event/i.test(type)) change(r, /rule|policy/i.test(k.message) ? "rules" : "settings", k.user_name || k.user, from, r.msg);
+        if (r.sort !== "conn") {
+          if (r.sort !== "threat" && !r.src) r.src = address(from);
+          if (!r.dst) r.dst = address(to);
+          r.sport = port(k.src_port || k.srcport); r.dport = port(k.dst_port || k.dstport);
+          r.sent = r.sent || bytesOf(k.sent_bytes || k.bytes_sent); r.rcvd = r.rcvd || bytesOf(k.recv_bytes || k.bytes_received);
+          if (!r.sort && /den(?:y|ied)|drop|block|reject/.test(state)) r.act = 2;
+        }
         return "Sophos";
       }
 
       // ---- WatchGuard
       const WG = new RegExp("\\b(Allow|Deny|ProxyAllow|ProxyDeny|ProxyDrop|ProxyStrip)\\b.{0,80}?\\b(tcp|udp|icmp)\\b(?: \\d{1,5} \\d{1,3})? (" + IPANY + ") (" + IPANY + ")(?: (\\d{1,5}) (\\d{1,5}))?", "i");
-      const WG_IN = new RegExp("Authentication of (.{0,40}?)user \\[?([^\\]\\s]{1,100})\\]? from (" + IPANY + ") (accepted|rejected)", "i");
+      const WG_IN = new RegExp("Authentication of (.{0,40}?)user \\[?([^\\]\\s]{1,100})\\]? from (" + IPANY + ") (?:was )?(accepted|rejected)", "i");
+      const WG_VPN = new RegExp("(Mobile VPN with \\w{1,10}|SSL VPN|WSM|IKEv2|L2TP|PPTP) [Uu]ser (\\S{1,100}?)(?: from (" + IPANY + "))? (logged in|log ?in attempt was (?:rejected|successful))");
+      const WG_REAL = new RegExp("Real IP address is (" + IPANY + ")");
       function watchguard(line, r) {
         head(line, r);
         const utc = /\((\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)\)/.exec(line);
         if (utc) stamp(r, utc[1], utc[2], "UTC"); // the time in brackets is in UTC
         let g;
         if ((g = WG_IN.exec(line))) { const vpn = /vpn|mobile|ike/i.test(g[1]); login(r, g[4].toLowerCase() === "accepted", g[2], g[3], vpn ? "the VPN" : "management", vpn); }
-        else if ((g = WG.exec(line))) conn(r, /allow/i.test(g[1]) ? 1 : 2, g[3], g[5], g[4], g[6], g[2].toLowerCase());
+        else if ((g = WG_VPN.exec(line))) { const real = WG_REAL.exec(line); login(r, !/rejected/.test(g[4]), g[2].replace(/@.*/, ""), g[3] || (real && real[1]) || "", g[1] === "WSM" ? "management" : "the VPN", g[1] !== "WSM"); }
+        else if ((g = WG.exec(line))) {
+          if (conn(r, /allow/i.test(g[1]) ? 1 : 2, g[3], g[5], g[4], g[6], g[2].toLowerCase())) {
+            const sent = /\bsent_bytes="(\d{1,15})"/.exec(line), got = /\brcvd_bytes="(\d{1,15})"/.exec(line);
+            r.sent = sent ? bytesOf(sent[1]) : 0; r.rcvd = got ? bytesOf(got[1]) : 0;
+          }
+        }
         const name = /\(([^()]{2,60}(?:-\d\d)?)\)\s*"?$/.exec(line);
         if (r.sort === "conn") { r.rule = name ? name[1] : ""; r.msg = tidy(g[0], 200); }
+        else {
+          const at = line.indexOf('msg_id="'), said = line.slice(at + 18);
+          r.msg = tidy(mask(said), 300);
+          rest(said, r);
+        }
         return "WatchGuard";
       }
 
@@ -504,6 +940,13 @@
       function parse(line, r) {
         clear(r);
         let p;
+        const first = line.charCodeAt(0);
+        // A line of a JSON file: one record on its own, or the log line kept as a piece of text inside one.
+        if (first === 123 || first === 32 || first === 9 || first === 34) {
+          const inner = unwrap(line);
+          if (inner !== null) line = inner;
+        }
+        if (line.charCodeAt(0) === 123) return json(line, r);
         if (line.charCodeAt(0) === 35) {
           if (/^#Fields:/i.test(line) && /src-ip/i.test(line) && /action/i.test(line)) fields(line.slice(8));
           else if (/^#Software: Microsoft Windows Firewall/i.test(line)) fields(WINDOWS);
@@ -511,23 +954,42 @@
         }
         if (windows && line.charCodeAt(4) === 45 && line.charCodeAt(10) === 32) return windowsLine(line, r);
         if ((p = line.indexOf("filterlog")) >= 0) return filterlog(line, p, r);
-        if ((p = line.indexOf("%ASA-")) >= 0 || (p = line.indexOf("%FTD-")) >= 0) return cisco(line, p, r);
+        if ((p = line.indexOf("%ASA-")) >= 0 || (p = line.indexOf("%FTD-")) >= 0 || (p = line.indexOf("%NGIPS-")) >= 0) return cisco(line, p, r);
         if (line.indexOf(" SRC=") > 0 && line.indexOf("IN=") >= 0) return kernel(line, r);
-        if (line.indexOf("id=firewall ") >= 0) return sonic(line, r);
-        if (line.indexOf('device="SFW"') >= 0 || line.indexOf("log_component=") >= 0 || line.indexOf('sys="SecureNet"') >= 0) return sophos(line, r);
-        if (line.indexOf("type=") >= 0 && (line.indexOf("logid=") >= 0 || line.indexOf("devname=") >= 0)) return forti(line, r);
-        if (/,(?:TRAFFIC|THREAT|SYSTEM|CONFIG),/.test(line)) return palo(line, r);
-        if (/\b(?:product|origin)[:=]"?/.test(line) && /\b(?:action|operation)[:=]/.test(line)) return checkpoint(line, r);
+        if (line.indexOf("id=firewall ") >= 0 && line.indexOf(" sn=") > 0) return sonic(line, r);
+        const theirs = other(line, r);
+        if (theirs) return theirs;
+        if (line.indexOf('device="SFW"') >= 0 || line.indexOf("log_component=") >= 0 || line.indexOf('sys="Secure') >= 0) return sophos(line, r);
+        if (line.indexOf("type=") >= 0 && (line.indexOf("logid=") >= 0 || line.indexOf("devname=") >= 0 || line.indexOf("device_id=FMG") >= 0 || line.indexOf("device_id=FAZ") >= 0)) return forti(line, r);
+        if (/,(?:TRAFFIC|THREAT|SYSTEM|CONFIG|GLOBALPROTECT|USERID|AUTHENTICATION|AUTH|DECRYPTION|HIPMATCH|IPTAG|CORRELATION),|,\d{6,20},(?:GTP|SCTP|START|END),|,audit,\d{3,5},/.test(line)) return palo(line, r);
+        if (/\b(?:product|origin)[:=]"?/.test(line) && /\b(?:action|operation)[:=]/.test(line) || line.indexOf("@1.3.6.1.4.1.2620 ") >= 0 || / CheckPoint \d+ - \[/.test(line)) return checkpoint(line, r);
         if (line.indexOf('msg_id="') >= 0) return watchguard(line, r);
         if (line.indexOf("->") > 0 && line.indexOf("proto ") > 0 || /\b(?:system|firewall),(?:info|error|warning)/.test(line) || (/login failure for user|logged in from .{1,60} via /.test(line))) return mikrotik(line, r);
         return itself(line, r);
+      }
+      function unwrap(line) {
+        const m = /^\s*"(?:message|log|_raw|full_log)"\s*:\s*("(?:[^"\\]|\\.)*")\s*,?\s*$/.exec(line);
+        if (!m) return null;
+        try { return String(JSON.parse(m[1])); } catch (e) { return null; }
+      }
+      function json(line, r) {
+        let o;
+        try { o = JSON.parse(line.replace(/,\s*$/, "")); } catch (e) { return ""; }
+        if (!o || typeof o !== "object") return "";
+        const said = o.message || o._raw || o.full_log || o.log;
+        if (typeof said === "string" && said && said.charCodeAt(0) !== 123) return parse(said, r);
+        const k = Object.create(null);
+        for (const name of Object.keys(o).slice(0, 200)) if (o[name] === null || typeof o[name] !== "object") k[name] = String(o[name]);
+        if (k.type && (k.logid || k.devname) && k.date) return forti(line, r, k);
+        return object(o, r);
       }
       return { parse, clock, box: () => { box = true; }, windows: () => !!windows };
     }
 
     // ---- which files are these
-    const MARKS = [/filterlog(?:\[\d+\])?:? .{0,200}?\d*,\d*,[^,\s]*,[^,\s]*,[\w.:-]*,[\w-]*,(?:pass|block|reject),(?:in|out),/, /%(?:ASA|FTD)-(?:\w+-)?\d-\d{6}:/, /\bIN=\S* OUT=\S* .{0,300}?SRC=\S+ DST=\S+ /, /^(?=.*\b(?:logid|devname)=)(?=.*\btype="?(?:traffic|utm|event)\b)/,
-      /,\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d,[^,]{0,40},(?:TRAFFIC|THREAT|SYSTEM|CONFIG),/, /\bid=firewall sn=/, /\bdevice="SFW"|\blog_component="|\bsys="SecureNet"/, /\bproduct[:=]"?(?:VPN-1|FireWall-1|Firewall|SmartDefense|IPS|Anti-Bot|Anti Malware|Mobile Access|SmartConsole|Application Control|URL Filtering)/i, /\bmsg_id="[0-9A-F]{4}-[0-9A-F]{4}"/,
+    const MARKS = [/filterlog(?:\[\d+\])?:? .{0,200}?\d*,\d*,[^,\s]*,[^,\s]*,[\w.:-]*,[\w-]*,(?:pass|block|reject),(?:in|out),/, /%(?:ASA|FTD)-(?:\w+-)?\d-\d{6}:/, /\bIN=\S* (?:PHYSIN=\S+ )?OUT=\S* .{0,300}?SRC=\S+ DST=\S+ /, /^(?=.*\b(?:logid|devname)=)(?=.*\btype=\\?"?(?:traffic|utm|event)\b)/, /^(?=.*\bdevice_id=F(?:MG|AZ))(?=.*\btype=(?:traffic|utm|event)\b)/, /^\{(?=.*"(?:logid|devname)"\s*:)(?=.*"type"\s*:\s*"(?:traffic|utm|event)")/,
+      /,\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d,[^,]{0,40},(?:TRAFFIC|THREAT|SYSTEM|CONFIG|GLOBALPROTECT|USERID|AUTHENTICATION|DECRYPTION|HIPMATCH),/, /,\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d,audit,\d{3,5},/, /\bid=firewall sn=/, /\bid=firewall time="[^"]{1,40}" fw="/, /\bRT_(?:FLOW|IDP|IDS|UTM|AAMW|SECINTEL)\b|\bSSHD_LOGIN_FAILED \[junos@/, /PulseSecure: .{0,200}? - \[[^\]]{2,45}\] /, /\d\d\/\d\d\/\d{4}:\d\d:\d\d:\d\d .{0,80}?\d+-PPE-\d+ : /, /\blogon_user=.{0,100}?\btraff_direct=|\btraff_direct=.{0,200}?\blogon_user=/,
+      /(?:^|>)(?:1 )?\d{10}\.\d+ \S{1,64} (?:flows|firewall|urls|security_event|ids-alerts|ip_flow_start|ip_flow_end) /, /\d\d:\d\d\.\d+ [+-]\d{4} +\S{1,64} (?:TR|NF|WF|AUDIT) /, /%(?:(?:SEC|IPV6|IPV6_ACL|FMANFP)-\d-(?:IP)?ACCESSLOG|SEC_LOGIN-\d-|FW-\d-SESS)/, /\bFW: +\S{1,30} +[ADR] +(?:tcp|udp|icmp) /, /CEF:0\|Citrix\||-PPE-\d+ - - default /, /\berrdefs_msgno="/, /"class":"class com\.untangle\.|^\{"(?=.*"fw_rule")(?=.*"(?:src_ip|source_ip)")|^\{(?=.*"(?:telemetryEventCategory|errdefs_msgno)")/, /\bdevice="SFW"|\blog_component="|\bsys="Secure(?:Net|Web)"/, / CheckPoint \d+ - \[|@1\.3\.6\.1\.4\.1\.2620 /, /\bproduct[:=]"?(?:VPN-1|FireWall-1|Firewall|SmartDefense|IPS|Anti-Bot|Anti Malware|Mobile Access|SmartConsole|Application Control|URL Filtering)/i, /\bmsg_id="[0-9A-F]{4}-[0-9A-F]{4}"/,
       /\bfirewall,info\b|\bin:\S+ out:.{1,200}proto (?:TCP|UDP|ICMP)\b.{0,100}->/, /^#Software: Microsoft Windows Firewall|^#Fields: date time action protocol src-ip /, /check_reload_status|webConfigurator|php-fpm\[\d+\]: \/(?:rc\.|index\.php)|Successful login for user '/, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[[^\]]{0,100}:(?:user|group)(?:add|mod|del)\]/];
     function isText(b) {
       const n = Math.min(b.length, 8192);
@@ -575,7 +1037,8 @@
         const l = line.replace(/\r$/, "").slice(0, 4000);
         if (!l.trim()) continue;
         seen++;
-        if (MARKS.some((m) => m.test(l))) { if (l.startsWith("#") || ++n >= 3) return true; }
+        // CEF is a shape of its own that many products write. Only Citrix is read from it here.
+        if (!(l.indexOf("CEF:0|") >= 0 && l.indexOf("CEF:0|Citrix|") < 0) && MARKS.some((m) => m.test(l))) { if (l.startsWith("#") || ++n >= 3) return true; }
       }
       return n > 0 && n >= seen * 0.3;
     }
@@ -986,7 +1449,7 @@
         col.at[n] = at; col.line[n] = number; col.t[n] = r.t;
         const signs = r.sort === "login" || r.sort === "change" || r.sort === "carried";
         col.src[n] = hosts.of(signs ? r.ip : r.src); col.dst[n] = hosts.of(r.dst); col.port[n] = r.dport; col.proto[n] = protos.of(r.proto); col.rule[n] = rules.of(tidy(r.rule, 80));
-        col.action[n] = r.sort === "conn" || r.sort === "bytes" ? r.act : r.sort === "login" ? (r.ok ? 3 : 4) : r.sort === "change" ? 5 : r.sort === "threat" ? (r.blocked ? 6 : 7) : 8;
+        col.action[n] = r.sort === "conn" || r.sort === "bytes" ? r.act : r.sort === "login" ? (r.ok ? 3 : 4) : r.sort === "change" ? 5 : r.sort === "threat" ? (r.blocked ? 6 : 7) : r.act === 2 ? 2 : 8;
         n++;
       };
       // Read again from the bytes in order, so that where a line starts is where it is in `text`.
