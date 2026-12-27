@@ -4,6 +4,7 @@
 //        node evidence_cloud.js <repo> look      what is shown when an export is opened
 //        node evidence_cloud.js <repo> damaged   cut short, scrambled and hostile files: nothing may hang or crash
 //        node evidence_cloud.js <repo> large     a 40 MB audit log, read in pieces
+//        node evidence_cloud.js <repo> services  the other services, each in its own layout
 const path = require("path");
 const [root, what] = process.argv.slice(2);
 if (+process.versions.node.split(".")[0] < 20) process.exit(3);
@@ -207,6 +208,48 @@ function layouts() {
 
 const slim = (r) => r && { what: r.what, records: r.records, from: r.from, to: r.to, notes: r.notes, seen: r.seen, lists: r.lists, events: r.events };
 const inPieces = (b, size, name) => { const log = R.open(where(name)); for (let i = 0; i < b.length; i += size) log.push(b.slice(i, i + size)); return log.end(); };
+
+// ---------------------------------------------------------------- the other services, in their own layouts
+if (what === "services") {
+  const iso = (t) => new Date(t * 1000).toISOString();
+  const jl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+  const okta = (eventType, result, more) => Object.assign({ uuid: "u1", published: iso(T), eventType, legacyEventType: "x", displayMessage: eventType, actor: { type: "User", alternateId: A }, client: { ipAddress: BAD, userAgent: { rawUserAgent: "Mozilla/5.0" }, geographicalContext: { country: "Testland" } }, outcome: { result: result || "SUCCESS" }, target: [{ alternateId: B }] }, more || {});
+  const gh = (action, more) => Object.assign({ "@timestamp": T * 1000, _document_id: "d1", action, actor: "alex-example", org: "example-org", repo: "example-org/thing" }, more || {});
+  const duoAuth = (result, reason) => ({ access_device: { ip: BAD, location: { country: "Testland" } }, auth_device: { name: "phone" }, application: { name: "VPN" }, factor: "duo_push", isotimestamp: iso(T), reason, result, txid: "t1", user: { name: A } });
+  const gcp = (methodName, request) => ({ insertId: "i1", logName: "projects/example/logs/cloudaudit.googleapis.com%2Factivity", protoPayload: { "@type": "type.googleapis.com/google.cloud.audit.AuditLog", authenticationInfo: { principalEmail: A }, methodName, requestMetadata: { callerIp: BAD }, resourceName: "projects/example/sinks/all", serviceName: "logging.googleapis.com", request }, timestamp: iso(T) });
+  const az = (category, operationName, properties) => ({ time: iso(T), resourceId: "/tenants/11111111-1111-1111-1111-111111111111/providers/Microsoft.aadiam", tenantId: "11111111-1111-1111-1111-111111111111", category, operationName, callerIpAddress: BAD, correlationId: "c1", properties });
+  const cases = {
+    "okta ordinary": jl([okta("user.session.start"), okta("user.authentication.sso"), okta("user.mfa.factor.activate")]),
+    "okta reported": JSON.stringify({ events: [okta("user.account.report_suspicious_activity_by_enduser"), okta("user.mfa.factor.reset_all")] }, null, 2),
+    "github ordinary": jl([gh("repo.create"), gh("git.clone")]),
+    "github protection off": jl([gh("protected_branch.destroy"), gh("repo.access", { visibility: "public" })]),
+    "duo ordinary": jl([duoAuth("success", "user_approved")]),
+    "duo fraud": jl([duoAuth("fraud", "user_marked_fraud")]),
+    "duo admin wrapper": JSON.stringify({ response: { adminlogs: [] }, stat: "OK" }) + "\n" + jl([{ action: "bypass_create", isotimestamp: iso(T), object: A, timestamp: T, username: "Admin Person", description: "{}" }]),
+    "auth0 ordinary": jl([{ log_id: "1", data: { date: iso(T), type: "s", ip: OFFICE, user_name: A } }]),
+    "auth0 leaked": jl([{ log_id: "2", data: { date: iso(T), type: "pwd_leak", ip: BAD, user_name: A } }]),
+    "jumpcloud wipe": jl([{ event_type: "device_command", command: "Erase Device", client_ip: BAD, organization: "o1", initiated_by: { email: ADMIN, type: "admin" }, resource: { name: "PC-1" }, success: true, timestamp: iso(T) }]),
+    "box shield": jl([{ event_type: "SHIELD_ALERT", event_id: "e1", created_at: iso(T), created_by: { login: A }, ip_address: BAD, additional_details: { shield_alert: { rule_name: "Odd place", risk_score: 80, alert_summary: { description: "Made up words" } } } }]),
+    "box ordinary": jl([{ event_type: "UPLOAD", event_id: "e2", created_at: iso(T), created_by: { login: A }, ip_address: OFFICE, source: { name: "a.txt" } }]),
+    "slack ordinary": JSON.stringify({ entries: [{ id: "1", date_create: T, action: "user_login", actor: { user: { email: A } }, entity: { type: "user" }, context: { ip_address: OFFICE, ua: "Mozilla/5.0" } }] }),
+    "slack export": jl([{ id: "2", date_create: T, action: "manual_export_started", actor: { user: { email: ADMIN } }, entity: { type: "workspace" }, context: { ip_address: BAD } }]),
+    "gcp logging removed": jl([gcp("google.logging.v2.ConfigServiceV2.DeleteSink")]),
+    "gcp ordinary": jl([gcp("v1.compute.instances.list")]),
+    "azure role": jl([az("AuditLogs", "Add member to role", { activityDisplayName: "Add member to role", activityDateTime: iso(T), result: "success", initiatedBy: { user: { userPrincipalName: ADMIN } }, targetResources: [{ type: "User", userPrincipalName: B, modifiedProperties: [{ displayName: "Role.DisplayName", newValue: "\"Global Administrator\"" }] }] })]),
+    "azure records wrapper": JSON.stringify({ records: [az("SignInLogs", "Sign-in activity", { createdDateTime: iso(T), userPrincipalName: A, ipAddress: OFFICE, appDisplayName: "Office", status: { errorCode: 0 } })] }),
+    "defender alert": jl([{ "@odata.type": "#microsoft.graph.security.alert", id: "a1", providerAlertId: "p1", serviceSource: "microsoftDefenderForEndpoint", title: "Made up alert", severity: "high", createdDateTime: iso(T) }]),
+    "guardduty": jl([{ schemaVersion: "2.0", accountId: "111122223333", type: "Backdoor:EC2/Example", severity: 8, updatedAt: iso(T), resource: { resourceType: "Instance" }, service: { action: { networkConnectionAction: { remoteIpDetails: { ipAddressV4: BAD } } } } }]),
+    "exchange tracking": "#Software: Microsoft Exchange Server\n#Log-type: Message Tracking Log\n#Fields: date-time,client-ip,server-ip,source,event-id,recipient-address,message-subject,sender-address,total-bytes\n" + iso(T) + ",192.0.2.20,192.0.2.21,SMTP,RECEIVE," + B + ",hello," + A + ",100\n",
+    "okta token": jl([okta("system.api_token.create", "SUCCESS", { debugContext: { debugData: { token: S } } })]),
+  };
+  const out = {};
+  for (const [name, text] of Object.entries(cases)) {
+    const got = read(name.replace(/ /g, "-") + ".json", text);
+    out[name] = got ? { records: got.records, events: got.events.map((e) => [e.level, e.sign]).sort(), who: got.events.map((e) => e.user || e.who || "") } : null;
+    if (got && JSON.stringify(got).includes(S)) out[name].leak = true;
+  }
+  process.stdout.write(JSON.stringify(out), () => process.exit(0));
+}
 
 if (what === "read") {
   const results = {}, mine = {}, pieces = [], formats = {};
