@@ -40,8 +40,8 @@
 }
 
 @layer base {
-  /* The shade comes from look.js and shades.css, the same ones the file browser wears. */
-  .dark {
+  /* The theme comes from look.js and shades.css, the same ones the file browser wears. Daylight is the page's own white. */
+  :root[data-look]:not([data-look="light"]) {
     --color-background: var(--chrome);
     --color-foreground: var(--ink);
     --color-card: var(--panel);
@@ -56,11 +56,13 @@
     --color-muted-foreground: var(--soft);
     --color-accent: var(--hover);
     --color-accent-foreground: var(--ink);
-    --color-destructive: #dc2626;
-    --color-destructive-foreground: #ffffff;
     --color-border: var(--line);
     --color-input: var(--line);
     --color-ring: var(--accent);
+  }
+  .dark {
+    --color-destructive: #dc2626;
+    --color-destructive-foreground: #ffffff;
 
     --color-severity-high: #f87171;
     --color-severity-medium: #fbbf24;

@@ -6,6 +6,9 @@
 "use strict";
 
 window.TRAWL_NEWS = [
+  { date: "2026-12-27", items: [
+    { kind: "new", name: "Eight more themes", words: "The arrow beside the light and dark button now also has Ocean, Indigo, Wine and Cocoa, and four light ones: Paper, Sage, Lilac and High contrast." },
+  ] },
   { date: "2026-12-26", collector: ["0.7.0", "0.8.0"], items: [
     { kind: "better", name: "Defender threats show the process name", words: "Defender threat findings (events 1116 and 1117) now also show the process that ran or touched the flagged file when a path is present." },
     { kind: "new", name: "Scheduled tasks running PsExec remotely", words: "A scheduled task that runs PsExec or PAExec against other computers now gets its own strong finding, with passwords hidden." },
