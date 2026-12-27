@@ -94,7 +94,7 @@ class OpenTests(unittest.TestCase):
         self.assertEqual(got["summary"]["files"], 2)
 
     def test_other_archives_are_refused_by_name(self):
-        for name, magic in (("7z", b"7z\xbc\xaf\x27\x1c"), ("xz", b"\xfd7zXZ\0"), ("rar", b"Rar!\x1a\x07\x01\0")):
+        for name, magic in (("zstd", b"\x28\xb5\x2f\xfd"), ("lz4", b"\x04\x22\x4d\x18"), ("cab", b"MSCF\0\0\0\0"), ("rar", b"Rar!\x1a\x07\x01\0")):
             self.assertIn(f"This archive is {name}", self.refused("in", magic + bytes(600)))
 
 
