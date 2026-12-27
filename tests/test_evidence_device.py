@@ -200,6 +200,21 @@ class Read(unittest.TestCase):
         self.assert_marked(got, "Firmware version", "CVE-2018-14847")
         self.assertEqual(fact(got, "Serial number"), "HC00…0001")
 
+    def test_junos_edgeos_gaia_zyxel_and_set_form(self):
+        self.assert_marked(self.got("junos.bad"), "Sign-in pages open to the internet", "https in the zone untrust")
+        self.assert_marked(self.got("junos.bad"), "Rules that let the internet in", "anything from anywhere")
+        self.assert_marked(self.got("junos.bad"), "Port forwards", "Remote Desktop")
+        self.assert_marked(self.got("junos.bad"), "Scripts and scheduled tasks", "file copy")
+        self.assert_marked(self.got("edgeos.bad"), "Sign-in pages open to the internet", "port 22")
+        self.assert_marked(self.got("edgeos.bad"), "Port forwards", "Remote Desktop")
+        self.assert_marked(self.got("edgeos.bad"), "Scripts and scheduled tasks", "/tmp/.x")
+        self.assert_marked(self.got("unifi.bad"), "Port forwards", "Remote Desktop")
+        self.assert_marked(self.got("gaia.bad"), "Scripts and scheduled tasks", "198.51.100.9")
+        self.assert_marked(self.got("zyxel.bad"), "Port forwards", "Remote Desktop")
+        self.assert_marked(self.got("panset.bad"), "Rules that let the internet in", "ms-rdp")
+        servers = [r["text"] for r in rows(self.got("gaia.ok"), "DNS and log servers")]
+        self.assertEqual(servers, ["DNS server 192.0.2.53"])
+
     def test_other_files_are_left_alone(self):
         for other in self.all["others"]:
             with self.subTest(other["s"][:40]):

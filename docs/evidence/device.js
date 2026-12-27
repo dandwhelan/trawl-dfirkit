@@ -1,5 +1,5 @@
 // Reads the tech support files and settings backups of firewalls and network boxes: Fortinet FortiGate (settings backup
-// and ``execute tac report``), Cisco ASA, IOS and IOS XE (running-config and ``show tech-support``), SonicWall (settings
+// and ``execute tac report``), Cisco ASA, IOS and IOS XE (running-config and ``show tech-support``), Juniper, EdgeOS, VyOS and UniFi gateways, Check Point Gaia, Zyxel, SonicWall (settings
 // export .exp and Tech Support Report), Sophos Firewall (Entities.xml), WatchGuard (Policy Manager's XML), Palo Alto
 // (running-config.xml, and the tech support file's gpsvc.log), pfSense and OPNsense (config.xml) and MikroTik (/export).
 // A file is told by what is in it. Their traffic logs belong to the ``firewall`` reader.
@@ -29,6 +29,7 @@
       if (s.includes("://")) s = s.replace(/(:\/\/[^\s:@\/"']{1,200}:)([^\s@"']{1,300})(?=@)/g, "$1" + HID);
       if (s.includes("</")) s = s.replace(/(<[\w-]{0,60}(?:pass|secret|key|hash|community|psk)[\w-]{0,60}>)(?!\(hidden\))[^<]+/gi, "$1" + HID);
       s = s.replace(/\bENC\s+\S.*$/, "ENC " + HID)
+        .replace(/\$(?:1|5|6|8|9|y)\$[^\s"';<]+/g, HID)
         .replace(PAIR, (all, before, v) => (NO_VALUE.test(v) ? all : before + HID))
         .replace(SPACED, (all, before, v) => (NO_VALUE.test(v) || /^[=:]/.test(v) || /=\(hidden\)/.test(v) ? all : before + HID));
       // Cisco puts some secrets after words that do not say so.
@@ -494,10 +495,227 @@
         else if (/^\/system logging action$/.test(menu) && o.remote) F.row("servers", "Logs are sent to " + o.remote, "", from);
       }
       function end() {
-        // https://blog.mikrotik.com/security/winbox-vulnerability.html (fixed in 6.40.8 and 6.42.1)
+        // https://mikrotik.com/supportsec/winbox-vulnerability (6.29 to 6.42 affected, fixed in 6.40.8 and 6.42.1)
         if (version) F.row("firmware", "RouterOS " + version, inside(version, "6.29", "6.40.8") || inside(version, "6.41", "6.42.1") ? listed("RouterOS " + version, "CVE-2018-14847", "on the Winbox vulnerability") : "", "the first lines");
       }
       return { line, end };
+    }
+
+    // ---- settings written as one path a line ("set a b c") or in braces: Junos (Juniper SRX), EdgeOS and VyOS (also
+    // UniFi's config.boot and config.gateway.json), Palo Alto's set form, Check Point Gaia's clish and Zyxel.
+    const wordsOf = (s) => [...s.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace(/\\(.)/g, "$1") : m[2] !== undefined ? m[2] : m[3]));
+    // A task that runs by itself is worth a look when it runs from a folder anyone can write to, or calls out.
+    const oddTask = (s) => /(?:^|[\s"'=])\/(?:tmp|var\/tmp|dev\/shm)\//.test(s) || (/\b(?:curl|wget|fetch|nc|tftp|scp|ftp)\b|https?:\/\/|file copy/i.test(s) && addresses(s).length > 0);
+    function jsonLines(value, path, out, depth) {
+      if (out.length > 100000 || depth > 20) return;
+      if (value === null || typeof value !== "object") { out.push(["set", ...path, ...(value === null || value === "" ? [] : [String(value)])]); return; }
+      if (Array.isArray(value)) { for (const v of value) jsonLines(v, path, out, depth + 1); return; }
+      const keys = Object.keys(value);
+      if (!keys.length && path.length) out.push(["set", ...path]);
+      for (const k of keys) jsonLines(value[k], [...path, k], out, depth + 1);
+    }
+    function paths(F, os) {
+      const stack = [], rules = new Map(), tasks = new Map();
+      let held = "", json = null, comment = false;
+      // Gathers the words said about one numbered or named thing over many lines.
+      const of = (map, key, first) => { let o = map.get(key); if (!o) { if (map.size >= 5000) return first(); map.set(key, o = first()); } return o; };
+      const add = (o, k, v) => { if (v !== undefined && (o[k] = o[k] || []).length < 40) o[k].push(v); };
+      const users = new Map(), policies = new Map(), pools = new Map(), servers = new Set();
+      const server = (what, address) => { if (address && !servers.has(what + address) && servers.size < 200) { servers.add(what + address); F.row("servers", `${what} ${address}`, "", "the settings"); F.ips(address, what === "Logs are sent to" ? "Log server" : "DNS server"); } };
+      const cron = (name, what) => { if (what) add(of(tasks, name, () => ({})), "what", what); };
+      function junos(w) {
+        const [a, b, c, d] = w;
+        if (a === "version") F.fact("Version", "Junos " + b, "the settings");
+        else if (a === "system" && b === "host-name") host(F, c, "set system host-name");
+        else if (a === "system" && b === "login" && c === "user") {
+          const u = of(users, d, () => ({ kind: "admins" }));
+          if (w[4] === "class") u.level = "class " + w[5];
+        } else if (a === "system" && b === "root-authentication") of(users, "root", () => ({ kind: "admins", level: "the built-in root account" }));
+        else if (a === "system" && b === "services" && c === "web-management" && w[4] === "interface") F.row("pages", `Web sign-in (${d}) on ${w[5]}`, "", "system services web-management");
+        else if (a === "system" && b === "name-server") server("DNS server", c);
+        else if (a === "system" && b === "syslog" && c === "host") server("Logs are sent to", d);
+        else if (a === "system" && b === "scripts" && w[4] === "file") cron(w[5], `${c} script`);
+        else if (a === "event-options" && b === "policy") { const i = w.indexOf("commands"); if (i > 0) for (const x of w.slice(i + 1)) if (x !== "[" && x !== "]") cron("event policy " + c, x); }
+        else if (a === "security" && b === "zones" && c === "security-zone" && OUT_ZONE.test(d)) {
+          const i = w.indexOf("system-services");
+          if (i > 0 && /^(?:https?|telnet|ssh|all)$/.test(w[i + 1]) && w[i + 2] !== "except") F.row("pages", `The firewall itself answers ${w[i + 1] === "all" ? "every service" : w[i + 1]} in the zone ${d}`, "A way of signing in to the firewall itself is open to the internet.", "security zones");
+        } else if (a === "security" && b === "policies" && c === "from-zone" && w[4] === "to-zone" && w[6] === "policy") {
+          const p = of(policies, [d, w[5], w[7]].join(" "), () => ({ from: d, to: w[5], name: w[7] }));
+          if (w[8] === "match") for (const x of w.slice(10)) if (x !== "[" && x !== "]") add(p, w[9], x);
+          if (w[8] === "then" && /^(?:permit|deny|reject)$/.test(w[9])) p.action = w[9];
+        } else if (a === "security" && b === "nat" && c === "destination") {
+          if (d === "pool" && w[5] === "address") { const p = of(pools, w[4], () => ({})); if (w[6] === "port") p.port = w[7]; else p.address = w[6]; }
+          if (d === "rule-set" && w[5] === "rule") {
+            const r = of(rules, "dst " + w[4] + " " + w[6], () => ({ nat: 1, name: w[6] }));
+            if (w[7] === "match" && w[8] === "destination-address") r.at = w[9];
+            if (w[7] === "match" && w[8] === "destination-port") r.port = w[9];
+            if (w[7] === "match" && w[8] === "source-address" && w[9] !== "0.0.0.0/0") r.source = w[9];
+            if (w[7] === "then" && w[9] === "pool") r.pool = w[10];
+          }
+          F.ips(w.join(" "));
+        } else if (a === "security" && b === "ike" && c === "gateway") { if (w[4] === "address") { F.row("vpn", `VPN to ${w[5]} (${d})`, "", "security ike gateway"); F.ips(w[5], "VPN peer"); } }
+      }
+      function edge(w) {
+        const [a, b, c, d] = w;
+        if (a === "system" && b === "host-name") host(F, c, "system host-name");
+        else if (a === "system" && b === "login" && c === "user") { const u = of(users, d, () => ({ kind: "admins" })); if (w[4] === "level") u.level = "level " + w[5]; }
+        else if (a === "system" && b === "name-server") server("DNS server", c);
+        else if (a === "service" && b === "dns" && c === "forwarding" && d === "name-server") server("DNS server", w[4]);
+        else if (a === "system" && b === "syslog" && c === "host") server("Logs are sent to", d);
+        else if (a === "system" && b === "task-scheduler" && c === "task") { if (w[4] === "executable") cron(d, (w[5] === "path" ? "" : "with ") + w[6]); }
+        else if (a === "service" && (b === "socks" || b === "webproxy") && c) of(rules, "proxy " + b, () => ({ proxy: b }));
+        else if (a === "vpn" && w.includes("local-users") && w[w.indexOf("local-users") + 1] === "username") of(users, w[w.indexOf("local-users") + 2], () => ({ kind: "users", level: "VPN account for " + b }));
+        else if (a === "vpn" && b === "ipsec" && c === "site-to-site" && d === "peer") of(rules, "peer " + w[4], () => ({ peer: w[4] }));
+        else if (a === "interfaces" && w[3] === "server-address" || a === "interfaces" && /^(?:openvpn|pptp-client|l2tp-client)$/.test(b) && d === "remote-host") { F.row("vpn", `The router calls out to ${w[w.length - 1]} on ${c}`, "", "interfaces"); F.ips(w[w.length - 1], "VPN peer"); }
+        else if (a === "port-forward" && b === "rule") {
+          const r = of(rules, "pf " + c, () => ({ nat: 1, name: "port forward " + c }));
+          if (d === "original-port") r.port = w[4];
+          if (d === "forward-to" && w[4] === "address") r.to = w[5];
+          if (d === "forward-to" && w[4] === "port") r.toPort = w[5];
+        } else if ((a === "service" && b === "nat" && c === "rule") || (a === "nat" && b === "destination" && c === "rule")) {
+          const rest = w.slice(4), r = of(rules, "nat " + d, () => ({ nat: 1, name: "NAT rule " + d }));
+          if (a === "nat" || (rest[0] === "type" && rest[1] === "destination")) r.dest = 1;
+          if (rest[0] === "destination" && rest[1] === "port") r.port = rest[2];
+          if (rest[0] === "destination" && rest[1] === "address") r.at = rest[2];
+          if (rest[0] === "source" && (rest[1] === "address" || rest[1] === "group")) r.source = rest[rest.length - 1];
+          if (/^(?:inside-address|translation)$/.test(rest[0]) && rest[1] === "address") r.to = rest[2];
+          if (/^(?:inside-address|translation)$/.test(rest[0]) && rest[1] === "port") r.toPort = rest[2];
+          if (rest[0] === "disable") r.off = 1;
+        } else if (a === "firewall" && b === "name" && d === "rule" && /(?:^|[_-])(?:local|self)$/i.test(c) && /wan|internet|outside/i.test(c)) {
+          const r = of(rules, "local " + c + " " + w[4], () => ({ local: 1, name: c + " rule " + w[4] })), rest = w.slice(5);
+          if (rest[0] === "action") r.action = rest[1];
+          if (rest[0] === "destination" && rest[1] === "port") r.port = rest[2];
+          if (rest[0] === "source") r.source = 1;
+          if (rest[0] === "state") r.state = 1;
+          if (rest[0] === "disable") r.off = 1;
+        }
+      }
+      function pan(w) {
+        const i = w.findIndex((x) => x === "deviceconfig" || x === "mgt-config" || x === "rulebase");
+        if (i < 0) return;
+        const v = w.slice(i);
+        if (v[0] === "deviceconfig" && v[1] === "system") {
+          if (v[2] === "hostname") host(F, v[3], "deviceconfig system");
+          if (v[2] === "dns-setting" && v[3] === "servers") server("DNS server", v[5]);
+        } else if (v[0] === "mgt-config" && v[1] === "users") {
+          const u = of(users, v[2], () => ({ kind: "admins" }));
+          if (v[3] === "permissions") u.level = v.slice(5).join(" ");
+        } else if (v[0] === "rulebase" && v[1] === "security" && v[2] === "rules") {
+          const p = of(policies, "pan " + v[3], () => ({ name: v[3], pan: 1 }));
+          if (/^(?:from|to|source|destination|application|service)$/.test(v[4])) for (const x of v.slice(5)) if (x !== "[" && x !== "]") add(p, v[4], x);
+          if (v[4] === "action") p.action = v[5];
+          if (v[4] === "disabled" && v[5] === "yes") p.off = 1;
+        }
+      }
+      function gaia(w, raw) {
+        const [a, b, c, d] = w;
+        if (a === "set" && b === "hostname") host(F, c, "set hostname");
+        else if ((a === "set" || a === "add") && b === "user") {
+          const u = of(users, c, () => ({ kind: "admins" }));
+          if (d === "uid") u.level = "user number " + w[4];
+          if (d === "shell") u.shell = w[4];
+        } else if (a === "add" && b === "rba" && c === "user") { const u = of(users, d, () => ({ kind: "admins" })); if (w[4] === "roles") u.level = "roles " + w[5]; }
+        else if (a === "add" && b === "allowed-client") F.row("pages", `Addresses that may sign in to the machine: ${w.slice(2).join(" ")}`, "", "add allowed-client");
+        else if (a === "set" && b === "dns" && /^(?:primary|secondary|tertiary)$/.test(c)) server("DNS server", d);
+        else if (a === "add" && b === "syslog" && c === "log-remote-address") server("Logs are sent to", d);
+        else if ((a === "add" || a === "set") && b === "cron" && c === "job") { const i = w.indexOf("command"); if (i > 0) cron(d, w[i + 1]); }
+      }
+      function zyxel(w) {
+        if (w[0] === "hostname") host(F, w[1], "hostname");
+        else if (w[0] === "username") { const i = w.indexOf("user-type"); if (i > 0) of(users, w[1], () => ({ kind: w[i + 1] === "admin" ? "admins" : "users", level: "type " + w[i + 1] })); } else if (w[0] === "ip" && w[1] === "virtual-server") {
+          const at = (k) => (w.indexOf(k) > 0 ? w[w.indexOf(k) + 1] : "");
+          of(rules, "vs " + w[2], () => ({ nat: 1, name: w[2], at: at("original-ip"), to: at("map-to"), port: at("original-port"), toPort: at("mapped-port"), source: at("source-ip") }));
+        }
+      }
+      function take(w, raw) {
+        F.records++;
+        if (os === "junos") junos(w[0] === "set" ? w.slice(1) : w);
+        else if (os === "edgeos") edge(w[0] === "set" ? w.slice(1) : w);
+        else if (os === "panset") pan(w);
+        else if (os === "gaia") gaia(w, raw);
+        else zyxel(w);
+      }
+      function line(raw) {
+        if (json !== null) { if (json.length < MOST.value * 100) json += raw + "\n"; return; }
+        let s = raw.trim();
+        if (!F.records && !stack.length && s === "{" && os === "edgeos") { json = "{\n"; return; }
+        if (comment) { if (s.includes("*/")) comment = false; return; }
+        if (s.startsWith("/*")) { if (!s.includes("*/")) comment = true; return; }
+        if (held) s = held + " " + s;
+        held = "";
+        if ((s.split("\"").length - (s.split("\\\"").length)) % 2 && s.length < MOST.value) { held = s; return; }
+        if (s[0] === "#") {
+          const m = /^# Configuration of (\S+)/.exec(s);
+          if (m && os === "gaia") host(F, m[1], "the first lines");
+          const v = /^## Last (?:commit|changed): (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d) (\S+)(?: by (\S+))?/.exec(s);
+          if (v) F.event(time(v[1], +v[2], v[3], v[4], v[5], v[6]), "device-config", "Settings were last committed", v[8] || "", "", zoneNote(v[7]), "low", "the top of the settings");
+          return;
+        }
+        if (!s) return;
+        if (/^(?:set|add|username|hostname|ip) /.test(s) && !stack.length && !s.endsWith("{")) return take(wordsOf(s.replace(/;$/, "")), s);
+        if (os !== "junos" && os !== "edgeos") return;
+        s = s.replace(/;\s*##[^"]*$/, ";");
+        if (s.endsWith("{")) { if (stack.length < 30) stack.push(wordsOf(s.slice(0, -1).replace(/^(?:inactive|protect|replace):\s*/, ""))); }
+        else if (s === "}") stack.pop();
+        else { const w = wordsOf(s.replace(/;$/, "")); if (w.length) take([].concat(...stack, w), s); }
+      }
+      function end() {
+        if (json !== null) {
+          let data;
+          try { data = JSON.parse(json); } catch (e) { F.note("This file of settings in JSON is damaged or cut short, so it was not read."); return; }
+          const out = [];
+          jsonLines(data, [], out, 0);
+          for (const w of out) take(w, "");
+        }
+        for (const [name, u] of users) F.row(u.kind, `${name}${u.level ? ": " + u.level : ""}${u.shell ? ", shell " + u.shell : ""}`, "", "the settings");
+        for (const [name, t] of tasks) {
+          const what = (t.what || []).join("; ");
+          F.row("scripts", `${name}: ${what}`, oddTask(what) ? "By itself it runs something from a temporary folder or talks to another computer." : "", "the settings");
+          F.ips(what, "Named in a task");
+        }
+        for (const p of policies.values()) {
+          const has = (k, v) => !!(p[k] && p[k].includes(v));
+          if (p.action !== (p.pan ? "allow" : "permit") || p.off) continue;
+          const from = p.pan ? (p.from || []).find((z) => OUT_ZONE.test(z)) : OUT_ZONE.test(p.from) ? p.from : "";
+          if (!from) continue;
+          const src = p.pan ? p.source : p["source-address"], dst = p.pan ? p.destination : p["destination-address"], apps = p.application || [];
+          const any = has(p.pan ? "source" : "source-address", "any"), all = any && has(p.pan ? "destination" : "destination-address", "any") && (p.pan ? has("application", "any") && has("service", "any") : has("application", "any"));
+          const bad = apps.find((x) => /^(?:junos-)?(?:ms-rdp|rdp|smb|telnet|vnc|ms-ds-smb)(?:-\w+)?$/i.test(x));
+          F.row("rules", `Rule ${p.name}: from ${from} (${(src || []).join(", ")}) to ${p.pan ? (p.to || []).join(", ") : p.to} (${(dst || []).join(", ")}), ${apps.join(", ")}`,
+            all ? "It lets anything from anywhere on the internet through to any address and port." : any && bad ? `It lets anyone on the internet use ${bad}.` : "", "the security rules");
+        }
+        for (const r of rules.values()) {
+          if (r.proxy) F.row("other", `The ${r.proxy === "socks" ? "SOCKS proxy" : "web proxy"} is on`, "", "service " + r.proxy);
+          else if (r.peer) { F.row("vpn", `VPN to ${r.peer}`, "", "vpn ipsec"); F.ips(r.peer, "VPN peer"); }
+          else if (r.local) {
+            const ways = String(r.port || "").split(",").filter((p) => /^(?:22|23|80|443|ssh|telnet|http|https)$/.test(p));
+            if (r.action === "accept" && !r.off && ways.length) F.row("pages", `${r.name} accepts port ${r.port} from the internet side`, !r.source && !r.state ? "A way of signing in to the router is open to the internet." : "", "firewall name");
+          } else if (r.nat && (r.dest !== undefined || !/^NAT rule/.test(r.name))) {
+            const pool = r.pool && pools.get(r.pool), to = r.to || (pool && pool.address) || "?", port = r.toPort || (pool && pool.port) || r.port;
+            const n = risky(port);
+            F.row("forwards", `${r.name}: ${r.at || "the public address"}${r.port ? " port " + r.port : ""} goes to ${to}${port ? " port " + port : ""}${r.off ? ", switched off" : ""}`, n && !r.off && !r.source ? `${RISKY[n]} on a machine inside can be reached from the internet.` : "", "the port forwards");
+            if (r.at) F.ips(r.at, "Public address of the firewall");
+          }
+        }
+      }
+      return { line, end };
+    }
+    // Which of those a file is, from its first part.
+    function pathsKind(s) {
+      const many = (rx) => (s.match(rx) || []).length >= 3;
+      const rancid = /^#\s?RANCID-CONTENT-TYPE: (juniper|paloalto)/m.exec(s);
+      if (rancid && /^set /m.test(s)) return rancid[1] === "juniper" ? "junos" : "panset";
+      if (/^# Language version: \S+/m.test(s) && /^set /m.test(s) || many(/^(?:set|add) (?:installer|clienv|allowed-client|rba|expert-password-hash|snmp agent)\b/gm)) return "gaia";
+      if (/^set (?:deviceconfig system|mgt-config users|rulebase security rules) /m.test(s) && many(/^set /gm)) return "panset";
+      if (many(/^set (?:interfaces ethernet eth\d|firewall name |service (?:gui|nat|dns) |system login user \S+ (?:level|authentication (?:encrypted|plaintext)-password))/gm)) return "edgeos";
+      if (/^set version \d+\.\d+[A-Z]/m.test(s) && many(/^set (?:system|interfaces|security|snmp|routing-options) /gm) || many(/^set (?:security (?:policies|zones|nat|ike|ipsec) |system (?:root-authentication|services) |interfaces (?:ge|xe|fe|reth)-?\d)/gm) || /^set system host-name /m.test(s) && many(/^set (?:security|policy-options|routing-options|routing-instances|protocols|firewall family|forwarding-options|system syslog|system login) /gm)) return "junos";
+      if (/^\s*(?:interfaces|service|system|firewall) \{\s*$/m.test(s)) {
+        if (/^\s*ethernet eth\d+ \{/m.test(s)) return "edgeos";
+        if (/^\s*host-name [^\s;]+;/m.test(s) && /^system \{/m.test(s)) return "junos";
+      }
+      if (/^\{\s*"(?:firewall|service|interfaces|system|vpn|protocols|port-forward)"\s*:\s*\{/.test(s) && /"eth\d+"\s*:|"vif"\s*:|"nat"\s*:\s*\{\s*"rule"|"WAN_[A-Z]+"\s*:/.test(s)) return "edgeos";
+      if (/^username \S+ (?:.*\s)?user-type \S+/m.test(s) && /^(?:interface ge\d|secure-policy|ip virtual-server|address-object)/m.test(s)) return "zyxel";
+      return "";
     }
 
     // ---- SonicWall: the Tech Support Report, of which only named facts are read
@@ -520,10 +738,10 @@
       }
       return { line, end };
     }
-    // https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2024-0015
+    // https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2024-0015 (7.0.1-5035 and older are affected)
     function sonicVersion(F, v) {
       if (!v) return;
-      F.row("firmware", "SonicOS " + v, /^7\./.test(v) && older(v.replace(/[a-z]+$/i, ""), "7.0.1.5035") ? listed("SonicOS " + v, "CVE-2024-40766", "SNWLID-2024-0015") + " SonicWall also advises new passwords for local VPN users, above all those brought over from an older firewall." : "", "the version");
+      F.row("firmware", "SonicOS " + v, /^7\./.test(v) && older(v.replace(/[a-z]+$/i, ""), "7.0.1.5036") ? listed("SonicOS " + v, "CVE-2024-40766", "SNWLID-2024-0015") + " SonicWall also advises new passwords for local VPN users, above all those brought over from an older firewall." : "", "the version");
     }
 
     // ---- SonicWall settings export: base64 of name=value&name=value
@@ -691,7 +909,7 @@
         const to = val(r, "destination/address") || val(r, "destination/network") || "any";
         let note = "";
         // Other services of the firewall, such as a VPN, may listen on 443 when its own sign-in was moved.
-        if (!off && any && self && (!port || port === web || /^(?:22|ssh)$/i.test(port) || (port === "https" && web === "443") || (port === "http" && web === "80"))) note = "A way of signing in to the firewall itself is open to anyone on the internet.";
+        if (!off && any && self && !/icmp/i.test(val(r, "protocol")) && (!port || port === web || /^(?:22|ssh)$/i.test(port) || (port === "https" && web === "443") || (port === "http" && web === "80"))) note = "A way of signing in to the firewall itself is open to anyone on the internet.";
         else if (!off && any && all && !port) note = "It lets anything from anywhere on the internet through to any address and port.";
         else if (!off && any && risky(port) && !val(r, "associated-rule-id")) note = `It lets anyone on the internet use ${RISKY[risky(port)]}.`;
         F.row(self ? "pages" : "rules", `WAN rule from ${any ? "any address" : val(r, "source/address") || val(r, "source/network")} to ${to}${port ? " port " + port : ""}${val(r, "descr") ? " (" + val(r, "descr") + ")" : ""}${off ? ", switched off" : ""}`, note, "filter, rule");
@@ -841,21 +1059,21 @@
       ["sophos", /^<Configuration\s[^>]*APIVersion=/, "Sophos Firewall settings"],
       ["watchguard", /^<profile[\s>][\s\S]{0,60000}?<(?:for-version|system-parameters|abs-policy-list|policy-list|alias-list|service-list)\b/, "WatchGuard Firebox settings"],
     ];
-    const NAMES = { fortios: "FortiGate settings", tac: "FortiGate debug report", ciscocfg: "Cisco settings", ciscotech: "Cisco show tech-support", tsr: "SonicWall Tech Support Report", exp: "SonicWall settings export", routeros: "MikroTik settings export", panlog: "Palo Alto tech support log" };
+    const NAMES = { fortios: "FortiGate settings", tac: "FortiGate debug report", ciscocfg: "Cisco settings", ciscotech: "Cisco show tech-support", tsr: "SonicWall Tech Support Report", exp: "SonicWall settings export", routeros: "MikroTik settings export", junos: "Juniper settings", edgeos: "EdgeOS or VyOS settings", panset: "Palo Alto settings", gaia: "Check Point Gaia settings", zyxel: "Zyxel settings", panlog: "Palo Alto tech support log" };
     function kindOf(head, name) {
       const s = head.replace(/^\uFEFF/, "").replace(/^(?:\s|<\?[^>]*\?>|<!--[\s\S]{0,2000}?-->)+/, "");
       if (s[0] === "<") { const x = XML_ROOTS.find(([, rx]) => rx.test(s)); return x ? x[0] : ""; }
-      if (/^#config-version=F[A-Z0-9]+-\d/.test(s) || (/^config system global\s*$/m.test(s) && /^\s*set (?:hostname|admin-sport|timezone|alias)\b/m.test(s))) return "fortios";
+      if (/^#config-version=F[A-Z0-9]+-\d/.test(s) || (/^config system global\s*$/m.test(s) && /^\s*set (?:hostname|admin-sport|timezone|alias)\b/m.test(s)) || /^config (?:system (?:interface|admin|object-tagging|global|settings)|firewall (?:policy|vip|address))\r?\n\s+(?:edit "|set )/.test(s)) return "fortios";
       if (/^Version: Forti[\w-]+ v\d+\.\d+\.\d+,build/m.test(s) && /^Serial-Number: F/m.test(s)) return "tac";
       if (/^-{3,} show (?:version|clock|running-config) -{3,}\s*$/m.test(s) && /Cisco|^!|ASA/m.test(s)) return "ciscotech";
       if (/^(?:: Saved\s*[\r\n]+)?(?::[^\n]*[\r\n]+){0,8}ASA Version \d/m.test(s) || (/^version \d+\.\d+\s*$/m.test(s) && /^(?:service timestamps|service password-encryption|no service pad|hostname \S+)/m.test(s) && /^!\s*$/m.test(s))) return "ciscocfg";
       if (/^# .*by RouterOS \d/m.test(s.slice(0, 600))) return "routeros";
-      if (/SonicWall|SonicOS/i.test(s) && /Tech(?:nical)? ?Support ?Report/i.test(s.slice(0, 8000))) return "tsr";
+      if (/SonicWall|SonicOS/i.test(s) && /Tech(?:nical)? ?Support ?Report/i.test(s.slice(0, 8000)) && /^\s*(?:Model|Product Name|Serial Number|Firmware Version)\s*[:=]/mi.test(s)) return "tsr";
       if (EXP_HEAD.test(s) && s.includes("&")) return "exp";
       if (s.length > 80 && B64.test(s.slice(0, 4096)) && expText(s.slice(0, 4096).replace(/[\s&]+/g, ""))) return "exp";
-      if (/^(?:gpsvc|sslvpn_ngx_error)\.log(?:\.\d+)?$/i.test(name || "") || s.includes("failed to unmarshal session(")) return "panlog";
+      if (/^(?:gpsvc|sslvpn_ngx_error)\.log(?:\.\d+)?$/i.test(name || "") || /^.{0,40}\d{4}[-\/]\d\d[-\/]\d\d[ T]\d\d:\d\d:\d\d.{0,300}failed to unmarshal session\(/m.test(s)) return "panlog";
       if (/^(?:hostname|model|sw-version):/m.test(s) && /^sw-version:\s*\d+\.\d+\.\d+/m.test(s) && /^serial:/m.test(s)) return "panlog";
-      return "";
+      return pathsKind(s);
     }
     const utf16 = (b) => (b[0] === 0xff && b[1] === 0xfe ? "utf-16le" : b[0] === 0xfe && b[1] === 0xff ? "utf-16be" : "utf-8");
     const headText = (b) => new TextDecoder(utf16(b)).decode(b.subarray(0, 65536));
@@ -865,6 +1083,7 @@
     function open(given) {
       const where = place(given), F = found();
       let decoder = null, start = [], startSize = 0, kind = "", parser = null, rest = "", whole = null, size = 0, dropped = false, decided = false, skip = false;
+      const PATHS = /^(?:junos|edgeos|panset|gaia|zyxel)$/;
       const WHOLE = /^(?:pfsense|opnsense|paloalto|sophos|watchguard|exp)$/;
       function text(s) {
         if (whole) { if (size < MOST.whole) { whole.push(s); size += s.length; } else dropped = true; return; }
@@ -893,7 +1112,7 @@
         if (!kind) return;
         decoder = new TextDecoder(utf16(b));
         if (WHOLE.test(kind)) whole = [];
-        else parser = kind === "fortios" || kind === "tac" ? forti(F) : kind === "ciscocfg" ? cisco(F, false) : kind === "ciscotech" ? cisco(F, true) : kind === "routeros" ? mikrotik(F) : kind === "tsr" ? tsr(F) : panLog(F, where);
+        else parser = kind === "fortios" || kind === "tac" ? forti(F) : kind === "ciscocfg" ? cisco(F, false) : kind === "ciscotech" ? cisco(F, true) : kind === "routeros" ? mikrotik(F) : kind === "tsr" ? tsr(F) : PATHS.test(kind) ? paths(F, kind) : panLog(F, where);
         text(decoder.decode(b, { stream: true }));
       }
       return {
@@ -949,7 +1168,12 @@
       const title = NAMES[kind] || XML_ROOTS.find((x) => x[0] === kind)[2], notes = ["Passwords, keys and certificates are hidden."];
       const most = Math.min(bytes.length, MOST.whole);
       if (most < bytes.length) notes.push("The file is very large, so only the first part of it is shown.");
-      const all = new TextDecoder(utf16(bytes)).decode(bytes.subarray(0, most));
+      let all = new TextDecoder(utf16(bytes)).decode(bytes.subarray(0, most));
+      if (kind === "edgeos" && /^\s*\{/.test(all)) {
+        const out = [];
+        try { jsonLines(JSON.parse(all), [], out, 0); } catch (e) { return null; }
+        all = out.map((w) => w.join(" ")).join("\n");
+      }
       let rows = null, columns;
       if (kind === "exp") {
         const plain = expText(all);
@@ -991,7 +1215,7 @@
 
     // ---- what the worker asks about
     // Names only these files have, from a folder and name in lower case with backslashes.
-    const knows = (at) => /(?:^|\\)running-config\.xml$|(?:^|\\)var\\log\\pan\\(?:gpsvc|sslvpn_ngx_error)\.log(?:\.\d+)?$|(?:^|\\)techsupport_[\w.-]*\.txt$/.test(at);
+    const knows = (at) => /(?:^|\\)running-config\.xml$|(?:^|\\)var\\log\\pan\\(?:gpsvc|sslvpn_ngx_error)\.log(?:\.\d+)?$|(?:^|\\)techsupport_[\w.-]*\.txt$|(?:^|\\)config\.gateway\.json$/.test(at);
     const mine = (head) => !!head && head.length > 0 && !!kindOf(headText(head), "");
     function bundle(names) {
       const has = (rx) => names.some((n) => rx.test(String(n).replace(/\\/g, "/")));
