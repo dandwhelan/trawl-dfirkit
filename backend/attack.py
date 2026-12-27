@@ -319,6 +319,7 @@ RULES = {
     "ev-note-opened": ("T1486",),
     "ev-opened-away": ("T1025", "T1039"),
     "ev-browsed-away": ("T1025", "T1039"),
+    "ev-quick-assist": ("T1219.002", "T1566.004"),
     "ev-remote-saved": ("T1048", "T1021.004"),
     "ev-remote-in": ("T1219.002",),
     "ev-remote-files": ("T1219.002", "T1048"),

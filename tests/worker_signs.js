@@ -4,7 +4,7 @@
 const path = require("path"), root = process.argv[2];
 global.window = {}; global.self = global;
 for (const n of ["patterns.js", "worker.js"]) require(path.join(root, "docs", n));
-for (const kind of ["evtx", "registry"]) for (const n of [kind + ".js", kind + ".make.js"]) require(path.join(root, "docs", "evidence", n));
+for (const kind of ["evtx", "registry", "text"]) for (const n of [kind + ".js", kind + ".make.js"]) require(path.join(root, "docs", "evidence", n));
 global.TRAWL_READ = {};
 for (const [k, r] of Object.entries(window.TRAWL_READERS)) global.TRAWL_READ[k] = new Function("return (" + r.toString() + ")()")();
 const make = (kind) => new Function("return (" + window.TRAWL_MAKERS[kind].toString() + ")()")(), evtx = make("evtx"), reg = make("registry");
@@ -116,6 +116,11 @@ for (const channel of new Set(CASES.map((c) => c[1]))) files.push([LOGS + channe
 files.push([LOGS + "Archive-Security-2026-08-01-02-10-33-512.evtx", evtx.log({ channel: "Security", computer: "DC01.example.test", events: SERVED.map(([, ParentProcessName, name, line, who], i) =>
   ({ id: 4688, t: T + (i + 100) * 86400, provider: "Security", sid: "S-1-5-18", data: { ...ran(name, line), ...who, ParentProcessName } })) })]);
 
+// SQL Server's own log has two lines the Application log has too, and 25 tries from one address that only it has.
+const when = (name) => T + CASES.findIndex(([n]) => n === name) * 60;
+files.push(["C/Program Files/Microsoft SQL Server/MSSQL16.MSSQLSERVER/MSSQL/Log/ERRORLOG", make("text").sqlServer([{ t: when("sql shell"), option: "xp_cmdshell", from: 0, to: 1 }, { t: when("sql refused"), failed: "sa", ip: "203.0.113.7" },
+  ...Array.from({ length: 25 }, (_, i) => ({ t: T + 40000 + i * 3, failed: "sa", ip: "203.0.113.99" }))], 0)]);
+
 // ---- the registry's part
 const S = "ControlSet001\\", U = "Software\\", at = (n) => T + 86400 + n * 60;
 const trust = (last) => { const d = new Uint8Array(24), v = new DataView(d.buffer); v.setBigUint64(0, (BigInt(at(0)) + 11644473600n) * 10000000n, true); d.set(last, 20); return d; };
@@ -177,10 +182,11 @@ global.postMessage = (d) => {
   if (!d.id) return;
   if (d.error) stop(d.error);
   const found = d.result.findings.filter((f) => !f.event || !COMMANDS.some(([, , line]) => line === f.event.command)).map((f) => [f.rule, f.name || "", f.calm || "", f.count || 1]);
+  const base = d.result.findings.filter((f) => /^ev-(?:sql-|logon-failed)/.test(f.rule)).map((f) => [f.rule, f.event.n, f.event.src]);
   const told = d.result.findings.filter((f) => f.rule === "ev-server-command").map((f) => [f.event.what, f.names.length ? f.names.map((n) => n.split("  ").slice(2).join("  ")) : [f.event.command]]);
   const served = { told, want: SERVED.filter(([yes]) => yes).map(([, , , line]) => line), not: SERVED.filter(([yes]) => !yes).map(([, , , line]) => line) };
   const commands = COMMANDS.map(([want, , line]) => [want, line, d.result.findings.filter((f) => f.event && f.event.command === line).map((f) => f.rule)]);
-  process.stdout.write(JSON.stringify({ says, registry, quiet, found, commands, served }), () => process.exit(0));
+  process.stdout.write(JSON.stringify({ says, registry, quiet, found, commands, served, base }), () => process.exit(0));
 };
 window.JEB_WORKER();
 global.onmessage({ data: { type: "load", rules: window.JEB_RULES, includeDeleted: false, files: files.map(([p, b]) => ({ path: p, file: new File([b], p.split("/").pop()) })) } });

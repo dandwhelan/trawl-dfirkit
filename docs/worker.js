@@ -2108,6 +2108,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // Two records of one matter, each kept by another part of Windows. Defender writes a detection in its log and in a file of its own,
   // with one number: the file only adds what the log no longer has. A WMI subscription in the store that the log has too is one finding.
+  const SQL_KINDS = /^(?:sql-|logon-failed$)/, isSqlLog = (e) => e.src === "tools" && SQL_KINDS.test(e.kind);
   function joinTwice() {
     const X = E.more, told = new Map(), made = [], one = (e) => e.ref.toLowerCase() + e.what;
     for (const e of X.events) if (e.src === "logs") { if (e.kind === "defender-found" && e.ref) told.set(one(e), e); else if (e.kind === "wmi") made.push(e); }
@@ -2116,6 +2117,9 @@ window.JEB_WORKER = function jebWorker() {
       if (hash && !said.detail.includes(hash[0])) { said.was = { detail: said.detail, ...said.was }; said.detail += ", " + hash[0]; } // the log does not have the file's hash
       return !said;
     });
+    // SQL Server writes its lines in a log of its own and in the Application log, to the second.
+    const own = X.events.some(isSqlLog) && new Set(X.events.filter((e) => e.src === "logs" && SQL_KINDS.test(e.kind) && /SQL Server/.test(e.what)).map((e) => e.t + e.what + e.who));
+    if (own && own.size) X.events = X.events.filter((e) => !(isSqlLog(e) && [-1, 0, 1].some((d) => own.has(e.t + d + e.what + e.who))));
     for (const e of X.events) if (e.src === "wmi" && e.ref) { const same = made.find((x) => x.detail.includes('"' + e.ref + '"')); if (same) e.twin = (same.command || same.detail).slice(0, 160); }
   }
 
@@ -3015,7 +3019,7 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What was opened or changed. It is one count for each account and address, written about once a day.",
       next: "Read the User Access Logging file in the Toolkit for accounts and addresses that do not belong, and for one that first appears on a day of the break-in.",
       pick: (e) => e.kind === "server-access" && !outsideHost(e) && !e.who.endsWith("$") && !LOOPBACK.test(e.host) && "inside", names: true, many: "accounts and addresses reached this server" },
-    { id: "ev-logon-failed", question: "remote", weight: 2, needs: "logs linux", learn: "logon", title: "Many failed sign-ins",
+    { id: "ev-logon-failed", question: "remote", weight: 2, needs: "logs linux sqllog", learn: "logon", title: "Many failed sign-ins",
       shows: "Twenty or more sign-ins failed from the same place. That is what guessing passwords looks like.",
       cannot: "Whether any guess worked. A service with an old password fails over and over too.",
       next: "Look for a sign-in that worked from the same address, or for the same account, soon after the failures stop.",
@@ -3183,6 +3187,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What was done in it, or who was there. The number belongs to the other computer's copy of the tool, not to a person.",
       next: "Match its times to the files made and opened in the same minutes. Ask the tool's maker, through the proper channel, who the number is registered to.",
       pick: (e) => e.kind === "remote-session" && /came in|accepted a connection/.test(e.what) && (e.what + " " + e.detail.replace(/, until [^,]+/, "")) },
+    { id: "ev-quick-assist", question: "remote", weight: 2, needs: "browser", learn: "remote-tools", title: "A Quick Assist session took place",
+      shows: "Quick Assist, the help tool that comes with Windows, was in a session with another computer. Callers who pretend to be the help desk talk people into opening it and then take over.",
+      cannot: "Who was at the other end, which side was being helped, or whether control was given. The number of a session and the other person's account are not kept here.",
+      next: "Ask the person who they were speaking to. Then read what was started, downloaded or installed in the minutes after it.",
+      pick: (e) => e.kind === "visit" && /Quick Assist session/.test(e.what) && "quick assist " + e.who + " " + Math.floor(e.t / 86400), lead: (e) => e.what.startsWith("Joined") },
     { id: "ev-remote-files", question: "left", weight: 3, needs: "tools logs", learn: "remote-tools", title: "Files were sent through a remote control tool",
       shows: "A remote control tool's log has a file transfer in it. Files sent this way leave no copying tool behind: the log is often the only record.",
       cannot: "How much was sent, in most tools. AnyDesk's log names at most the folder the files were taken from.",
@@ -3460,12 +3469,12 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That a page tricked them: a technical person may type a command like this. A shortcut on the desktop starts the same way.",
       next: "Read the Run box list for this account in the Toolkit and the pages visited in the minutes before. Ask the person what they saw.",
       pick: (e) => e.kind === "process" && /started by [^,]*\\explorer\.exe\b/i.test(e.detail) && RUN_BOX.test(e.name) && (worth(e) || /https?:|\\\\[\w.-]+[@\\]/i.test(saidBy(e))) && saidBy(e).slice(0, 160) },
-    { id: "ev-sql-shell", question: "ran", weight: 3, needs: "logs", learn: "sql", title: "SQL Server was allowed to run other programs",
+    { id: "ev-sql-shell", question: "ran", weight: 3, needs: "logs sqllog", learn: "sql", title: "SQL Server was allowed to run other programs",
       shows: "A setting that lets SQL Server start programs, such as xp_cmdshell, was turned on. It is off when SQL Server is installed, and it is the usual way from a database to the whole server.",
       cannot: "Who turned it on, or what was run with it. A few old applications need it.",
       next: "Look for programs started by sqlservr.exe after this time, and for failed SQL Server sign-ins before it.",
       pick: (e) => e.kind === "sql-setting" && e.detail },
-    { id: "ev-sql-blocked", question: "ran", weight: 2, needs: "logs", learn: "sql", title: "Someone tried to run xp_cmdshell in SQL Server",
+    { id: "ev-sql-blocked", question: "ran", weight: 2, needs: "logs sqllog", learn: "sql", title: "Someone tried to run xp_cmdshell in SQL Server",
       shows: "SQL Server blocked a try to run xp_cmdshell because it is turned off. Attackers try this after getting into a database to run Windows commands.",
       cannot: "Which account tried, or whether they later turned xp_cmdshell on.",
       next: "Check failed and successful SQL Server sign-ins in the minutes before, and look for xp_cmdshell being turned on afterwards.",
@@ -3698,6 +3707,7 @@ window.JEB_WORKER = function jebWorker() {
     const X = E.more, have = new Set([...X.files.map((f) => (/^(?:(?:secure )?preferences|extensions\.json)$/i.test(f.name) ? "extensions" : f.kind)), ...(E.journal ? ["journal"] : [])]), found = [], totals = {}, rules = [];
     // Of the browsers' histories, only the one Windows keeps itself has the files that were opened.
     if (X.files.some((f) => /^webcachev\d+\.dat$/i.test(f.name))) have.add("webcache");
+    if (X.files.some((f) => /^errorlog(?:\.\d+)?$/i.test(f.name))) have.add("sqllog");
     // A rule that goes by hashes is only offered when there was a list, and something to hold against it.
     const wanted = (r) => r.needs.split(" ").some((k) => have.has(k)) && (!r.byHash || (KNOWN.size > 0 && X.hashed > 0));
     for (const r of EV_RULES) {
@@ -4395,7 +4405,7 @@ window.JEB_WORKER = function jebWorker() {
   const count = (list, test) => { let n = 0; for (const x of list) if (test(x)) n++; return n; };
   const isRemembered = (g) => (g.src === "registry" && g.by !== "amcache") || g.src === "tools";
   // What the text logs say of the machine itself, not of a remote tool.
-  const isNoted = (e) => e.src === "tools" && (e.kind === "crash" || e.kind.startsWith("defender")), isRemote = (e) => e.src === "tools" && !isNoted(e) && e.kind !== "usb" && e.kind !== "powershell";
+  const isNoted = (e) => e.src === "tools" && (e.kind === "crash" || e.kind.startsWith("defender") || isSqlLog(e)), isRemote = (e) => e.src === "tools" && !isNoted(e) && e.kind !== "usb" && e.kind !== "powershell";
   const isCommand = (e) => e.kind === "powershell" || e.kind === "process" || (e.src === "linux" && e.kind === "setting");
   const isOpened = (e) => (e.src === "links" && e.kind !== "task") || e.kind === "browsed" || e.kind === "opened";
   const typeOf = (name) => { const m = /\.([a-z0-9]{1,8})$/i.exec(name || ""); return m ? "." + m[1].toLowerCase() : "No ending"; };

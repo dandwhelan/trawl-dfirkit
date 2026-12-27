@@ -84,6 +84,14 @@ class Extensions(unittest.TestCase):
         # The settings say nothing of the pages somebody was on, so nothing may read as "looked for and not found".
         self.assertNotIn("ev-visit-share", json.dumps(got["findings"]))
 
+    def test_a_quick_assist_session(self):
+        """Only a session, and only in Quick Assist's own history: opening it and leaving again is none."""
+        own = "AppData/Local/Temp/QuickAssist/EBWebView/Default/History"
+        got = json.loads(self.node("worker_evidence.js", "files", f"{self.work / 'helped'}=C/Users/j.example/{own}", f"{self.work / 'opened'}=C/Users/s.sample/{own}",
+                                   f"{self.work / 'chrome'}=C/Users/k.example/AppData/Local/Google/Chrome/User Data/Default/History"))
+        [found] = [f for f in got["findings"] if f["rule"] == "ev-quick-assist"]
+        self.assertEqual((found["event"]["who"], found["event"]["what"], found["event"]["n"]), ("j.example", "Joined a Quick Assist session", 2))
+
 
 if __name__ == "__main__":
     unittest.main()

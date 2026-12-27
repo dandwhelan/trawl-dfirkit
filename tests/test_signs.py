@@ -139,6 +139,9 @@ class SignTests(unittest.TestCase):
         self.assertEqual(sorted(served["want"]), sorted(line for _, lines in served["told"] for line in lines))
         self.assertGreater(len(served["not"]), 6)
 
+    def test_sql_server_says_a_thing_in_two_logs_and_it_counts_once(self):
+        self.assertEqual([["ev-logon-failed", 25, "tools"], ["ev-sql-shell", 1, "logs"]], sorted(self.got["base"]))
+
     def test_the_collector_and_the_reader_know_the_same_password_packages(self):
         reader = (ROOT / "docs" / "evidence" / "registry.js").read_text(encoding="utf-8")
         listed = re.search(r"const PACKAGES = new Set\((\[.*?\])\)", reader).group(1)

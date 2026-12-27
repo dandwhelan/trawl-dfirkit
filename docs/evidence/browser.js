@@ -356,6 +356,10 @@
       return { name: name || (kind === "firefox" ? "Firefox kind" : "Chromium"), profile, said: said + (/^default(?:-release)?$|^$/i.test(profile) ? "" : ` (${profile})`), what: (name ? name + " history" : "History of " + said) + (profile ? `, profile ${profile}` : "") };
     }
 
+    // Quick Assist and Remote Help are web pages inside a program of their own, whose history says when a session began and ended.
+    const HELPER = /^(?:quick ?assist|remote ?help)\b/i, HELP_PAGE = /^https:\/\/remoteassistance\.support\.services\.microsoft\.com\/(?:(screenshare)|status\/ended)(?:[?#\/]|$)/i;
+    const helpPage = (own, url) => { const m = HELPER.test(own.name) && HELP_PAGE.exec(url || ""); return m ? (m[1] ? "Joined a Quick Assist session" : "A Quick Assist session ended") : ""; };
+
     // ---- what was searched for
     // The search engines everybody knows, by their address: the site, the page of results and what holds the words.
     const ENGINES = [
@@ -718,7 +722,7 @@
         const p = pages.get(V.url[i]) || NO_PAGE, how = V.how[i];
         // A page a typed address sent the browser on to is marked typed too, but nobody typed it.
         const typed = fox ? how === 2 : (how & 255) === 1 && how < 0x40000000;
-        return { t: Math.floor(V.t[i]), kind: "visit", what: typed ? "Typed an address" : fox && how === 7 ? "Followed a download link" : "Visited a page", who, detail: (line(hide(p.title), safe(p)) || NOT_THERE) + (V.here[i] ? "" : ELSEWHERE), from: fox ? "places.sqlite, moz_historyvisits" : "History, visits", host: p.host, ...mark };
+        return { t: Math.floor(V.t[i]), kind: "visit", what: (!fox && helpPage(own, p.url)) || (typed ? "Typed an address" : fox && how === 7 ? "Followed a download link" : "Visited a page"), who, detail: (line(hide(p.title), safe(p)) || NOT_THERE) + (V.here[i] ? "" : ELSEWHERE), from: fox ? "places.sqlite, moz_historyvisits" : "History, visits", host: p.host, ...mark };
       });
       if (data.timeless) notes.push(`${many(data.timeless, "visit has", "visits have")} no usable time and ${data.timeless === 1 ? "is" : "are"} not shown.`);
 

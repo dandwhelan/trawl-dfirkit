@@ -1045,6 +1045,31 @@
       return log(out, events);
     }
 
+    // SQL Server's own log. It keeps the one before each of the last six starts, so it can go back further than the Application
+    // log, which has the same lines. Its first lines say how far its clock is from UTC. The words are the evtx reader's, so that
+    // a line both have can be told as one (``joinTwice`` in the worker).
+    const SQL_RUNS = /^(?:xp_cmdshell|Ole Automation Procedures|clr enabled|external scripts enabled|Ad Hoc Distributed Queries)$/i;
+    function sqlServer(text, where) {
+      const out = start("SQL Server log", text), events = [];
+      let zone = null, local = false;
+      for (const [line, n] of hits(text, /UTC adjustment: |Login failed for user |Configuration option '|blocked access to procedure /g)) {
+        const own = /\bUTC adjustment: ([+-]?)(\d{1,2}):(\d\d)\s*$/.exec(line), s = stamp(line);
+        if (own) { zone = (own[1] === "-" ? -1 : 1) * (+own[2] * 3600 + +own[3] * 60); continue; }
+        if (!s || !s.t) continue;
+        const make = (kind, what, more) => { if (zone === null) local = true; events.push({ t: s.t - (zone || 0), kind, what, who: "", from: `${where.name}, line ${n}`, ...more, ...(zone === null ? { local: true } : {}) }); };
+        // Whoever signs in chooses the name, so the address is the last one on the line and not one inside the name.
+        let g = /Login failed for user '([^\r\n]{0,300})'\.(.*)$/.exec(line);
+        if (g) {
+          const at = /\[CLIENT: ([^\]\r\n]{1,60})\]\s*$/.exec(g[2]), a = at && !/local machine/i.test(at[1]) && address(at[1]), why = tidy(g[2].replace(/\s*\[CLIENT: [^\]]*\]\s*$/, "").replace(/^\s*Reason: /i, "").replace(/\.\s*$/, ""), 120);
+          make("logon-failed", "Failed to sign in (SQL Server)", { who: tidy(g[1], 120), detail: [why, a && "from " + a.host].filter(Boolean).join(", "), ...(a ? { host: a.host } : {}) });
+        } else if ((g = /Configuration option '([^']{1,80})' changed from (\d+) to (\d+)/.exec(line))) {
+          if (SQL_RUNS.test(g[1]) && g[3] === "1" && g[2] !== "1") make("sql-setting", "SQL Server allowed to run other programs", { detail: g[1] + " turned on" });
+        } else if (/blocked access to procedure '[^']*xp_cmdshell'/i.test(line)) make("sql-blocked", "SQL Server blocked xp_cmdshell", { detail: "xp_cmdshell blocked because it is turned off" });
+      }
+      out.notes.push(events.length ? (local ? LOCAL : "The log says how far its clock is from UTC when the server starts, and its times were turned into UTC with that. If the clocks changed while it ran, the rest are an hour out.") : "The log has no failed sign-in and no setting that lets SQL Server run programs. It only has the sign-ins the server was told to write down.");
+      return log(out, events);
+    }
+
     // Commands sent to this machine by whoever runs the Atera account.
     function atera(text, where) {
       const out = start("Atera list of commands", text), events = [], order = dayOrder(text) || "dmy";
@@ -1364,6 +1389,7 @@
       [/(?:^|\\)\.?cloudflared\\(?:.*\\)?config\.ya?ml$/, "Cloudflare Tunnel settings", cloudflaredSettings],
       [/(?:^|\\)tailscale-[^\\]*\.txt$|(?:^|\\)tailscale\\(?:.*\\)?[^\\]+\.(?:txt|log)$/, "Tailscale log", tailscale, true],
       [/(?:^|\\)sshd[^\\]*\.log$/, "OpenSSH server log", sshd, true],
+      [/(?:^|\\)errorlog(?:\.\d{1,3})?$/, "SQL Server log", sqlServer, true],
       [/(?:^|\\)\.?rclone\.conf$/, "rclone settings", rclone],
       [/(?:^|\\)setupapi\.dev(?:\.[\w-]+)?\.log$/, "Windows log of devices being set up", setup, true],
       [/(?:^|\\)drivers\\etc\\hosts$/, "Windows hosts file", hosts],

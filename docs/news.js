@@ -9,6 +9,8 @@ window.TRAWL_NEWS = [
   { date: "2026-12-27", items: [
     { kind: "new", name: "Internet Explorer and opened files", words: "Trawl now reads the history Windows keeps for Internet Explorer and File Explorer: pages, searches, downloads and the files an account opened, also on USB drives and shares." },
     { kind: "new", name: "Browser extensions", words: "Trawl now lists the extensions of Chrome, Edge, Brave and Firefox with what each may do, and one that did not come from a store is a finding." },
+    { kind: "new", name: "Quick Assist sessions", words: "A session of Quick Assist, which fake help desk callers have people open, is now a finding with the times it began and ended." },
+    { kind: "new", name: "SQL Server's own log", words: "Trawl now reads SQL Server's ERRORLOG: failed sign-ins with their address, and commands being switched on, also when the Windows log was cleared." },
     { kind: "new", name: "What Defender found, without its log", words: "Trawl now reads the small file Microsoft Defender keeps for each threat it finds, so the threat, the file and what was done are still there when the event log was cleared. The Toolkit lists them all." },
     { kind: "new", name: "What WMI is told to run", words: "Trawl now reads the WMI store for commands and scripts set to run whenever something happens, and leaves out the two that come with Windows." },
     { kind: "new", name: "More from this month's incident reports", words: "New findings: programs set up so that they cannot start, remote control given its own password, chosen files packed to be taken, typing history cleared and pages left on SharePoint." },

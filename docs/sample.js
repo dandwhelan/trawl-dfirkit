@@ -929,6 +929,7 @@ window.JEB_SAMPLE = (() => {
         const QA = "Program Files\\WindowsApps\\MicrosoftCorporationII.QuickAssist_2.0.32.0_x64__8wekyb3d8bbwe", APP = local(S) + "\\Microsoft\\CrossDeviceService";
         server({ end: 20 });
         add(QA, "QuickAssist.exe", 12e5, "2025-08-08 10:00:00");
+        add(local(S) + "\\Temp\\QuickAssist\\EBWebView\\Default", "History", 160e3, d(3, "14:02:10"), d(19, "10:47:40"));
         // The help desk used Quick Assist on 3 March too, and Teams and Phone Link update themselves inside the profile.
         ran("quickassist.exe", d(3, "14:02:00"), d(19, "10:14:05"));
         add(local(S) + "\\Microsoft\\WindowsApps", "ms-teams.exe", 3e5, "2025-05-05 09:00:00", d(12, "08:41:00"));
@@ -946,11 +947,13 @@ window.JEB_SAMPLE = (() => {
         x.actor = S;
         x.user(S).hand.push("quickassist.exe", "crossdeviceservice.exe");
         x.process(at(3, "14:02:00"), S, qa, `"${qa}"`, DESKTOP);
+        x.assist(S, at(3, "14:03:10"), at(3, "14:19:00"));
         x.visit(S, at(19, "10:00:40"), "https://mail.example.com/inbox", "Inbox (487) - Confirm your subscription");
         x.sent(edge, S, at(19, "10:00:00"), at(19, "10:12:00"), 2e6, 9e7);
         x.sent("C:\\Program Files\\Microsoft Office\\root\\Office16\\outlook.exe", S, at(19, "10:00:00"), at(19, "10:30:00"), 1e6, 24e7);
         x.process(at(19, "10:14:05"), S, qa, `"${qa}"`, DESKTOP);
         x.sent(qa, S, at(19, "10:14:10"), at(19, "10:48:00"), 2.1e8, 14e6);
+        x.assist(S, at(19, "10:15:20"), at(19, "10:47:40"));
         x.visit(S, at(19, "10:17:20"), "https://mail-filter.example.net/sso", "Example Ltd - Sign in to update your mail filter");
         x.visit(S, at(19, "10:19:30"), "https://mail-filter.example.net/done", "Mail filter updated - install the fix");
         x.got(S, at(19, "10:19:44"), "https://mail-filter.example.net/files/Update.msi", 48e6);
@@ -1599,7 +1602,7 @@ window.JEB_SAMPLE = (() => {
     const windows = { SubjectUserSid: sid(SIDS.SYSTEM), SubjectUserName: "FS01$", SubjectDomainName: "EXAMPLE", SubjectLogonId: hex64(0x3e7) };
     const audit = (id, t, data) => event("Security", { id, t, provider: AUDIT, level: 0, data });
 
-    const system = {}, software = {}, sam = {}, users = new Map(), webs = new Map(), added = [], typedIn = new Map(), usage = [], startup = new Map(), devices = [], services = [], still = [];
+    const system = {}, software = {}, sam = {}, users = new Map(), webs = new Map(), added = [], helped = new Map(), typedIn = new Map(), usage = [], startup = new Map(), devices = [], services = [], still = [];
     let wiped = 0;
     // What the collector would say is still set to run: what a story left first, and the ordinary ones after it.
     const REMOTE = /anydesk|screenconnect|atera/i, HIDDEN = /^(?:C:\\(?:ProgramData|Users|Windows\\Temp)\\)/i;
@@ -1748,6 +1751,11 @@ window.JEB_SAMPLE = (() => {
       },
       web(who) { if (!webs.has(who)) webs.set(who, { visits: [], searches: [], downloads: [] }); return webs.get(who); },
       visit(who, t, url, title) { x.web(who).visits.push({ t, url, title }); },
+      // A session of Quick Assist, which keeps a history of its own pages.
+      assist(who, from, to) {
+        if (!helped.has(who)) helped.set(who, []);
+        for (const [t, page] of [[from - 40, "roleselection"], [from, "screenshare"], [to, "status/ended"]]) helped.get(who).push({ t, url: "https://remoteassistance.support.services.microsoft.com/" + page, title: "Quick Assist" });
+      },
       // One that came with a policy or a program, and is kept up to date from the intruder's own address.
       extension(who, given) { added.push([who, given]); },
       search(who, t, term) { const url = "https://search.example.com/?q=" + encodeURIComponent(term); x.web(who).searches.push({ t, term, url }); x.visit(who, t, url, term + " - Search"); },
@@ -1915,6 +1923,7 @@ window.JEB_SAMPLE = (() => {
     if (browser && browser.settings) for (const who of webs.keys()) put(local(who) + "\\Google\\Chrome\\User Data\\Default", "Secure Preferences", browser.settings([
       { id: "ponmlkjihgfedcbaponmlkjihgfedcba", name: "Example Notes", version: "3.0", t: seconds("2023-08-08 10:00:00"), rights: ["storage"] }, ...added.filter(([one]) => one === who).map(([, x]) => x)]));
     if (browser) for (const [who, web] of webs) put(local(who) + "\\Google\\Chrome\\User Data\\Default", "History", browser.chrome({ visits: inOrder(web.visits), searches: inOrder(web.searches), downloads: inOrder(web.downloads) }));
+    if (browser) for (const [who, visits] of helped) put(local(who) + "\\Temp\\QuickAssist\\EBWebView\\Default", "History", browser.chrome({ visits: inOrder(visits) }));
     if (text) {
       put("Program Files\\TeamViewer", "Connections_incoming.txt", text.teamviewerIn(inOrder(x.viewer)));
       put(W + "\\INF", "setupapi.dev.log", text.setupLog(inOrder([{ t: printer, id: "USBPRINT\\ExamplePrinter\\7&1a2b3c4d&0&USB001" }, ...devices])));

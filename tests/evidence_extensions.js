@@ -1,11 +1,17 @@
 // Runs the browser reader on made-up settings files, for tests/test_evidence_extensions.py. Everything here is made up.
 // Usage: node evidence_extensions.js <repo> <json: { chrome: [...], firefox: [...] }> [folder to write both files to]
-const fs = require("fs"), path = require("path"), [root, asked, to] = process.argv.slice(2);
+const fs = require("fs"), path = require("path"), [root, asked, to] = process.argv.slice(2), T = 1773358800;
 global.window = {};
 for (const name of ["browser.js", "browser.make.js"]) require(path.join(root, "docs", "evidence", name));
 const get = (f) => new Function("return (" + f.toString() + ")()")(), browser = get(window.TRAWL_READERS.browser), maker = get(window.TRAWL_MAKERS.browser);
 const given = JSON.parse(fs.readFileSync(asked, "utf8")), HOME = "Users\\j.example\\AppData\\";
 const files = { "Secure Preferences": [maker.settings(given.chrome), HOME + "Local\\Google\\Chrome\\User Data\\Default"], "extensions.json": [maker.addons(given.firefox), HOME + "Roaming\\Mozilla\\Firefox\\Profiles\\abcd1234.default-release"] };
+// The history Quick Assist keeps: opened and left again, then a session. Chrome's has the same pages, which mean nothing there.
+if (to) {
+  const HELP = "https://remoteassistance.support.services.microsoft.com/", pages = (...list) => ({ visits: list.map(([t, page]) => ({ t: T + t, url: HELP + page, title: "Quick Assist" })) });
+  const session = pages([0, "roleselection"], [90000, "roleselection"], [90060, "screenshare"], [90900, "status/ended"]);
+  for (const [name, history] of [["helped", session], ["opened", pages([0, "roleselection"])], ["chrome", session]]) fs.writeFileSync(path.join(to, name), maker.chrome(history));
+}
 const out = {};
 for (const [name, [bytes, folder]] of Object.entries(files)) {
   const where = { path: "C/" + folder.replace(/\\/g, "/") + "/" + name, folder, name, user: "j.example" };

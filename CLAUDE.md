@@ -628,7 +628,8 @@ Frontend (`frontend/src/`):
 - Defender's detection records are the kind `defender` (one small file for each detection, `ref` is its number) and WMI's
   `OBJECTS.DATA` the kind `wmi`. `joinTwice` in the worker keeps what the event logs say as well to one: the log's event
   stays, so that no key moves, and only takes over the file's hash. The WMI file cannot say whether a subscription was
-  deleted, so nothing may say that one is still in place. `tests/test_evidence_defender_wmi.py`.
+  deleted, so nothing may say that one is still in place. `tests/test_evidence_defender_wmi.py`. SQL Server's `ERRORLOG`
+  (the text reader) has the Application log's lines too, in the evtx reader's words: change those in both.
 - Web server logs are the kind `weblog` (`docs/evidence/weblog.js`). Events
   have `page` (a web address, so it is never run through the file rules),
   `level` and `sign`; the rules are `ev-web-*`. Ordinary scanning is one calm

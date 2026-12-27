@@ -295,6 +295,7 @@ window.TRAWL_LESSONS = [
     does: ["Floods the mailbox, then calls.", "Has the person start Quick Assist or another remote tool.", "Opens a page that asks for the password.", "Installs something that looks like an update.", "Talks to the outside in quiet ways, such as DNS questions."],
     signs: [
       { name: "Quick Assist ran", rules: ["pf-quick-assist"], where: "Prefetch, SRUM", words: "One mark. Prefetch lists its last eight runs, so check each of them against what the help desk says it did." },
+      { name: "A session took place", rules: ["ev-quick-assist"], where: "Quick Assist's own history", words: "Stronger than a run: somebody was connected. It gives the minute the session began and the minute it ended." },
       { name: "A download in the same minutes", rules: ["ev-download"], where: "Browser history", words: "An .msi or .zip within ten minutes of Quick Assist." },
       { name: "Another remote tool", rules: ["ev-installed", "pf-remote", "ev-remote-in"], where: "Registry, Prefetch, tool logs", words: "Quick Assist ends with the call. A tool that stays is often put on before it does." },
     ],
