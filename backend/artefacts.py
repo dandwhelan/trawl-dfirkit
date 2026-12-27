@@ -1140,7 +1140,7 @@ RULES = [
     _rule("nix-auth", "remote", "Sign-in logs",
           "Sign-ins and failed attempts, including SSH, with the source address.",
           "Anything older than the oldest log kept.",
-          "Collect the logs. Read wtmp and btmp with last and lastb.", many=True, system="linux",
+          "Collect the logs. The programs last and lastb show what is in wtmp and btmp.", many=True, system="linux",
           starts=("auth.log", "secure", "wtmp", "btmp", "lastlog"), where=("in/var/log",)),
     _rule("web-logs", "remote", "Web server logs",
           "Each request to a web site hosted here, with the caller's address.",

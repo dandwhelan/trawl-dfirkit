@@ -786,6 +786,74 @@
     }
     const GUARD_UNIT = new RegExp("^" + GUARDS + "$", "i");
 
+    // ---- wtmp and btmp: who signed in, and who failed to, as records of one size each (struct utmp in utmp(5))
+    // Most processors use 384 bytes for one. Where the C library keeps the time in 64 bits, as on ARM, it is 400.
+    const FORMS = [{ size: 384, sec: 340, addr: 348, wide: false }, { size: 400, sec: 344, addr: 360, wide: true }];
+    const letters = (b, at, most) => { let end = at; while (end < at + most && b[end]) end++; return tidy(new TextDecoder().decode(b.subarray(at, end)), most); };
+    const empty = (b, at, size) => { for (let i = at; i < at + size; i++) if (b[i]) return false; return true; };
+    function timeAt(v, at, f) { const t = v.getInt32(at + f.sec, true); return f.wide && v.getInt32(at + f.sec + 4, true) ? 0 : t; }
+    // Which of the two it is: the one in which nearly every record is of a kind there is and has a time that can be.
+    function formOf(b) {
+      const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+      for (const f of FORMS) {
+        let n = 0, good = 0, dated = 0;
+        for (let at = 0; at + f.size <= b.length && n < 200; at += f.size, n++) {
+          const kind = v.getInt16(at, true), nothing = empty(b, at, f.size), right = kind >= 0 && kind <= 9 && !b[at + 2] && !b[at + 3] && sane(timeAt(v, at, f));
+          if (nothing || right) good++;
+          if (right) dated++;
+        }
+        if (dated && good >= n * 0.9) return f;
+      }
+      return null;
+    }
+    function recordAt(b, at, f) {
+      const v = new DataView(b.buffer, b.byteOffset, b.byteLength), addr = b.subarray(at + f.addr, at + f.addr + 16), kind = v.getInt16(at, true);
+      let host = letters(b, at + 76, 256), name = "";
+      // The address, where there is one: the other logs have that, and a computer's name is only what it said or was looked up.
+      if ((kind === 6 || kind === 7) && (!host || elsewhere(host)) && !empty(b, at + f.addr, 4)) { name = host; host = empty(b, at + f.addr + 4, 12) ? addr.slice(0, 4).join(".") : [0, 2, 4, 6, 8, 10, 12, 14].map((i) => ((addr[i] << 8) | addr[i + 1]).toString(16)).join(":").replace(/(?:(?:^|:)0){2,}(?::|$)/, "::"); }
+      return { kind, t: timeAt(v, at, f), line: letters(b, at + 8, 32), who: letters(b, at + 44, 32), host, name: name === host ? "" : name };
+    }
+    // Another window or screen of somebody who is already signed in is no sign-in: ":0", "tmux(712).%1", ":pts/0:S.0", "localhost:10.0".
+    const elsewhere = (host) => !!host && !/^(?::|tmux\(|mosh\b|localhost\b|login$|127\.|::1$)/i.test(host);
+    function signIns(where, failed) {
+      const events = keeper(), out = { what: failed ? "Failed sign-ins (btmp)" : "Sign-in records (wtmp)", records: 0, notes: [] };
+      let rest = new Uint8Array(0), f = null, n = 0, blank = 0, before = 0, bad = false;
+      const one = (b, at) => {
+        n++;
+        if (empty(b, at, f.size)) { blank++; return; }
+        const r = recordAt(b, at, f), from = `${where.name}, record ${n}`, gap = blank;
+        blank = 0;
+        if (!sane(r.t)) return;
+        out.records++;
+        // A few whole records of nothing between two real ones: a crash leaves longer gaps, that do not begin and end with a record.
+        if (!failed && gap && gap <= 3 && before) events.add({ t: before, kind: "log-changed", what: "Records were blanked out of wtmp", who: "", host: "", sign: "blanked", command: "", detail: `${gap === 1 ? "One record" : count(gap) + " records"} between this time and ${new Date(r.t * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC ${gap === 1 ? "holds" : "hold"} nothing at all`, from: `${where.name}, record ${n - gap}` });
+        before = r.t;
+        if (failed) { if (r.who || r.host) events.add({ t: r.t, kind: "logon-failed", what: /^ssh/.test(r.line) || r.host ? "SSH sign-in failed" : "Sign-in at the machine failed", who: r.who, host: elsewhere(r.host) ? r.host : "", detail: elsewhere(r.host) ? `From ${r.host}` : `On ${r.line}`, from }); return; }
+        if (r.kind !== 7 || !r.who) return;
+        if (elsewhere(r.host)) events.add({ t: r.t, kind: "logon", what: "Signed in over the network", who: r.who, host: r.host, detail: `From ${r.host}${r.name ? " (" + r.name + ")" : ""}, on ${r.line}`, from });
+        else if (/^(?:tty\w|:\d)/.test(r.line)) events.add({ t: r.t, kind: "logon", what: "Signed in at the machine", who: r.who, host: "", detail: `On ${r.line}`, from });
+      };
+      return {
+        bytes(more) {
+          if (bad) return;
+          let b = more;
+          if (rest.length) { b = new Uint8Array(rest.length + more.length); b.set(rest); b.set(more, rest.length); }
+          if (!f) {
+            if (b.length < FORMS[1].size * 8) { rest = b.slice(); return; } // enough to tell which of the two it is
+            f = formOf(b);
+            if (!f) { bad = true; return; }
+          }
+          let at = 0;
+          for (; at + f.size <= b.length; at += f.size) one(b, at);
+          rest = b.slice(at);
+        },
+        end() {
+          if (!f && !bad && rest.length) { const b = rest; f = formOf(b); if (f) for (let at = 0; at + f.size <= b.length; at += f.size) one(b, at); }
+          return f ? finish(out, events.done(() => true)) : null;
+        },
+      };
+    }
+
     // ---- which file is which
     // The folder is written with backslashes and no drive. A file by itself is known by its name.
     const OLDER = "(?:[.-]\\d{1,8})?(?:\\.gz)?", IN_LOG = "(?:^|\\\\)(?:var\\\\(?:run\\\\)?log|scratch\\\\log|vmfs\\\\volumes\\\\[^\\\\]+\\\\log|var\\\\log\\\\audit)\\\\|^";
@@ -799,6 +867,7 @@
       [new RegExp("(?:^|\\\\)\\.?(bash|zsh|ash|ksh|sh|fish)_history$"), (w, m) => history(w, m[1]), "Shell history"],
       [new RegExp("(?:" + IN_LOG + ")auth(?:\\.log|\\.\\d{1,3})" + OLDER + "$"), (w) => syslog(w, "Sign-in log (auth.log)"), "Sign-in log (auth.log)"],
       [new RegExp("(?:" + IN_LOG + ")secure" + OLDER + "$"), (w) => syslog(w, "Sign-in log (secure)"), "Sign-in log (secure)"],
+      [new RegExp("(?:" + IN_LOG + ")(w|b)tmp" + OLDER + "$"), (w, m) => signIns(w, m[1] === "b"), "Sign-in records", "bytes"],
       [new RegExp("(?:" + IN_LOG + ")audit\\.log" + OLDER + "$"), (w) => audit(w), "Linux audit log"],
       [new RegExp("(?:" + IN_LOG + ")shell(?:\\.log|\\.\\d{1,3})" + OLDER + "$"), (w) => syslog(w, "ESXi shell log"), "ESXi shell log"],
       [new RegExp("(?:" + IN_LOG + ")hostd(?:\\.log|\\.\\d{1,3})" + OLDER + "$"), (w) => syslog(w, "ESXi host log (hostd)"), "ESXi host log (hostd)"],
@@ -807,7 +876,7 @@
     function placed(given) {
       const g = given || {}, where = { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, ""), user: String(g.user || ""), modified: Math.floor(+g.modified) || 0 };
       const at = ((where.folder ? where.folder + "\\" : "") + where.name).toLowerCase();
-      for (const [rx, make, title] of ROUTES) { const m = rx.exec(at); if (m) return { where, title, start: () => make(where, m) }; }
+      for (const [rx, make, title, how] of ROUTES) { const m = rx.exec(at); if (m) return { where, title, bytes: how === "bytes", start: () => make(where, m) }; }
       return null;
     }
     const knows = (at) => ROUTES.some(([rx]) => rx.test(String(at).toLowerCase()));
@@ -835,6 +904,7 @@
       return {
         push(bytes) {
           if (bad || !bytes.length) return;
+          if (way.bytes) { first = false; one.bytes(bytes); return; }
           if (first && notText(bytes)) { bad = true; return; }
           first = false;
           for (let at = 0; at < bytes.length; at += 1 << 20) feed(decoder.decode(bytes.subarray(at, at + (1 << 20)), { stream: true }));
@@ -842,7 +912,7 @@
         end() {
           if (bad || first) return null;
           const last = (rest + decoder.decode()).replace(/\0+/g, "");
-          if (last && !skip) one.line(last);
+          if (last && !skip && !way.bytes) one.line(last);
           const out = one.end();
           if (out && !out.notes.length) delete out.notes;
           return out;
@@ -857,9 +927,28 @@
     }
 
     // ---- opening one file: every line, with its time, and what a command does
+    const RECORD_KINDS = ["Nothing", "Run level", "Machine started", "Clock set to", "Clock set from", "Started by init", "Waiting for a sign-in", "Signed in", "Signed out", "Accounting"];
+    function lookAtRecords(way, given) {
+      const f = formOf(given);
+      if (!f) return null;
+      const all = Math.floor(given.length / f.size), n = Math.min(all, MOST.shown), btmp = /^btmp/i.test(way.where.name), COLUMNS = [{ id: "n", label: "Record", type: "number" }, { id: "t", label: "When", type: "time" }, { id: "what", label: "What", type: "text" }, { id: "who", label: "Account", type: "text" }, { id: "host", label: "From", type: "text" }, { id: "line", label: "Terminal", type: "text" }];
+      const rows = Array.from({ length: n }, (_, i) => { const r = recordAt(given, (all - n + i) * f.size, f); return { n: all - n + i + 1, t: sane(r.t) ? r.t : 0, what: btmp ? "Failed" : RECORD_KINDS[r.kind] || "Unknown", who: r.who, host: r.host, line: r.line }; });
+      const notes = ["The times are UTC. When somebody signs out, only the terminal is written, not the account."];
+      if (all > n) notes.push(`Only the last ${count(n)} records are shown.`);
+      return {
+        view(ask) {
+          const a = ask || {}, q = String(a.q || "").trim().toLowerCase(), offset = Math.max(0, Math.floor(+a.offset) || 0), limit = a.limit >= 0 ? Math.min(1000, Math.floor(+a.limit)) : 200;
+          const hits = q ? rows.filter((r) => `${r.what} ${r.who} ${r.host} ${r.line}`.toLowerCase().includes(q)) : rows.slice(), by = COLUMNS.some((c) => c.id === a.sort) ? a.sort : "n", down = a.sort ? a.desc !== false : true;
+          hits.sort((x, y) => (x[by] < y[by] ? -1 : x[by] > y[by] ? 1 : x.n - y.n) * (down ? -1 : 1));
+          return { title: way.title, at: "", unit: "records", sort: by, desc: down, columns: COLUMNS, total: hits.length, notes, rows: hits.slice(offset, offset + limit).map((r) => ({ cells: COLUMNS.map((c) => r[c.id]), more: [] })), filters: [] };
+        },
+      };
+    }
     function look(bytes, given) {
       const way = placed(given);
-      if (!way || !bytes || !bytes.length || notText(bytes)) return null;
+      if (!way || !bytes || !bytes.length) return null;
+      if (way.bytes) return lookAtRecords(way, bytes);
+      if (notText(bytes)) return null;
       const over = bytes.length > MOST.whole, text = new TextDecoder().decode(over ? bytes.subarray(bytes.length - MOST.whole) : bytes), history = /history/i.test(way.title), next = typed(), pasted = pastes(), rows = [], notes = [];
       let at = 0, n = 0, left = 0;
       while (at < text.length) {

@@ -6,6 +6,7 @@
 //        node evidence_linux.js <repo> damaged   cut short, scrambled and hostile files, and pieces of every size
 //        node evidence_linux.js <repo> large     long logs, and long commands made to be slow
 //        node evidence_linux.js <repo> small     a few lines for each thing that can go wrong
+//        node evidence_linux.js <repo> records   wtmp and btmp, whole, cut and scrambled
 //        node evidence_linux.js <repo> make <folder>   writes the two made-up machines below, for the next one
 //        node evidence_linux.js <repo> open <file on disk>=<path it was dropped with> ...   the whole way through the worker
 const path = require("path"), fs = require("fs");
@@ -234,6 +235,31 @@ if (what === "read") {
   for (const at of ["etc\\crontab", "[root]\\etc\\cron.d\\job", "srv01\\var\\spool\\cron\\root", "etc\\systemd\\system\\a.service", "etc\\systemd\\system\\nginx.service.d\\override.conf", "home\\sam\\.config\\systemd\\user\\a.service", "etc\\rc.local", "etc\\rc.local.d\\local.sh", "etc\\ld.so.preload",
     "etc\\cron.d\\.placeholder", "etc\\systemd\\system\\multi-user.target.wants\\a.service", "usr\\lib\\systemd\\system\\cron.service", "cygwin64\\etc\\crontab", "users\\sam\\appdata\\local\\packages\\x\\localstate\\rootfs\\etc\\crontab", "program files\\git\\etc\\crontab", "var\\spool\\cron\\atjobs\\a1", "myetc\\crontab"]) out.knows[at] = R.knows(at);
   out.leak = JSON.stringify(out).includes(S);
+  print(out);
+} else if (what === "records") {
+  // wtmp and btmp. Each in both sizes, whole and in pieces of every size.
+  const wtmp = [{ t: T - 90000, start: true }, { t: T, in: "sam", ip: OUT }, { t: T + 60, in: "sam", ip: ":pts/0:S.0", line: "pts/1" }, { t: T + 61, in: "sam", ip: "tmux(712).%1", line: "pts/2" }, { t: T + 90, out: "pts/0" },
+    { t: T + 100, in: "sam", line: "tty1" }, { t: T + 200, in: "ada", name: "desk.example.test", addr: "10.0.0.9", line: "pts/3" }, { t: T + 300, in: "bob", line: "pts/4", v6: [0x20, 1, 0xd, 0xb8, ...Array(11).fill(0), 5] }];
+  const btmp = [{ t: T, wrong: "root", ip: OUT }, { t: T + 2, wrong: "root", ip: OUT }, { t: T + 9, wrong: "sam", line: "tty1" }];
+  const pieces = (bytes, where, size) => { const into = R.open(where); for (let at = 0; at < bytes.length; at += size) into.push(bytes.subarray(at, at + size)); return into.end(); };
+  const brief = (got) => got && (got.events || []).map((e) => [e.t - T, e.kind, e.who, e.host, e.detail, e.from, e.sign || ""]), W = place("wtmp"), B = place("btmp"), out = { same: true, junk: [], gaps: {} };
+  for (const wide of [false, true]) {
+    const w = M.records({ entries: wtmp, wide }), whole = R.read(w, W);
+    out[wide ? "wide" : "wtmp"] = brief(whole);
+    for (const size of [1, 7, 383, 384, 400, 5000]) if (JSON.stringify(pieces(w, W, size)) !== JSON.stringify(whole)) out.same = false;
+    const cut = R.read(w.subarray(0, w.length - 100), W);
+    out.same = out.same && brief(cut).length === brief(whole).length - 1;
+  }
+  out.btmp = brief(R.read(M.records({ entries: btmp }), B));
+  out.long = R.read(M.records({ entries: Array.from({ length: 3000 }, (_, i) => ({ t: T + i, wrong: "root", ip: OUT })) }), B).events.length;
+  for (const [name, n, last] of [["one", 1, 1], ["three", 3, 1], ["many", 40, 1], ["end", 2, 0], ["none", 0, 1]]) out.gaps[name] = brief(R.read(M.records({ entries: [...wtmp, ...(n ? [{ nothing: n }] : []), ...(last ? [{ t: T + 900, start: true }] : [])] }), W)).filter((e) => e[6]);
+  let seed = 7;
+  const noise = Uint8Array.from({ length: 4000 }, () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 16 & 255);
+  for (const bytes of [noise, new Uint8Array(3840), lines("Mar 13 23:41:00 web01 sshd[1]: text"), new Uint8Array(10)]) out.junk.push(R.read(bytes, W), R.look(bytes, W));
+  const v = R.look(M.records({ entries: [...wtmp, { nothing: 2 }] }), W), ask = (a) => { const got = v.view(a); return [got.total, got.rows.map((r) => r.cells)]; };
+  out.look = ask({ sort: "n", desc: false });
+  out.found = ask({ q: "ada" });
+  out.knows = ["var\\log\\wtmp", "var\\log\\wtmp.1", "[root]\\var\\log\\btmp-20260301.gz", "wtmp", "home\\sam\\wtmp", "var\\log\\wtmp.txt"].map((at) => R.knows(at));
   print(out);
 } else if (what === "small") {
   // A few lines for each thing that can go wrong: what is read from them, and what is shown of them.

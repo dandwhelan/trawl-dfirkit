@@ -2129,7 +2129,7 @@ window.JEB_WORKER = function jebWorker() {
   // one event. A sign-in that auth.log and the audit log both have counts once. And each sign-in says how many tries
   // came before it from the same address.
   function joinLinux() {
-    const X = E.more, seen = new Map(), twice = new Set(), told = new Map(), tries = new Map(), audit = (e) => /^audit\.log/i.test(e.from), signIn = (e) => e.kind === "logon" || e.kind === "logon-failed";
+    const X = E.more, seen = new Map(), twice = new Set(), told = new Map(), tries = new Map(), audit = (e) => /^(?:audit\.log|[wb]tmp)/i.test(e.from), again = new Map(), signIn = (e) => e.kind === "logon" || e.kind === "logon-failed";
     const mine = X.events.filter((e) => e.src === "linux");
     if (!mine.length) return;
     for (const e of mine) {
@@ -2151,6 +2151,12 @@ window.JEB_WORKER = function jebWorker() {
     for (const e of mine) {
       if (twice.has(e) || !signIn(e)) continue;
       if (audit(e) && inAuth(e)) { e.again = true; continue; }
+      // The audit log and wtmp both go by UTC. A sign-in that only those two have is still one.
+      if (audit(e)) {
+        const at = e.kind + "|" + (e.host || e.who), last = again.get(at);
+        if (last && e.t - last.t <= 5 && last.from.slice(0, 4) !== e.from.slice(0, 4)) { e.again = true; continue; }
+        again.set(at, e);
+      }
       if (!e.host) continue;
       let by = tries.get(e.host);
       if (!by) tries.set(e.host, by = { at: [], failed: [], won: false });
@@ -2871,6 +2877,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What the file was. Installers and people testing a script do this too.",
       next: "Look for the file in the file list. If it is gone, the audit log or the web server's log may show where it came from.",
       pick: did("tmp-run") },
+    { id: "ev-nix-blanked", question: "traces", weight: 2, needs: "linux", learn: "nixlogs", title: "Sign-ins were blanked out of Linux's own record of them",
+      shows: "wtmp has one record after another for each sign-in and each start of the machine. Here a few whole ones between two others hold nothing but zeros, which is what tools leave that take one person's sign-ins out.",
+      cannot: "Whose they were. A machine that lost its power can leave a gap too, though seldom one that begins and ends exactly with a record.",
+      next: "Look in auth.log, the audit log and the firewall for who signed in between the times on both sides of the gap.",
+      pick: did("blanked") },
     { id: "ev-nix-logs", question: "traces", weight: 3, needs: "linux", learn: "shellhistory", title: "A Linux or ESXi log was emptied, changed or deleted",
       shows: "A command deleted, emptied or edited one of the system's logs. There is hardly ever an honest reason to do that to the log that is in use.",
       cannot: "What was in it. A person short of disk space can do this without meaning harm.",
@@ -4372,7 +4383,7 @@ window.JEB_WORKER = function jebWorker() {
     "a-4624": "signins", "a-win-4625": "signins", "a-win-4648": "signins", "a-win-rdp-lsm": "signins", "a-win-1149": "signins", "a-4778": "signins", "a-win-lnk": "opened", "a-win-jumplists": "opened", "a-win-shellbags": "opened", "a-win-office-trust": "opened",
     "a-win-usb-devices": "drives", "a-win-mountpoints2": "drives", "a-setupapi": "drives", "a-win-shares": "drives", "a-win-browser-history": "browser", "a-iis": "web", "a-win-run-keys": "starts", "a-win-startup-folder": "starts", "a-win-services-key": "starts",
     "a-win-task-files": "starts", "a-sysmon": "logs", "a-win-task-events": "logs", "a-win-service-install": "logs", "a-win-log-cleared": "logs", "a-win-defender-config": "logs",
-    "a-linux-bash-history": "commands", "a-linux-auth-log": "signins", "a-linux-sudo-log": "commands", "a-linux-auditd": "commands", "a-esxi-shell-log": "commands", "a-esxi-auth-log": "signins", "a-esxi-hostd-log": "signins", "a-esxi-vobd-log": "commands" };
+    "a-linux-bash-history": "commands", "a-linux-auth-log": "signins", "a-linux-wtmp-btmp": "signins", "a-linux-cron": "lists", "a-linux-systemd-units": "lists", "a-linux-sudo-log": "commands", "a-linux-auditd": "commands", "a-esxi-shell-log": "commands", "a-esxi-auth-log": "signins", "a-esxi-hostd-log": "signins", "a-esxi-vobd-log": "commands" };
   // Those Linux and ESXi notes share a tool with Windows, so they are counted by their own files.
   const HELD_FILES = { "a-linux-bash-history": /history$/i, "a-linux-auth-log": /^Sign-in log/, "a-linux-sudo-log": /^Sign-in log/, "a-linux-auditd": /^Linux audit log/, "a-esxi-shell-log": /^ESXi shell/, "a-esxi-auth-log": /^ESXi sign-in/, "a-esxi-hostd-log": /^ESXi host log/, "a-esxi-vobd-log": /^ESXi events/ };
   const topicOf = (at) => NOTES.topics[at] || at, platformOf = (at) => NOTES.platforms[at.split("/")[0]] || at.split("/")[0];

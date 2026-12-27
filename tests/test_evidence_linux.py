@@ -12,6 +12,7 @@ import io
 import json
 import os
 import shutil
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -173,8 +174,28 @@ class LinuxSigns(unittest.TestCase):
         reader = (ROOT / "docs" / "evidence" / "linux.js").read_text(encoding="utf-8")
         signs = {line.split('"')[1] for line in reader[reader.index("const SIGNS = ["):reader.index("function uncoded")].splitlines() if line.startswith('      ["')}
         asked = {part.split('"')[1] for part in worker.split("pick: did")[1:]}
-        self.assertEqual(signs | {"set"}, asked, "set is what a file that starts things gives, and no typed command's")
+        self.assertEqual(signs | {"set", "blanked"}, asked, "those two are what a file gives, and no typed command's")
         self.assertEqual(signs, set(node("signs")["signs"]))
+
+    def test_who_signed_in_by_wtmp_and_btmp(self):
+        got = node("records")
+        self.assertTrue(got["same"], "in pieces of any size, and all but the last record of one that was cut")
+        self.assertEqual([None] * 8, got["junk"])
+        self.assertEqual(got["wtmp"], got["wide"])
+        self.assertEqual([
+            [0, "logon", "sam", OUT, f"From {OUT}, on pts/0", "wtmp, record 2", ""],
+            [100, "logon", "sam", "", "On tty1", "wtmp, record 6", ""],
+            [200, "logon", "ada", "10.0.0.9", "From 10.0.0.9 (desk.example.test), on pts/3", "wtmp, record 7", ""],
+            [300, "logon", "bob", "2001:db8::5", "From 2001:db8::5, on pts/4", "wtmp, record 8", ""],
+        ], got["wtmp"], "another window of somebody who is signed in is no sign-in")
+        self.assertEqual([["root", OUT], ["root", OUT], ["sam", ""]], [e[2:4] for e in got["btmp"]])
+        self.assertEqual({"logon-failed"}, {e[1] for e in got["btmp"]})
+        self.assertEqual(3000, got["long"])
+        self.assertEqual({"one": 1, "three": 1, "many": 0, "end": 0, "none": 0}, {k: len(v) for k, v in got["gaps"].items()})
+        self.assertIn("3 records between this time and 2026-03-13 23:56:00 UTC", got["gaps"]["three"][0][4])
+        self.assertEqual([10, "Nothing", "Machine started"], [got["look"][0], got["look"][1][8][2], got["look"][1][0][2]])
+        self.assertEqual(1, got["found"][0])
+        self.assertEqual([True] * 4 + [False] * 2, got["knows"])
 
     def test_what_a_machine_is_set_to_start(self):
         got = node("starts")
@@ -411,9 +432,19 @@ class LinuxLogsTogether(unittest.TestCase):
             pairs = []
             for i, (at, lines) in enumerate(files):
                 path = Path(folder) / str(i)
-                path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                path.write_bytes(lines if isinstance(lines, bytes) else ("\n".join(lines) + "\n").encode())
                 pairs.append(f"{path}={at}")
             return node("open", *pairs, most=most)
+
+    @staticmethod
+    def record(kind=0, t=0, who="", host="", line="pts/0", ip=""):
+        """One record of wtmp or btmp, laid out as utmp(5) has it for a PC. With nothing given it is only zeros."""
+        if not kind:
+            return bytes(384)
+        address = bytes(map(int, ip.split("."))) if ip else b""
+        one = struct.pack("<hxxi32s4s32s256shhiii16s20x", kind, 700, line.encode(), b"ts/0", who.encode(), host.encode(), 0, 0, 0, t, 5, address)
+        assert len(one) == 384
+        return one
 
     def found(self, got):
         return [(f["rule"], f["event"]["who"], f["event"]["n"]) for f in got["findings"] if f["event"]]
@@ -457,6 +488,29 @@ class LinuxLogsTogether(unittest.TestCase):
         # In local time, auth.log is hours away from the audit log. They are still the same two.
         both = [("x/var/log/auth.log", [self.ssh(T, zone=7200), self.ssh(T + 100, zone=7200)]), ("x/var/log/audit/audit.log", [self.audit(T, 1), self.audit(T + 100, 2)])]
         self.assertEqual([("ev-ssh-outside", "sam", 2)], self.found(self.opened(*both)))
+
+    def test_who_signed_in_when_auth_log_was_emptied(self):
+        boot = self.record(2, T - 9000, "reboot", "6.1.0-18-amd64", "~")
+        wtmp = boot + self.record(7, T, "sam", "gate.example.test", ip=OUT) + self.record(8, T + 50) + self.record(7, T + 90, "ada", "10.0.0.9", ip="10.0.0.9")
+        btmp = b"".join(self.record(6, T - 600 + i, "sam", OUT, "ssh:notty", OUT) for i in range(30))
+        got = self.opened(("x/var/log/wtmp", wtmp), ("x/var/log/btmp", btmp), ("x/var/log/auth.log", [f"{datetime.fromtimestamp(T + 9999, timezone.utc):%b %d %H:%M:%S} web01 systemd[1]: Started."]))
+        self.assertEqual({("ev-ssh-guessed", "sam", 1), ("ev-ssh-in", "ada", 1), ("ev-logon-failed", "sam", 30)}, set(self.found(got)))
+        self.assertEqual(["Sign-in records", 4], got["opened"]["x/var/log/wtmp"])
+        self.assertFalse(got["loose"], "its times are UTC")
+
+    def test_one_sign_in_in_three_logs_is_one(self):
+        wtmp = self.record(7, T, "sam", OUT, ip=OUT) + self.record(8, T + 50) + self.record(7, T + 7300, "sam", OUT, ip=OUT)
+        files = [("x/var/log/wtmp", wtmp), ("x/var/log/audit/audit.log", [self.audit(T, 1), self.audit(T + 7300, 2)]), ("x/var/log/auth.log", [self.ssh(T, zone=3600), self.ssh(T + 7300, zone=3600)])]
+        for some in (files, files[::-1], files[:2], files[:1], files[::2]):
+            self.assertEqual([("ev-ssh-outside", "sam", 2)], self.found(self.opened(*some)), [at for at, _ in some])
+
+    def test_sign_ins_that_were_blanked_out(self):
+        one = lambda t: self.record(7, t, "ada", "10.0.0.9", ip="10.0.0.9")
+        said = lambda *parts: [(f["when"], f["event"]["n"]) for f in self.opened(("x/var/log/wtmp", b"".join(parts)))["findings"] if f["rule"] == "ev-nix-blanked"]
+        self.assertEqual([("2026-03-13 23:41:00", 1)], said(one(T), self.record(), one(T + 600)))
+        self.assertEqual([], said(one(T), one(T + 600)))
+        self.assertEqual([], said(one(T), one(T + 600), self.record(), self.record()), "zeros at the end are what a crash leaves")
+        self.assertEqual([], said(one(T), self.record() * 200, one(T + 600)))
 
     def test_the_order_of_the_files_changes_nothing(self):
         logs = [("x/var/log/auth.log", ["# a line that is no record", self.ssh(T, "Failed"), self.ssh(T + 9)]), ("copy/var/log/auth.log", [self.ssh(T, "Failed"), self.ssh(T + 9)])]

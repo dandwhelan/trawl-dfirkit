@@ -26,6 +26,10 @@
 //
 //   make.shell({ entries: [{ t: 1773445260, who: "root", text: "esxcli vm process list" }], level: "" })
 //     // ESXi's shell.log. level: "In(14)" writes the word some versions put before the program's name
+//
+//   make.records({ entries: [{ t: 1773445260, in: "sam", ip: "203.0.113.66", line: "pts/0" }, { t: 1773445300, start: true },
+//     { t: 1773445400, out: "pts/0" }, { nothing: 1 }] })   // wtmp, or btmp with { wrong: "root", ip }
+//     // wide: true writes the longer records of an ARM machine. nothing: records with only zeros
 (function (root) {
   "use strict";
   (root.TRAWL_MAKERS || (root.TRAWL_MAKERS = {})).linux = function maker() {
@@ -103,6 +107,22 @@
       return file(out);
     }
     const shell = ({ entries = [], level = "" }) => file(entries.map((e) => `${iso(e.t).replace(".000Z", level ? ".000Z" : "Z")} ${level ? level + " " : ""}shell[${e.pid || 2099716}]: [${e.who || "root"}]: ${e.text}`));
-    return { history, auth, audit, shell };
+    const bytesOf = (ip) => (/^\d+(?:\.\d+){3}$/.test(ip) ? ip.split(".").map(Number) : null);
+    function records({ entries = [], wide = false }) {
+      const size = wide ? 400 : 384, all = entries.flatMap((e) => (e.nothing ? Array(e.nothing).fill({}) : [e])), out = new Uint8Array(all.length * size), v = new DataView(out.buffer);
+      all.forEach((e, i) => {
+        const at = i * size, put = (from, most, text) => out.set(enc.encode(text || "").subarray(0, most), at + from), ip = e.v6 || bytesOf(e.ip || "") || (e.name && bytesOf(e.addr)) || null;
+        if (!e.t) return;
+        v.setInt16(at, e.start ? 2 : e.out ? 8 : e.wrong ? 6 : 7, true);
+        v.setInt32(at + 4, 2000 + i, true);
+        put(8, 32, e.start ? "~" : e.out || e.line || (e.wrong ? "ssh:notty" : "pts/0"));
+        put(44, 32, e.start ? "reboot" : e.in || e.wrong);
+        put(76, 256, e.start ? "6.1.0-18-amd64" : e.name || e.ip);
+        v.setInt32(at + (wide ? 344 : 340), e.t, true);
+        if (ip) out.set(ip, at + (wide ? 360 : 348));
+      });
+      return out;
+    }
+    return { history, auth, audit, shell, records };
   };
 })(typeof window !== "undefined" ? window : globalThis);
