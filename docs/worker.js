@@ -1500,7 +1500,7 @@ window.JEB_WORKER = function jebWorker() {
     "client32.ini", "client32u.ini", "ngrok.yml", "ngrok.yaml", "serviceconfig.xml"]);
   // The same, for names that say nothing without their folder, and for logs that leave the year out.
   const ownTime = (folder, low) => OWN_TIME.has(low) || (low.endsWith(".msh") || (low.endsWith(".toml") && low.startsWith("rustdesk")) || /^(?:splog|ftclog)[^\\]*\.(?:txt|log)$/.test(low)
-    || /_history$|^(?:auth|secure|audit|shell|hostd|vobd|dnsmasq|pihole|syslog|messages|daemon|named\.run|querylog)(?:[.-][\w.-]{0,40})?$|^(?:running_processes_full_paths\.txt|\.viminfo)$/.test(low) // Linux and ESXi logs, shell histories, and what UAC saw running
+    || /_history$|^(?:auth|secure|audit|shell|hostd|vobd|dnsmasq|pihole|syslog|messages|daemon|named\.run|querylog)(?:[.-][\w.-]{0,40})?$|^(?:running_processes_full_paths\.txt|environ\.txt|\.viminfo)$/.test(low) // Linux and ESXi logs, shell histories, and what UAC saw running
     || /(?:^|\\)(?:etc|etc\\(?:cron\.d|crontabs|rc\.d|rc\.local\.d|systemd\\system(?:\\[^\\]+)?)|var\\spool\\cron(?:\\(?:crontabs|tabs))?|\.config\\systemd\\user)$/i.test(folder) // what a Linux machine is set to start
     || (low.endsWith(".config") && /(?:^|\\)screenconnect client[^\\]*(?:\\|$)/i.test(folder)) || (/^config\.ya?ml$/.test(low) && /cloudflared$/i.test(folder)));
   const LATER = [
@@ -2619,7 +2619,7 @@ window.JEB_WORKER = function jebWorker() {
     farOnWeb = new Map(); firstIn = new Map(); farAtAll = new Set();
     for (const e of events) { // in time order
       if (!e.host) continue;
-      if (e.src === "weblog" && ((e.kind === "web-shell" && e.level !== "low") || (e.kind === "web-attack" && e.level === "high") || (e.kind === "web-login" && e.level !== "low" && e.after))) { const t = e.began || e.t; farAtAll.add(e.host); if (!(farOnWeb.get(e.host) <= t)) farOnWeb.set(e.host, t); }
+      if (e.src === "weblog" && ((e.kind === "web-shell" && e.level !== "low") || (e.kind === "web-attack" && (e.level === "high" || e.level === "home")) || (e.kind === "web-login" && e.level !== "low" && e.after))) { const t = e.began || e.t; farAtAll.add(e.host); if (!(farOnWeb.get(e.host) <= t)) farOnWeb.set(e.host, t); }
       if (nixIn(e) && e.tried >= GUESSES) farAtAll.add(e.host);
       if (nixIn(e) || vpnIn(e)) { const at = e.host + " " + e.who; if (!firstIn.has(at)) firstIn.set(at, e.t); }
     }
@@ -2935,6 +2935,17 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it worked. Some sites answer every request the same way, and a scanner can look like this.",
       next: "Read what the same address asked for in the minutes after. A visit to a page nobody else uses, or a new file in the site's folders, means it probably worked.",
       pick: (e) => e.kind === "web-attack" && e.level === "high" && (e.what + " from " + e.host) },
+    // Keeps the number it had as an answered attack, so that a mark somebody gave it still fits.
+    { id: "ev-web-home", keyed: "ev-web-attack", question: "remote", weight: 1, needs: "weblog", learn: "weblog", title: "An attack on the web site only got the home page back",
+      shows: "A request that is a known attack was answered with the site's home page, exactly as large as everybody else gets it. This kind of attack sends something else back when it works, or needs a page that is a program.",
+      cannot: "What the server did for certain. The log has the size of an answer and not its words.",
+      next: "Nothing by itself. Read what else the same address asked for, and check that the program the attack is made for is not on this server.",
+      pick: (e) => e.kind === "web-attack" && e.level === "home" && (e.what + " from " + e.host) },
+    { id: "ev-web-ran", question: "remote", weight: 3, needs: "weblog", learn: "weblog", title: "The web server handed out its own shell",
+      shows: "Requests climbed out of the web site's folder to the server's own shell, such as /bin/sh, and were answered OK. Where the server may run programs, that is somebody giving it commands. Where it may not, it gave the file away. Either way the hole is open.",
+      cannot: "What was sent to the shell: that is in the request's body, which this log leaves out. A few sites answer everything with one page.",
+      next: "Take the server off the internet. Look for what the web server's account started and which files it made from the first of these requests on. The server's error log may have what was sent.",
+      pick: (e) => e.kind === "web-ran" && "shell" },
     { id: "ev-web-login", question: "remote", weight: 3, needs: "weblog", learn: "weblog", title: "Passwords were guessed on the web site, and one may have worked",
       shows: "One address sent a sign-in page a long run of tries, then got the answer a good password gets.",
       cannot: "That it was the right answer to a guess: some sites send people on after a failure too.",
@@ -3093,6 +3104,12 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it is harmful. Programs that come as one file (AppImage) and some installers run from /tmp, and Docker and its like run from memory for a moment. Some programs people install for themselves live in a hidden folder.",
       next: "Collect the program: UAC keeps a copy of those whose file was deleted, under live_response/process/proc. Look at what started it and at its connections, in live_response/network.",
       pick: did("live") },
+    { id: "ev-nix-web-run", question: "ran", weight: 3, needs: "linux", learn: "nixlogs", title: "A web request started programs that were still running",
+      shows: "A web server leaves the request in the environment of a program it starts, and UAC copied that. These programs came from a request that asked for a shell itself or climbed out of the web site's folder. So somebody gave the server commands through the web, and what they started was still there.",
+      cannot: "What the request carried, or who was behind the address. It can be a machine that was itself broken into.",
+      next: "Find the same address and minute in the web server's log. Collect the programs: UAC keeps those whose file was deleted, under live_response/process/proc. Look at their connections, in live_response/network.",
+      pick: (e) => e.src === "linux" && e.sign === "web-run" && ("from " + e.host), lead: (e) => !/^(?:\S*\/)?(?:ba|da|z|k|a)?sh$/.test(e.command.trim()),
+      sum: (g) => (g.n > 1 ? ` In all ${g.n} programs: ${g.all.slice(0, 5).map((e) => `${(/Process (\d+)/.exec(e.detail) || [])[1]} ${e.command.slice(0, 40)}`).join("; ")}${g.n > 5 ? " and others" : ""}.` : "") },
     { id: "ev-nix-blanked", question: "traces", weight: 2, needs: "linux", learn: "nixlogs", title: "Sign-ins were blanked out of Linux's own record of them",
       shows: "wtmp has one record after another for each sign-in and each start of the machine. Here a few whole ones between two others hold nothing but zeros, which is what tools leave that take one person's sign-ins out.",
       cannot: "Whose they were. A machine that lost its power can leave a gap too, though seldom one that begins and ends exactly with a record.",
@@ -3971,9 +3988,9 @@ window.JEB_WORKER = function jebWorker() {
     shows: "A shell history with no times in it has commands that download and run something, hide what was done, switch a protection off, reach for passwords or stop virtual machines. Beside each is why it is marked.",
     cannot: "When each was typed. The file has only their order, and only its own last change is known. Administrators type some of these too.",
     next: "Read the whole list in the Toolkit, newest first. Then look in auth.log for who was signed in to that account, and when.",
-    of: (l) => (l.kind === "linux" && l.title !== SET_TO_START && l.title !== RUNNING && l.title !== LONG_NAMES && l.title !== STAND_OUT && l.title !== NET_NOW ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
+    of: (l) => (l.kind === "linux" && l.title !== SET_TO_START && l.title !== RUNNING && l.title !== WEB_RAN && l.title !== LONG_NAMES && l.title !== STAND_OUT && l.title !== NET_NOW ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
   // The same as ev-nix-set, for a file that came without its times.
-  const SET_TO_START = "Set to start by itself", RUNNING = "Running when it was collected", LONG_NAMES = "Long names asked for by the hundred", STAND_OUT = "Questions to the name server that stand out", NET_NOW = "Open ports and connections when it was collected", IN_VIM = "Opened or typed in vim"; // as the Linux reader calls its lists
+  const SET_TO_START = "Set to start by itself", RUNNING = "Running when it was collected", WEB_RAN = "Started by a web request, and still running", LONG_NAMES = "Long names asked for by the hundred", STAND_OUT = "Questions to the name server that stand out", NET_NOW = "Open ports and connections when it was collected", IN_VIM = "Opened or typed in vim"; // as the Linux reader calls its lists
   const SET_RULE = { id: "ev-nix-set-undated", question: "persist", weight: 3, needs: "linux", learn: "nixlogs", title: "Something that does not look right is set to start by itself on Linux (no date)",
     shows: SET_SHOWS, cannot: "When it was added, because the file came without the time of its last change.", next: SET_NEXT,
     of: (l) => (l.kind === "linux" && l.title === SET_TO_START && !l.t ? l.rows.filter((row) => row.note) : []) };
@@ -3988,7 +4005,7 @@ window.JEB_WORKER = function jebWorker() {
     if (e.kind === "connection") return { tool: "lists", filters: { list: [NET_NOW] } };
     if (tool === "journal") return e.ending ? { tool, q: e.ending } : { tool, q: ".pf", ...stretch };
     if (tool === "network" || tool === "amcache") return { tool, q: many ? "" : e.name };
-    if (tool === "web") return { tool, filters: many ? { kind: [WEB_SIGNS[e.kind]] } : { kind: [WEB_SIGNS[e.kind]], host: [e.host] } };
+    if (tool === "web") return { tool, filters: many ? { kind: [WEB_SIGNS[e.kind]] } : { kind: [WEB_SIGNS[e.kind]], ...(e.host ? { host: [e.host] } : {}) } };
     if (tool === "starts") return many ? { tool, ...stretch } : { tool, q: e.name };
     return { tool, ...stretch, filters: { [tool === "browser" ? "kind" : "what"]: [e.what] } };
   }
@@ -4060,7 +4077,7 @@ window.JEB_WORKER = function jebWorker() {
         const more = inFiles + (r.sum ? r.sum(g).replace(/^\.(?=\s)/, "") : ""); // the full stop before it is put there below
         const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (more ? (/[.]$/.test(e.detail) ? "" : ".") + more : "");
         const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
-        found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
+        found.push({ id: startId + found.length, key: findingKey(r.keyed || r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
           event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what: told.what || what, who: told.who || who, detail, from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
             ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
@@ -4108,6 +4125,21 @@ window.JEB_WORKER = function jebWorker() {
   const willRead = (s) => s.kind === "journal" || s.kind === "prefetch" || s.kind === "bin" ||
     (!!READERS[READER_OF[s.kind]] && (s.kind !== "logs" || LOGS_READ.test(logName(s.name))));
 
+  // UAC keeps the environment of every program that was running, one small file each, with its command beside it. They
+  // are read as one. An environment can hold passwords, so the reader takes a few names from it and nothing opens one.
+  const OF_PROGRAM = /(?:^|[\\/])live_response[\\/]process[\\/]proc[\\/](\d{1,10})[\\/]environ\.txt$/i, MOST_PROGRAMS = 5000;
+  async function programsOf(s, where) {
+    const base = s.path.slice(0, OF_PROGRAM.exec(s.path).index), mine = E.sources.filter((x) => x.kind === "linux" && x.size && x.size <= 1048576 && x.path.startsWith(base) && OF_PROGRAM.test(x.path)).slice(0, MOST_PROGRAMS);
+    const textOf = async (path, most) => { const x = E.byPath.get(path); if (!x || !x.size || x.size > most) return ""; try { return new TextDecoder().decode(await wholeOf(x, most, () => {})); } catch (e) { if (e instanceof RangeError) throw e; return ""; } };
+    where.programs = [];
+    for (const x of mine) {
+      const env = await textOf(x.path, 1048576), web = /(?:^|[\n\0])(?:REQUEST_URI|GATEWAY_INTERFACE)=/.test(env), beside = (name) => (web ? textOf(x.path.replace(/environ\.txt$/i, name), 1048576) : "");
+      where.programs.push({ pid: OF_PROGRAM.exec(x.path)[1], env: web ? env : "", cmd: await beside("cmdline.txt"), comm: await beside("comm.txt") });
+    }
+    // When each was started is in one of the two ps lists.
+    if (where.programs.some((p) => p.env)) for (const name of ["ps_-eo_user_pid_ppid_pcpu_pmem_tty_stat_lstart_args.txt", "ps_-eo_pid_user_lstart_args.txt"]) where.started = where.started || (await textOf(s.path.replace(/proc([\\/])\d{1,10}[\\/]environ\.txt$/i, name), 33554432));
+  }
+
   // What a reader is told about a file. A registry hive that was in use has its last changes in two logs beside it.
   async function whereOf(s, onRead = () => {}) {
     const user = /^users\\([^\\]+)\\/i.exec(s.folder + "\\") || (s.kind === "linux" ? /^(?:.*\\)?home\\([^\\]+)\\|^(?:.*\\)?(root)\\/i.exec(s.folder + "\\") : null), own = E.lnk.get((s.folder + "\\" + s.name).toLowerCase());
@@ -4118,6 +4150,7 @@ window.JEB_WORKER = function jebWorker() {
     // Most lines of a Linux log leave the year out, so the archive's own time for the file will do.
     if (s.kind === "linux" && !where.modified) where.modified = secondsOf(s.when) || 0;
     if (s.as) where.as = s.as;
+    if (s.kind === "linux" && OF_PROGRAM.test(s.path)) await programsOf(s, where);
     if (s.kind === "linux" && READERS.linux.beside) for (const name of READERS.linux.beside(s.name)) {
       const up = name.startsWith("..\\"), folder = up ? s.folder.slice(0, Math.max(0, s.folder.lastIndexOf("\\"))) : s.folder, low = (up ? name.slice(3) : name).toLowerCase(), it = E.byPlace.get(((folder ? folder + "\\" : "") + low).toLowerCase());
       if (it && it.size && it.size <= KEEP_SMALL) { try { (where.beside || (where.beside = {}))[low.slice(low.lastIndexOf("\\") + 1)] = new TextDecoder().decode(await wholeOf(it, KEEP_SMALL, onRead)); } catch (e) { if (e instanceof RangeError) throw e; } }
@@ -4270,6 +4303,7 @@ window.JEB_WORKER = function jebWorker() {
     // The files with a reader of their own, the registry first: it has the names of the accounts.
     const given = { links: 0, tasks: 0, history: 0, browser: 0, tools: 0, linux: 0, weblog: 0, defender: 0, wmi: 0 };
     let saying = "";
+    const asked = new Set(); // the collections whose programs were read
     // By the time in their names, the newest first. All but the first few are left.
     const aside = new Set(sources.filter((s) => s.kind === "logs" && s.size && PUT_ASIDE.test(s.name.toLowerCase()) && LOGS_READ.test(logName(s.name)))
       .map((s) => [s.name.slice(-28), s]).sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0)).slice(MOST_PUT_ASIDE).map(([, s]) => s));
@@ -4280,6 +4314,8 @@ window.JEB_WORKER = function jebWorker() {
         if (s.kind !== kind || !s.size) continue;
         if (kind === "logs" && !LOGS_READ.test(logName(s.name))) continue;
         if (aside.has(s)) { failed(s, new ListingError(`Not read: Windows put this log aside when it was full, and only the ${MOST_PUT_ASIDE} newest of those are read.`)); continue; }
+        const program = kind === "linux" && OF_PROGRAM.exec(s.path);
+        if (program) { const base = s.path.slice(0, program.index); count(kind).read++; if (asked.has(base)) continue; asked.add(base); count(kind).read--; }
         if (kind in given && ++given[kind] > MOST_SMALL[kind]) continue;
         if (kind === "live") { if (opens(s)) count(kind).read++; continue; } // tables of the machine as it was: the Toolkit opens them, and nothing in them has a time of its own
         if (saying !== kind) { saying = kind; say("Reading " + READING[kind]); }
@@ -4707,7 +4743,7 @@ window.JEB_WORKER = function jebWorker() {
         more: (r) => [{ label: "Log", value: r[4] }], way: (r) => ({ site: { href: NOTES.codesAt + (r[0] === EVENT_CODE ? "?id=" + r[1] : ""), label: "Open the event reference" } }),
         notes: ["From the Windows event reference by Joseph Williams, jwdfir.com, used with permission.", ...(E ? ["Counts are of the 40 most common events in each log, so a rare one can be there and not be counted."] : [])] }) },
   ];
-  const WEB_SIGNS = { "web-shell": "Web shell", "web-attack": "Attack", "web-scan": "Scan", "web-login": "Password guessing", "web-big": "Large amount sent", "web-new-page": "New script page" };
+  const WEB_SIGNS = { "web-shell": "Web shell", "web-attack": "Attack", "web-ran": "Attack", "web-scan": "Scan", "web-login": "Password guessing", "web-big": "Large amount sent", "web-new-page": "New script page" };
   const count = (list, test) => { let n = 0; for (const x of list) if (test(x)) n++; return n; };
   const isRemembered = (g) => (g.src === "registry" && g.by !== "amcache") || g.src === "tools";
   // What the text logs say of the machine itself, not of a remote tool.
@@ -4876,7 +4912,7 @@ window.JEB_WORKER = function jebWorker() {
   // ---- opening one file
   // Files that hold passwords or keys are never opened, whichever collector brought them.
   const SECRET = /^(?:g?shadow-?|master\.passwd|[._]netrc|\.pgpass|pgpass\.conf|\.?htpasswd|rsyncd\.secrets|chap-secrets|pap-secrets|wp-config[^\\]*\.php|\.my\.cnf|security|ntds\.dit|login data(?: for account)?|cookies(?:\.sqlite)?|web data|key[34]\.db|logins\.json|local state|cert9\.db|id_(?:rsa|dsa|ecdsa|ed25519)|credentials|credhist)$|\.(?:ppk|pfx|p12|kdbx|psafe3|keytab|vcrd|vpol)$/i;
-  const opens = (s) => !SECRET.test(s.name) && !/(?:^|\\)microsoft\\(?:protect|credentials|vault|crypto)(?:\\|$)/i.test(s.folder) && s.kind !== "index" && s.kind !== "journal" && s.size > 0 && s.size <= MOST_WHOLE;
+  const opens = (s) => !SECRET.test(s.name) && !OF_PROGRAM.test(s.path) && !/(?:^|\\)microsoft\\(?:protect|credentials|vault|crypto)(?:\\|$)/i.test(s.folder) && s.kind !== "index" && s.kind !== "journal" && s.size > 0 && s.size <= MOST_WHOLE;
   // A Prefetch file by itself: everything the program loaded in its first seconds.
   function lookPrefetch(bytes, name) {
     const pf = readPrefetch(bytes, name, true);
@@ -4932,17 +4968,6 @@ window.JEB_WORKER = function jebWorker() {
     // pii: body: "Bodyfile", text: "Text list of paths", pack: "Trawl offline copy", collection: "Files in the archive" };
 
   // The listing itself: a $MFT, or one of the other ways of listing files. Returns which it was.
-  // [kit
-  async function looksListed(s) {
-    try {
-      const next = await openSource(s, () => {}), parts = [];
-      let have = 0;
-      for (let chunk; have < 262144 && (chunk = await next());) { parts.push(chunk); have += chunk.length; }
-      const head = join(parts, have);
-      return isMft(head) || !!formatOf(decoderFor(encodingOf(head))(head, have < 262144).slice(0, 65536));
-    } catch (e) { return e instanceof ListingError && !/^(?:Could not work out the format|The file is empty|No files were found)/.test(e.message); }
-  }
-  // kit]
   async function readListing(s, includeDeleted, onRead) {
     const next = await openSource(s, onRead);
     const headParts = [];
@@ -5053,10 +5078,6 @@ window.JEB_WORKER = function jebWorker() {
       // Trawl's own collector script has no $MFT: its file list is Live\files.csv, beside other tables.
       const own = lists.find((s) => /^live$/i.test(s.folder) && s.name.toLowerCase() === "files.csv");
       if (!index) index = own || (lists.length === 1 ? lists[0] : null);
-      // [kit
-      // A note or some other table that lies beside the evidence is no file list, and must not keep the evidence from being read.
-      if (index && index.kind === "other" && index !== own && sources.some((s) => s !== index && willRead(s)) && !(await looksListed(index))) index = null;
-      // kit]
     }
     const reading = sources.filter((s) => s === index /*[kit*/|| (!plain && s.kind !== "index" && willRead(s))/*kit]*/);
     const total = reading.reduce((n, s) => n + s.packed, 0);
@@ -5086,10 +5107,23 @@ window.JEB_WORKER = function jebWorker() {
     // kit]
     // pii: if (!index && sources.every((s) => s.kind === "other" && !s.tar)) throw new ListingError(`None of these ${sources.length.toLocaleString("en-GB")} files is the only listing, so it is not clear which to read. Drop one listing at a time.`);
     let format = "collection";
+    // [kit
+    // The one loose table among evidence is only taken to be the file list. When it is a note or something else, the rest still opens.
+    const guessed = index, spare = !plain && !!index && index.kind === "other" && sources.some((s) => s !== index && s.kind !== "index" && willRead(s));
+    if (spare) {
+      try { format = await readListing(index, includeDeleted, onRead); checked = extra; }
+      catch (e) {
+        if (!(e instanceof ListingError) || L.names.length) throw e;
+        index = null; format = "collection";
+        E.failed.push({ path: guessed.path, why: "Not read: Trawl does not know this kind of file." });
+      }
+    } else
+    // kit]
     if (index) {
       format = await readListing(index, includeDeleted, onRead);
       checked = extra;
-    } else {
+    }
+    if (!index) {
       for (const s of sources) addFile(s.folder, s.name, s.size, s.when, "", null);
       // [kit
       if (!sources.every((s) => s.still)) L.warnings.push("There is no $MFT or other list of the whole drive in this collection, so the file list is only the files that were collected.");
@@ -5101,7 +5135,7 @@ window.JEB_WORKER = function jebWorker() {
       E.index = index ? format : "";
       await readEvidence(sources.filter((s) => s !== index), onRead, (text) => { what = text; posted = 0; onRead(0); }, index && index.kind === "index" ? index.drive : "");
       // Known by their names alone, and nothing in them was what the name said: an empty page would read as "nothing happened".
-      if (!index && !E.failed.length && sources.every((s) => (s.as || s.kind === "other") && !s.tar) && [...E.kinds.values()].every((k) => !k.read)) throw nothingIn(sources);
+      if (!index && E.failed.every((f) => guessed && f.path === guessed.path) && sources.every((s) => (s.as || s.kind === "other") && !s.tar) && [...E.kinds.values()].every((k) => !k.read)) throw nothingIn(sources);
     }
     // kit]
     self.postMessage({ type: "progress", fraction: 1, files: L.names.length, sorting: true });

@@ -33,6 +33,7 @@ TELLING = {
     "nix-tool-scan": ["usr\\local\\bin\\masscan"],
     "nix-tunnel": ["usr\\local\\bin\\chisel", "root\\frpc.toml"],
     "nix-miner": ["var\\tmp\\kinsing", "home\\sam\\miner\\xmrig"],
+    "nix-miner-copies": ["tmp\\kinsing_aB3dE5fG", "dev\\shm\\kdevtmpfsi324024279"],
     "nix-rootkit": ["root\\src\\diamorphine.ko", "usr\\lib\\libprocesshider.so", "run\\haldrund.pid"],
     "nix-loose-module": ["tmp\\b\\hide.ko"],
     "nix-posing": ["tmp\\kworker-0", "var\\tmp\\systemd-logind", "home\\sam\\sshd", "dev\\shm\\kswapd0"],
@@ -194,6 +195,17 @@ class CatalogueTests(unittest.TestCase):
         self.assertTrue(self.found((temp, "__PSScriptPolicyTest_stage2.ps1"), size=60))
         self.assertTrue(self.found((temp, "run.ps1")))
         self.assertIn("tool-scan", {r for r, _, _ in self.found(("Users\\sam\\Downloads", "netscan64.exe"))})
+
+    def test_copies_of_a_miner(self):
+        told = lambda folder, name: "nix-miner-copies" in {r for r, _, _ in self.found((folder, name))}
+        self.assertTrue(told("var\\tmp\\x", "kinsing_0FObKuVv"))
+        # The plain names have a rule of their own, and a report about it or a copy kept elsewhere is no such thing.
+        for folder, name in (("tmp", "kinsing"), ("tmp", "kdevtmpfsi"), ("tmp", "kdevtmpfs"), ("tmp", "kinsing_report.txt"), ("tmp", "kinsing_iocs_from_the_report"), ("home\\sam\\samples", "kinsing_0FObKuVv")):
+            self.assertFalse(told(folder, name), name)
+        spotter = artefacts.Spotter()
+        for i in range(40):
+            spotter.see("tmp", f"kinsing_aB3dE5{i:02}", 5000, "2024-03-13 10:00:00", "2024-03-13 09:00:00")
+        self.assertEqual([40], [f["files"] for f in spotter.findings() if f["rule"] == "nix-miner-copies"], "one finding for a folder of them")
 
     def test_misplaced_ignores_unknown_path_only(self):
         # Ordinary: unresolved parent folder from an orphaned $MFT record

@@ -643,7 +643,10 @@ Frontend (`frontend/src/`):
   `tests/evidence_linux.js`. A log with no year gets it from the file's last change.
   `wtmp` and `btmp` are records of one size (`signIns`, `FORMS`: 384 bytes, or 400 on ARM), always in UTC, so their route says `"bytes"`.
   What was running (`running`) is from two files of UAC's `live_response/process`. UAC itself is known by the `ps` that wrote the file and
-  what started it, never by the name of its folder.
+  what started it, never by the name of its folder. An older UAC's `ps` has no parents: those are in `ps_-ef.txt` beside it.
+  What a web request started (`webStarted`) is from every `proc/<number>/environ.txt`, read as one (`programsOf` in the worker). An
+  environment can hold passwords: only the names a web server puts there and the folder are taken, and `opens` lets nobody open one.
+  `syslog` is a name both have: `system` goes by the lines, and gives ESXi's to `syslog` and Linux's to `onLinux`.
   systemd's journal (`journalLines`) is turned into the lines `auth.log` would have and goes through `syslog`: only what signs somebody in, `sudo`, `su`
   and accounts count there, and its packed long lines are counted and said, not opened.
   Some of UAC's files only say something beside another: `BESIDE` names them and `whereOf` hands them over as `where.beside`. A program is hidden
@@ -671,6 +674,9 @@ Frontend (`frontend/src/`):
   in the same file, and anything that could have made somebody root silences it until the next start: keep it that careful.
   `rootStarts` in the worker holds what root starts (`asRoot`) beside whose each file is in the bodyfile (`E.theirs`, `owner` and `open`
   from `bodyRow`). Files under `/home` are left out.
+- An attack that got the home page back (`level: "home"` in the web log reader) is `ev-web-home`, and only for a kind that shows when it
+  works (`shows` in `SIGNS`), with an answer as large as ordinary visits got. Its `keyed` keeps the key it had as `ev-web-attack`: use that
+  when a finding moves to another rule. The server's own shell reached by path traversal is one `web-ran` event for each log.
 - What one command on Linux did to an account is one finding: `byOneCommand` in the worker goes by `ref` (the program and its
   number, which the reader gives each account event), and a password set within a minute of the account being made belongs to
   it. The finding keeps the key of the line it is named after. A later command always stays a finding of its own, and the

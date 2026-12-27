@@ -561,7 +561,20 @@
     const RUNNING = "Running when it was collected", TMP_PATH = /^(?:\/tmp|\/var\/tmp|\/dev\/shm|\/run\/shm)\/[^\s/]/;
     // Names only the kernel's own threads have. ps shows those in brackets, and their parent is number 2.
     const KERNEL = /^(?:\[(?:jbd2|migration|cpuhp|rcu_(?:sched|bh|preempt|tasks\w*|par_gp|gp)|xfsaild|ext4-rsv-conver|ata_sff|scsi_eh_\d{1,4}|writeback|oom_reaper)(?![\w.-])[^\]]{0,60}\]|\[?(?:kworker|kthreadd|ksoftirqd|kswapd\d{0,3}|kdevtmpfs|khugepaged|kintegrityd|kblockd|kdmflush|kcompactd\d{0,3}|kauditd|khungtaskd|kthrotld)(?![\w.-])[^\]]{0,60}\]?)$/;
-    const OWN_PS = /^ps -eo user,pid,ppid,pcpu,pmem,tty,stat,lstart,args\s*$/;
+    const OWN_PS = /^ps -(?:eo (?:user,pid,ppid,pcpu,pmem,tty,stat,lstart,args|pid,user,lstart,args)|ef)\s*$/;
+    // A shell given a script whose own name starts with a dot, in the folder it was started from.
+    const HIDDEN_SCRIPT = /^(?:\/\S{1,40}\/)?(?:ba|da|z|k|a)?sh\s+(?:-[a-z]{1,10}\s+){0,3}(?:\.\/)?\.[\w-][\w.-]{0,80}(?:\s|$)/;
+    // The two ways UAC has written ps with start times. The older has no parents: those are in the ps -ef beside it.
+    const PS_NOW = /^\s*(\S{1,64})\s+(\d{1,10})\s+(\d{1,10})\s+[\d.,]{1,8}\s+[\d.,]{1,8}\s+\S{1,20}\s+(\S{1,10})\s+[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d\d):(\d\d):(\d\d)\s+(\d{4})\s+(.+)$/;
+    const PS_OLD = /^\s*(\d{1,10})\s+(\S{1,64})\s+[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d\d):(\d\d):(\d\d)\s+(\d{4})\s+(.+)$/, PS_EF = /^\s*\S{1,64}\s+(\d{1,10})\s+(\d{1,10})\s+\d{1,4}\s+\S{1,10}\s+\S{1,12}\s+[\d:-]{1,16}\s+(.+)$/;
+    function psLine(line) {
+      let m = PS_NOW.exec(line), who, pid, parent, stat, mon, d, h, mi, s, y, raw;
+      if (m) [, who, pid, parent, stat, mon, d, h, mi, s, y, raw] = m;
+      else if ((m = PS_OLD.exec(line))) { [, pid, who, mon, d, h, mi, s, y, raw] = m; parent = ""; stat = /<defunct>\s*$/.test(raw) ? "Z" : ""; }
+      else return null;
+      const mo = MONTHS[mon.toLowerCase()];
+      return { t: mo ? time(y, mo, d, h, mi, s) : 0, who, pid, parent, raw: raw.trim(), gone: stat[0] === "Z" };
+    }
     const EXE = /\/proc\/(\d{1,10})\/exe -> (\/.{0,2000}?)( \(deleted\))?\s*$/;
     // The programs that UAC found in /proc and that ps does not show. ps was asked just before, so a program that is in /proc and has a
     // lower number than that very ps was there when it was asked. UAC asks again for each of them, and writes down those that ps
@@ -594,22 +607,26 @@
               ...(hidden ? { hidden: { pid: m[1], group: /^[1-9]\d{0,9}$/.test(group) ? group : "", none } } : {}) });
             return;
           }
-          const m = /^\s*(\S{1,64})\s+(\d{1,10})\s+(\d{1,10})\s+[\d.,]{1,8}\s+[\d.,]{1,8}\s+\S{1,20}\s+(\S{1,10})\s+[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d\d):(\d\d):(\d\d)\s+(\d{4})\s+(.+)$/.exec(line);
-          if (!m) return;
-          const [, who, pid, parent, stat, mon, d, h, mi, s, y, raw] = m, mo = MONTHS[mon.toLowerCase()], t = mo ? time(y, mo, d, h, mi, s) : 0;
-          if (!t) undated++;
-          all.push({ n, t, who, pid, parent, raw: raw.trim(), gone: stat[0] === "Z" });
+          const p = psLine(line);
+          if (!p) return;
+          if (!p.t) undated++;
+          all.push({ n, ...p });
         },
         end() {
           if (!all.length) return null;
           if (way === "ps") {
             // UAC itself often runs from a temporary folder. It is known by the ps that wrote this very file, and what started that.
-            const by = new Map(all.map((p) => [p.pid, p])), own = new Set();
+            const by = new Map(all.map((p) => [p.pid, p])), own = new Set(), others = new Map();
+            let from = null;
+            for (const line of text(where, "ps_-ef.txt").split("\n")) { const m = PS_EF.exec(line); if (m) { others.set(m[1], m[2]); if (OWN_PS.test(m[3].trim())) from = m[2]; } }
+            for (const p of all) if (!p.parent) p.parent = OWN_PS.test(p.raw) ? from || "" : others.get(p.pid) || "";
             for (let p = all.find((x) => OWN_PS.test(x.raw)); p && !own.has(p); p = by.get(p.parent)) own.add(p);
+            // With no parents at all, UAC cannot be told from the rest, so where a program ran from says nothing.
+            const alone = !all.some((p) => p.parent);
             for (const p of all) {
-              const c = told(p.raw), odd = own.has(p) ? "" : FROM_TMP.test(p.raw) ? "Runs from a folder anyone can write to" : FROM_HIDDEN.test(p.raw) ? "Runs from a hidden folder" : "", tells = c.sign === "tmp-run" ? (own.has(p) ? "" : odd || c.note) : TELLS_HERE.test(c.sign) ? c.note : "";
-              const poses = !p.gone && KERNEL.test(p.raw) && p.pid !== "2" && p.parent !== "2" && p.parent !== "0" ? "Has the name of a part of the kernel, and was not started by the kernel" : "";
-              Object.assign(p, { command: c.command, decoded: c.decoded, path: programOf(c.command, ""), text: `${p.pid}  ${p.who}  ${c.command}`, note: [poses, tells, odd && !/anyone can write to/.test(tells) ? odd : ""].filter(Boolean).join("; "), said: `Process ${p.pid}, started by ${p.parent}` });
+              const c = told(p.raw), odd = own.has(p) || alone ? "" : FROM_TMP.test(p.raw) ? "Runs from a folder anyone can write to" : FROM_HIDDEN.test(p.raw) ? "Runs from a hidden folder" : HIDDEN_SCRIPT.test(p.raw) ? "Runs a script with a hidden name" : "", tells = c.sign === "tmp-run" ? (own.has(p) || alone ? "" : odd || c.note) : TELLS_HERE.test(c.sign) ? c.note : "";
+              const poses = !p.gone && p.parent && KERNEL.test(p.raw) && p.pid !== "2" && p.parent !== "2" && p.parent !== "0" ? "Has the name of a part of the kernel, and was not started by the kernel" : "";
+              Object.assign(p, { command: c.command, decoded: c.decoded, path: programOf(c.command, ""), text: `${p.pid}  ${p.who}  ${c.command}`, note: [poses, tells, odd && !/anyone can write to/.test(tells) ? odd : ""].filter(Boolean).join("; "), said: `Process ${p.pid}${p.parent ? ", started by " + p.parent : ""}` });
             }
           }
           for (const p of all) if (p.note && p.t) events.add({ t: p.t, kind: "process", what: way === "ps" ? "Started, and still running when it was collected" : RUNNING, who: tidy(p.who, 64), path: p.path, command: p.command || "", decoded: p.decoded || "", sign: "live", detail: `${p.note}. ${p.said}`, from: `${where.name}, line ${p.n}`, ...(way === "ps" ? { local: true } : {}) });
@@ -699,9 +716,48 @@
         },
       };
     }
+
+    // ---- what a web request started, from UAC's copy of each program's environment (live_response/process/proc/<number>/environ.txt)
+    // A web server puts the request into the environment of a program it starts, and everything that program starts has
+    // it too, days later. An environment can hold passwords, so nothing is taken from it but these names. The worker
+    // gives them all together: where.programs, with the command (cmdline.txt, comm.txt) of those that have a request.
+    const WEB_STARTED = "What web requests started (/proc)", SHELL_ITSELF = /\/(?:ba|da|z|k|a)?sh$/;
+    // "%%32%65" is a dot written as code twice over.
+    const unwritten = (s) => { for (let i = 0; i < 3 && s.includes("%"); i++) s = s.replace(/%([0-9a-f]{2})/gi, (_, x) => String.fromCharCode(parseInt(x, 16))); return s; };
+    function webStarted(where) {
+      return {
+        line() {},
+        end() {
+          const events = keeper(), rows = [], t0 = sane(where.modified) ? where.modified : 0, starts = new Map(), all = where.programs || [];
+          for (const line of String(where.started || "").split("\n")) { const p = psLine(line); if (p) starts.set(p.pid, p); }
+          let bare = 0;
+          for (const p of all) {
+            const of = (name) => tidy((new RegExp("(?:^|[\\n\\0])" + name + "=([^\\n\\0]{1,2000})").exec(p.env) || [])[1] || "", 2000);
+            const uri = of("REQUEST_URI"), script = of("SCRIPT_FILENAME");
+            if (!uri && !of("GATEWAY_INTERFACE")) continue;
+            const ps = starts.get(p.pid), host = address(of("REMOTE_ADDR")), page = tidy(unwritten(uri.split("?")[0]), 200), folder = tidy(of("PWD"), 120), c = told(ps ? ps.raw : String(p.cmd || "").trim().split(/[\n\0]+/).join(" ") || String(p.comm || "").trim());
+            const note = SHELL_ITSELF.test(script) ? "The request asked for a shell and not for a page" : /(?:\.\.\/){2,}/.test(page) ? "The request climbed out of the web site's folder" : "";
+            const asked = `${tidy(of("REQUEST_METHOD"), 10) || "A request"} ${cut(page, 120)}${host ? " from " + host : ""}`;
+            rows.push({ text: cut(`${p.pid}  ${c.command}  ${asked}`, 499), note });
+            if (!note) continue;
+            const t = ps && ps.t ? ps.t : t0;
+            if (!t) { bare++; continue; }
+            events.add({ t, kind: "process", what: ps && ps.t ? "Started by a web request, and still running when it was collected" : "Running when it was collected, started by a web request", who: ps ? tidy(ps.who, 64) : "", host, path: "", command: c.command, decoded: c.decoded, sign: "web-run",
+              detail: `${note}: ${asked}. Process ${p.pid}${folder ? ", working in " + folder : ""}${ps && ps.t ? "" : ". The time is when it was collected"}`, from: `${where.name} of process ${p.pid}, in live_response\\process`, ...(ps && ps.t ? { local: true } : {}) });
+          }
+          if (!all.length) return null;
+          const out = finish({ what: WEB_STARTED, records: all.length, notes: [] }, events.done(() => true));
+          if (!rows.length) out.notes.push("None of these programs was started by a web request.");
+          if (bare) out.notes.push("When these were running is not known, so not all of it is on the time line.");
+          if (out.events && out.events.some((e) => e.local)) out.notes.push(LOCAL);
+          if (rows.length) out.lists = [{ title: "Started by a web request, and still running", who: "", from: "live_response\\process\\proc", t: t0, rows: [...rows.filter((r) => r.note), ...rows.filter((r) => !r.note)].slice(0, MOST.rows) }];
+          return out;
+        },
+      };
+    }
     const NETWORK = "Network connections (UAC)";
 
-    // ---- syslog lines: auth.log, secure, and ESXi's auth.log, shell.log, hostd.log and vobd.log
+    // ---- syslog lines: auth.log, secure, and ESXi's auth.log, shell.log, hostd.log, vobd.log and syslog.log
     const LOCAL = "These times are the machine's own local time, so they can be hours away from UTC.";
     const RIGHTS = /^(?:root|sudo|wheel|admin|adm|docker|lxd|shadow|disk)$/;
     const how = (s) => (s === "publickey" ? "a key" : /^keyboard/.test(s) ? "a typed answer" : s === "password" ? "a password" : tidy(s, 40));
@@ -1434,7 +1490,7 @@
     // Sign-ins are in auth.log, so most of this is services that come and go. It is read for what has no other place: a tunnel through DNS, a
     // library forced into every program, sign-ins on a system that writes them here, and what a name server without a log of its own was asked.
     const SYSTEM = "System log", NOTHING_IN_IT = "Nothing in it is about a sign-in, an account, a tunnel through DNS or a library forced into every program. The rest of a system log is not listed.";
-    function system(where) {
+    function onLinux(where) {
       const lines = syslog(where, SYSTEM), asked = questions(where);
       return {
         line(line) { lines.line(line); asked.line(line); },
@@ -1451,6 +1507,23 @@
       };
     }
 
+    // ESXi has a log of this name as well, and a packed one is called the same on both (syslog.5.gz). It writes sign-ins over SSH there.
+    // Its lines say the time in UTC and never name the machine, and that is how it is told from Linux.
+    const ON_HOST = /^\d{4}-\d\d-\d\dT[\d:.]{8,15}Z\s(?:(?:Em|Al|Cr|Er|Wa|No|In|Db)\(\d{1,3}\)\s)?[\w.\/-]{1,60}(?:\[\d{1,10}\])?:\s/;
+    function system(where) {
+      const held = [];
+      let into = null;
+      const as = (reader) => { into = reader; for (const line of held) into.line(line); held.length = 0; };
+      return {
+        line(line) {
+          if (into) { into.line(line); return; }
+          held.push(line);
+          if (ON_HOST.test(line)) as(syslog(where, "ESXi system log (syslog)")); else if (held.length >= 50) as(onLinux(where));
+        },
+        end() { if (!into) as(onLinux(where)); return into.end(); },
+      };
+    }
+
     // Some files that UAC writes only say something beside another of them. The worker reads those as well and hands them over as
     // ``where.beside``, by name. A name can begin with "..\\", for the folder next to it.
     const BESIDE = [
@@ -1458,6 +1531,7 @@
       [/(?:^|\\)ss_-tanp\.txt$/, ["ss_-anp.txt", "..\\process\\running_processes_full_paths.txt"]],
       [/(?:^|\\)netstat_-anp\.txt$/, ["ss_-tanp.txt", "netstat_-lpeanut.txt", "..\\process\\running_processes_full_paths.txt"]],
       [/(?:^|\\)etc_ld_so_preload\.txt$/, ["stat_etc_ld_so_preload.txt"]],
+      [/(?:^|\\)ps_-eo_pid_user_lstart_args\.txt$/, ["ps_-ef.txt"]], // the older of the two lists with start times has no parents
     ];
     const beside = (at) => (BESIDE.find(([rx]) => rx.test(String(at).toLowerCase())) || [null, []])[1];
 
@@ -1483,7 +1557,8 @@
       [/(?:^|\\live_response\\network\\|^live_response\\network\\)netstat_-anp\.txt$/, (w) => sockets(w, "netstat"), NETWORK],
       [/(?:^|\\)chkrootkit\\etc_ld_so_preload\.txt$|^etc_ld_so_preload\.txt$/, (w) => beneath(w), "Libraries every program loads"],
       [/(?:^|\\live_response\\process\\|^live_response\\process\\)running_processes_full_paths\.txt$/, (w) => running(w, "exe"), "Running programs (/proc)"],
-      [/(?:^|\\live_response\\process\\|^live_response\\process\\)ps_-eo_user_pid_ppid_pcpu_pmem_tty_stat_lstart_args\.txt$/, (w) => running(w, "ps"), "Running programs (ps)"],
+      [/(?:^|\\live_response\\process\\|^live_response\\process\\)ps_-eo_(?:user_pid_ppid_pcpu_pmem_tty_stat_lstart_args|pid_user_lstart_args)\.txt$/, (w) => running(w, "ps"), "Running programs (ps)"],
+      [/(?:^|\\)live_response\\process\\proc\\\d{1,10}\\environ\.txt$/, (w) => webStarted(w), WEB_STARTED],
       [new RegExp("(?:^|\\\\)\\.?(bash|zsh|ash|ksh|sh|fish)_history$"), (w, m) => history(w, m[1]), "Shell history"],
       [new RegExp("(?:" + IN_LOG + ")auth(?:\\.log|\\.\\d{1,3})" + OLDER + "$"), (w) => syslog(w, "Sign-in log (auth.log)"), "Sign-in log (auth.log)"],
       [new RegExp("(?:" + IN_LOG + ")secure" + OLDER + "$"), (w) => syslog(w, "Sign-in log (secure)"), "Sign-in log (secure)"],
@@ -1495,7 +1570,8 @@
       [new RegExp("(?:" + IN_LOG + ")vobd(?:\\.log|\\.\\d{1,3})" + OLDER + "$"), (w) => syslog(w, "ESXi events log (vobd)"), "ESXi events log (vobd)"],
     ];
     function placed(given) {
-      const g = given || {}, where = { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, ""), user: String(g.user || ""), modified: Math.floor(+g.modified) || 0, beside: g.beside || {} };
+      const g = given || {}, where = { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, ""), user: String(g.user || ""), modified: Math.floor(+g.modified) || 0, beside: g.beside || {},
+        programs: Array.isArray(g.programs) ? g.programs : null, started: String(g.started || "") };
       // ``as``: what a file from a folder that lost its place would be called on the machine, when the worker knows.
       const at = (g.as || (where.folder ? where.folder + "\\" : "") + where.name).toLowerCase();
       for (const [rx, make, title, how] of ROUTES) { const m = rx.exec(at); if (m) return { where, title, bytes: how === "bytes", start: () => make(where, m) }; }
@@ -1577,7 +1653,7 @@
         way.bytes = false;
         bytes = new TextEncoder().encode(all.join("\n"));
       }
-      if (way.title === CLOCK && way.bytes) return null;
+      if ((way.title === CLOCK && way.bytes) || way.title === WEB_STARTED) return null;
       if (way.bytes) return lookAtRecords(way, bytes);
       if (notText(bytes)) return null;
       const over = bytes.length > MOST.whole, text = new TextDecoder().decode(over ? bytes.subarray(bytes.length - MOST.whole) : bytes), history = /history/i.test(way.title), next = typed(), pasted = pastes(), rows = [], notes = [];

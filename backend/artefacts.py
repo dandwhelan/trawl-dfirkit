@@ -1230,6 +1230,17 @@ RULES = [
           "same minutes.", weight=3, clock="created", system="linux",
           names=("xmrig", "xmrig-notls", "xmr-stak", "xmr-stak-rx", "xmrig-proxy", "cpuminer", "minerd", "ccminer", "nbminer",
                  "cryptonight", "kinsing", "kdevtmpfsi", "kthreaddk")),
+    # Kinsing writes itself to a temporary folder again and again, each time under its name and eight letters, and its
+    # miner under its name and a number. One server had 177 of them. The plain names are in the rule above.
+    _rule("nix-miner-copies", "ran", "Copies of a mining program, each with a random ending",
+          "The malware family Kinsing brings a miner and writes both to a temporary folder over and over, under its own "
+          "name and a few random letters or numbers. A copy for nearly every day means that whoever sent it could come "
+          "back each time.",
+          "That each one ran. Something may have stopped them.",
+          "Close the hole they came in by first, or they are back within the day. Compare the times of the copies with the "
+          "web server's log and the cron jobs.", weight=3, clock="created", many=True, system="linux",
+          where=("under/tmp", "under/var/tmp", "under/dev/shm", "under/run"), starts=("kinsing_", "kdevtmpfsi"),
+          like=r"\\(?:kinsing_[a-z0-9]{6,12}|kdevtmpfsi\d{4,20})$"),
     _rule("nix-rootkit", "traces", "Rootkit or hidden backdoor, by name",
           "A file with the name of a known rootkit, or one that a known backdoor leaves behind. These hide files, programs "
           "and connections from the people looking for them.",
