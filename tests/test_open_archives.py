@@ -93,6 +93,34 @@ class OpenTests(unittest.TestCase):
         got = self.open({"share.tar.gz": gzip.compress(tar({"share/hr/payslip jan.pdf": b"x", "share/a.txt": b"y"}))})
         self.assertEqual(got["summary"]["files"], 2)
 
+    def test_a_collection_packed_twice(self):
+        """What UAC made is often packed once more, beside its log, before it is sent."""
+        inner = gzip.compress(tar({**UAC, "[root]/var/log/auth.log": b"Mar  7 03:12:00 srv01 sshd[812]: Accepted password for ann from 203.0.113.66 port 50123 ssh2\n"}))
+        usual = self.open({"uac.tar.gz": inner})
+        for name, data in (("in a tgz", gzip.compress(tar({"run/uac.log.txt": b"made up", "run/uac-srv01.tar.gz": inner}))), ("in a tar", tar({"run/uac.log.txt": b"made up", "run/uac-srv01.tar.gz": inner})),
+                           ("in a zip", plain_zip({"run/uac.log.txt": b"made up", "run/uac-srv01.tar.gz": inner})), ("nothing beside it", gzip.compress(tar({"uac-srv01.tar.gz": inner})))):
+            with self.subTest(name):
+                got = self.open({"sent.zip" if name == "in a zip" else "sent.tgz": data})
+                for key in ("events", "findings"):
+                    self.assertEqual(got[key], usual[key], key)
+                self.assertTrue(usual["findings"])
+
+    def test_two_collections_packed_together_are_not_joined(self):
+        one = gzip.compress(tar(UAC))
+        self.assertIn("This archive holds 2 collections (srv01.tar.gz, srv02.tar.gz)", self.refused("sent.tgz", gzip.compress(tar({"srv01.tar.gz": one, "srv02.tar.gz": one}))))
+
+    def test_an_archive_among_ordinary_files_stays_closed(self):
+        """An archive on a share is a file on that share, and so is one that somebody's own machine had."""
+        share = gzip.compress(tar({"old/a.txt": b"x", "old/b.txt": b"y"}))
+        self.assertEqual(self.open({"share.tgz": gzip.compress(tar({"share/a.txt": b"y", "share/old.tar.gz": share}))})["summary"]["files"], 2)
+        inside = self.open({"uac.tgz": gzip.compress(tar({**UAC, "[root]/root/uac-older.tar.gz": gzip.compress(tar(UAC))}))})
+        self.assertEqual(inside["findings"], self.open({"uac.tgz": gzip.compress(tar(UAC))})["findings"])
+
+    def test_a_damaged_archive_inside_another_is_named(self):
+        cut = gzip.compress(tar(UAC))[:60]
+        got = self.open({"sent.tgz": gzip.compress(tar({"a.txt": b"x", "srv01.tar.gz": cut}))})
+        self.assertEqual(got["summary"]["files"], 2)
+
     def test_other_archives_are_refused_by_name(self):
         for name, magic in (("7z", b"7z\xbc\xaf\x27\x1c"), ("xz", b"\xfd7zXZ\0"), ("rar", b"Rar!\x1a\x07\x01\0")):
             self.assertIn(f"This archive is {name}", self.refused("in", magic + bytes(600)))

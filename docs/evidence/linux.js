@@ -222,7 +222,7 @@
     // Every wait between two words has a limit, so a long line cannot hold the page up.
     const SH = "(?:/\\S{0,30}/)?(?:ba|z|da|k|a|c|tc)?sh", RUN = "(?:" + SH + "|(?:/\\S{0,30}/)?(?:python[\\d.]{0,5}|perl|php|ruby|node))", SUDO = "(?:sudo\\s{1,9}(?:-\\S{1,20}\\s{1,9}){0,3})?";
     const FIRST = "(?:^|[;&|(]\\s{0,9})(?:(?:sudo|nohup|exec|setsid|time|busybox)\\s{1,9}(?:-\\S{1,20}\\s{1,9}){0,3}){0,3}";
-    const TMP = "(?:/tmp|/var/tmp|/dev/shm|/run/shm|/scratch|/vmfs/volumes)", INTO = "(?:>\\|?|>>|\\btee(?:\\s{1,9}-\\w{1,3}){0,2})\\s{0,9}[\"']?";
+    const TMP = "(?:/tmp|/var/tmp|/dev/shm|/run/shm|/(?:run|var)/lock|/scratch|/vmfs/volumes)", INTO = "(?:>\\|?|>>|\\btee(?:\\s{1,9}-\\w{1,3}){0,2})\\s{0,9}[\"']?";
     const LOG = "/var/(?:run/)?log(?:/(?:\\*|audit(?:/\\*|/audit\\.log)?|journal(?:/\\S{0,80})?|(?:auth\\.log|secure|syslog|messages|wtmp|btmp|lastlog|kern\\.log|cron|faillog|shell\\.log|hostd\\.log|vobd\\.log|vmkernel\\.log|audit\\.log|(?:nginx|apache2|httpd)/(?:\\*|\\w{0,20}access[._]log))))?/?" + SHUT;
     const GUARDS = "(?:apparmor|auditd|firewalld|ufw|ip6?tables|nftables|rsyslogd?|syslog(?:-ng)?|systemd-journald|fail2ban|clamav-daemon|clamd|osqueryd|falcon-sensor|cbdaemon|cbagentd|mdatp|sentinel(?:one|d)|wazuh-agent|ossec\\w{0,12}|filebeat|auditbeat|elastic-agent|ds_agent|esets|sophos\\S{0,20}|sav-protect|xagt|cybereason\\S{0,20}|traps_pmd|kesl(?:-supervisor)?|aliyun\\S{0,20}|aegis|cloudmonitor)(?:\\.service)?";
     const START_UP = "/(?:etc/(?:crontab|cron\\.\\w{1,10}/|rc\\.local|rc\\.d/|profile|bash\\.bashrc|bashrc|ld\\.so\\.preload|systemd/system/|systemd/system-generators/|init\\.d/|udev/rules\\.d/|update-motd\\.d/)|var/spool/cron|(?:usr/)?lib/systemd/system/)";
@@ -283,7 +283,8 @@
       ["account", "Opens the list of accounts, or of who may act as root, in an editor", any(at(EDITS) + "\\s[^;|&]{0,100}/etc/(?:passwd|group|sudoers(?:\\.d/[\\w.-]{1,60})?)" + SHUT)],
       ["suid", "Makes a program run as its owner, whoever starts it", any(at("chmod") + "\\s{1,9}(?:-\\S{1,12}\\s{1,9}){0,3}(?:0?[4567]\\d{3}|(?:ug?|a)?\\+[rwx]{0,3}s[rwx]{0,3})\\s", at("setcap") + "\\s.{0,60}cap_(?:setuid|sys_admin|dac_override|sys_ptrace)\\b", at("install") + "\\s.{0,60}-m\\s{0,3}0?[4567]\\d{3}\\b")],
       ["key", "Adds a key that can sign in", any(INTO + "\\S{0,200}authorized_keys2?\\b", at("curl|wget") + "\\s.{0,300}-[oO]\\s{0,3}\\S{0,200}authorized_keys2?\\b", at("cp|mv") + "\\s[^;|&]{0,300}authorized_keys2?\\b")],
-      ["stay", "Sets something to start by itself", any(INTO + START_UP, at("cp|mv|install|ln|curl|wget") + "\\s[^;|&]{0,300}\\s[\"']?" + START_UP, "\\|\\s{0,9}" + SUDO + "(?:/\\S{0,30}/)?crontab\\s{1,9}(?:-u\\s{1,9}\\S{1,60}\\s{1,9})?-(?=[\\s;&|)\"']|$)", at("crontab") + "\\s{1,9}(?:-u\\s{1,9}\\S{1,60}\\s{1,9})?(?:/|\\./)\\S", "(?:\\bcurl|\\bwget|\\bnc\\b|base64|/tmp/|/dev/shm/|nohup|/dev/tcp).{0,300}" + INTO + OWN_START, at("insmod") + "\\s")],
+      ["stay", "Sets something to start by itself", any(INTO + START_UP, at("cp|mv|install|ln|curl|wget") + "\\s[^;|&]{0,300}\\s[\"']?" + START_UP, "\\|\\s{0,9}" + SUDO + "(?:/\\S{0,30}/)?crontab\\s{1,9}(?:-u\\s{1,9}\\S{1,60}\\s{1,9})?-(?=[\\s;&|)\"']|$)", at("crontab") + "\\s{1,9}(?:-u\\s{1,9}\\S{1,60}\\s{1,9})?(?:/|\\./)\\S", "(?:\\bcurl|\\bwget|\\bnc\\b|base64|/tmp/|/dev/shm/|nohup|/dev/tcp).{0,300}" + INTO + OWN_START)],
+      ["module", "Loads a part into the kernel from a file", any(at("insmod") + "\\s")],
       ["locked", "Locks a file so that it cannot be changed or deleted", any(at("chattr") + "\\s{1,9}(?:-\\w{1,3}\\s{1,9}){0,3}\\+\\w{0,4}i\\w{0,4}\\s")],
       ["locked", "Takes the lock off a file that says who can sign in or what starts by itself", any(at("chattr") + "\\s{1,9}(?:-\\w{1,3}\\s{1,9}){0,3}-\\w{0,4}[ia]\\w{0,4}\\s{1,9}(?:\\S{1,200}\\s{1,9}){0,3}\\S{0,100}(?:/etc/(?:passwd|shadow|sudoers|cron)|/var/spool/cron|/\\.ssh\\b|authorized_keys)")],
       // ---- moving on, and out
@@ -292,7 +293,7 @@
       ["tunnel", "Hides a connection in questions to a name server (DNS)", any(FIRST + "(?:[~.]?/(?:\\S{0,60}/)?)?(?:iodined?|dnscat2?|dns2tcp[cd]|dnstt-(?:client|server))(?=\\s|$)", "(?:^|[\\s/])dnscat2?\\.(?:rb|py|ps1)\\b"), LEAVES],
       ["tunnel", "Installs a program that hides a connection in questions to a name server (DNS)", any(at("apt|apt-get|yum|dnf|zypper|apk|pacman") + "\\s(?:.{0,60}\\s)?(?:install|add|-S\\w{0,3})\\s(?:.{0,200}\\s)?(?:iodine(?:-server|-client)?|dns2tcp|dnscat2?)" + SHUT)],
       ["esxi-open", "Switches on SSH or the shell of the ESXi host", any(at("vim-cmd") + ".{0,60}hostsvc/(?:enable|start)_(?:ssh|esx_shell)\\b", "/etc/init\\.d/SSH\\s{1,9}start\\b")],
-      ["tmp-run", "Runs something from a folder anyone can write to, or makes it ready to", any("\\bLD_PRELOAD=[\"']?(?:/tmp|/var/tmp|/dev/shm)/", at("cp") + "\\s{1,9}(?:-\\S{1,9}\\s{1,9}){0,2}(?:/usr)?/bin/(?:ba|da)?sh\\s{1,9}(?:/tmp|/var/tmp|/dev/shm)/", at("chmod") + "\\s{1,9}(?:-\\S{1,9}\\s{1,9}){0,2}(?:[ugoa]{0,3}\\+[rwx]{0,3}x|0?[75][0-7]{2})\\s{1,9}(?:\\S{1,200}\\s{1,9}){0,2}" + TMP + "/\\S", FIRST + "(?:" + SH + "\\s{1,9}(?:-\\w{1,5}\\s{1,9})?|python[\\d.]{0,5}\\s{1,9}|perl\\s{1,9}|\\.\\s{1,9})?" + TMP + "/\\S", "(?:^|[;&|]\\s{0,9})cd\\s{1,9}" + TMP + "[^\\s;&|]{0,100}\\s{0,9}(?:;|&&)(?:.{0,300}(?:;|&&))?\\s{0,9}(?:(?:sudo|nohup)\\s{1,9}){0,2}\\./\\S")],
+      ["tmp-run", "Runs something from a folder anyone can write to, or makes it ready to", any("\\bLD_PRELOAD=[\"']?(?:/tmp|/var/tmp|/dev/shm|/(?:run|var)/lock)/", at("cp") + "\\s{1,9}(?:-\\S{1,9}\\s{1,9}){0,2}(?:/usr)?/bin/(?:ba|da)?sh\\s{1,9}(?:/tmp|/var/tmp|/dev/shm|/(?:run|var)/lock)/", at("chmod") + "\\s{1,9}(?:-\\S{1,9}\\s{1,9}){0,2}(?:[ugoa]{0,3}\\+[rwx]{0,3}x|0?[75][0-7]{2})\\s{1,9}(?:\\S{1,200}\\s{1,9}){0,2}" + TMP + "/\\S", FIRST + "(?:" + SH + "\\s{1,9}(?:-\\w{1,5}\\s{1,9})?|python[\\d.]{0,5}\\s{1,9}|perl\\s{1,9}|\\.\\s{1,9})?" + TMP + "/\\S", "(?:^|[;&|]\\s{0,9})cd\\s{1,9}" + TMP + "[^\\s;&|]{0,100}\\s{0,9}(?:;|&&)(?:.{0,300}(?:;|&&))?\\s{0,9}(?:(?:sudo|nohup)\\s{1,9}){0,2}\\./\\S")],
       ["esxi-list", "Lists the virtual machines on the host", any(at("esxcli") + ".{0,60}\\bvm\\s{1,9}process\\s{1,9}list\\b", at("vim-cmd") + ".{0,60}vmsvc/getallvms\\b")],
     ];
     // What coded text on a command line says, when it is text: each piece with its words.
@@ -494,8 +495,9 @@
     // Everything in such a file is listed. Only what an honest job does not do is an event: backups, clean-ups, certificates
     // and tunnels that are meant to stay are ordinary here, so those signs of a typed command do not count.
     const TELLS_HERE = /^(?:reverse|coded|miner|tool|fetch-run|wipe|spawn|history|tmp-run|key|suid|root)$/;
-    const STARTS = "(?:^|[;&|(]\\s{0,9})(?:(?:sudo|nohup|exec|setsid|nice|ionice|env|timeout|flock|[A-Za-z_]{1,40}=\\S{0,200})\\s{1,9}(?:(?:-\\S{1,20}|\\d{1,6}[smhd]?)\\s{1,9}){0,4}){0,4}(?:(?:(?:/usr)?/bin/)?(?:(?:ba|da|z|k)?sh|python[\\d.]{0,5}|perl|php[\\d.]{0,4}|node|ruby)\\s{1,9}(?:-\\w{1,9}\\s{1,9}){0,3})?[\"']?";
-    const FROM_TMP = new RegExp(STARTS + "(?:/tmp|/var/tmp|/dev/shm|/run/shm)/[^\\s/]");
+    // What `flock` is given first is only a file to wait for, and never what is started.
+    const STARTS = "(?:^|[;&|(]\\s{0,9})(?:(?:sudo|nohup|exec|setsid|nice|ionice|env|timeout|[A-Za-z_]{1,40}=\\S{0,200})\\s{1,9}(?:(?:-\\S{1,20}|\\d{1,6}[smhd]?)\\s{1,9}){0,4}|(?:/usr/bin/)?flock\\s{1,9}(?:-\\S{1,20}\\s{1,9}(?:\\d{1,6}\\s{1,9})?){0,4}(?![-\\d])\\S{1,200}\\s{1,9}(?:-c\\s{1,9})?){0,4}(?:(?:(?:/usr)?/bin/)?(?:(?:ba|da|z|k)?sh|python[\\d.]{0,5}|perl|php[\\d.]{0,4}|node|ruby)\\s{1,9}(?:-\\w{1,9}\\s{1,9}){0,3})?[\"']?";
+    const FROM_TMP = new RegExp(STARTS + "(?:/tmp|/var/tmp|/dev/shm|/run/shm|/(?:run|var)/lock)/[^\\s/]");
     // A hidden folder or file, less those that tools people install for themselves are known to use.
     const FROM_HIDDEN = new RegExp(STARTS + "/(?:[^\\s/;&|\"']{1,80}/){0,12}\\.(?!(?:local|config|cache|nvm|rbenv|pyenv|cargo|npm[\\w-]{0,12}|venv|virtualenvs|rvm|asdf|linuxbrew|yarn|dotnet|sdkman|composer|docker|deno|bun|acme\\.sh|oh-my-zsh|vscode[\\w-]{0,16}|poetry|pnpm|volta|fnm|m2|gradle|rustup|foundry|krew|opam|ghcup|bin|scripts)/|\\.?/)[\\w-]");
     // Raspberry Pi OS lists this one itself.
@@ -558,7 +560,7 @@
     // ---- what was running when UAC collected, from its live_response/process: ls -l of /proc/*/exe, and ps with start times
     // Everything is listed. An event is a program that runs from where none belongs, has no file, poses as a part of the kernel, or was
     // started with a command that is one of the signs above.
-    const RUNNING = "Running when it was collected", TMP_PATH = /^(?:\/tmp|\/var\/tmp|\/dev\/shm|\/run\/shm)\/[^\s/]/;
+    const RUNNING = "Running when it was collected", TMP_PATH = /^(?:\/tmp|\/var\/tmp|\/dev\/shm|\/run\/shm|\/(?:run|var)\/lock)\/[^\s/]/;
     // Names only the kernel's own threads have. ps shows those in brackets, and their parent is number 2.
     const KERNEL = /^(?:\[(?:jbd2|migration|cpuhp|rcu_(?:sched|bh|preempt|tasks\w*|par_gp|gp)|xfsaild|ext4-rsv-conver|ata_sff|scsi_eh_\d{1,4}|writeback|oom_reaper)(?![\w.-])[^\]]{0,60}\]|\[?(?:kworker|kthreadd|ksoftirqd|kswapd\d{0,3}|kdevtmpfs|khugepaged|kintegrityd|kblockd|kdmflush|kcompactd\d{0,3}|kauditd|khungtaskd|kthrotld)(?![\w.-])[^\]]{0,60}\]?)$/;
     const OWN_PS = /^ps -(?:eo (?:user,pid,ppid,pcpu,pmem,tty,stat,lstart,args|pid,user,lstart,args)|ef)\s*$/;

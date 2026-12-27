@@ -16,13 +16,15 @@
 //   web-login      passwords guessed on a sign-in page
 //   web-big        far more sent to one address than to others, or an archive only one address fetched
 //   web-new-page   a script page that first answered part way through the log, for almost nobody
-//   web-ran        the server's own shell asked for by way of path traversal, and answered: one for each log
+//   web-ran        the server's own shell asked for by way of path traversal, and answered: one for each log. From an
+//                  error log, that the shell ran as if it were a page and what it complained of
+//   web-sent       a command that was sent to the server's own shell, from an error log that keeps what came in
 // Values that carry a password, key, token or session are never returned, from a request or a damaged line.
 (function (root) {
   "use strict";
   function reader() {
     const MOST = { head: 65536, block: 1 << 20, line: 20000, carry: 1 << 18, ips: 400000, pages: 200000, agents: 20000, uses: 8, usesOdd: 50, big: 20000, rows: 200, cell: 300, sortText: 200000,
-      shells: 300, attacks: 1000, refused: 200, scans: 200, logins: 200, large: 20, fresh: 20 };
+      shells: 300, attacks: 1000, refused: 200, scans: 200, logins: 200, large: 20, fresh: 20, sent: 300, asks: 20000, text: 6000 };
     const HIDDEN = "(hidden)";
     const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
     const plural = (n, one, many) => count(n) + " " + (n === 1 ? one : many || one + "s");
@@ -285,6 +287,7 @@
           r.host = r.method = r.page = r.query = r.ua = r.ref = r.user = r.via = "";
           r.status = r.sent = r.took = 0;
           const from = nginx ? /, client: ([0-9a-f.:]{2,45})/i.exec(said) : /\[(?:remote|client) ([^\]\s]{2,60})\] ?/i.exec(said);
+          r.conn = from ? from[1] : "";
           if (from) r.host = bare(nginx ? from[1] : from[1].replace(/^((?:[0-9a-f]{0,4}:){2,}[0-9a-f:]*):\d{4,5}$/i, "$1"));
           if (!nginx) said = said.replace(/^(?:\[(?:pid|client|remote) [^\]]{0,100}\] ?){1,3}/i, "");
           const asked = nginx ? /, request: "([A-Z]{1,20}) (\S+)/.exec(said) : null;
@@ -536,10 +539,13 @@
     const KINDS = ["Other pages", "Script pages (.aspx, .php, .jsp)", "Pictures, styles and scripts for the browser", "Documents and archives", "Sign-in pages"];
 
     // ---- counting. One of these for each log.
-    function analysis(layoutOf) {
+    function analysis(layoutOf, where) {
       const ips = new Map(), pages = new Map(), agents = new Map(), large = new Map(), answers = new Map();
       const now = { ip: null, page: null, sign: 0, signIn: false, gone: false }; // what was worked out about the last request
       const ran = { n: 0, home: 0, ips: new Set(), sizes: new Map(), first: 0, last: 0, line: 0, page: "", ip: null };
+      // From Apache's error log: what its shell complained of when it ran as if it were a page, and what was sent to it.
+      const shell = { n: 0, ips: new Set(), said: new Map(), first: 0, last: 0, line: 0, page: "", ip: null }, asks = new Map(), given = new Map();
+      let sentMore = 0;
       let n = 0, from = 0, to = 0, ipId = 0, pageId = 0, agentCount = 0, refs = 0, prunedIps = 0, prunedPages = 0;
 
       // When there are too many of something, the ones seen least and with nothing against them go first.
@@ -660,6 +666,44 @@
         else if (s >= 400 && s < 500) l.refused++;
       }
 
+      // Apache's mod_dumpio writes down everything that comes in, a piece at a time: the first line of the request, each
+      // header, an empty line, and then what was sent. Only what went to the server's own shell is kept, because that is a command.
+      const ASKED = /^[A-Z]{2,10} (\S{1,4000}) HTTP\/\d/, STDERR = /^AH01215: ([\s\S]*): (\/(?:usr\/)?bin\/(?:ba|da|z|k|a)?sh)$/;
+      const written = (s) => s.replace(/\\(?:x([0-9a-f]{2})|([nrt"\\]))/gi, (_, h, c) => (h ? String.fromCharCode(parseInt(h, 16)) : c === "n" ? "\n" : c === "r" ? "\r" : c === "t" ? "\t" : c));
+      function kept(ask) {
+        const text = written(ask.text).trim();
+        if (!ask.shell || text.length < 2) return;
+        let g = given.get(text);
+        if (!g) { if (given.size >= 5000) { sentMore++; return; } given.set(own(text), (g = { n: 0, ips: new Set(), ip: ask.ip, first: ask.t, last: ask.t, line: ask.line, page: ask.page })); }
+        g.n++; g.ips.add(ask.ip.id);
+        if (ask.t < g.first) g.first = ask.t;
+        if (ask.t > g.last) g.last = ask.t;
+      }
+      function dumped(said, conn, ip, t, line) {
+        const m = /dumpio_in \(data-[A-Z]+\): ([\s\S]*)$/.exec(said);
+        if (!m || /^\d+ bytes$/.test(m[1])) return;
+        const now = ASKED.exec(m[1]), old = asks.get(conn);
+        if (now) {
+          if (old) kept(old);
+          if (asks.size >= MOST.asks) { for (const a of asks.values()) kept(a); asks.clear(); }
+          const open = plain(now[1]).toLowerCase();
+          asks.set(own(conn), { shell: OWN_SHELL.test(open) && open.includes("../"), page: own(now[1]), body: false, text: "", ip, t, line });
+        } else if (old && old.shell) {
+          if (old.body) { if (old.text.length < MOST.text) { old.text += m[1]; if (t > old.t) old.t = t; } }
+          else if (/^(?:\\r)?\\n$/.test(m[1])) old.body = true;
+        }
+      }
+      function complained(said, ip, t, line) {
+        const m = STDERR.exec(said);
+        if (!m) return;
+        if (!shell.n++) { shell.first = t; shell.line = line; shell.ip = ip; shell.page = m[2]; }
+        if (t < shell.first) shell.first = t;
+        if (t > shell.last) shell.last = t;
+        if (shell.ips.size < 100000) shell.ips.add(ip.id);
+        // Its messages often come a letter at a time. Whole ones say what was tried.
+        if (m[1].length >= 16 && (shell.said.size < 2000 || shell.said.has(m[1]))) shell.said.set(own(m[1]), (shell.said.get(m[1]) || 0) + 1);
+      }
+
       function see(r, line) {
         n++;
         const t = r.t, s = r.status;
@@ -698,6 +742,7 @@
         let kept = false;
         if (page.script && good && r.method !== "HEAD" && r.method !== "OPTIONS" && sign !== SIGN.upload) kept = used(page, ip, r, line, agent, command);
         if (sign && !((command || name) && kept)) attacked(ip, sign, r, line, 1, page);
+        if (r.said) { if (r.conn && r.said.startsWith("mod_dumpio")) dumped(r.said, r.conn, ip, t, line); else if (r.said.startsWith("AH01215:")) complained(r.said, ip, t, line); }
         if (page.home && !sign && !r.query) visited(page, r);
         if (page.shell && good) {
           if (!ran.n++) { ran.first = t; ran.line = line; ran.page = page.path; ran.ip = ip; }
@@ -841,6 +886,25 @@
             detail: `${plural(ran.n, "request")} from ${ran.ips.size === 1 ? side(ran.ip) : count(ran.ips.size) + " addresses"} answered OK (2xx)` + (ran.sizes.size > 1 ? `, with answers of ${count(ran.sizes.size)}${ran.sizes.size >= 1000 ? " or more" : ""} different sizes` : "") + `. The first was at ${stamp(ran.first)}. For example ${tidy(maskPath(cut(ran.page, 140)), 140)}`,
             count: ran.n, ok: ran.n, sign: "own-shell", level: inside ? "medium" : "high" });
         }
+        if (shell.n) {
+          const said = [...shell.said].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).slice(0, 3).map(([s]) => tidy(maskText(s), 90));
+          add({ ip: shell.ip, host: shell.ips.size === 1 ? shell.ip.name : "", t: shell.last, first: shell.first, line: shell.line, kind: "web-ran", what: "The server's own shell ran as if it were a page of the site", page: shell.page,
+            detail: `${plural(shell.n, "line")} in the error log ${shell.n === 1 ? "is" : "are"} from ${shell.page} itself, after requests from ${shell.ips.size === 1 ? side(shell.ip) : count(shell.ips.size) + " addresses"}. The first was at ${stamp(shell.first)}${said.length ? ". It said: " + said.join("; ") : ""}`,
+            count: shell.n, sign: "shell-ran", level: "high" });
+        }
+        for (const a of asks.values()) kept(a);
+        asks.clear();
+        if (given.size) {
+          // What a command does is for the reader of Linux's own logs to say. Those it knows come first.
+          const judge = where && where.commands, all = [...given].map(([text, g]) => ({ text, g, told: judge ? judge.judge(text) : { sign: "", note: "", decoded: "" } }));
+          all.sort((a, b) => !!b.told.sign - !!a.told.sign || b.g.n - a.g.n || a.g.first - b.g.first);
+          for (const { text, g, told } of few(all, MOST.sent, "different commands sent to the server's own shell")) {
+            const from1 = g.ips.size === 1;
+            add({ ip: g.ip, host: from1 ? g.ip.name : "", t: g.last, first: g.first, line: g.line, kind: "web-sent", what: "Command sent to the server's own shell", page: cut(maskPath(g.page), 300), command: cut(judge ? judge.safe(text) : maskText(text), 2000), decoded: told.decoded && judge ? cut(judge.safe(told.decoded), 2000) : "",
+              detail: `${told.note ? told.note + ". " : ""}Sent ${plural(g.n, "time")} from ${from1 ? side(g.ip) : count(g.ips.size) + " addresses"}`, count: g.n, sign: told.sign || "sent", level: told.sign ? "high" : "medium" });
+          }
+          if (sentMore) notes.push(`${count(sentMore)} more commands sent to the server's own shell are not listed.`);
+        }
         dull.sort((x, y) => y.n - x.n || x.ip.id - y.ip.id);
         if (dull.length > MOST.refused) notes.push(`${count(dull.length - MOST.refused)} more addresses sent attack requests that were all refused. Every web server on the internet gets these, so they are counted and not listed.`);
         for (const { ip, all, n: k } of dull.slice(0, MOST.refused)) {
@@ -929,7 +993,7 @@
 
     // ---- reading. each(r, line number, where it starts, whether it could be read) is told about every line.
     function reading(where, layout, each) {
-      const work = analysis(() => layout), r = record(), notes = [], first = layout, feed = feeder(lines);
+      const work = analysis(() => layout, where), r = record(), notes = [], first = layout, feed = feeder(lines);
       let number = 0, odd = 0, extra = 0, changes = 0, tabs = !/^(?:w3c|httperr)$/.test(layout.sort), date = "", any = { sent: false, took: false, ua: false, via: false, ref: false };
       const mix = () => { for (const k of Object.keys(any)) if (layout[k]) any[k] = true; };
       mix();
@@ -999,7 +1063,7 @@
     }
     function placed(given) {
       const g = given || {};
-      return { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, "") };
+      return { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, ""), commands: g.commands || null };
     }
     function chosen(bytes, where) {
       const head = bytes.subarray(0, MOST.head);

@@ -393,6 +393,7 @@
       if (path.startsWith("/")) path = path.replace(/\\(['"\\])/g, "$1").replaceAll("\\", "%5C");
       // Whether somebody may run it: "-rwxr-xr-x" as UAC writes it, "r/rrwxr-xr-x" as fls does.
       return { path, again, gone, folder: mode.startsWith("d"), link: mode.startsWith("l"), runs: /^(?:-|[r-]\/r)(?=.*[xst])[-rwxsStT]{9}$/.test(mode), size: Number(m[4]),
+        empty: m[4] === "0" && !gone && /^(?:-|[r-]\/r)/.test(mode), // an ordinary file that is there and holds nothing
         owner: Number(m[3]), open: /^(?:-|[r-]\/r).*w.$/.test(mode), // whose it is, by number, and whether every account may change it
         accessed: unixTime(m[5]), modified: unixTime(m[6]), changed: unixTime(m[7]), created: unixTime(m[8]) };
     }

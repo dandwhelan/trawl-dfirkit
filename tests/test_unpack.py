@@ -129,19 +129,23 @@ class UnpackTests(unittest.TestCase):
         self.assertTrue(self.node("untar", tar({"a": b"b"}), 100)["isTar"])
 
     def test_a_bodyfile_reads_the_same_as_on_the_server(self):
-        for text in (BODY, FLS):
+        empty = ("0|/tmp/none|16|-rw-r--r--|48|48|0|1700000000|1700000001|1700000002|0\n",
+                 "0|C:/Share/HR/none|42-128-1|r/rrwxrwxrwx|0|0|0|1700000000|1700000001|1700000002|1700000003\n"
+                 "0|C:/Share/HR/none gone (deleted)|43-128-1|r/rrwxrwxrwx|0|0|0|1700000000|1700000001|1700000002|1700000003\n")
+        for text in (BODY + empty[0], FLS + empty[1]):
             js = []
             for r in self.node("body", text.encode()):
                 if not r["again"]:
                     full = clean_path(r["path"])
                     folder, _, name = full.rpartition("\\")
                     if full:
-                        js.append((full, "") if r["folder"] else (folder, name, r["size"], r["modified"], r["created"], r["changed"], r["accessed"], r["gone"]))
+                        js.append((full, "") if r["folder"] else (folder, name, r["size"], r["modified"], r["created"], r["changed"], r["accessed"], r["gone"], r["empty"]))
             with tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "in"
                 path.write_bytes(text.encode())
                 rows = list(read_listing(path, include_deleted=True)[1])
-            self.assertEqual(js, [(e.folder, "") if not e.name else (e.folder, e.name, e.size, e.modified, e.created, e.changed, e.accessed, e.gone) for e in rows])
+            self.assertEqual(js, [(e.folder, "") if not e.name else (e.folder, e.name, e.size, e.modified, e.created, e.changed, e.accessed, e.gone, e.empty) for e in rows])
+            self.assertEqual([e.name for e in rows if e.empty], ["none"])
 
 
 BODY = (

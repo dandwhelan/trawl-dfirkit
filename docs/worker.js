@@ -494,7 +494,7 @@ window.JEB_WORKER = function jebWorker() {
       const key = i + "|" + path + "\\" + low + "|" + gone, old = L.spots.get(key);
       if (!old || at >= old.at) {
         L.spots.set(key, { rule: i, f, folder: copy(folder), name: copy(name), size, created, modified, changed, born, accessed,
-          gone, flags: (back ? "b" : "") + (zero && created ? "z" : ""), at, web: more.web ? webMark(more.web) : "" });
+          gone, flags: (back ? "b" : "") + (zero && created ? "z" : "") + (more.empty ? "e" : ""), at, web: more.web ? webMark(more.web) : "" });
       }
     }
   }
@@ -929,7 +929,7 @@ window.JEB_WORKER = function jebWorker() {
         // [kit
         if (E && !r.gone && (r.path === "/etc/passwd" || r.path === "/etc/ld.so.preload")) E.saw.add(r.path);
         if (E && (r.owner > 0 || r.open) && !r.gone && !r.link && E.theirs.size < 200000 && (r.runs || SCRIPT_FILE.test(r.path)) && !OWN_PLACES.test(r.path)) E.theirs.set(r.path, r.open ? "Every account may change it" : `It belongs to account number ${r.owner} and not to root`);
-        const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed, runs: r.runs, link: r.link };
+        const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed, runs: r.runs, link: r.link, empty: r.empty };
         if (r.gone && !includeDeleted) { if (A) spot(-1, folder, name, r.size, r.modified, more); }
         else addFile(folder, name, r.size, r.modified, "", more);
         // kit]
@@ -1079,9 +1079,9 @@ window.JEB_WORKER = function jebWorker() {
       if (no) throw new ListingError(no);
       if (magic.length >= 4 && u32(magic, 0) === 0x04034b50) {
         const members = (await zipDirectory(file)).map((m) => ({ path: m.name, size: m.size, packed: m.packed, when: m.when, zip: file, m }));
-        for (const s of OPEN ? await innerZips(members, opening) : members) out.push(s);
+        for (const s of OPEN ? await innerTars(await innerZips(members, opening), opening) : members) out.push(s);
       } else if (OPEN && (await isTar(file, magic))) {
-        for (const s of await tarFiles(file, magic, opening)) out.push(s);
+        for (const s of await tarFiles(file, magic, opening, true)) out.push(s);
       } else {
         out.push({ path: path || file.name || "", size: file.size, packed: file.size, file, gzip: magic[0] === 0x1f && magic[1] === 0x8b,
           when: file.lastModified ? new Date(file.lastModified).toISOString().slice(0, 19).replace("T", " ") : "" });
@@ -1126,6 +1126,34 @@ window.JEB_WORKER = function jebWorker() {
     return out;
   }
 
+  // UAC's own archive is often packed once more, beside its log, before somebody sends it. Tars inside what was opened are
+  // opened too, one level deep, when there is no collection around them and there is one inside. Any other stays a file in the list.
+  const MOST_TARS = 20;
+  // [kit
+  const gathered = (list) => list.some((s) => { const p = placeOf(s.inside || s.path); return BODYFILE.test(s.path) || COLLECTED.has(p.kind) || p.kind === "linux" || p.kind === "weblog" || (!p.drive && !!asLog(p.folder, p.name)); });
+  // kit]
+  // pii: const gathered = (list) => list.some((s) => BODYFILE.test(s.path) || placeOf(s.inside || s.path).kind === "index");
+  // ``bytesFor`` gives the bytes of those that were not kept when the archive around them was read.
+  async function innerTars(files, opening, bytesFor) {
+    const boxes = files.filter((s) => /\.(?:tgz|tar(?:\.gz)?)$/i.test(s.path) && s.size > 0 && (s.tar || !s.inside) && !(s.m && s.m.flags & 1));
+    if (!boxes.length || boxes.length > MOST_TARS || boxes.reduce((n, s) => n + s.size, 0) > MAX_INNER || gathered(files)) return files;
+    const later = boxes.filter((s) => s.tar && !s.file), got = later.length ? await bytesFor(later) : new Map(), out = files.filter((s) => !boxes.includes(s)), found = [];
+    for (const box of boxes) {
+      let list = [];
+      try {
+        const blob = box.file || got.get(box) || (box.zip ? await kept(await OPEN.toBlob(await openSource(box, opening("Unpacking the archive inside the zip", box.packed), MAX_INNER))) : null);
+        const magic = blob && await bytesOf(blob.slice(0, 512));
+        if (blob && await isTar(blob, magic)) list = await tarFiles(blob, magic, opening, false);
+      } catch (e) { L.warnings.push(`${box.path.split("/").pop()}, an archive inside this one, could not be opened. It is damaged or cut short.`); }
+      if (!gathered(list)) { out.push(box); continue; }
+      found.push(box.path.split("/").pop());
+      for (const s of list) out.push({ ...s, path: box.path + "/" + s.path });
+    }
+    // Two machines on one time line would be wrong, as with zips.
+    if (found.length > 1) throw new ListingError(`This archive holds ${found.length} collections (${found.slice(0, 4).join(", ")}). They may be from different machines, so unpack it and open one at a time.`);
+    return out;
+  }
+
   // The start of a tar, gzipped or not.
   async function isTar(file, magic) {
     if (magic[0] !== 0x1f || magic[1] !== 0x8b) return OPEN.isTar(magic);
@@ -1144,7 +1172,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // A gzipped tar can only be read from start to end, so what may be wanted later is kept as it goes by. The files
   // of a plain one are read from where they are.
-  async function tarFiles(file, magic, opening) {
+  async function tarFiles(file, magic, opening, deep) {
     const gzip = magic[0] === 0x1f && magic[1] === 0x8b;
     const onRead = opening("Unpacking the archive", file.size);
     // [kit
@@ -1167,9 +1195,17 @@ window.JEB_WORKER = function jebWorker() {
     const got = await OPEN.untar(await openSource({ file, gzip }, onRead, MAX_TAR), want, KEEP_READ);
     if (gzip && got.blob.size) await kept(got.blob);
     if (got.short) L.warnings.push("The archive is damaged or cut short, so files are missing. What came before that was read.");
-    return got.files.map((f) => {
+    const list = got.files.map((f) => {
       const at = gzip ? f.at : f.from, bytes = at < 0 ? null : (gzip ? got.blob : file).slice(at, at + f.size);
       return { path: f.name, inside: insideTar(f.name), size: f.size, packed: bytes ? f.size : 0, when: f.when, file: bytes, tar: true };
+    });
+    // Those that are wanted after all are read in a second go: most archives have none.
+    return !deep ? list : innerTars(list, opening, async (boxes) => {
+      const names = new Map(boxes.map((s) => [s.path, s])), all = new Map();
+      const again = await OPEN.untar(await openSource({ file, gzip }, opening("Unpacking the archive inside it", file.size), MAX_TAR), (name) => names.has(name), MAX_INNER);
+      if (again.blob.size) await kept(again.blob);
+      for (const f of again.files) if (f.at >= 0 && names.has(f.name)) all.set(names.get(f.name), again.blob.slice(f.at, f.at + f.size));
+      return all;
     });
   }
 
@@ -2945,7 +2981,14 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Requests climbed out of the web site's folder to the server's own shell, such as /bin/sh, and were answered OK. Where the server may run programs, that is somebody giving it commands. Where it may not, it gave the file away. Either way the hole is open.",
       cannot: "What was sent to the shell: that is in the request's body, which this log leaves out. A few sites answer everything with one page.",
       next: "Take the server off the internet. Look for what the web server's account started and which files it made from the first of these requests on. The server's error log may have what was sent.",
-      pick: (e) => e.kind === "web-ran" && "shell" },
+      pick: (e) => e.kind === "web-ran" && "shell", lead: (e) => e.sign === "own-shell" },
+    { id: "ev-web-sent", question: "ran", weight: 3, needs: "weblog", learn: "weblog", title: "Commands were sent to the web server's own shell",
+      shows: "The web server's error log kept what visitors sent it, and these requests went to the server's own shell. A shell runs what it is given, so these are the commands somebody gave this machine through the web.",
+      cannot: "What each one answered, or that it did what it set out to. Only the start of a long one is kept.",
+      next: "Read them in the Toolkit under Web server logs, those that download or hide something first. Look for the addresses and file names in them in every other record.",
+      pick: (e) => e.kind === "web-sent" && "sent", lead: (e) => e.sign !== "sent",
+      sum: (g) => { const tells = new Map(); for (const e of g.all) if (e.sign !== "sent") { const say = e.detail.split(/[;.]/)[0]; tells.set(say, (tells.get(say) || 0) + 1); }
+        return `. In all ${g.n.toLocaleString("en-GB")} different command${g.n === 1 ? "" : "s"}${tells.size ? ". What they do: " + [...tells].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([say, k]) => `${say.toLowerCase()} (${k})`).join("; ") : ""}`; } },
     { id: "ev-web-login", question: "remote", weight: 3, needs: "weblog", learn: "weblog", title: "Passwords were guessed on the web site, and one may have worked",
       shows: "One address sent a sign-in page a long run of tries, then got the answer a good password gets.",
       cannot: "That it was the right answer to a guess: some sites send people on after a failure too.",
@@ -3095,7 +3138,7 @@ window.JEB_WORKER = function jebWorker() {
       next: "Look at what started it: a web server's account has no reason to. Then read what the same account ran after it.",
       pick: did("spawn") },
     { id: "ev-nix-tmp-run", question: "ran", weight: 2, needs: "linux", learn: "shellhistory", title: "Something was run from a folder anyone can write to",
-      shows: "A command started something in /tmp, /var/tmp, /dev/shm or the ESXi host's storage, or made a file there ready to run. Intruders use these folders because every account can write to them.",
+      shows: "A command started something in /tmp, /var/tmp, /dev/shm, /run/lock or the ESXi host's storage, or made a file there ready to run. Intruders use these folders because every account can write to them.",
       cannot: "What the file was. Installers and people testing a script do this too.",
       next: "Look for the file in the file list. If it is gone, the audit log or the web server's log may show where it came from.",
       pick: did("tmp-run") },
@@ -3158,6 +3201,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it is harmful. This is also how services and backups are set up.",
       next: "Open the file it wrote and read what it starts. One that runs something in /tmp, a hidden folder or from the network comes first.",
       pick: did("stay") },
+    { id: "ev-nix-module", keyed: "ev-nix-stay", question: "persist", weight: 2, needs: "linux", learn: "shellhistory", title: "A part was loaded into the kernel from a file",
+      shows: "A command used insmod, which puts a file straight into the running kernel. Rootkits get in this way, and from there they can hide files, programs and connections from everything else on the machine.",
+      cannot: "That it is harmful, or that it is still loaded. Drivers that somebody built here are loaded like this too, and so are tools that copy the memory for an investigation, such as LiME.",
+      next: "Collect the file it names. Look for it in /lib/modules and for what loads it at the next start: /etc/modules, /etc/modules-load.d or a service.",
+      pick: did("module") },
     { id: "ev-nix-suid", question: "persist", weight: 2, needs: "linux", learn: "shellhistory", title: "A program was set to run with its owner's rights",
       shows: "A command set the SUID bit, or gave a program a right of root. If root owns the program, anyone who starts it acts as root. A copy of bash with this bit is an old way back in.",
       cannot: "That it was used. A few programs, such as sudo and ping, need this.",
@@ -4147,6 +4195,8 @@ window.JEB_WORKER = function jebWorker() {
     const where = { path: s.path, folder: s.folder, name: s.name, size: s.size, user: s.user, created: own ? secondsOf(own[0]) || 0 : 0, modified: own ? secondsOf(own[1]) || 0 : 0 };
     // Windows' own web history is the kind of database SRUM is, so the browser reader borrows what opens it.
     if (s.kind === "browser" && READERS.srum && READERS.srum.database) where.ese = READERS.srum.database;
+    // An error log can hold the commands that were sent to a server's shell. What they do is what the Linux reader knows.
+    if (s.kind === "weblog" && READERS.linux && READERS.linux.judge) where.commands = { judge: READERS.linux.judge, safe: READERS.linux.safe };
     // Most lines of a Linux log leave the year out, so the archive's own time for the file will do.
     if (s.kind === "linux" && !where.modified) where.modified = secondsOf(s.when) || 0;
     if (s.as) where.as = s.as;
@@ -4743,7 +4793,7 @@ window.JEB_WORKER = function jebWorker() {
         more: (r) => [{ label: "Log", value: r[4] }], way: (r) => ({ site: { href: NOTES.codesAt + (r[0] === EVENT_CODE ? "?id=" + r[1] : ""), label: "Open the event reference" } }),
         notes: ["From the Windows event reference by Joseph Williams, jwdfir.com, used with permission.", ...(E ? ["Counts are of the 40 most common events in each log, so a rare one can be there and not be counted."] : [])] }) },
   ];
-  const WEB_SIGNS = { "web-shell": "Web shell", "web-attack": "Attack", "web-ran": "Attack", "web-scan": "Scan", "web-login": "Password guessing", "web-big": "Large amount sent", "web-new-page": "New script page" };
+  const WEB_SIGNS = { "web-shell": "Web shell", "web-attack": "Attack", "web-ran": "Attack", "web-sent": "Command sent", "web-scan": "Scan", "web-login": "Password guessing", "web-big": "Large amount sent", "web-new-page": "New script page" };
   const count = (list, test) => { let n = 0; for (const x of list) if (test(x)) n++; return n; };
   const isRemembered = (g) => (g.src === "registry" && g.by !== "amcache") || g.src === "tools";
   // What the text logs say of the machine itself, not of a remote tool.
@@ -5666,7 +5716,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // Why a finding from the file list looks ordinary, or nothing. As artefacts.calm.
   function calmOf(rule, folder, files, flags) {
-    const low = folder.toLowerCase(), why = A.calm.find((c) => c.rules.includes(rule) && files >= c.files && (!c.copy || flags.includes("c")) && (!c.template || flags.includes("t")) && c.rx.test(low));
+    const low = folder.toLowerCase(), why = A.calm.find((c) => c.rules.includes(rule) && files >= c.files && (!c.copy || flags.includes("c")) && (!c.template || flags.includes("t")) && (!c.empty || flags.includes("e")) && c.rx.test(low));
     return why ? why.why : "";
   }
   // The programs a finding of a rule from backend/remote.py is about. As artefacts.tools.
