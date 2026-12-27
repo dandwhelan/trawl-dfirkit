@@ -965,12 +965,14 @@
     const SYSTEM_WEAK = [
       ["\\Control\\Lsa", "DisableRestrictedAdmin", [0], "Remote Desktop can be used with a password's hash alone", "DisableRestrictedAdmin is 0"],
       ["\\Control\\Lsa", "DsrmAdminLogonBehavior", [1, 2], "The recovery account of a domain controller can sign in at any time", "DsrmAdminLogonBehavior is set"],
+      ["\\Control\\Lsa", "EveryoneIncludesAnonymous", [1], "Somebody with no account gets whatever everyone here gets", "EveryoneIncludesAnonymous is 1"],
       ["\\Control\\Lsa", "LimitBlankPasswordUse", [0], "Accounts with no password can sign in over the network", "LimitBlankPasswordUse is 0"],
       ["\\Control\\Terminal Server\\WinStations\\RDP-Tcp", "UserAuthentication", [0], "Remote Desktop shows its sign-in screen to anybody", "Network Level Authentication is off (UserAuthentication is 0)"]];
     const SOFTWARE_WEAK = [
       ["Microsoft\\Windows\\CurrentVersion\\Policies\\System", "EnableLUA", [0], "Windows no longer asks before a program takes administrator rights", "EnableLUA is 0"],
       ["Microsoft\\Windows\\CurrentVersion\\Policies\\System", "LocalAccountTokenFilterPolicy", [1], "Local administrators have full rights over the network", "LocalAccountTokenFilterPolicy is 1"],
       ["Policies\\Microsoft\\Windows NT\\Terminal Services", "Shadow", [2, 4], "A Remote Desktop session can be watched without asking", "Shadow lets it be done without permission"]];
+    const AFAR = /^(?:screenconnect client|connectwise|anydesk|teamviewer|remote access service$|simplehelp|splashtop|atera|rustdesk|mesh ?agent|netsupport|client32$|logmein|radmin|tacticalrmm|dwagent|ultraviewer|action1|aeroadmin|supremo)/i;
     function weakened(x) {
       const h = x.h, system = x.hive === "SYSTEM";
       if (system && !x.ccs) return;
@@ -980,9 +982,34 @@
         if (value === "UserAuthentication" && h.int(h.values(h.key(x.ccs + "\\Control\\Terminal Server")), "fDenyTSConnections") !== 0) continue;
         if (n !== null && bad.includes(n)) weak(x, k, value, what, detail);
       }
-      if (!system) return;
+      if (!system) return legalNotice(x);
+      // Shares that open for somebody with no account. Windows leaves the list empty; old versions had two of their own.
+      const server = h.key(x.ccs + "\\Services\\LanmanServer\\Parameters"), open = server ? h.strings(h.values(server).get("nullsessionshares")).filter((s) => !/^(?:COMCFG|DFS\$|\s*)$/i.test(s)) : [];
+      if (open.length) weak(x, server, "NullSessionShares", "A shared folder opens for somebody with no account", "NullSessionShares has " + open.slice(0, 5).join(", "));
+      // Remote control on the list of what starts in Safe Mode, where virus protection mostly does not run.
+      const safe = new Map();
+      for (const way of ["Minimal", "Network"]) for (const k of h.subkeys(h.key(x.ccs + "\\Control\\SafeBoot\\" + way), 1000)) if (AFAR.test(k.name)) safe.set(k.name.toLowerCase(), [k, way]);
+      for (const [k, way] of safe.values()) x.event({ t: k.t, kind: "safe-remote", what: "Remote control set to work in Safe Mode", name: k.name.slice(0, 120), detail: `On the list of what starts in Safe Mode${way === "Network" ? " with networking" : ""}`, from: x.from(k, "") });
       const digest = h.key(x.ccs + "\\Control\\SecurityProviders\\WDigest");
       if (digest && h.int(h.values(digest), "UseLogonCredential") === 1) x.event({ t: digest.t, kind: "plain-passwords", what: "Windows told to keep passwords in plain text in memory", detail: "WDigest's UseLogonCredential is 1. The time is when its key last changed", from: x.from(digest, "UseLogonCredential") });
+    }
+    // What Windows shows before somebody signs in. A company puts a warning there, and ransomware puts its message.
+    // What was done, to files or systems. A company that says its computers are encrypted with BitLocker, or locked by its own
+    // people, says that too. So it also has to say "your", or have what only such a message has: a way to pay or to reach them.
+    const RANSOM_WORDS = /\b(?:files?|data|networks?|servers?|documents?|systems?|infrastructure|backups?)\b[^.!]{0,80}\b(?:have|has|had|were|was)\s+(?:all\s+|now\s+)?(?:been\s+)?(?:encrypted|stolen|locked|exfiltrated|leaked|compromised|hacked|breached|penetrated)\b|\b(?:files|documents|backups)\b[^.!]{0,40}\bare\s+(?:all\s+|now\s+)?(?:encrypted|stolen|locked)\b|\b(?:to|will)\s+(?:decrypt|publish)\s+(?:all\s+)?your\b/i;
+    const RANSOM_REACH = /\.onion\b|\btox\s?(?:id|chat)\b/i, RANSOM_ASKS = /\bransom|\bbitcoins?\b|\bbtc\b|\bpay(?:ment|ing)?\b|\b(?:be|get)\s+(?:leaked|published)\b/i;
+    const OWN_NOTICE = /\bbitlocker\b|\b(?:by|contact|call|ask)\s+(?:the\s+|your\s+|our\s+)?(?:it|ict|company|administrators?|service\s?desk|help\s?desk|security\s+team)\b|\b(?:company|security|organi[sz]ation)(?:'s)?\s+policy\b/i;
+    const isRansom = (said) => RANSOM_REACH.test(said) || (RANSOM_WORDS.test(said) && (RANSOM_ASKS.test(said) || (/\byour\b/i.test(said) && !OWN_NOTICE.test(said))));
+    function legalNotice(x) {
+      const h = x.h;
+      for (const place of ["Microsoft\\Windows\\CurrentVersion\\Policies\\System", "Microsoft\\Windows NT\\CurrentVersion\\Winlogon"]) {
+        const k = h.key(place);
+        if (!k) continue;
+        const v = h.values(k), said = [h.text(v, "legalnoticecaption"), h.text(v, "legalnoticetext")].filter(Boolean).join(": ");
+        if (!isRansom(said)) continue;
+        x.event({ t: k.t, kind: "ransom-message", what: "A ransom message is shown before anybody signs in", who: "", detail: `${said.replace(/\s+/g, " ").slice(0, 300)}. The time is when its key last changed`, from: x.from(k, "legalnoticetext") });
+        return;
+      }
     }
     // Switches that stop Windows or PowerShell from writing things down, or from showing scripts to virus protection.
     function recordsOff(x) {
@@ -990,8 +1017,8 @@
       const mini = x.hive === "SYSTEM" && x.ccs ? h.key(x.ccs + "\\Control\\MiniNt") : null;
       if (mini) off(mini, "", "Windows told not to write its event logs", "The key MiniNt is there. It belongs to Windows' set-up disc, and with it the event log service stops writing");
       if (x.hive === "SYSTEM") return;
-      const script = h.key(x.soft + "Microsoft\\Windows Script\\Settings"), power = h.key(x.soft + "Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging");
-      if (script && h.int(h.values(script), "AmsiEnable") === 0) off(script, "AmsiEnable", "Scripts no longer shown to virus protection", "AmsiEnable is 0");
+      const settings = [x.soft + "Microsoft\\Windows Script\\Settings", x.soft + "Policies\\Microsoft\\Windows Script\\Settings"].map((p) => h.key(p)), script = settings.find((k) => k && h.int(h.values(k), "AmsiEnable") === 0), power = h.key(x.soft + "Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging");
+      if (script) off(script, "AmsiEnable", "Scripts no longer shown to virus protection", "AmsiEnable is 0");
       if (power && h.int(h.values(power), "EnableScriptBlockLogging") === 0) off(power, "EnableScriptBlockLogging", "PowerShell told not to write down what it runs", "EnableScriptBlockLogging is 0, set as a policy");
     }
 

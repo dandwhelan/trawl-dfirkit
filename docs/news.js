@@ -7,6 +7,12 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-27", items: [
+    { kind: "new", name: "When to look first", words: "Investigate now starts with up to three times where the strongest and most different findings are close together, and a press takes you there. The case report has the same times." },
+    { kind: "new", name: "Traces that were wiped", words: "Prefetch files deleted all at once, a hosts file that blocks virus protection or sends a web address elsewhere, and tasks hidden under Windows' own folder are now findings." },
+    { kind: "new", name: "Traces of help desk calls and fake jobs", words: "Investigate now knows files sent through ScreenConnect, programs named like an invitation, tunnels made with VS Code, hidden virtual machines and the folders fake recruiters' malware uses." },
+    { kind: "new", name: "Programs that do not belong where they are", words: "Node, Python, AutoIt or NetSupport in a folder for data, programs in the domain's folder for sign-in scripts and parts of virus protection outside their own folder are now findings." },
+    { kind: "new", name: "More from the registry", words: "A ransom message shown before sign-in, shares that open for somebody with no account and remote control set to work in Safe Mode are now findings." },
+    { kind: "better", name: "Accounts Windows makes for itself", words: "The accounts Windows sets up on the day it is installed are now marked ordinary, and two lines Defender writes for itself are no longer read as something it was told to skip." },
     { kind: "new", name: "Mapping out the network", words: "When one account asks within an hour for the domain's administrators, controllers, trusts and the like, Investigate shows it as one strong finding with every command in order." },
     { kind: "new", name: "Where a file came from", words: "A finding's card now names the web address or the archive a file came from, read from the mark Windows puts on downloads, even when the browser history is gone." },
     { kind: "new", name: "Ransomware by how it is started", words: "Commands that get a machine ready for encryption, and programs started with the switches of known ransomware, are now findings whatever the program is called." },

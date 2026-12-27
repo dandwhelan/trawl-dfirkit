@@ -289,6 +289,12 @@ Frontend (`frontend/src/`):
   to do next. `Spotter.see` is mirrored by `spot` in `docs/worker.js`, and
   `listings.findings` by the worker's `findings`, so change both;
   `tests/test_artefacts.py` runs the worker in Node and compares the two.
+- A file rule's `like` is a regular expression that the whole path, in lower case, has to match as well. It is looked
+  at in `rulesFor` in the worker, so it holds for a name from the journal or another record too. `check` does not.
+- "When to look first" on Investigate is `firstLook` in `web/explorer.js`: stretches of time, from the findings alone.
+  `timesFrom` gives it what stands, and the report gets the same times as `first`. It is a place to start and no verdict,
+  so the page and the report say so. `tests/test_first_look.py` has the made-up cases it must point at, and those with
+  nothing to point at: try it on all of them after any change.
 - A listing's findings are worked out at import and stored
   (`listing_findings`, `listing_forensics`), so a listing from before needs
   importing again. A deleted record is shown to the `Spotter` but only listed as

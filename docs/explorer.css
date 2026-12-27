@@ -457,6 +457,11 @@ dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } 
 .titlebar > .view-menu > summary, .titlebar > .view-menu > summary > span { font-size:15px; } .titlebar > .view-menu > summary { gap:8px; padding:7px 11px; }
 @media (max-width:1660px) { .titlebar .brand small { max-width:clamp(0px, 100vw - 1170px, 34ch); } }
 @media (max-width:1180px) { .titlebar > .view-menu > summary, .titlebar > .view-menu > summary > span { font-size:0; gap:0; } .titlebar > .view-menu > summary { padding:9px 10px; } }
+/* When to look first: up to three stretches of time, each a way to go there. */
+.inv-first { margin:14px 0 6px; } .inv-first h3 { margin:0 0 8px; font-size:17px; } .inv-first > p { margin:8px 0 0; color:var(--soft); max-width:90ch; }
+.inv-first ol { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:10px; }
+.inv-first li > button { display:grid; gap:3px; align-content:start; width:100%; height:100%; padding:11px 14px; text-align:left; border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:10px; background:var(--panel); color:var(--ink); overflow-wrap:anywhere; }
+.inv-first li > button:hover { background:var(--hover); } .inv-first li b { font-variant-numeric:tabular-nums; } .inv-first li small { color:var(--soft); } .inv-first li span { font-size:14px; line-height:1.4; }
 /* Simple: a sentence or two, then what happened day by day. */
 .plain-head .notice { margin:10px 0 0; } .plain-sum { font-size:19px; line-height:1.45; margin:14px 0 6px; max-width:70ch; } .left-off { margin:0 0 4px; color:var(--soft); font-size:14px; max-width:80ch; }
 .inv-days > h3 { font-size:19px; margin-top:16px; } .inv-days h4 { margin:18px 0 6px; font-size:15px; color:var(--soft); } .inv-days ol { list-style:none; margin:0; padding:0; }

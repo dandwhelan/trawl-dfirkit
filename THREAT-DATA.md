@@ -54,7 +54,23 @@ twelve cases of [The DFIR Report](https://thedfirreport.com) from 2025 and 2026;
 [Play](https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-352a); and Talos, Google, Rapid7,
 Microsoft, Group-IB, Unit 42 and Arctic Wolf on Qilin, Akira, Kyber, vSphere and Linux. Only
 facts were taken: which command was used and what for. The words and the patterns are
-Trawl's own. The pages were read through a tool that sums them up, so a switch or a file
+Trawl's own. The same was done with reports on malware that takes passwords, on help desk calls and on attacks on
+developers. The rules "Files from incident reports" below come from Check Point on
+[The Gentlemen](https://research.checkpoint.com/2026/dfir-report-the-gentlemen/); Google on
+[ransomware](https://cloud.google.com/blog/topics/threat-intelligence/ransomware-ttps-shifting-threat-landscape); Sophos on
+[Interlock](https://www.sophos.com/en-us/blog/2608-volatility-interlock) and
+[3AM](https://www.sophos.com/en-us/blog/a-familiar-playbook-with-a-twist-3am-ransomware-actors-dropped-virtual-machine-with-vishing-and-quick-assist);
+Rapid7 on [BlackSuit](https://www.rapid7.com/blog/post/2025/06/10/blacksuit-continues-social-engineering-attacks-in-wake-of-black-bastas-internal-conflict);
+Talos on [Kraken](https://blog.talosintelligence.com/kraken-ransomware-group/); Microsoft on
+[counterfeit installers](https://www.microsoft.com/en-us/security/blog/2026/09/01/counterfeit-installers-system-compromise-tracking-deceptive-software-download-campaign/),
+[StealC and Amadey](https://www.microsoft.com/en-us/security/blog/2026/06/24/stealc-and-amadey-breaking-down-infostealers-and-the-cybercrime-services-that-deliver-them/) and
+[Shai-Hulud 2.0](https://www.microsoft.com/en-us/security/blog/2025/12/09/shai-hulud-2-0-guidance-for-detecting-investigating-and-defending-against-the-supply-chain-attack/);
+Huntress on [GootLoader](https://www.huntress.com/blog/gootloader-threat-detection-woff2-obfuscation); eSentire on
+[InvisibleFerret](https://www.esentire.com/blog/bored-beavertail-invisibleferret-yacht-club-a-lazarus-lure-pt-2); Forescout on
+[e-card lures](https://www.forescout.com/blog/seasonalinvite-new-phishing-campaign-abuses-ecards-and-rmm/); JFrog on
+[Miasma](https://research.jfrog.com/post/miasma-worm-returns-to-npm/); and the
+[RULER project](https://ruler-project.github.io/RULER/) for the folder ScreenConnect keeps files in.
+The pages were read through a tool that sums them up, so a switch or a file
 name can differ from the report in small ways. The DFIR Report's own rule repositories are GPL-3.0 and were not read.
 
 ### Two rules about licences
@@ -124,6 +140,21 @@ looks at a command that no older rule has, so a mark on an older finding still f
 | `ev-esxi-note` | An ESXi host's web page written over |
 | `misplaced-inside`, `turned-ending` | Windows' own names in the wrong part of its folder, and names written backwards |
 | `password-log`, `screenconnect-renamed` | The files Mimikatz writes passwords to, and ScreenConnect under another name |
+| `ev-prefetch-wiped`, `ev-task-hidden` | Prefetch files deleted all at once, and a task hidden under Windows' own folder |
+| `ev-hosts-blocked`, `ev-hosts-sent` | Virus protection's addresses blocked in the hosts file, and a web address sent elsewhere |
+| `ev-ransom-message`, `ev-safe-remote` | A ransom message before sign-in, and remote control set to work in Safe Mode |
+
+#### Files from incident reports
+
+`tests/test_hidden_traces.py` has a file for each with the ordinary look-alikes beside it.
+
+| Rules | Looks for |
+| ----- | --------- |
+| `guard-misplaced`, `sysvol-program`, `carried-runtime`, `autoit-kept`, `made-up-folder` | Honest or unknown programs where they do not belong |
+| `netsupport-kept`, `screenconnect-sent`, `code-tunnel`, `hidden-vm` | Ways in, by the files they keep |
+| `lure-name`, `script-in-roaming`, `odd-cache-file` | Downloads named like something to read, GootLoader's script and a file among Windows' certificates |
+| `memory-copy`, `public-list`, `note-like` | Copies of memory, lists about the network and names like a ransom note's |
+| `npm-worm`, `fake-interview` | What Shai-Hulud and InvisibleFerret leave on a developer's computer |
 
 The rules for commands that take passwords, delete recovery copies or stop records
 know more ways of doing it, and more file sharing sites and tunnels are recognised.

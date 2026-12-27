@@ -478,6 +478,14 @@
       where: "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall.evtx",
       look: "Check the program and the account behind each rule, and take out any that nobody can explain."
     },
+    hosts: {
+      name: "The hosts file",
+      what: "A short list that says which computer a web address leads to. Windows reads it before it asks anybody else.",
+      why: "One line can send a well-known address to an intruder's server, or keep a virus scanner from its updates.",
+      cannot: "Who wrote a line. The only time is when the file last changed.",
+      where: "C:\\Windows\\System32\\drivers\\etc\\hosts",
+      look: "Open it in Notepad. Lines that start with # do nothing. Check every other line, and whether the address belongs to whoever owns the name."
+    },
     clickfix: {
       name: "Commands pasted by a trick",
       what: "A web page says there is a problem and tells the person to paste a command into the Run box or a terminal to fix it. The page has already put the command on the clipboard.",

@@ -89,7 +89,8 @@ class MappedTests(unittest.TestCase):
         return findings(events, rule="ev-mapped")[0]
 
     def test_several_kinds_close_together(self):
-        for lines in ((self.ADMINS, self.TRUSTS, self.DCS), (self.ADMINS, self.TRUSTS, self.WHOAMI), (self.WHOAMI, self.SYSTEM, self.NET, self.ADMINS)):
+        for lines in ((self.ADMINS, self.TRUSTS, self.DCS), (self.ADMINS, self.TRUSTS, self.WHOAMI), (self.WHOAMI, self.SYSTEM, self.NET, self.ADMINS),
+                      (self.WHOAMI, self.SYSTEM, self.NET, self.WHO, self.DCS), (self.WHOAMI, self.SYSTEM, self.WHO, self.DCS), (self.WHOAMI, self.SYSTEM, self.NET, "powershell Get-ADComputer -Filter 'Name -like \"*\"'")):
             with self.subTest(lines):
                 [one] = self.mapped(*lines)
                 self.assertEqual(len(lines), one["n"])
@@ -98,7 +99,9 @@ class MappedTests(unittest.TestCase):
 
     def test_ordinary_work_is_not_told(self):
         ordinary = {"one question": (self.TRUSTS,), "one thing asked often": (self.TRUSTS,) * 6, "a look at one machine": (self.WHOAMI, self.SYSTEM, self.NET, self.WHO),
-                    "help with one account": ("net user jsmith /domain", self.WHOAMI, self.NET), "two things": (self.ADMINS, self.TRUSTS)}
+                    "help with one account": ("net user jsmith /domain", self.WHOAMI, self.NET), "two things": (self.ADMINS, self.TRUSTS),
+                    "a help desk's look at one machine": (self.WHOAMI, self.SYSTEM, self.NET, self.DCS),
+                    "one computer's entry": (self.WHOAMI, self.SYSTEM, self.NET, "powershell Get-ADComputer PC01 -Properties * | Format-List", "powershell Get-ADComputer -Filter \"Name -eq 'PC01'\"")}
         for name, lines in ordinary.items():
             with self.subTest(name):
                 self.assertEqual([], self.mapped(*lines))

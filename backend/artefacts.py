@@ -72,13 +72,29 @@ _NOT_TAKEN = ("That it was read or copied. Last opened is only the latest time, 
               "up to date, and the browser itself opens the file all day.")
 
 
+# What a person would open to read. A name that also says it is a set-up program, or has a version, is a program's own.
+LURE = (r"\\(?![^\\]*(?:set-?up|install|updat|portable|generat|convert|builder|maker|manager|x64|x86|win(?:32|64)|\d+\.\d+\.\d+))"
+        r"(?:[^\\]*[^a-z\\])?(?:e-?)?(?:invit(?:e|es|ation|ations|ee)?|invt|rsvp"
+        r"|e-?cards?|payslips?|remittance|statements?|statmts?|invoices?|agreements?|contracts?|resume|voice-?mail|purchase[-_ ]?orders?"
+        r"|tax[-_ ]?(?:forms?|returns?|documents?|refund)|reference[-_ ]?letter[a-z_ -]*)(?:[^a-z\\][^\\]*)?\.[a-z]+$")
+# A folder named with a short jumble, such as 72q1o6 and a1b2c3d4: letters and digits that take turns at least twice each way.
+# Or ten letters and digits of a hexadecimal number, in a profile or a temporary folder, with a program named in small letters.
+JUMBLE = (r"(?:^|\\)(?:programdata|program files(?: \(x86\))?|users\\public|appdata\\(?:roaming|local))\\(?![^\\]*(?:x64|x86|win\d|v\d))(?=[a-z0-9]{6,12}\\)(?:(?:\d+[a-z]+){2,}\d+|(?:[a-z]+\d+){3,}[a-z]*|(?:\d+[a-z]+){3,})\\[^\\]+$"
+          r"|(?:^|\\)users\\[^\\]+\\(?:appdata\\local\\temp\\)?(?=\d*[a-f])(?=[a-f]*\d)[0-9a-f]{10}\\[a-z]{5,8}\.exe$"
+          r"|\\windows\\temp\\(?=\d*[a-f])(?=[a-f]*\d)[0-9a-f]{10}\\[a-z]{5,8}\.exe$")
+NOTE = (r"\\(?=[^\\]*(?:read[-_ ]?(?:me|this)|how[-_ ]?to|instructions?|restore|recover))"
+        r"(?=[^\\]*(?:hacked|encrypted|decrypt|unlock[-_ ]?(?:my|your|files)|(?:restore|recover)[-_ ]?(?:my|your)?[-_ ]?(?:files|data)|ransom))[^\\]{6,80}$")
+
+
 def _rule(id: str, question: str, title: str, shows: str, cannot: str, next: str, *, names=(), starts=(), ends=(),
-          where=(), outside=(), skip=(), skip_max=1025, skip_where=(), min_size=0, check="", weight=1, clock="modified", many=False,
+          where=(), outside=(), skip=(), skip_max=1025, skip_where=(), min_size=0, check="", like="", weight=1, clock="modified", many=False,
           times=("Created", "Last changed"), system="windows", expect=False, needs_folder=False, pack=0, places=None) -> dict:
     return {"id": id, "question": question, "title": title, "shows": shows, "cannot": cannot, "next": next,
             "names": list(names), "starts": list(starts), "ends": list(ends), "where": list(where),
             "outside": list(outside), "skip": list(skip), "skip_max": skip_max, "skip_where": list(skip_where),
             "min_size": min_size, "check": check, "weight": weight,
+            # A regular expression that the whole path has to match as well, in small letters.
+            "like": like,
             "clock": clock, "many": many, "times": list(times), "system": system, "expect": expect,
             # A record that gives a name and no folder says nothing for this rule.
             "needs_folder": needs_folder,
@@ -261,34 +277,159 @@ RULES = [
           "because any account can write to them.",
           "That it is harmful. Installers and updaters leave files in some of these folders too.",
           "Collect the file and check its hash. Compare its created time with the other findings.",
-          weight=2, clock="created", ends=_PROGRAMS,
+          weight=2, clock="created", ends=_PROGRAMS + (".jar", ".pyw", ".pyz", ".a3x"),
           skip=("__psscriptpolicytest_????????.???.ps1", "__psscriptpolicytest_????????.???.psm1"),
           skip_max=200,
           skip_where=(r"^(?:[a-z]:\\)?(?:windows|users\\[^\\]+\\appdata\\local)\\temp$",),
           where=("under/users/public", "under/perflogs", "in/programdata", "in/windows/temp", "in/windows/tasks",
-                 "in/users/*/appdata/roaming", "under/windows/system32/spool/drivers/color")),
+                 "in/users/*/appdata/roaming", "under/windows/system32/spool/drivers/color", "in/windows/debug", "in/windows/fonts",
+                 "in/windows/media", "in/windows/system32/config")),
     _rule("lookalike", "ran", "Program named to look like part of Windows",
           "The name is a near miss of a real Windows program, such as svhost.exe for svchost.exe.",
           "That it ran.", _HASH, weight=3, clock="created",
           names=("svhost.exe", "scvhost.exe", "svch0st.exe", "svchosts.exe", "lsasss.exe", "lsas.exe", "lssas.exe",
                  "csrs.exe", "cssrs.exe", "exp1orer.exe", "explore.exe", "winlogin.exe", "rundl32.exe",
                  "rund1l32.exe", "services32.exe", "taskhosts.exe", "svchost32.exe", "schost.exe", "sihosts.exe",
-                 "lsassa.exe")),
+                 "lsassa.exe", "svvhost.exe", "chost.exe")),
     _rule("misplaced", "ran", "Windows system program outside the Windows folder",
           "A file with the name of a core Windows program is somewhere other than the Windows folder. "
           "The real ones only run from there.",
           "That it is harmful: a copy kept for a legitimate reason looks the same.", _HASH, weight=3, clock="created",
           names=("svchost.exe", "lsass.exe", "csrss.exe", "smss.exe", "winlogon.exe", "services.exe", "spoolsv.exe",
-                 "taskhostw.exe", "wininit.exe", "dllhost.exe", "conhost.exe", "rundll32.exe", "consent.exe"),
+                 "taskhostw.exe", "wininit.exe", "dllhost.exe", "conhost.exe", "rundll32.exe", "consent.exe",
+                 "bitsadmin.exe", "osk.exe", "utilman.exe", "sethc.exe", "wmiprvse.exe", "taskhost.exe", "dwm.exe", "sihost.exe",
+                 "runtimebroker.exe", "fontdrvhost.exe", "userinit.exe", "logonui.exe", "ctfmon.exe", "searchindexer.exe"),
           outside=("under/windows", "under/*windows*", "under/winnt"), needs_folder=True),
     _rule("misplaced-inside", "ran", "Windows system program in the wrong part of the Windows folder",
           "A file with the name of a core Windows program is in the Windows folder, but not where Windows keeps it. The real "
           "ones are in System32. Intruders put theirs one folder up, where the path still looks right at a glance.",
           "That it is harmful, or that it ran.", _HASH, weight=3, clock="created",
           names=("svchost.exe", "lsass.exe", "csrss.exe", "smss.exe", "winlogon.exe", "services.exe", "spoolsv.exe",
-                 "taskhostw.exe", "wininit.exe", "dllhost.exe", "conhost.exe", "rundll32.exe", "consent.exe"),
+                 "taskhostw.exe", "wininit.exe", "dllhost.exe", "conhost.exe", "rundll32.exe", "consent.exe",
+                 "bitsadmin.exe", "osk.exe", "utilman.exe", "sethc.exe", "wmiprvse.exe", "taskhost.exe", "dwm.exe", "sihost.exe",
+                 "runtimebroker.exe", "fontdrvhost.exe", "userinit.exe", "logonui.exe", "ctfmon.exe", "searchindexer.exe"),
           where=("in/windows", "in/windows/temp", "in/windows/tasks", "in/windows/debug", "in/windows/fonts", "in/windows/help",
                  "in/windows/inf", "in/windows/system")),
+    _rule("guard-misplaced", "ran", "Microsoft Defender's own program outside its folder",
+          "A file with the name of a program of Microsoft Defender is somewhere Defender does not keep it. Intruders use "
+          "the name because everybody expects to see it, or bring the real one along to load a harmful file beside it.",
+          "That it is harmful: a copy kept on purpose looks the same.", _HASH, weight=3, clock="created",
+          names=("msmpeng.exe", "nissrv.exe", "mpcmdrun.exe", "mpdefendercoreservice.exe"),
+          outside=("under/windows", "under/*windows*", "under/windows defender", "under/microsoft security client",
+                   "under/windows defender advanced threat protection"), needs_folder=True),
+    _rule("sysvol-program", "persist", "Program in the folder every computer of the domain reads",
+          "SYSVOL is copied to every domain controller, and any account in the domain can read it. Ransomware crews put "
+          "their program there and have a Group Policy or a task start it on every computer.",
+          "That it is harmful. Some administrators keep small programs for sign-in scripts here.",
+          "Check the file's hash and who put it there. Look for a policy, a task or a sign-in script that names it.",
+          weight=2, clock="created", ends=(".exe", ".dll", ".sys", ".scr", ".msi"),
+          where=("under/sysvol/*/scripts", "under/sysvol/*/policies", "under/sysvol/*/*/scripts", "under/sysvol/*/*/policies",
+                 "under/sysvol_dfsr/*/scripts", "under/sysvol_dfsr/*/policies")),
+    _rule("carried-runtime", "ran", "Node or Python carried into a folder for data",
+          "A copy of Node or Python in a folder that every account shares, or in the system account's own profile. "
+          "Intruders bring one so that their script runs where nothing is installed.",
+          "That it is harmful. A few programs bring their own copy and keep it here.",
+          "Look at the scripts beside it, and for a task, a service or a sign-in entry that starts it.",
+          weight=2, clock="created", names=("node.exe", "python.exe", "pythonw.exe", "deno.exe", "bun.exe"),
+          where=("under/programdata", "under/perflogs", "under/users/public", "under/windows/system32/config/systemprofile",
+                 "under/windows/syswow64/config/systemprofile", "under/windows/temp"),
+          outside=("under/programdata/anaconda3", "under/programdata/miniconda3", "under/programdata/miniforge3",
+                   "under/programdata/mambaforge", "under/programdata/chocolatey", "under/programdata/scoop",
+                   "under/programdata/nvm", "under/programdata/package cache")),
+    _rule("autoit-kept", "ran", "AutoIt in a folder for data",
+          "AutoIt runs scripts that click and type. Lumma, DarkGate and other stealers bring its program, which is honest and "
+          "signed, with a harmful script beside it.",
+          "What the script does. A few companies hand out small tools made with AutoIt.",
+          "Collect the script, which often ends in .a3x or in nothing at all, and look at what started it.",
+          weight=2, clock="created", names=("autoit3.exe", "autoit3_x64.exe"), ends=(".a3x",),
+          where=("under/users", "under/programdata", "under/perflogs", "under/windows/temp")),
+    _rule("netsupport-kept", "remote", "NetSupport kept outside its own folder",
+          "NetSupport Manager is honest remote control software for schools and offices, and it installs in Program Files. "
+          "Its parts are in a folder for data here, which is how fake updates and copy-and-paste attacks leave it.",
+          "That anybody connected.",
+          "Read client32.ini: it names the server this computer reports to. Then look for what starts client32.exe.",
+          weight=3, clock="created", names=("client32.ini", "client32u.ini", "nsm.lic", "pcicl32.dll", "htctl32.dll"),
+          where=("under/users", "under/programdata", "under/perflogs", "under/windows/temp"),
+          outside=("under/programdata/netsupport", "under/program files", "under/program files (x86)"), pack=2),
+    _rule("memory-copy", "creds", "Program that copies the whole memory of a computer",
+          "The memory of a running computer holds passwords and keys. Investigators use these programs, and intruders use "
+          "the same ones to take the passwords.",
+          "Who used it, or that it ran.",
+          "Ask whether an investigation was going on that day. If not, treat every account signed in then as stolen.",
+          weight=2, clock="created", names=("dumpit.exe", "ramcapture.exe", "ramcapture64.exe", "magnetramcapture.exe",
+                                            "mrcv120.exe", "winpmem.exe"),
+          starts=("winpmem_", "winpmem-", "go-winpmem"), ends=(".exe",)),
+    _rule("code-tunnel", "remote", "VS Code was set up to be reached from elsewhere",
+          "VS Code can open a way into this computer through Microsoft's own servers, for anybody signed in with the right "
+          "GitHub or Microsoft account. Intruders use it as remote access that no scanner complains about.",
+          "Who used it. Some developers work this way.",
+          "Ask the person whose profile it is. The log beside it says when it was on and under which name.",
+          weight=2, names=("tunnel-service.log", "code_tunnel.json", "tunnel-stable.lock", "tunnel-insiders.lock"),
+          where=("under/.vscode/cli", "under/.vscode-insiders/cli", "under/.vscode-cli")),
+    _rule("hidden-vm", "ran", "A virtual machine in an odd place",
+          "QEMU runs a second computer inside this one, and nothing here can see into it. Ransomware crews bring a small one "
+          "to work from, because the virus scanner only looks at the outside.",
+          "What was done inside.",
+          "Keep the disk image beside it, which may have any ending. Look for a task or service that starts it.",
+          weight=3, clock="created", starts=("qemu-system-x86_64", "qemu-system-i386", "qemu-system-aarch64"), ends=(".exe",),
+          where=("under/users/public", "under/programdata", "under/perflogs", "under/windows", "under/users/*/downloads",
+                 "under/users/*/appdata"),
+          outside=("under/android/sdk", "under/android/android-sdk", "under/programdata/chocolatey", "under/scoop")),
+    _rule("made-up-folder", "ran", "Program in a folder with a made-up name",
+          "The folder's name is a short jumble of letters and digits. Programs that install themselves without being asked, "
+          "such as Amadey, make up a new name like this on every computer.",
+          "What it is. A few honest programs number their folders in a way that looks the same.", _HASH, weight=2,
+          clock="created", like=JUMBLE, ends=(".exe", ".dll", ".scr"),
+          where=("in/programdata/*", "in/users/*/appdata/roaming/*", "in/users/*/appdata/local/*", "in/users/public/*",
+                 "in/program files (x86)/*", "in/program files/*", "in/users/*/*", "in/users/*/appdata/local/temp/*",
+                 "in/windows/temp/*")),
+    _rule("script-in-roaming", "ran", "Script on its own in a program's settings folder",
+          "A script with several words in its name, straight in a folder of AppData\\Roaming. GootLoader puts its second "
+          "step there under a name made of ordinary words, and has a scheduled task run it.",
+          "That it is harmful. A program can keep a script of its own there.",
+          "Read it as text, never open it. Look for a scheduled task with a name like it, and for a zip from a web search in "
+          "Downloads just before.", weight=2, clock="created", ends=(".js", ".jse", ".wsf", ".vbs"),
+          like=r"\\[^\\]+ [^\\]+\.\w+$", where=("in/users/*/appdata/roaming/*",)),
+    _rule("odd-cache-file", "ran", "File hidden among Windows' copies of certificates",
+          "Windows keeps what it downloads to check signatures in this folder, under names of 32 letters and digits and no "
+          "ending. A file with an ending was put there by something else.",
+          "What put it there.", "Collect it, and look at what ran at the moment it was made.", weight=2, clock="created",
+          like=r"\.[a-z][a-z0-9]{1,4}$", where=("in/cryptneturlcache/content", "in/cryptneturlcache/metadata"),
+          skip=("desktop.ini",)),
+    _rule("public-list", "left", "List kept where every account can reach it",
+          "A table or text file in the shared Music, Pictures or Videos folder. Intruders write what they learn about a "
+          "network, its computers and its accounts, to a place like this.",
+          "What is in it.", "Read it, and look at what ran when it was made.", weight=2, clock="created",
+          ends=(".csv", ".txt", ".log", ".xml", ".json"), where=("in/users/public/music", "in/users/public/pictures", "in/users/public/videos")),
+    _rule("screenconnect-sent", "remote", "File sent here through ScreenConnect",
+          "ScreenConnect puts what the person at the other end sends into this folder. Created is when it arrived.",
+          "Who sent it. A support firm sends its tools in the same way.",
+          "Ask whether support was being given at that time. If not, collect the file and look at what it did next.",
+          weight=2, clock="created", many=True, where=("under/documents/connectwisecontrol/files", "under/documents/screenconnect/files")),
+    _rule("npm-worm", "creds", "Files of a worm that spreads through npm packages",
+          "The Shai-Hulud worm goes from one developer to the next through npm packages. It searches the computer for keys and "
+          "passwords, and puts what it finds in a public place under the developer's own name.",
+          "Which keys were taken.",
+          "Treat every key and password on this computer as stolen: npm, GitHub and each cloud. Look through the developer's "
+          "GitHub account for repositories and workflows they did not make.", weight=3, clock="created",
+          names=("bun_environment.js", "setup_bun.js", "trufflesecrets.json", "actionssecrets.json",
+                 "shai-hulud-workflow.yml", "shai-hulud.yaml")),
+    _rule("fake-interview", "ran", "Files left by a fake job interview",
+          "A stranger offers a job and sends a coding test. The project installs InvisibleFerret, which takes passwords and "
+          "wallets and lets its owner in. These folders in a person's profile are the ones it uses.",
+          "What was taken.",
+          "Ask about a coding test or a call with a recruiter. Then look at the project folder it came with, and treat the "
+          "passwords and wallets of this account as stolen.", weight=3, clock="created", many=True,
+          names=("pay", "bow", "mlip", "flist", "bow_updater", "python.exe", "any.py", "adc"),
+          where=("in/users/*/.n2", "in/users/*/.npl", "in/users/*/.pyp")),
+    _rule("lure-name", "ran", "Program named to look like something to read",
+          "A download is a program or a script, and its name says invitation, statement, contract or something else a person "
+          "would open to read. Remote control software is often sent out this way.",
+          "That it was opened, or that it is harmful.",
+          "Find the message or page it came from, and check what was installed in the minutes after.", weight=2, clock="created",
+          like=LURE, ends=(".exe", ".msi", ".scr", ".vbs", ".js", ".jse", ".wsf", ".hta", ".bat", ".cmd", ".jar", ".iso", ".img"),
+          where=("in/users/*/downloads", "in/users/*/downloads/*", "in/users/*/desktop", "in/users/*/appdata/local/temp", "under/users/public",
+                 "in/programdata", "in/windows/temp")),
     _rule("ntds-copy", "ran", "Copy of the Active Directory database",
           "ntds.dit holds every account and password hash in the domain. A copy outside its own folder "
           "is how those hashes are stolen.",
@@ -403,7 +544,7 @@ RULES = [
           names=("version.dll", "cryptbase.dll", "cryptsp.dll", "wtsapi32.dll", "profapi.dll", "userenv.dll", "secur32.dll",
                  "sspicli.dll", "netutils.dll", "iphlpapi.dll", "mswsock.dll", "dnsapi.dll", "msasn1.dll", "wbemcomn.dll",
                  "wldp.dll", "samcli.dll", "logoncli.dll", "srvcli.dll", "slc.dll", "dui70.dll", "edputil.dll",
-                 "propsys.dll", "uxtheme.dll", "dwmapi.dll", "winhttp.dll", "wininet.dll", "urlmon.dll", "amsi.dll"),
+                 "propsys.dll", "uxtheme.dll", "dwmapi.dll", "winhttp.dll", "wininet.dll", "urlmon.dll", "amsi.dll", "winmm.dll"),
           where=("under/users/*/appdata", "under/users/*/downloads", "under/users/*/desktop", "under/users/*/documents",
                  "under/users/public", "under/programdata", "under/perflogs", "under/windows/temp"),
           outside=("under/windows/system32", "under/windows/syswow64", "under/windows/winsxs",
@@ -491,6 +632,13 @@ RULES = [
           "Collect Connections_incoming.txt and the TeamViewer log files.", weight=2,
           names=("connections_incoming.txt", "teamviewer.exe", "teamviewer_service.exe"),
           starts=("teamviewer",), ends=("_logfile.log", "_logfile_old.log")),
+    _rule("note-like", "ran", "Name like that of a ransom note",
+          "The name says to read it, and speaks of files that were hacked, encrypted or can be restored. Every crew has "
+          "its own name for the note, and new ones are not in Trawl's list.",
+          "That files were encrypted. A guide about encryption can have a name like this.",
+          "Open it as text. Then look for many files that were changed or given a new ending in the minutes around it.",
+          weight=2, clock="created", many=True, system="", times=("First note", "Last changed"), like=NOTE,
+          ends=(".txt", ".hta", ".html", ".htm", ".rtf")),
     _rule("screenconnect", "remote", "ScreenConnect (ConnectWise Control)",
           "The ScreenConnect client is installed, so a remote operator could control this machine.",
           "Who connected or when. Many support firms use it.",
@@ -1433,6 +1581,7 @@ class Spotter:
             r["_skip"] = frozenset(r["skip"])
             r["_skip_like"] = re.compile(r["skip_like"]) if r["skip_like"] else None
             r["_skip_where"] = re.compile(r["skip_where"]) if r["skip_where"] else None
+            r["_like"] = re.compile(r["like"]) if r["like"] else None
             r["_starts"], r["_ends"] = tuple(r["starts"]), tuple(r["ends"])
             r["_outside"] = re.compile(r["outside"]) if r["outside"] else None
             if r["where"]:
@@ -1491,7 +1640,9 @@ class Spotter:
         back = bool(created and born and created < born)
         for i in dict.fromkeys(hits):
             r = self.rules[i]
-            if r["id"] == "misplaced" and _UNKNOWN_PATH.match(path):
+            if r["id"] == "note-like" and any(self.rules[j]["id"] == "ransom-note" for j in hits):
+                continue  # the louder one says it
+            if r["id"] in ("misplaced", "guard-misplaced") and _UNKNOWN_PATH.match(path):
                 continue
             if (low in r["_skip"] or (r["_skip_like"] and size < r["skip_max"] and (not r["_skip_where"] or r["_skip_where"].search(path)) and r["_skip_like"].search(low)) or size < r["min_size"]
                     or (r["_outside"] and r["_outside"].search(path))):
@@ -1501,6 +1652,8 @@ class Spotter:
             if r["check"] == "after-disk" and not self._after_disk.search(low):
                 continue
             if r["check"] == "turned" and "\u202e" not in name:
+                continue
+            if r["_like"] and not r["_like"].search(path + "\\" + low):
                 continue
             at = when(r, created, modified, changed, born, accessed)
             row = [i, folder, name, size, created, modified, changed, born, int(gone),

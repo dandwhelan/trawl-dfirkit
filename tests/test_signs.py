@@ -61,7 +61,7 @@ FOUND = {
     "ev-cover-command": 1, "ev-audit-policy": 1, "ev-clock": 1, "ev-firewall": 1, "ev-backdated-log": 1, "ev-injected": 1, "ev-sql-shell": 1,
     "ev-mail-command": 1, "ev-dns-plugin": 1, "ev-com": 1, "ev-macros": 1, "ev-linux-inside": 1, "ev-sysinternals": 1, "ev-remote-ran": 1,
     "ev-attack-service": 2, "ev-attack-pipe": 1, "ev-defender-rule": 2, "ev-driver": 2, "ev-load-point": 10, "ev-print-monitor": 1,
-    "ev-hidden-account": 1, "ev-plain-passwords": 1, "ev-weakened": 3, "ev-records-off": 2, "ev-service": 0, "ev-service-usual": 1,
+    "ev-hidden-account": 1, "ev-plain-passwords": 1, "ev-weakened": 5, "ev-ransom-message": 1, "ev-safe-remote": 1, "ev-records-off": 2, "ev-service": 0, "ev-service-usual": 1,
 }
 
 
@@ -109,6 +109,8 @@ class SignTests(unittest.TestCase):
             ("load-point", "C:\\Users\\Public\\setup.exe"), ("load-point", "C:\\ProgramData\\netsh.dll"),
             ("load-point", "C:\\ProgramData\\logon.bat"),
             ("weakened", "Network Level Authentication is off (UserAuthentication is 0)"), ("weakened", "DisableRestrictedAdmin is 0"), ("weakened", "LocalAccountTokenFilterPolicy is 1"),
+            ("weakened", "EveryoneIncludesAnonymous is 1"), ("weakened", "NullSessionShares has Everything"), ("ransom-message", "Read this: All of your files have been encrypted"),
+            ("safe-remote", "On the list of what starts in Safe Mode with networking"),
             ("plain-passwords", "WDigest's UseLogonCredential is 1"),
             ("hidden-account", "SpecialAccounts\\UserList has it as 0"),
             ("records-off", "The key MiniNt is there"), ("records-off", "AmsiEnable is 0"),

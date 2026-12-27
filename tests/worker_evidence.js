@@ -37,8 +37,8 @@ global.postMessage = async (data) => {
     const csv = async (kind) => (await (await ask("csv", { kind, filters: {} })).text()).replace(/^\ufeff/, "").split("\r\n").filter(Boolean);
     process.stdout.write(JSON.stringify({ summary: data.summary, evidence, has: got.evidence, changes: got.changes,
       findings: got.findings.map((f) => ({ rule: f.rule, folder: f.folder, name: f.name, when: f.when, first: f.first, gone: f.gone, source: f.source, log: f.log, ran: f.ran, binned: f.binned, said: f.said, event: f.event })),
-      totals: got.totals, rules: got.catalogue.rules.map((r) => r.id),
-      events: all, timeline: await csv("timeline"), list: await csv("findings"), report: await (await ask("report", { name: "A <made-up> case", learn: { prefetch: { name: "Prefetch", what: "w", where: "C:\\Windows\\Prefetch", look: "l", cannot: "c", more: [["PECmd", "https://example.com/pecmd"], ["bad", "javascript:alert(1)"]] } } })).text() }));
+      totals: got.totals, rules: got.catalogue.rules.map((r) => r.id), kinds: Object.fromEntries(got.catalogue.rules.map((r) => [r.id, [r.weight, r.question]])), installed: got.installed,
+      events: all, timeline: await csv("timeline"), list: await csv("findings"), report: await (await ask("report", { name: "A <made-up> case", first: [{ from: "2026-03-10 21:32", to: "2026-03-10 23:40", n: 33, rules: ["ev-prefetch-wiped", "no-such-rule"] }], learn: { prefetch: { name: "Prefetch", what: "w", where: "C:\\Windows\\Prefetch", look: "l", cannot: "c", more: [["PECmd", "https://example.com/pecmd"], ["bad", "javascript:alert(1)"]] } } })).text() }));
     process.stdout.write("", () => process.exit(0));
   } catch (e) { stop(String(e && e.stack || e)); }
 };

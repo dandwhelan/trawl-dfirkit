@@ -59,7 +59,7 @@ class TextEvidence(unittest.TestCase):
     def test_an_unknown_file_time_makes_no_event(self):
         self.assertEqual([1, 1], self.out["noTime"])
 
-    NAMES = {"tvLog": "TeamViewer15_Logfile.log, line ", "tvLogBare": "TeamViewer15_Logfile_OLD.log, line ", "splashtop": "SPLog.txt, line ", "splashtopFiles": "FTCLog.txt, line ", "supremoIn": "Supremo.00.Incoming.log, line ",
+    NAMES = {"hosts": "hosts", "tvLog": "TeamViewer15_Logfile.log, line ", "tvLogBare": "TeamViewer15_Logfile_OLD.log, line ", "splashtop": "SPLog.txt, line ", "splashtopFiles": "FTCLog.txt, line ", "supremoIn": "Supremo.00.Incoming.log, line ",
              "supremoOut": "Supremo.00.Client.log, line ", "supremoFiles": "Supremo.00.FileTransfer.log, line ", "ultraIn": "Connection_IN_Log.txt, line ", "ultraLog": "ConnectionLog.Log, line ", "rut": "rut_log_2026-03.html, row ",
              "ammyy": "access.log, line ", "rustdesk": "RustDesk_rCURRENT.log, line ", "atera": "log.txt, line ", "logmein": "LogMeIn.log, line ", "action1": "action1_log_1.log, line ", "level": "level.log, line ", "tightvnc": "tvnserver.log, line ",
              "ultravnc": "mslogon.log, line ", "realvnc": "vncserver.log, line ", "ngrok": "ngrok.log, line ", "cloudflared": "cloudflared.log, line ", "tailscale": "tailscale-service-", "sshd": "sshd.log, line ", "mplog": "MPLog-", "crash": "Report.wer, in AppCrash_", "transcript": "PowerShell_transcript."}

@@ -565,8 +565,13 @@
     }
 
     // ---- hosts
+    // Names only a company's own network has, and names no one can own. Sending those somewhere is what the file is for.
+    const PRIVATE_NAME = /^[^.]+$|\.(?:local|localhost|localdomain|lan|internal|intranet|corp|home|private|test|example|invalid|arpa)$/i;
+    // The front doors of companies that make virus scanners or look at files for people. A list that blocks advertising has
+    // their counting servers, and not these. Windows Update is not here: people who want no updates block it themselves.
+    const GUARDS = /^(?:(?:www|downloads?|updates?|support)\.)?(virustotal|kaspersky|avast|avg|eset|bitdefender|malwarebytes|mcafee|norton|symantec|sophos|trendmicro|f-secure|avira|drweb|comodo|pandasecurity|hybrid-analysis|bleepingcomputer|emsisoft|hitmanpro|crowdstrike|sentinelone|clamav|gdatasoftware|zonealarm|superantispyware|adaware)\.(?:com|net|org|de|ru)$/i;
     function hosts(text, where) {
-      const rows = [], away = [], out = { what: "Windows hosts file", records: 0, notes: [] };
+      const rows = [], away = [], out = { what: "Windows hosts file", records: 0, notes: [] }, sent = new Map(), kept = new Set(), makers = new Set(), events = [];
       for (const [line] of lines(text)) {
         const parts = line.split("#")[0].trim().split(/\s+/), address = parts.shift();
         if (!/^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f:.]*:[0-9a-f:.]*(?:%\w+)?)$/i.test(address)) continue;
@@ -577,7 +582,16 @@
         const row = { text: tidy(address + " " + names.join(" "), 300), note: "Sends this name somewhere else" };
         // A long list is mostly names that are blocked. The ones sent to a real address come first.
         (own ? rows : away).push(row);
+        for (const name of names) {
+          const guard = own && GUARDS.exec(name);
+          if (guard) makers.add(guard[1].toLowerCase());
+          if (own ? guard : !PRIVATE_NAME.test(name)) (own ? kept : sent.get(address) || sent.set(address, new Set()).get(address)).add(name.toLowerCase());
+        }
       }
+      const some = (set) => [...set].slice(0, 6).map((n) => tidy(n, 100)).join(", ") + (set.size > 6 ? ` and ${count(set.size - 6)} more` : ""), t = where.modified, from = source(where);
+      for (const [address, names] of [...sent].slice(0, 20)) events.push({ t, kind: "hosts-sent", what: "The hosts file sends a web address to a computer of somebody's choice", who: "", host: address, detail: `${some(names)}: sent to ${address}. The time is when the file last changed`, from });
+      if (makers.size >= 3) events.push({ t, kind: "hosts-blocked", what: "The hosts file blocks the sites of virus scanners", who: "", detail: `${some(kept)}. The time is when the file last changed`, from });
+      if (events.length) out.events = events;
       if (!rows.length && !away.length) out.notes.push("The hosts file has nothing added to it.");
       list(out, "hosts file entries", where, source(where), away.concat(rows));
       return out;
@@ -1216,7 +1230,7 @@
           if (fresh(t, g[1] + path)) events.push({ t, kind: "defender-found", what: "Defender found a threat", who: "", ...(path ? { path } : {}), detail: g[1] + (/EMS/.test(line) ? ", in memory" : ""), from });
         } else if ((g = /Blocked file: ?(.{1,1000}?)(?:\.? Process: ?(.{1,300}))?$/.exec(line))) {
           if (fresh(t, g[1])) events.push({ t, kind: "defender-found", what: "Defender blocked a file", who: "", path: tidy(g[1], 1000), detail: "Defender stopped a program from opening this file" + (g[2] ? ": " + tidy(g[2], 200) : ""), from });
-        } else if ((g = /\[Exclusion\] ?(.{1,1000}?)(?: -> (.{1,1000}))?$/.exec(line))) {
+        } else if ((g = /\[Exclusion\] ?(?! ?(?:BEGIN|END): )(.{1,1000}?)(?: -> (.{1,1000}))?$/.exec(line))) {
           const path = tidy(g[2] || g[1], 300);
           if (!skipped.has(path.toLowerCase()) && skipped.size < 5000) { skipped.add(path.toLowerCase()); events.push({ t, kind: "defender-exclusion", what: "Defender was told to skip something", who: "", detail: path, from }); }
         }

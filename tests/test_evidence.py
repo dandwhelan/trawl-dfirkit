@@ -290,6 +290,10 @@ class EvidenceTests(unittest.TestCase):
                     self.assertTrue(t[2].startswith(w[2]), t[2])
                 self.assertIn("ev-renamed-many", got["rules"])
 
+    def test_the_report_says_when_to_look_first(self):
+        report = self.run_worker("story:paste")["report"]
+        self.assertIn("<li><b>2026-03-10 21:32 to 23:40 UTC.</b> 33 findings: The Prefetch files were deleted all at once.</li>", report)
+
     def test_what_the_other_records_say(self):
         # Stand-in readers: each file is the reader's result. This tests what the worker makes of one.
         day = int(datetime(2026, 3, 13, tzinfo=timezone.utc).timestamp())
@@ -329,7 +333,7 @@ class EvidenceTests(unittest.TestCase):
                 (Path(tmp) / f"r{i}.json").write_text(json.dumps(result), encoding="utf-8")
                 args.append(f"{Path(tmp) / f'r{i}.json'}={path}")
             got = self.run_worker(*args, readers="evidence_stub.js")
-        self.assertEqual(["ev-renamed-many"], [r for r in before["rules"] if r.startswith("ev-")])  # a collection with none of these has only the journal's own
+        self.assertEqual(["ev-prefetch-wiped", "ev-renamed-many"], [r for r in before["rules"] if r.startswith("ev-")])  # a collection with none of these has only the journal's own
         evidence, by_rule = got["evidence"], {}
         for f in got["findings"]:
             by_rule.setdefault(f["rule"], []).append(f)
