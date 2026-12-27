@@ -226,6 +226,39 @@ class FirewallLook(unittest.TestCase):
         self.assertEqual([True] * 8 + [False] * 7, self.out["knows"])
 
 
+O, I = "203.0.113.66", "10.0.0.10"
+# Each made-up layout: (the firewall, then action, from, to and port of its first line).
+LAYOUTS = {
+    "bridge": ("iptables or nftables", "Not said", O, I, 139), "asa-acl": ("Cisco ASA", "Refused", O, I, 53), "ftd-event": ("Cisco FTD", "Let through", I, O, 443),
+    "forti-webfilter": ("FortiGate", "Refused", I, O, 443), "forti-json": ("FortiGate", "Let through", I, O, 443),
+    "pan-globalprotect": ("Palo Alto", "Wrong password", O, "10.0.9.9", 0), "pan-userid": ("Palo Alto", "Other", I, "", 0),
+    "juniper": ("Juniper SRX", "Refused", O, I, 3389), "junos-ssh": ("Juniper SRX", "Wrong password", O, "", 0), "ios": ("Cisco IOS", "Refused", O, I, 22),
+    "meraki": ("Meraki", "Refused", O, I, 445), "barracuda": ("Barracuda", "Refused", O, I, 80), "cloudgen": ("Barracuda CloudGen", "Let through", I, O, 443),
+    "stormshield": ("Stormshield", "Refused", O, I, 22), "arista": ("Arista NG Firewall", "Wrong password", O, "", 0), "forticlient": ("FortiClient", "Refused", I, O, 80),
+    "pulse": ("Connect Secure", "Wrong password", O, "", 0), "f5": ("F5 BIG-IP", "Refused", O, I, 80), "citrix": ("Citrix ADC", "Wrong password", O, "", 0),
+    "checkpoint-packets": ("Check Point", "Refused", O, I, 1990), "watchguard-vpn": ("WatchGuard", "Wrong password", O, "", 0), "sophos-proxy": ("Sophos", "Refused", I, O, 80),
+}
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class FirewallLayouts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.out = node("layouts")
+
+    def test_every_layout_is_read(self):
+        for name, (kind, action, src, dst, port) in LAYOUTS.items():
+            got = self.out[name]
+            self.assertEqual(f"Firewall log ({kind})", got["what"], name)
+            self.assertTrue(got["mine"], name)
+            self.assertEqual([action, src, dst, port], got["rows"][0], name)
+
+    def test_an_administrators_command_hides_its_password(self):
+        got = self.out["citrix-command"]
+        self.assertEqual("Firewall log (Citrix ADC)", got["what"])
+        self.assertFalse(got["secret"])
+
+
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class FirewallDamaged(unittest.TestCase):
     def test_nothing_fails_hangs_or_depends_on_the_pieces(self):
