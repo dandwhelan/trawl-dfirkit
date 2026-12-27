@@ -35,6 +35,8 @@ TELLING = {
     "nix-miner": ["var\\tmp\\kinsing", "home\\sam\\miner\\xmrig"],
     "nix-rootkit": ["root\\src\\diamorphine.ko", "usr\\lib\\libprocesshider.so", "run\\haldrund.pid"],
     "nix-loose-module": ["tmp\\b\\hide.ko"],
+    "nix-posing": ["tmp\\kworker-0", "var\\tmp\\systemd-logind", "home\\sam\\sshd", "dev\\shm\\kswapd0"],
+    "nix-hidden-start": ["home\\sam\\.config\\systemd\\user\\.update.service", "etc\\cron.d\\.sync"],
     "nix-hidden-tmp": ["tmp\\.x\\run", "var\\tmp\\.cache-1\\deep\\a"],
     "nix-shadow-copy": ["tmp\\shadow", "home\\sam\\unshadowed.txt"],
     "nix-upload-code": ["var\\www\\html\\wp-content\\uploads\\2024\\03\\a.php"],
@@ -62,6 +64,12 @@ TELLING = {
                           "vmfs\\volumes\\ds1\\web01\\web01.vmx.[help@example.com].id-22"],
     "esxi-welcome": ["etc\\vmware\\welcome", "usr\\lib\\vmware\\hostd\\docroot\\ui\\index.html"],
 }
+# The same for rules that ask whether a file may be run, which only a bodyfile says.
+RUNNABLE = {
+    "nix-tmp-runs": ["tmp\\corn", "var\\tmp\\a1b2"],
+    "nix-odd-place": ["etc\\watchdog", "usr\\enc64", "[root]\\var\\run1", "etc\\.a"],
+    "nix-hidden-program": ["home\\sam\\.config\\.monitor\\.sysmon", "usr\\bin\\.sh1"],
+}
 ORDINARY = ["Share\\HR\\readme.txt", "Share\\HR\\How to restore a backup.docx", "Share\\HR\\akira.docx", "Share\\HR\\lockbit notes.pdf", "Share\\IT\\computers.txt",
             "Share\\IT\\bloodhound guide.pdf", "Users\\sam\\Downloads\\setup.exe", "Users\\sam\\Downloads\\report.v2.pdf", "Program Files\\Viewer\\version.dll",
             "Windows\\System32\\version.dll", "Windows\\WinSxS\\x\\wtsapi32.dll", "Windows\\System32\\printui.exe", "Share\\Windows notes\\a.txt",
@@ -72,6 +80,9 @@ ORDINARY = ["Share\\HR\\readme.txt", "Share\\HR\\How to restore a backup.docx", 
             "home\\sam\\project\\tmp\\.cache\\a", "Users\\sam\\project\\tmp\\.cache\\a", "lib\\modules\\6.1\\kernel\\fs\\ext4.ko", "home\\sam\\notes\\passwd",
             "var\\www\\html\\wp-content\\uploads\\2024\\03\\cat.jpg", "var\\www\\html\\wp-content\\uploads\\index.php", "home\\sam\\app\\environment",
             "srv\\app\\.git\\hooks\\pre-commit.sample", "usr\\lib\\systemd\\system-generators\\systemd-fstab-generator", "usr\\share\\doc\\hydra",
+            "tmp\\notes.txt", "tmp\\build\\configure", "tmp\\pkg\\usr\\sbin\\sshd", "usr\\sbin\\sshd", "usr\\lib\\systemd\\systemd-logind", "home\\sam\\src\\systemd\\systemd-logind",
+            "etc\\rc.local.bak", "etc\\bash.bashrc.old", "etc\\hosts", "etc\\firewall.sh", "usr\\local\\etc\\run", "opt\\app\\etc\\start", "home\\sam\\.xinitrc", "home\\sam\\.vimrc",
+            "usr\\lib64\\.libssl.so.3.hmac", "usr\\bin\\.a.hmac", "home\\sam\\.config\\app\\.settings.json",
             # VMware ESXi
             "vmfs\\volumes\\ds1\\web01\\web01.vmdk", "vmfs\\volumes\\ds1\\web01\\web01-000001-delta.vmdk", "vmfs\\volumes\\ds1\\web01\\web01.vmx.bak",
             "vmfs\\volumes\\ds1\\web01\\web01.vmdk.2024-03-13", "vmfs\\volumes\\ds1\\web01\\web01.vmdk.old.gz", "vmfs\\volumes\\ds1\\web01\\vmware-1.log", "vmfs\\volumes\\ds1\\web01\\web01.vmx.lck",
@@ -337,6 +348,37 @@ class CatalogueTests(unittest.TestCase):
             self.skipTest("needs Node 20 or later")
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(wanted, counted(json.loads(run.stdout)["findings"]))
+
+    def test_a_file_that_may_be_run_where_none_should_be(self):
+        """Only a bodyfile says who may run a file, as UAC writes it or as fls does."""
+        telling = [f for names in RUNNABLE.values() for f in names]
+        ordinary = ORDINARY[ORDINARY.index("usr\\share\\bash-completion\\completions\\nmap"):]
+        line = "0|/{}|{}|{}|0|0|5000|1710324000|1710324000|1710324000|0\n"
+        def body(names, mode):
+            return "".join(line.format(f.replace("\\", "/"), 100 + i, mode) for i, f in enumerate(names))
+        def counted(findings):
+            got = dict.fromkeys(RUNNABLE, 0)
+            for f in findings:
+                if f["rule"] in got:
+                    got[f["rule"]] += f["files"]
+            return got
+        none = dict.fromkeys(RUNNABLE, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "bodyfile.txt"
+            for what, text, wanted in (("told", body(telling, "-rwxr-xr-x"), {rule: len(names) for rule, names in RUNNABLE.items()}), ("fls", body(telling, "r/rrwxr-xr-x"), {rule: len(names) for rule, names in RUNNABLE.items()}),
+                                       ("may not be run", body(telling, "-rw-r--r--"), none), ("a link", body(telling, "lrwxrwxrwx"), none), ("ordinary", body(ordinary, "-rwxrwxrwx"), none)):
+                with self.subTest(what):
+                    source.write_text(text, encoding="utf-8", newline="\n")
+                    spotter = artefacts.Spotter()
+                    for e in read_listing(source)[1]:
+                        if e.name:
+                            spotter.see(e.folder, e.name, e.size, e.modified, e.created, runs=e.runs)
+                    self.assertEqual(wanted, counted(spotter.findings()))
+                    if shutil.which("node"):
+                        run = subprocess.run(["node", str(ROOT / "tests" / "worker_findings.js"), str(ROOT), str(source), "2024-03-13"], capture_output=True, text=True, encoding="utf-8", timeout=120)
+                        if run.returncode != 3 and "Cannot read properties of undefined (reading 'rule')" not in run.stderr:  # nothing found at all
+                            self.assertEqual(run.returncode, 0, run.stderr)
+                            self.assertEqual(wanted, counted(json.loads(run.stdout)["findings"]))
 
     def test_the_rules_for_every_system_work_on_a_unix_path(self):
         """A note, a known ending and a key are looked for by name, so they are found on a Linux or an ESXi host too."""

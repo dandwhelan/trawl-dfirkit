@@ -110,7 +110,7 @@ class LoadTests(unittest.TestCase):
         for story, wanted in {"webshell": {"ev-server-command"}, "nemesiis": {"ev-server-command", "ev-machine-key", "ev-proxy", "ev-task", "ev-renamed-many", "encrypted-files"},
                               "installer": {"misplaced", "ev-renamed-many", "ransom-note"}, "backup": {"ev-renamed-many", "ransom-note", "ev-recovery"},
                               "sqli": {"ev-sql-shell", "ev-server-command", "ev-web-tried", "ev-web-shell", "tool-attack", "ev-task", "sql-errorlog", "ev-sent-command"},
-                              "roller": {"ev-served-linux", "ev-nix-miner", "ev-nix-stay", "ev-ssh-outside", "ev-account", "ev-nix-root", "ev-nix-key", "ev-nix-sent", "ev-nix-logs", "ev-nix-history"},
+                              "roller": {"ev-served-linux", "ev-nix-miner", "ev-nix-stay", "ev-nix-set", "ev-ssh-outside", "ev-account", "ev-nix-root", "ev-nix-key", "ev-nix-sent", "ev-nix-logs", "ev-nix-history"},
                               "esxi": {"ev-esxi-open", "ev-esxi-stop", "ev-esxi-snapshots", "ev-esxi-encrypt", "ev-esxi-guard-off", "ev-nix-logs", "esxi-disk-renamed"}}.items():
             with self.subTest(story):
                 self.assertEqual(set(), wanted - rules[story])

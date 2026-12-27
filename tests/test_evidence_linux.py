@@ -173,8 +173,33 @@ class LinuxSigns(unittest.TestCase):
         reader = (ROOT / "docs" / "evidence" / "linux.js").read_text(encoding="utf-8")
         signs = {line.split('"')[1] for line in reader[reader.index("const SIGNS = ["):reader.index("function uncoded")].splitlines() if line.startswith('      ["')}
         asked = {part.split('"')[1] for part in worker.split("pick: did")[1:]}
-        self.assertEqual(signs, asked)
+        self.assertEqual(signs | {"set"}, asked, "set is what a file that starts things gives, and no typed command's")
         self.assertEqual(signs, set(node("signs")["signs"]))
+
+    def test_what_a_machine_is_set_to_start(self):
+        got = node("starts")
+        self.assertEqual([], got["quiet"], "an ordinary command is an ordinary job")
+        for sign in ("reverse", "coded", "miner", "tool", "fetch-run", "tmp-run"):
+            self.assertEqual(1, got["told"][sign], sign)
+        self.assertFalse(got["leak"], "a password in a job is hidden")
+        tmp, hidden = "Runs from a folder anyone can write to", "Runs from a hidden folder"
+        told = {name: [(e["who"], e["path"], e["from"]) for e in one.get("events", [])] for name, one in got["read"].items()}
+        self.assertEqual({
+            "system": [("root", "/dev/shm/.k/helper", "crontab, line 5")],
+            "dropped": [("sam", "/home/sam/.cfg/helper", "job, line 3"), ("sam", "", "job, line 4")],
+            "own": [], "service": [("svc", "/usr/bin/python3", "agent.service, line 7")], "honest": [],
+            "boot": [("root", "/tmp/helper", "rc.local, line 3")], "preload": [("", "/lib/libexample.so", "ld.so.preload, line 2")], "undated": [], "empty": [],
+        }, told)
+        self.assertEqual({T + 86400}, {e["t"] for one in got["read"].values() for e in one.get("events", [])}, "the file's last change")
+        first, second = got["read"]["dropped"]["events"]
+        self.assertEqual(hidden + ". It runs at every start. The time is when the file last changed", first["detail"])
+        self.assertIn("It runs at */5 * * * *.", second["detail"])
+        self.assertTrue(got["read"]["service"]["events"][0]["detail"].startswith(tmp))
+        listed = {name: [(row["text"].split("  ")[0], bool(row["note"])) for row in one["lists"][0]["rows"]] for name, one in got["read"].items() if one.get("lists")}
+        self.assertEqual([("0 3 * * *", False), ("30 2 * * 0", False), ("0 4 * * *", False)], listed["own"], "everything is listed")
+        self.assertEqual([("* * * * *", True)], listed["undated"])
+        self.assertIn("not known", got["read"]["undated"]["notes"][0])
+        self.assertEqual([True] * 9 + [False] * 8, list(got["knows"].values()), got["knows"])
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")

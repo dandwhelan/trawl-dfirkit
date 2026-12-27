@@ -455,6 +455,60 @@
       return out;
     }
 
+    // ---- what is set to start by itself: scheduled jobs, services, rc.local and ld.so.preload
+    // Everything in such a file is listed. Only what an honest job does not do is an event: backups, clean-ups, certificates
+    // and tunnels that are meant to stay are ordinary here, so those signs of a typed command do not count.
+    const TELLS_HERE = /^(?:reverse|coded|miner|tool|fetch-run|wipe|spawn|history|tmp-run|key|suid|root)$/;
+    const STARTS = "(?:^|[;&|(]\\s{0,9})(?:(?:sudo|nohup|exec|setsid|nice|ionice|env|timeout|flock|[A-Za-z_]{1,40}=\\S{0,200})\\s{1,9}(?:(?:-\\S{1,20}|\\d{1,6}[smhd]?)\\s{1,9}){0,4}){0,4}(?:(?:(?:/usr)?/bin/)?(?:(?:ba|da|z|k)?sh|python[\\d.]{0,5}|perl|php[\\d.]{0,4}|node|ruby)\\s{1,9}(?:-\\w{1,9}\\s{1,9}){0,3})?[\"']?";
+    const FROM_TMP = new RegExp(STARTS + "(?:/tmp|/var/tmp|/dev/shm|/run/shm)/[^\\s/]");
+    // A hidden folder or file, less those that tools people install for themselves are known to use.
+    const FROM_HIDDEN = new RegExp(STARTS + "/(?:[^\\s/;&|\"']{1,80}/){0,12}\\.(?!(?:local|config|cache|nvm|rbenv|pyenv|cargo|npm[\\w-]{0,12}|venv|virtualenvs|rvm|asdf|linuxbrew|yarn|dotnet|sdkman|composer|docker|deno|bun|acme\\.sh|oh-my-zsh|vscode[\\w-]{0,16}|poetry|pnpm|volta|fnm|m2|gradle|rustup|foundry|krew|opam|ghcup|bin|scripts)/|\\.?/)[\\w-]");
+    // Raspberry Pi OS lists this one itself.
+    const PI_LIBRARY = /^\/usr\/lib\/arm-linux-gnueabihf\/libarmmem(?:-\$\{PLATFORM\}|-v[67]l|-a22)?\.so$/;
+    function starts(where, way) {
+      const events = keeper(), rows = [], t = sane(where.modified) ? where.modified : 0, own = way === "cron" && /(?:spool\\cron|\\crontabs)/i.test("\\" + where.folder) ? where.name : "";
+      let n = 0, total = 0, begun = 0, held = "", user = "root", later = [];
+      const put = (raw, who, when, what, at) => {
+        total++;
+        const c = told(raw), odd = FROM_TMP.test(raw) ? "Runs from a folder anyone can write to" : FROM_HIDDEN.test(raw) ? "Runs from a hidden folder" : "", tells = TELLS_HERE.test(c.sign) ? c.note : "";
+        const note = way === "preload" ? (PI_LIBRARY.test(raw) ? "" : "Every program on this machine loads this library") : [tells, odd && !/anyone can write to/.test(tells) ? odd : ""].filter(Boolean).join("; ");
+        if (rows.length < MOST.rows) rows.push({ text: cut(`${when ? when + "  " : ""}${who && way !== "preload" ? who + "  " : ""}${c.command}`, 499), note });
+        if (note && t) events.add({ t, kind: "setting", what, who, path: way === "preload" ? raw : programOf(c.command, who === "root" ? "/root" : who ? "/home/" + who : ""), command: way === "preload" ? "" : c.command, decoded: c.decoded, sign: "set",
+          detail: `${note}. ${when ? "It runs " + (when === "@reboot" ? "at every start" : "at " + when) + ". " : ""}The time is when the file last changed`, from: `${where.name}, line ${at}` });
+      };
+      const flush = () => { for (const [raw, at] of later) put(raw, user, "", "A service starts this", at); later = []; };
+      return {
+        line(line) {
+          n++;
+          const s = (held + line).trim(), at = held ? begun : n;
+          held = "";
+          if (!s || /^[#;]/.test(s)) return;
+          if (/\\$/.test(s) && s.length < MOST.command) { held = s.slice(0, -1) + " "; begun = at; return; }
+          if (way === "preload") { for (const one of s.split(/[\s:]+/)) if (one) put(one, "", "", "A library every program has to load", at); return; }
+          if (way === "rc") { if (!/^(?:exit\b|fi\b|done\b|esac\b|then\b|else\b|:$)/.test(s)) put(s, "root", "", "Runs when the machine starts", at); return; }
+          if (way === "unit") {
+            const m = /^(User|Exec(?:Start|StartPre|StartPost|Reload|Stop|StopPost|Condition))\s*=\s*(.*)$/.exec(s);
+            if (m && m[1] === "User") user = tidy(m[2], 60) || user;
+            else if (m && m[2]) later.push([m[2].replace(/^[-@:+!|]{1,4}/, ""), at]);
+            return;
+          }
+          if (/^[A-Za-z_]\w*\s*=/.test(s)) return; // MAILTO=, PATH=
+          const m = own ? /^(@\w+|(?:[\d*,\/A-Za-z~-]+\s+){4}[\d*,\/A-Za-z~-]+)\s+()(.+)$/.exec(s) : /^(@\w+|(?:[\d*,\/A-Za-z~-]+\s+){4}[\d*,\/A-Za-z~-]+)\s+([\w.@$-]{1,60})\s+(.+)$/.exec(s);
+          if (m) put(m[3], own || tidy(m[2], 60), m[1].replace(/\s+/g, " "), "Set to run by itself (cron)", at);
+        },
+        end() {
+          flush();
+          const out = { what: { cron: "Scheduled jobs (cron)", unit: "systemd service", rc: "Start-up script", preload: "Libraries every program loads" }[way], records: total, notes: [] };
+          if (!total) { out.notes.push("Nothing is set to run in this file."); return out; }
+          finish(out, events.done(() => true));
+          if (!t) out.notes.push("When the file last changed is not known, so nothing in it is on the time line.");
+          out.lists = [{ title: SET_TO_START, who: own || (way === "unit" ? user : ""), from: source(where), t, rows }];
+          return out;
+        },
+      };
+    }
+    const SET_TO_START = "Set to start by itself";
+
     // ---- syslog lines: auth.log, secure, and ESXi's auth.log, shell.log, hostd.log and vobd.log
     const LOCAL = "These times are the machine's own local time, so they can be hours away from UTC.";
     const RIGHTS = /^(?:root|sudo|wheel|admin|adm|docker|lxd|shadow|disk)$/;
@@ -735,7 +789,13 @@
     // ---- which file is which
     // The folder is written with backslashes and no drive. A file by itself is known by its name.
     const OLDER = "(?:[.-]\\d{1,8})?(?:\\.gz)?", IN_LOG = "(?:^|\\\\)(?:var\\\\(?:run\\\\)?log|scratch\\\\log|vmfs\\\\volumes\\\\[^\\\\]+\\\\log|var\\\\log\\\\audit)\\\\|^";
+    // Not the ones inside a Windows drive: Cygwin and WSL keep a whole Linux in a folder of theirs.
+    const NIX = "^(?!.*(?:program files|programdata|cygwin|msys|\\\\rootfs\\\\|^users\\\\|\\\\users\\\\)).*?(?:^|\\\\)";
     const ROUTES = [
+      [new RegExp(NIX + "(?:etc\\\\crontab|etc\\\\cron\\.d\\\\[^\\\\.][^\\\\]*|etc\\\\crontabs\\\\[^\\\\.][^\\\\]*|var\\\\spool\\\\cron\\\\(?:crontabs\\\\|tabs\\\\)?[^\\\\.][^\\\\]*)$"), (w) => starts(w, "cron"), "Scheduled jobs (cron)"],
+      [new RegExp(NIX + "(?:etc\\\\systemd\\\\system\\\\(?:[^\\\\]+\\.service\\.d\\\\[^\\\\]+\\.conf|[^\\\\]+\\.service)|(?:home\\\\[^\\\\]+|root)\\\\\\.config\\\\systemd\\\\user\\\\[^\\\\]+\\.service)$"), (w) => starts(w, "unit"), "systemd service"],
+      [new RegExp(NIX + "etc\\\\(?:rc\\.d\\\\)?rc\\.local$|" + NIX + "etc\\\\rc\\.local\\.d\\\\local\\.sh$"), (w) => starts(w, "rc"), "Start-up script"],
+      [new RegExp(NIX + "etc\\\\ld\\.so\\.preload$"), (w) => starts(w, "preload"), "Libraries every program loads"],
       [new RegExp("(?:^|\\\\)\\.?(bash|zsh|ash|ksh|sh|fish)_history$"), (w, m) => history(w, m[1]), "Shell history"],
       [new RegExp("(?:" + IN_LOG + ")auth(?:\\.log|\\.\\d{1,3})" + OLDER + "$"), (w) => syslog(w, "Sign-in log (auth.log)"), "Sign-in log (auth.log)"],
       [new RegExp("(?:" + IN_LOG + ")secure" + OLDER + "$"), (w) => syslog(w, "Sign-in log (secure)"), "Sign-in log (secure)"],

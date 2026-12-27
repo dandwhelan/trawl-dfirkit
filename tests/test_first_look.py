@@ -77,6 +77,15 @@ class FirstLookTest(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "Node is not installed")
+class DrawnAtOnceTest(unittest.TestCase):
+    def test_the_first_time_can_be_asked_for_before_the_page_is_finished(self):
+        """Where less motion is asked for, the time line is drawn at once and asks where to start before the rest of the page
+        exists. A ``const`` is not there yet at that moment, and the whole page stayed empty."""
+        page = (ROOT / "web" / "explorer.js").read_text(encoding="utf-8")
+        self.assertIn("function firstTimes()", page)
+        self.assertNotRegex(page, r"(?:const|let)\s+firstTimes\b")
+
+
 class MadeUpCasesTest(unittest.TestCase):
     """"quiet" has no break-in. "helpdesk" and "insider" have one that leaves no strong findings close together: Trawl has to
     say that nothing stands out, and that this proves nothing."""

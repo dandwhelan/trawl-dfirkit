@@ -544,10 +544,10 @@
     },
     nixlogs: {
       name: "Linux sign-in and audit logs",
-      what: "Linux writes each sign-in, each use of sudo and each new account to auth.log (secure on Red Hat and its relatives). Where the audit log is on, it also has the programs that were started.",
+      what: "Linux writes each sign-in, each use of sudo and each new account to auth.log (secure on Red Hat and its relatives). Where the audit log is on, it also has the programs that were started. What runs by itself is in small files beside them: crontab for jobs, .service files for services.",
       why: "They show who came in over SSH, from which address, how many tries it took, and what was then run as root.",
       cannot: "Whoever is root can edit or delete them. Older lines leave out the year and use the machine's own clock, so they can be hours away from other records. What the audit log has depends on its rules.",
-      where: "/var/log/auth.log or /var/log/secure, /var/log/audit/audit.log, and older copies ending in .1 or .gz",
+      where: "/var/log/auth.log or /var/log/secure, /var/log/audit/audit.log, and older copies ending in .1 or .gz. Jobs are in /etc/crontab, /etc/cron.d and /var/spool/cron, services in /etc/systemd/system",
       look: "Look for the words Accepted, Failed and COMMAND= in auth.log with grep. For the audit log, ausearch -i turns the coded parts into words.",
       more: [["ausearch", "https://man7.org/linux/man-pages/man8/ausearch.8.html"]]
     },

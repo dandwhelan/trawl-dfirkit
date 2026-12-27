@@ -289,6 +289,8 @@ Frontend (`frontend/src/`):
   to do next. `Spotter.see` is mirrored by `spot` in `docs/worker.js`, and
   `listings.findings` by the worker's `findings`, so change both;
   `tests/test_artefacts.py` runs the worker in Node and compares the two.
+- A file rule with `check="runs"` is only about files that may be run. Only a bodyfile says so (`Entry.runs`, `more.runs`), so any
+  other list gives nothing there. `RUNNABLE` in `tests/test_artefacts.py` has its examples.
 - A file rule's `like` is a regular expression that the whole path, in lower case, has to match as well. It is looked
   at in `rulesFor` in the worker, so it holds for a name from the journal or another record too. `check` does not.
 - "When to look first" on Investigate is `firstLook` in `web/explorer.js`: stretches of time, from the findings alone.
@@ -641,6 +643,9 @@ Frontend (`frontend/src/`):
   `joinLinux` in the worker drops an event two logs both have and counts failed tries
   before a sign-in. `onNix` says that a collection is Linux or ESXi (`nix` in what
   `findings` and `evidence` give), so that no advice sends anybody to a Windows record.
+  What the machine starts by itself (`crontab`, `cron.d`, `.service`, `rc.local`, `ld.so.preload`) is read by `starts` there:
+  every line is in a list, and only one with a sign (`TELLS_HERE`, `FROM_TMP`, `FROM_HIDDEN`) is an event, `sign: "set"`, whose
+  time is the file's last change. A backup, a certificate or a tunnel is an ordinary job, so those signs do not count there.
   A time nobody could turn into UTC is marked `loose`, and nothing may call it UTC. The hiding patterns are the text reader's (tested), with
   `MORE_HIDE` for Linux.
 - Refresh and Back: every place is a browser history entry (`{key, pos}`), and

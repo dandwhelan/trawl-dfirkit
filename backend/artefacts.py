@@ -83,7 +83,16 @@ JUMBLE = (r"(?:^|\\)(?:programdata|program files(?: \(x86\))?|users\\public|appd
           r"|(?:^|\\)users\\[^\\]+\\(?:appdata\\local\\temp\\)?(?=\d*[a-f])(?=[a-f]*\d)[0-9a-f]{10}\\[a-z]{5,8}\.exe$"
           r"|\\windows\\temp\\(?=\d*[a-f])(?=[a-f]*\d)[0-9a-f]{10}\\[a-z]{5,8}\.exe$")
 NOTE = (r"\\(?=[^\\]*(?:read[-_ ]?(?:me|this)|how[-_ ]?to|instructions?|restore|recover))"
-        r"(?=[^\\]*(?:hacked|encrypted|decrypt|unlock[-_ ]?(?:my|your|files)|(?:restore|recover)[-_ ]?(?:my|your)?[-_ ]?(?:files|data)|ransom))[^\\]{6,80}$")
+        r"(?=[^\\]*(?:!!![^\\]*do[-_ ]?not|hacked|encrypted|decrypt|unlock[-_ ]?(?:my|your|files)|(?:restore|recover)[-_ ]?(?:my|your)?[-_ ]?(?:files|data)|ransom))[^\\]{6,80}$")
+
+
+# Parts of Linux that a program of an intruder is often named after. The first are parts of the kernel and never files.
+_POSED = ("kworker", "ksoftirqd", "kthreadd")
+_POSED_WHOLE = ("kswapd0", "kdevtmpfs", "khugepaged", "systemd", "systemd-logind", "systemd-journald", "systemd-udevd", "systemd-resolved",
+                "systemd-networkd", "systemd-timesyncd", "dbus-daemon", "sshd", "crond", "cron", "rsyslogd", "syslogd", "agetty", "auditd", "polkitd")
+# Endings that say a file is no program, whatever its rights are.
+_NOT_RUN = (r"(?:txt|log|conf|cfg|cnf|ini|json|ya?ml|xml|html?|css|md|csv|sql|pem|key|crt|cer|pid|lock|sock|tmp|bak|old|orig|save|sample|example"
+            r"|rpm(?:new|save)|dpkg-\w+|t?gz|xz|bz2|zst|zip|tar|rpm|deb|jar|war|iso|jpe?g|png|gif|svg|pdf|docx?|xlsx?)")
 
 
 def _rule(id: str, question: str, title: str, shows: str, cannot: str, next: str, *, names=(), starts=(), ends=(),
@@ -1220,12 +1229,52 @@ RULES = [
           "Do not trust what this machine says about itself. Collect its drive from outside, or its memory, and compare.",
           weight=3, clock="created", system="linux",
           names=("diamorphine.ko", "reptile.ko", "suterusu.ko", "adore-ng.ko", "rootkit.ko", "puma.ko", "libprocesshider.so",
-                 "processhider.c", "ebpfbackdoor", "triplecross", "haldrund.pid", "kdevrund.pid")),
+                 "processhider.c", "ebpfbackdoor", "triplecross", "haldrund.pid", "kdevrund.pid",
+                 # PeerBlight, https://www.huntress.com/blog/peerblight-linux-backdoor-exploits-react2shell
+                 "systemd-daemon", "systemd-agent.service", "sshd-agent")),
     _rule("nix-loose-module", "persist", "Kernel module in a folder anyone can write to",
           "A .ko file is loaded into the heart of the system. Real ones live under /lib/modules.",
           "That it was loaded. Somebody building a driver may have left it.",
           "Collect the file and look for insmod or modprobe in the shell histories.", weight=2, clock="created", system="linux",
           ends=(".ko",), where=("under/tmp", "under/var/tmp", "under/dev/shm", "in/root")),
+    _rule("nix-tmp-runs", "ran", "Program in a temporary folder",
+          "A file straight in /tmp or /var/tmp that somebody may run. Any account can write there, so intruders put their tools there, "
+          "often with a short name and no ending.",
+          "That it ran, or that it is harmful. Installers and administrators leave a program there too.",
+          "Collect the file and check its hash, then look for its name in the shell histories.", weight=2, clock="created",
+          system="linux", check="runs", where=("in/tmp", "in/var/tmp"),
+          like=r"\\(?!(?:" + "|".join(_POSED) + r")|(?:" + "|".join(_POSED_WHOLE) + r")$)(?![^\\]*\.(?:sh|py|pl|elf|so|bin|" + _NOT_RUN + r")$)[^\\]+$"),
+    _rule("nix-posing", "ran", "Named like a part of Linux, where that part never is",
+          "The kernel's own workers, such as kworker, are not files at all, and services such as sshd or systemd-logind are only in the "
+          "system's own folders. A program with such a name in a temporary folder or an account's home is made to be overlooked.",
+          "That it ran. Somebody building the real program from its source could have one.",
+          "Collect the file and check its hash. Look for its name among the running programs and in the shell histories.", weight=3,
+          clock="created", system="linux", names=_POSED_WHOLE, starts=_POSED,
+          where=("under/tmp", "under/var/tmp", "under/dev/shm", "in/home/*", "in/root"),
+          outside=("under/usr", "under/sbin", "under/bin", "under/lib", "under/lib64", "under/etc", "under/pam.d", "under/init.d", "under/share", "under/src", "under/proc", "under/sys")),
+    _rule("nix-odd-place", "ran", "Program straight in a system folder that holds none",
+          "Programs are in folders such as /usr/bin. A file that may be run and lies straight in /etc, /usr, /var or /dev was put there by hand.",
+          "Who put it there. An administrator can have.",
+          "Collect the file and check its hash. Then look for what starts it: a scheduled job, a service or rc.local.", weight=2, clock="created",
+          system="linux", check="runs", where=("in/etc", "in/usr", "in/var", "in/dev"),
+          # Straight in the machine's own folder, or in that of a copy: "[root]", "srv01".
+          like=r"^(?:(?!(?:usr|opt|home|srv|var|mnt|media|root|tmp|snap|lib|proc|sys|run|data)\\)[^\\]{1,60}\\)?(?!etc\\[^\\]+\.sh$)(?:etc|usr|var|dev)\\"
+               r"(?!(?:rc|rc\.(?:local|sysinit|boot|shutdown|firewall)|qemu-if(?:up|down)|profile|bash\.\w+|bashrc|zshrc|environment|hosts|fstab|crontab|passwd|group|sudoers)$)"
+               r"(?![^\\]*\." + _NOT_RUN + r"$)[^\\]+$"),
+    _rule("nix-hidden-program", "ran", "Program with a hidden name",
+          "A file that may be run and whose name begins with a dot, which an ordinary listing leaves out.",
+          "That it is harmful. A few honest programs hide a helper.",
+          "Collect the file and check its hash. Then look for what starts it.", weight=2, clock="created", system="linux", check="runs",
+          starts=(".",), where=("in/home/*", "in/root", "under/.config", "in/usr/bin", "in/usr/sbin", "in/bin", "in/sbin", "in/usr/lib", "in/usr/local/bin", "in/opt"),
+          # Settings that some account made runnable by mistake.
+          like=r"\\\.(?!(?:x(?:initrc|session|profile|resources|clients)|(?:bash_|z)?(?:profile|login|logout|env|aliases|history)|[^\\]*(?:rc|_history|ignore|\.hmac|\.sw[op])|[^\\]*\." + _NOT_RUN + r")$)[^\\]+$"),
+    _rule("nix-hidden-start", "persist", "Hidden file among the things that start by themselves",
+          "A service or a scheduled job whose name begins with a dot, which an ordinary listing leaves out. Nothing honest hides one.",
+          "That it was switched on, or ran.", "Read the file and collect what it starts. Then look for who signed in just before it was made.",
+          weight=3, clock="created", system="linux", starts=(".",),
+          where=("in/etc/systemd/system", "in/usr/lib/systemd/system", "in/lib/systemd/system", "in/.config/systemd/user", "in/etc/cron.d", "in/etc/cron.hourly",
+                 "in/etc/cron.daily", "in/etc/cron.weekly", "in/etc/cron.monthly", "in/etc/init.d", "in/var/spool/cron", "in/var/spool/cron/crontabs"),
+          like=r"\\\.(?!(?:placeholder|depend\.\w+|legacy-bootordering|git\w+|keep[^\\]*|cron\.\w+|[^\\]*\.sw[opx])$)[^\\]+$"),
     _rule("nix-hidden-tmp", "ran", "Files in a hidden folder inside a temporary one",
           "A folder whose name starts with a dot is not shown by an ordinary listing. Miners and intruders keep their tools in one.",
           "That they are harmful. A few programs make one for themselves.",
@@ -1629,7 +1678,7 @@ class Spotter:
         return (not r["_starts"] or low.startswith(r["_starts"])) and (not r["_ends"] or low.endswith(r["_ends"]))
 
     def see(self, folder: str, name: str, size: int, modified: str, created: str = "", changed: str = "",
-            born: str = "", gone: bool = False, zero: bool = False, accessed: str = "") -> None:
+            born: str = "", gone: bool = False, zero: bool = False, accessed: str = "", runs: bool = False) -> None:
         self.examined += 1
         if gone:
             self.gone += 1
@@ -1670,6 +1719,8 @@ class Spotter:
             if r["check"] == "after-disk" and not self._after_disk.search(low):
                 continue
             if r["check"] == "turned" and "\u202e" not in name:
+                continue
+            if r["check"] == "runs" and not runs:
                 continue
             if r["_like"] and not r["_like"].search(path + "\\" + low):
                 continue

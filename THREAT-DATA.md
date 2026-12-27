@@ -73,6 +73,23 @@ Huntress on [GootLoader](https://www.huntress.com/blog/gootloader-threat-detecti
 How a session of Quick Assist looks in its own browser history is from
 [a write-up by Hack Upon The Gale](https://hackuponthegale.github.io/blog/dfir/QuickAssist1).
 
+The Linux side was tried the same way: 74 commands, files and jobs from 12 reports on Linux and ESXi break-ins, collected
+through a tool that sums pages up, so their wording may not be exact. Before anything was changed for them Trawl told 21.
+With the rules made from them (programs in `/tmp` or straight in `/etc`, hidden services, names like `systemd-logind` in the
+wrong place, and PeerBlight's own names) it is 29. The reports: Huntress on
+[Codex, part two](https://www.huntress.com/blog/codex-part-two),
+[PeerBlight](https://www.huntress.com/blog/peerblight-linux-backdoor-exploits-react2shell) and
+[a Drupal web shell](https://www.huntress.com/blog/drupal-webshell-attack); Sysdig on
+[an AI agent](https://www.sysdig.com/blog/ai-agent-at-the-wheel-how-an-attacker-used-llms-to-move-from-a-cve-to-an-internal-database-in-4-pivots) and
+[a container escape](https://sysdig.com/blog/agentic-threat-actor-hits-the-orchestration-plane-ai-agent-driven-container-escape); Rapid7 on
+[Kyber](https://rapid7.com/blog/post/tr-kyber-ransomware-double-trouble-windows-esxi-attacks-explained); ZenthraCore on
+[BrainyCP](https://zenthracore.github.io/incidents/kernel-compromise-brainycp-2026.html); Mandiant on
+[OVERSTEP](https://cloud.google.com/blog/topics/threat-intelligence/sonicwall-secure-mobile-access-exploitation-overstep-backdoor); XLab on
+[Mr_Rot13](https://blog.xlab.qianxin.com/mr_rot13-the-elusive-6-year-hacker-group-weaponizing-critical-cpanel-flaws-for-backdoor-deployment/); Gambit on
+[Aurora](https://gambit.security/blog-posts/aurora-ransomware-targets-esxi-abuses-cursor-agent-for-exploitation); Synacktiv on
+[Hunters International](https://www.synacktiv.com/en/publications/case-study-how-hunters-international-and-friends-target-your-hypervisors); and Volexity on
+[VerdantBamboo](https://www.volexity.com/blog/2026/06/04/verdantbamboo-just-another-brickstorm-in-the-firewall/).
+
 Then Trawl was tried on reports nobody had tuned it on: 155 commands, files, tasks and settings from 28 reports of 2024 to
 2026. The version from before this work told 54 of them and the one with the rules above 64, both counted before anything
 was changed for these reports. With the rules made from them it is 85, which says less, because they were made for these.

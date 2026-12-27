@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-fsp2Pp36CiRQDg4mpLRXYrt6n7Kl0p0HLBoiHIpMITM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-2uZ5PeRivsnBIFV6wrFZEbBf0YyXclAYBuI9A/QhYqE=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-3lIVO82dA0wSenUtVk5ZNw/esD8bb0qaIxBQhaG5ThA='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-j08reazBHKpJSQqiCFwsXd0ZjonoeWimRBmlXNii5s8=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-H1WgU+ID8r+IuwtG/m7ISJrMWWelbfyVhM87ceLPxRU=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-3lIVO82dA0wSenUtVk5ZNw/esD8bb0qaIxBQhaG5ThA='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -3662,7 +3662,8 @@ window.Explorer = (() => {
             ...questions.flatMap((q) => { const mine = absent.filter((r) => r.question === q.id); return mine.length ? [el("h4", {}, q.title), el("ul", {}, ...mine.map((r) => el("li", {}, r.title)))] : []; })) : "");
       }
       // The times to look at first, each a way to go there. Made from what is not set aside or ordinary, in the chosen dates and records.
-      const firstTimes = () => timesFrom(data, inFilters);
+      // A function and no const: with less motion asked for, the time line asks for them before this line is reached.
+      function firstTimes() { return timesFrom(data, inFilters); }
       function paintFirsts() {
         const held = firsts.contains(document.activeElement) ? [...firsts.querySelectorAll("button")].indexOf(document.activeElement) : -1;
         const [marks, best] = firstTimes(), undated = files(marks.filter((m) => m.t === null && m.weight === 3).map((m) => items[m.i]));
@@ -3932,7 +3933,7 @@ window.Explorer = (() => {
       ["history", "Commands that were typed", "PowerShell history", "ConsoleHost_history.txt, in each profile", "The commands each account typed into PowerShell."],
       ["browser", "What was downloaded and searched for", "Browser history", "the History file in each Chrome or Edge profile, places.sqlite for Firefox, WebCacheV01.dat in each profile, and Secure Preferences for the extensions", "What was downloaded and from where, the pages visited and what was searched for. WebCacheV01.dat also has the files opened in File Explorer, and Secure Preferences the extensions and where they came from."],
       ["weblog", "Who asked this website for what", "Web server logs", "C:\\inetpub\\logs\\LogFiles for IIS, and the logs folder of Apache, nginx or Tomcat", "Every page asked for, from which address and when. Break-ins through a website, web shells and password guessing show here."],
-      ["linux", "Who signed in to Linux or ESXi, and what they typed", "Linux and ESXi logs", "/var/log (auth.log or secure, and audit), .bash_history and .zsh_history in each home folder, and shell.log, auth.log, hostd.log and vobd.log on an ESXi host", "Sign-ins over SSH, commands run as root, commands typed into a shell, new accounts, and virtual machines being switched off."],
+      ["linux", "Who signed in to Linux or ESXi, and what they typed", "Linux and ESXi logs", "/var/log (auth.log or secure, and audit), .bash_history and .zsh_history in each home folder, and shell.log, auth.log, hostd.log and vobd.log on an ESXi host. Also /etc/crontab, /etc/cron.d, /var/spool/cron, /etc/systemd/system, /etc/rc.local and /etc/ld.so.preload", "Sign-ins over SSH, commands run as root, commands typed into a shell, new accounts, virtual machines being switched off, and what the machine is set to start by itself."],
       ["live", "What was running when it was collected", "The machine as it was", "the Live folder, which Trawl's own collector writes", "Programs, connections, services and signed-in accounts at the moment of collection."],
       ["tools", "Remote control sessions, and where copies went", "Remote tool logs and settings", "AnyDesk and TeamViewer logs, rclone.conf, setupapi.dev.log, saved .rdp files and SSH keys", "Remote control sessions, where a copying tool was set up to send to, and USB drives being set up."],
     ];
@@ -5150,6 +5151,7 @@ window.JEB_WORKER = function jebWorker() {
       if (r.check === "backdated" && !(back && zero)) continue;
       if (r.check === "after-disk" && !A.afterDisk.test(low)) continue;
       if (r.check === "turned" && !name.includes("\u202e")) continue;
+      if (r.check === "runs" && !more.runs) continue;
       const at = clockOf(r, created, modified, changed, born, accessed);
       const key = i + "|" + path + "\\" + low + "|" + gone, old = L.spots.get(key);
       if (!old || at >= old.at) {
@@ -5582,7 +5584,7 @@ window.JEB_WORKER = function jebWorker() {
         if (r.folder) { if (includeDeleted || !r.gone) folderIndex(full); return; }
         const cut = full.lastIndexOf("\\"), folder = cut < 0 ? "" : full.slice(0, cut), name = full.slice(cut + 1);
         // [kit
-        const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed };
+        const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed, runs: r.runs };
         if (r.gone && !includeDeleted) { if (A) spot(-1, folder, name, r.size, r.modified, more); }
         else addFile(folder, name, r.size, r.modified, "", more);
         // kit]
@@ -6153,6 +6155,7 @@ window.JEB_WORKER = function jebWorker() {
   // The same, for names that say nothing without their folder, and for logs that leave the year out.
   const ownTime = (folder, low) => OWN_TIME.has(low) || (low.endsWith(".msh") || (low.endsWith(".toml") && low.startsWith("rustdesk")) || /^(?:splog|ftclog)[^\\]*\.(?:txt|log)$/.test(low)
     || /_history$|^(?:auth|secure|audit|shell|hostd|vobd)(?:[.-][\w.-]{0,40})?$/.test(low) // Linux and ESXi logs, and shell histories
+    || /(?:^|\\)(?:etc|etc\\(?:cron\.d|crontabs|rc\.d|rc\.local\.d|systemd\\system(?:\\[^\\]+)?)|var\\spool\\cron(?:\\(?:crontabs|tabs))?|\.config\\systemd\\user)$/i.test(folder) // what a Linux machine is set to start
     || (low.endsWith(".config") && /(?:^|\\)screenconnect client[^\\]*(?:\\|$)/i.test(folder)) || (/^config\.ya?ml$/.test(low) && /cloudflared$/i.test(folder)));
   const LATER = [
     // Everything here is a task, whatever its name: it can have a dot in it (Google's updater), or end like something else.
@@ -7420,6 +7423,8 @@ window.JEB_WORKER = function jebWorker() {
   const LIST_LIMITS = `A driver that is not on the list${HASHES.date ? ", whose newest entry is from " + HASHES.date + "," : ""} gives nothing here, and neither does a file no record has the SHA-1 of.`;
 
   const joined = (e) => e.what.startsWith("Joined"); // Quick Assist's page for a session, and not the one for its end
+  const SET_SHOWS = "A scheduled job, a service or a start-up script runs something from a hidden folder or one that anyone can write to, or does what intruders' commands do: download and run in one go, hand out a shell, mine cryptocurrency. Or a library is put into every program.";
+  const SET_NEXT = "Read the whole file, and collect what it starts. Then look for who signed in, or what the web server was asked, just before the file changed.";
   const EV_RULES = [
     { id: "ev-log-cleared", question: "traces", weight: 3, needs: "logs", learn: "log-cleared", title: "An event log was cleared",
       shows: "Someone emptied an event log. Windows writes one last record of it: which log, when, and the account that did it.",
@@ -7564,6 +7569,9 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Whose key it is. This is also the ordinary way to set up SSH.",
       next: "Open authorized_keys, check each line against the people who should have one, and take out the rest.",
       pick: did("key") },
+    { id: "ev-nix-set", question: "persist", weight: 3, needs: "linux", learn: "nixlogs", title: "Something that does not look right is set to start by itself on Linux",
+      shows: SET_SHOWS, cannot: "When it was added: the time is when its file last changed. A few honest programs keep themselves in a hidden folder.",
+      next: SET_NEXT, pick: did("set") },
     { id: "ev-nix-stay", question: "persist", weight: 2, needs: "linux", learn: "shellhistory", title: "A command set something to start by itself",
       shows: "A command wrote to cron, a systemd folder, a start-up script, the list of libraries every program loads, or a shell's own start file.",
       cannot: "That it is harmful. This is also how services and backups are set up.",
@@ -8396,8 +8404,13 @@ window.JEB_WORKER = function jebWorker() {
     shows: "A shell history with no times in it has commands that download and run something, hide what was done, switch a protection off, reach for passwords or stop virtual machines. Beside each is why it is marked.",
     cannot: "When each was typed. The file has only their order, and only its own last change is known. Administrators type some of these too.",
     next: "Read the whole list in the Toolkit, newest first. Then look in auth.log for who was signed in to that account, and when.",
-    of: (l) => (l.kind === "linux" ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
-  const LIST_RULES = [LIST_RULE, RUN_RULE, SHELL_RULE];
+    of: (l) => (l.kind === "linux" && l.title !== SET_TO_START ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
+  // The same as ev-nix-set, for a file that came without its times.
+  const SET_TO_START = "Set to start by itself";
+  const SET_RULE = { id: "ev-nix-set-undated", question: "persist", weight: 3, needs: "linux", learn: "nixlogs", title: "Something that does not look right is set to start by itself on Linux (no date)",
+    shows: SET_SHOWS, cannot: "When it was added, because the file came without the time of its last change.", next: SET_NEXT,
+    of: (l) => (l.kind === "linux" && l.title === SET_TO_START && !l.t ? l.rows.filter((row) => row.note) : []) };
+  const LIST_RULES = [LIST_RULE, RUN_RULE, SHELL_RULE, SET_RULE];
 
   // The way from an event finding to its own records in the Toolkit.
   function wayTo(r, g, e, many) {

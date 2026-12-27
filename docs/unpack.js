@@ -383,7 +383,8 @@
       if (mode.startsWith("l")) path = path.split(path.includes("' -> ") ? "' -> " : " -> ")[0];
       // On Linux a backslash is part of a name, not a separator, so it is written %5C.
       if (path.startsWith("/")) path = path.replace(/\\(['"\\])/g, "$1").replaceAll("\\", "%5C");
-      return { path, again, gone, folder: mode.startsWith("d"), size: Number(m[3]),
+      // Whether somebody may run it: "-rwxr-xr-x" as UAC writes it, "r/rrwxr-xr-x" as fls does.
+      return { path, again, gone, folder: mode.startsWith("d"), runs: /^(?:-|[r-]\/r)(?=.*[xst])[-rwxsStT]{9}$/.test(mode), size: Number(m[3]),
         accessed: unixTime(m[4]), modified: unixTime(m[5]), changed: unixTime(m[6]), created: unixTime(m[7]) };
     }
 
