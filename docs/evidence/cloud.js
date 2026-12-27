@@ -1,0 +1,1300 @@
+// Reads exports of cloud logs and points at what an investigator of a mail break-in looks for: the Microsoft 365
+// unified audit log (Purview's CSV, Search-UnifiedAuditLog, JSON and JSON lines of the AuditData records), Entra
+// sign-in and audit logs (portal CSV and JSON, Graph), lists of mailbox rules (Get-InboxRule), message traces,
+// AWS CloudTrail and Google Workspace's login and admin logs. docs/evidence/README.md has the contract.
+//
+//   TRAWL_READERS.cloud().mine(head)             true for these exports only (the first 64 KB)
+//   TRAWL_READERS.cloud().read(bytes, where)     the whole result
+//   TRAWL_READERS.cloud().open(where)            { push(bytes), end() } for an export too large to hold whole
+//   TRAWL_READERS.cloud().look(bytes, where)     { view(ask) }: one export as a table to search, filter and sort
+//
+// The result has `seen` as well: the internet addresses, [{ ip, n, first, last, note }], to hold against other records.
+// An export has very many records, so they are counted and an event is one matter: `t` the last time, `first` the
+// first, `who` the account, `host` the address, `count` how many records, `sign` which sign and `level` how much it
+// matters ("low", "medium" or "high"). All times are UTC. Passwords, keys and tokens are never returned.
+//
+// An ordinary month must stay quiet. People travel, phones change their address and admins add accounts, so those are
+// "low" unless the address they came from is behind a sign-in that is a warning of its own.
+(function (root) {
+  "use strict";
+  function reader() {
+    const MOST = { head: 65536, block: 1 << 20, record: 1 << 22, retries: 40, rows: 200, events: 5000, seen: 3000, accounts: 100000, ips: 300000, times: 20000, actions: 40000, cell: 300 };
+    const HIDDEN = "(hidden)";
+    const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
+    const plural = (n, one, many) => count(n) + " " + (n === 1 ? one : many || one + "s");
+    const cut = (s, most) => (s.length > most ? s.slice(0, most) + "…" : s);
+    const str = (v) => (v === undefined || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+    const tidy = (v, most) => cut(str(v).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/g, " ").trim(), most || MOST.cell);
+    const stamp = (t) => (t ? new Date(t * 1000).toISOString().slice(0, 19).replace("T", " ") : "");
+
+    // ---- what is safe to show
+    const SECRET = /pass(?:word|wd|phrase|code)|^pwd$|secret|token|cookie|authorization$|api[-_]?key|private[-_]?key|key[-_]?material|^credentials?$|^key(?:value)?$|client[-_]?info$|^code$|refresh|otp$|^sas|signature/i;
+    const NOT_SECRET = /tokenissuer|incomingtoken|uniquetoken|tokenprotection|tokentype|passwordreset|passwordchange|passwordpolicy|passwordlastset|passwordprofile|credentialtype|credentialkeyid|credentialthumbprint|forcechangepassword|passwordresetrequired|errorcode|clientinfostring/i;
+    const isSecret = (name) => { const n = String(name).replace(/[\s.]/g, ""); return SECRET.test(n) && !NOT_SECRET.test(n); };
+    function maskText(s) {
+      return s
+        .replace(/\beyJ[\w-]{8,}(?:\.[\w-]*){0,4}/g, HIDDEN)
+        .replace(/\b(bearer|basic)\s+[\w+/=.~-]{8,}/gi, "$1 " + HIDDEN)
+        .replace(/\b((?:password|passwd|pwd|secret|secretaccesskey|sessiontoken|access_token|refresh_token|id_token|client_secret|apikey|api_key|sig|code)\s*(?:=|:|\sis\s)\s*)("[^"]*"|'[^']*'|[^\s&;,"'<>]+)/gi, "$1" + HIDDEN)
+        .replace(/:\/\/[^\s/@?#]{1,200}@/g, "://" + HIDDEN + "@");
+    }
+    const show = (v, most) => tidy(maskText(tidy(v, (most || MOST.cell) + 200)), most);
+    // A copy of a record with everything secret in it hidden, for showing.
+    function masked(v, depth) {
+      if (typeof v === "string") {
+        const t = v.length > 1 && v.length < 200000 && (v[0] === "{" || v[0] === "[") ? json(v) : null;
+        return t && typeof t === "object" && depth < 8 ? masked(t, depth + 1) : maskText(v);
+      }
+      if (!v || typeof v !== "object") return v;
+      if (depth >= 8) return "…";
+      if (Array.isArray(v)) return v.slice(0, 100).map((x) => masked(x, depth + 1));
+      const out = {}, name = v.Name || v.name || v.displayName || v.DisplayName || v.Key || v.key;
+      const paired = typeof name === "string" && isSecret(name);
+      for (const k of Object.keys(v).slice(0, 300)) {
+        const hide = isSecret(k) || (paired && /^(?:value|newvalue|oldvalue)$/i.test(k));
+        out[k] = v[k] === null || v[k] === "" || typeof v[k] === "boolean" ? v[k] : hide ? HIDDEN : /^accesskeyid$/i.test(k) ? "…" + String(v[k]).slice(-4) : masked(v[k], depth + 1);
+      }
+      return out;
+    }
+
+    // ---- small things
+    function json(s) { try { return JSON.parse(s); } catch (e) { return null; } }
+    const bareKey = (k) => k.toLowerCase().replace(/[^a-z0-9]/g, "");
+    // The same record with every name in small letters and nothing but letters and numbers, so that "Date (UTC)",
+    // createdDateTime and CreatedDateTime can each be asked for in one way.
+    function lower(v, depth) {
+      if (!v || typeof v !== "object" || depth > 7) return v;
+      if (Array.isArray(v)) return v.slice(0, 500).map((x) => lower(x, depth + 1));
+      const out = Object.create(null);
+      for (const k of Object.keys(v)) out[bareKey(k)] = lower(v[k], depth + 1);
+      return out;
+    }
+    function pick(o, ...names) {
+      for (const n of names) { const v = o[n]; if (v !== undefined && v !== null && v !== "") return v; }
+      return "";
+    }
+    const text = (v) => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "");
+    // Name and value pairs, as Exchange and Entra write them.
+    function pairs(list, value) {
+      const out = Object.create(null);
+      if (Array.isArray(list)) for (const p of list) {
+        if (!p || typeof p !== "object") continue;
+        const name = text(pick(p, "name", "displayname", "key"));
+        if (name) out[bareKey(name)] = str(pick(p, value || "value", "value", "newvalue"));
+      }
+      return out;
+    }
+    // Entra writes a value as JSON inside a string: "\"Global Administrator\"".
+    function unquote(s) {
+      const v = s && (s[0] === '"' || s[0] === "[") ? json(s) : null;
+      if (typeof v === "string") return v;
+      if (Array.isArray(v)) return v.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(", ");
+      return s;
+    }
+
+    // Times. Every one of these logs is in UTC, with or without saying so.
+    const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+    function time(v) {
+      const s = text(v).trim();
+      if (!s) return 0;
+      let m, t = 0;
+      if ((m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d))?(?:\.\d+)?\s*(Z|UTC|GMT|[+-]\d\d:?\d\d)?/i.exec(s))) {
+        t = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6] || 0) / 1000;
+        const z = /^([+-])(\d\d):?(\d\d)/.exec(m[7] || "");
+        if (z) t -= (z[1] === "-" ? -1 : 1) * (z[2] * 3600 + z[3] * 60);
+      } else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4}),? (\d{1,2}):(\d\d)(?::(\d\d))?(?:\.\d+)?\s*([AP]M)?/i.exec(s))) {
+        let mo = +m[1], d = +m[2], h = +m[4];
+        if (mo > 12) { d = +m[1]; mo = +m[2]; }
+        if (m[7]) h = (h % 12) + (/p/i.test(m[7]) ? 12 : 0);
+        t = Date.UTC(+m[3], mo - 1, d, h, +m[5], +m[6] || 0) / 1000;
+      } else if ((m = /^([a-z]{3})[a-z]* (\d{1,2}), (\d{4}),? (\d{1,2}):(\d\d):(\d\d)\s*([AP]M)?\s*(?:GMT|UTC)?([+-]\d{1,2}(?::\d\d)?)?/i.exec(s))) {
+        let h = +m[4];
+        if (m[7]) h = (h % 12) + (/p/i.test(m[7]) ? 12 : 0);
+        t = Date.UTC(+m[3], MONTHS[m[1].toLowerCase()], +m[2], h, +m[5], +m[6]) / 1000;
+        const z = /^([+-])(\d{1,2})(?::(\d\d))?/.exec(m[8] || "");
+        if (z) t -= (z[1] === "-" ? -1 : 1) * (z[2] * 3600 + (+z[3] || 0) * 60);
+      }
+      return t > 0 && t < 4102444800 ? Math.floor(t) : 0;
+    }
+
+    // ---- addresses
+    const INSIDE = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.|255\.|::1$|::$|fe80:|f[cd][0-9a-f]{2}:)/i;
+    function address(v) {
+      let s = text(v).trim();
+      let m = /^\[([0-9a-f:.]+)(?:%\w+)?\](?::\d+)?$/i.exec(s) || /^(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/.exec(s);
+      if (m) s = m[1];
+      s = s.toLowerCase().replace(/^::ffff:(?=\d+\.)/, "");
+      return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(s) || (s.length < 46 && /^[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}$/.test(s)) ? s : "";
+    }
+    const account = (v) => { const s = tidy(v, 120); return s.indexOf("@") > 0 ? s.toLowerCase() : s; };
+    const domainOf = (s) => { const m = /@([a-z0-9.-]+\.[a-z0-9-]+)$/i.exec(s); return m ? m[1].toLowerCase() : ""; };
+    const mails = (s) => (str(s).match(/[a-z0-9._%+'-]{1,64}@[a-z0-9.-]{1,200}\.[a-z]{2,24}/gi) || []).map((x) => x.toLowerCase());
+
+    // ---- user agents and applications
+    const PROGRAM = /\b(axios|node-fetch|undici|python-requests|python-urllib|aiohttp|go-http-client|fasthttp|okhttp|curl|wget|libwww-perl|httpclient|node)\b|(BAV2ROPC)/i;
+    function program(ua) { const m = PROGRAM.exec(ua); return m ? (m[2] ? "BAV2ROPC" : m[1].toLowerCase()) : ""; }
+    const LEGACY = /imap|pop3?\b|smtp|other clients|exchange web services|\bmapi\b|autodiscover|outlook anywhere|offline address/i;
+    const PROBE = /kali|trufflehog|pacu|parrot|scoutsuite|cloudfox|enumerate-iam/i;
+    const APPS = { "d3590ed6-52b3-4102-aeff-aad2292ab01c": "Microsoft Office", "29d9ed98-a469-4536-ade2-f981bc1d605e": "Microsoft Authentication Broker", "00000002-0000-0ff1-ce00-000000000000": "Office 365 Exchange Online",
+      "00000003-0000-0ff1-ce00-000000000000": "Office 365 SharePoint Online", "00000003-0000-0000-c000-000000000000": "Microsoft Graph", "04b07795-8ddb-461a-bbee-02f9e1bf7b46": "Azure CLI", "1950a258-227b-4e31-a9cf-717495945fc2": "Azure PowerShell",
+      "1fec8e78-bce4-4aaf-ab1b-5451cc387264": "Microsoft Teams", "4765445b-32c6-49b0-83e6-1d93765276ca": "OfficeHome", "00000002-0000-0000-c000-000000000000": "Windows Azure Active Directory" };
+    const appName = (id) => APPS[String(id).toLowerCase()] || tidy(id, 60);
+    const WRONG = new Set([50126, 50053, 50034]), RIGHT = new Set([50072, 50074, 50076, 50079, 50097, 50158, 53000, 53001, 53003, 530032, 500121]);
+
+    // =================================================================================================== one record
+    // Each kind of export is turned into { t, op, who, ip, result, app, ua, details, … }.
+
+    function signIn(o) {
+      const status = o.status && typeof o.status === "object" ? o.status : {}, where = o.location && typeof o.location === "object" ? o.location : null, device = o.devicedetail && typeof o.devicedetail === "object" ? o.devicedetail : {};
+      const t = time(pick(o, "createddatetime", "dateutc", "date"));
+      if (!t) return null;
+      let err = pick(status, "errorcode");
+      if (err === "") err = pick(o, "signinerrorcode", "errorcode");
+      const words = text(typeof o.status === "string" ? o.status : "");
+      const code = err === "" ? (/^success/i.test(words) ? 0 : -1) : Number(err) || 0;
+      const place = where ? "" : text(o.location);
+      const geo = where && where.geocoordinates && typeof where.geocoordinates === "object" ? where.geocoordinates : {};
+      const country = tidy(where ? pick(where, "countryorregion") : place.split(",").pop().trim(), 40);
+      const who = account(pick(o, "userprincipalname", "username", "user", "signinidentifier"));
+      const app = tidy(pick(o, "appdisplayname", "application"), 80) || appName(pick(o, "appid", "applicationid"));
+      const ua = tidy(pick(o, "useragent"), 300), client = tidy(pick(o, "clientappused", "clientapp"), 60);
+      const proto = (text(pick(o, "authenticationprotocol")) + " " + text(pick(o, "originaltransfermethod"))).toLowerCase();
+      const risk = text(pick(o, "risklevelduringsignin", "signinrisklevelduringsignin", "risklevelaggregated", "risklevel")).toLowerCase();
+      const state = text(pick(o, "riskstate")).toLowerCase().replace(/\s/g, "");
+      const kinds = str(pick(o, "signineventtypes"));
+      const interactive = !(o.isinteractive === false || /noninteractive/i.test(kinds) || /false/i.test(text(o.isinteractive)));
+      const why = tidy(pick(status, "failurereason") || pick(o, "failurereason"), 160);
+      const lat = Number(geo.latitude), lon = Number(geo.longitude);
+      return { t, type: "signin", op: interactive ? "Sign-in" : "Sign-in with no person there", who, ip: address(pick(o, "ipaddress")), result: code === 0 ? "Success" : code > 0 ? "Error " + code : words || "Failure",
+        app, ua, code, country, lat: isFinite(lat) && isFinite(lon) && (lat || lon) ? lat : null, lon, client, device: proto.indexOf("devicecode") >= 0, legacy: LEGACY.test(client), risk, state, interactive,
+        details: [code > 0 && why && !/^other\.?$/i.test(why) ? why : "", client, country, tidy(pick(device, "browser") || pick(o, "browser"), 40), tidy(pick(device, "operatingsystem") || pick(o, "operatingsystem"), 40), ua].filter(Boolean).join(", ") };
+    }
+
+    // Changes to the directory, from Entra's own audit log and from the unified audit log.
+    function change(t, op, actor, ip, targets, props, result, raw) {
+      return { t, type: "change", op, who: actor, ip, result: result || "Success", app: "", ua: "", target: targets, props, raw,
+        details: [targets.name ? "On " + targets.name : "", props.roledisplayname ? "Role " + unquote(props.roledisplayname) : "", raw || ""].filter(Boolean).join(", ") };
+    }
+    function entraAudit(o) {
+      const t = time(pick(o, "activitydatetime", "dateutc", "date"));
+      const op = tidy(pick(o, "activitydisplayname", "activity"), 120);
+      if (!t || !op) return null;
+      const by = o.initiatedby && typeof o.initiatedby === "object" ? o.initiatedby : {}, user = by.user && typeof by.user === "object" ? by.user : {}, app = by.app && typeof by.app === "object" ? by.app : {};
+      const actor = account(pick(user, "userprincipalname", "displayname") || pick(app, "displayname") || pick(o, "actoruserprincipalname", "actordisplayname"));
+      const list = Array.isArray(o.targetresources) ? o.targetresources : [];
+      const props = Object.create(null);
+      let target = "", upn = "";
+      for (const r of list) {
+        if (!r || typeof r !== "object") continue;
+        upn = upn || account(pick(r, "userprincipalname"));
+        target = target || tidy(pick(r, "displayname"), 120);
+        if (Array.isArray(r.modifiedproperties)) for (const p of r.modifiedproperties) {
+          if (!p || typeof p !== "object") continue;
+          const n = bareKey(text(p.displayname));
+          if (n) { props[n] = str(p.newvalue); props["old" + n] = str(p.oldvalue); }
+        }
+      }
+      if (!list.length) {
+        for (let i = 1; i <= 5; i++) {
+          upn = upn || account(pick(o, `target${i}userprincipalname`));
+          target = target || tidy(pick(o, `target${i}displayname`), 120);
+          for (let j = 1; j <= 12; j++) {
+            const n = bareKey(text(pick(o, `target${i}modifiedproperty${j}name`)));
+            if (n) { props[n] = str(pick(o, `target${i}modifiedproperty${j}newvalue`)); props["old" + n] = str(pick(o, `target${i}modifiedproperty${j}oldvalue`)); }
+          }
+        }
+      }
+      const result = text(pick(o, "result"));
+      return change(t, op, actor, address(pick(user, "ipaddress") || pick(o, "ipaddress")), { name: upn || target, upn, display: target }, props, /fail/i.test(result) ? "Failure" : "Success", tidy(pick(o, "resultreason"), 200));
+    }
+
+    function unified(o, outer) {
+      const t = time(pick(o, "creationtime", "creationdate") || pick(outer, "creationdate", "creationtime"));
+      const op = tidy(pick(o, "operation") || pick(outer, "operation", "operations"), 120);
+      if (!t || !op) return null;
+      const key = op.toLowerCase();
+      const user = account(pick(o, "userid") || pick(outer, "userid", "userids"));
+      const ip = address(pick(o, "clientip", "clientipaddress", "actoripaddress") || pick(outer, "clientip"));
+      const status = text(pick(o, "resultstatus"));
+      const result = /fail|false/i.test(status) ? "Failure" : "Success";
+      const workload = tidy(pick(o, "workload"), 60);
+      const extended = pairs(o.extendedproperties);
+
+      if (key === "userloggedin" || key === "userloginfailed" || key === "mailboxlogin" && workload === "AzureActiveDirectory") {
+        const code = key === "userloginfailed" ? Number(pick(o, "errornumber")) || -1 : 0;
+        const device = pairs(o.deviceproperties), ua = tidy(extended.useragent || "", 300), client = program(ua) === "BAV2ROPC" ? "Other clients" : "";
+        const request = extended.requesttype || "";
+        return { t, type: "signin", op: "Sign-in", who: user, ip, result: code === 0 ? "Success" : "Error " + (code > 0 ? code : tidy(pick(o, "logonerror"), 60)), app: appName(pick(o, "applicationid")), ua, code, country: "", lat: null, client, device: /cmsi/i.test(request), legacy: !!client, risk: "", state: "", interactive: true,
+          details: [tidy(pick(o, "logonerror"), 80), request, device.browsertype || "", device.os || "", ua].filter(Boolean).join(", ") };
+      }
+
+      const owner = account(pick(o, "mailboxownerupn") || "");
+      const base = { t, op, who: user, ip, result, app: workload, ua: tidy(pick(o, "useragent", "clientinfostring") || extended.useragent || "", 300), owner };
+
+      // Changes to the directory have their own shape inside the unified log.
+      if (workload === "AzureActiveDirectory" || Number(pick(o, "recordtype")) === 8) {
+        const props = Object.create(null);
+        if (Array.isArray(o.modifiedproperties)) for (const p of o.modifiedproperties) { const n = bareKey(text(p && p.name)); if (n) { props[n] = str(p.newvalue); props["old" + n] = str(p.oldvalue); } }
+        for (const k of Object.keys(extended)) if (!(k in props)) props[k] = extended[k];
+        const upn = account(pick(o, "objectid")), display = tidy(pick(o, "objectid"), 120);
+        return Object.assign(change(t, op, user, ip, { name: display, upn: upn.indexOf("@") > 0 ? upn : "", display }, props, result, tidy(extended.resultstatusdetail || "", 120)), { app: workload });
+      }
+
+      // Exchange's own administration: a command and its parameters.
+      if (Array.isArray(o.parameters)) {
+        const p = pairs(o.parameters);
+        return Object.assign(base, { type: "command", params: p, object: tidy(pick(o, "objectid"), 200),
+          details: o.parameters.slice(0, 20).map((x) => (x && x.name ? x.name + "=" + (isSecret(x.name) ? HIDDEN : show(x.value, 80)) : "")).filter(Boolean).join(", ") });
+      }
+
+      if (key === "updateinboxrules") {
+        const p = pairs(o.operationproperties);
+        return Object.assign(base, { type: "rule", who: owner || user, props: p, details: [p.ruleoperation, p.rulename, show(p.ruleactions, 200)].filter(Boolean).join(", ") });
+      }
+
+      if (key === "mailitemsaccessed") {
+        const p = pairs(o.operationproperties);
+        let items = Number(pick(o, "operationcount")) || 0;
+        if (!items && Array.isArray(o.folders)) for (const f of o.folders) items += f && Array.isArray(f.folderitems) ? f.folderitems.length : 0;
+        const appid = tidy(pick(o, "appid", "clientappid"), 60);
+        return Object.assign(base, { type: "read", who: owner || user, appid, app: appName(appid), sync: /sync/i.test(p.mailaccesstype || ""), items: items || 1,
+          details: [p.mailaccesstype || "", plural(items || 1, "item"), base.ua].filter(Boolean).join(", ") });
+      }
+
+      const file = tidy(pick(o, "sourcefilename"), 160);
+      const subject = o.item && typeof o.item === "object" ? tidy(o.item.subject, 160) : "";
+      return Object.assign(base, { type: "action", object: tidy(pick(o, "objectid"), 300), items: Array.isArray(o.affecteditems) ? o.affecteditems.length || 1 : 1,
+        details: [file, file ? tidy(pick(o, "sourcerelativeurl"), 120) : tidy(pick(o, "objectid"), 160), subject].filter(Boolean).join(", ") });
+    }
+
+    function aws(o) {
+      const t = time(pick(o, "eventtime"));
+      const op = tidy(pick(o, "eventname"), 100);
+      if (!t || !op) return null;
+      const id = o.useridentity && typeof o.useridentity === "object" ? o.useridentity : {};
+      const session = id.sessioncontext && typeof id.sessioncontext === "object" ? id.sessioncontext : {};
+      const issuer = session.sessionissuer && typeof session.sessionissuer === "object" ? session.sessionissuer : {};
+      const req = o.requestparameters && typeof o.requestparameters === "object" ? o.requestparameters : {};
+      const res = o.responseelements && typeof o.responseelements === "object" ? o.responseelements : {};
+      const extra = o.additionaleventdata && typeof o.additionaleventdata === "object" ? o.additionaleventdata : {};
+      const kind = text(id.type);
+      const who = tidy(kind === "Root" ? "root" : pick(id, "username") || pick(issuer, "username") || text(id.arn).split("/").pop() || pick(id, "principalid", "invokedby") || kind, 120);
+      const error = tidy(pick(o, "errorcode"), 80);
+      const failed = !!error || /fail/i.test(text(res.consolelogin));
+      return { t, type: "aws", op, who, ip: address(pick(o, "sourceipaddress")), result: failed ? error || "Failure" : "Success", app: tidy(text(o.eventsource).replace(".amazonaws.com", ""), 40), ua: tidy(pick(o, "useragent"), 300), failed, identity: kind,
+        service: text(pick(o, "eventtype")) === "AwsServiceEvent" || !!id.invokedby, req, extra,
+        details: [tidy(pick(o, "awsregion"), 30), req.username ? "User " + tidy(req.username, 60) : "", req.policyarn ? tidy(req.policyarn, 120) : "", req.name ? "Name " + tidy(req.name, 60) : "", req.bucketname ? "Bucket " + tidy(req.bucketname, 60) : "", tidy(pick(o, "useragent"), 120)].filter(Boolean).join(", ") };
+    }
+
+    // Google Workspace: the admin console's CSV, or the Reports API.
+    const GOOGLE = [
+      ["signin-ok", /^(?:successful login|login success|login_success)$/i], ["signin-bad", /^(?:failed login|login failure|login_failure)$/i], ["suspicious", /suspicious|leaked password|government.backed|account_disabled_password_leak|gov_attack/i],
+      ["forward", /out.of.domain.*forward|forwarding.*out.of.domain|email_forwarding_out_of_domain/i], ["mfa-off", /(?:2.step|2sv).*(?:disable|unenroll)|(?:disable|turned off).*2.step/i], ["mfa", /(?:2.step|2sv|recovery (?:phone|email)|passkey|password.change|password_edit|recovery_\w+_edit|2sv_enroll)/i],
+      ["role", /(?:grant|assign).*(?:admin|role)|assign_role|grant_admin_privilege/i], ["account", /create_user|user creation|created user/i], ["consent", /^(?:authorize|oauth.*grant)/i]];
+    function google(o) {
+      const id = o.id && typeof o.id === "object" ? o.id : {}, actor = o.actor && typeof o.actor === "object" ? o.actor : null;
+      const events = Array.isArray(o.events) ? o.events : null;
+      const t = time(pick(id, "time") || pick(o, "date"));
+      const op = tidy(events ? events[0] && events[0].name : pick(o, "event", "eventname"), 120);
+      if (!t || !op) return null;
+      const who = account(actor ? pick(actor, "email") : pick(o, "actor", "user", "useremail"));
+      const description = tidy(pick(o, "description", "eventdescription"), 300);
+      const kind = (GOOGLE.find((g) => g[1].test(op)) || GOOGLE.find((g) => g[1].test(description)) || [""])[0];
+      return { t, type: "google", op, who, ip: address(pick(o, "ipaddress")), result: kind === "signin-bad" ? "Failure" : "Success", app: tidy(pick(id, "applicationname"), 40) || "Google Workspace", ua: "", kind, details: description };
+    }
+
+    // A mailbox rule as Get-InboxRule lists it. It has no time of its own.
+    function listed(o) {
+      const name = tidy(pick(o, "name"), 120);
+      const identity = tidy(pick(o, "identity", "ruleidentity"), 200);
+      const owner = account(pick(o, "mailboxownerid", "mailboxowner", "userprincipalname", "mailbox", "user") || identity.split("\\")[0]);
+      if (!name && !identity) return null;
+      const p = Object.create(null);
+      for (const k of Object.keys(o)) p[k] = Array.isArray(o[k]) ? o[k].map(str).join(", ") : str(o[k]);
+      const on = !/^false$/i.test(p.enabled || "");
+      return { t: 0, type: "listed", op: "Mailbox rule", who: owner, ip: "", result: on ? "On" : "Off", app: "Exchange", ua: "", name, params: p, on, details: [name, show(p.description, 250)].filter(Boolean).join(", ") };
+    }
+
+    function traced(o) {
+      const t = time(pick(o, "received", "origintimestamputc", "origintimestamp", "datetimeutc", "date"));
+      const who = account(pick(o, "senderaddress", "sender"));
+      const to = tidy(pick(o, "recipientaddress", "recipientstatus", "recipient"), 2000).toLowerCase();
+      if (!t || !who) return null;
+      const all = mails(to), subject = tidy(pick(o, "subject", "messagesubject"), 200);
+      return { t, type: "mail", op: "Message", who, ip: address(pick(o, "fromip", "originalclientip", "clientip")), result: tidy(pick(o, "status", "deliverystatus"), 60), app: "Mail flow", ua: "", to: all, id: tidy(pick(o, "messageid", "messagetraceid"), 200),
+        details: [all.length ? "To " + cut(all.join(", "), 160) : to, subject].filter(Boolean).join(", ") };
+    }
+
+    // A record of any of the JSON shapes or CSV layouts, as it was read.
+    function normalise(kind, raw) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+      let o = lower(raw, 0);
+      if (kind === "ual") {
+        const data = typeof o.auditdata === "string" ? json(o.auditdata) : o.auditdata;
+        if (o.auditdata !== undefined) return data && typeof data === "object" ? unified(lower(data, 0), o) : null;
+        return unified(o, o);
+      }
+      if (kind === "signin") return signIn(o);
+      if (kind === "audit") return entraAudit(o);
+      if (kind === "rules") return listed(o);
+      if (kind === "trace") return traced(o);
+      if (kind === "aws") {
+        if (typeof o.cloudtrailevent === "string") { const inner = json(o.cloudtrailevent); if (!inner) return null; o = lower(inner, 0); }
+        return aws(o);
+      }
+      return google(o);
+    }
+
+    // =================================================================================================== which kind
+    const NAMES = { ual: "Microsoft 365 unified audit log", signin: "Entra sign-in log", audit: "Entra audit log", rules: "List of mailbox rules", trace: "Message trace", aws: "AWS CloudTrail log", google: "Google Workspace audit log" };
+    function headerKind(names) {
+      const has = (...all) => all.every((n) => names.includes(n)), some = (...all) => all.some((n) => names.includes(n));
+      if (has("auditdata") && some("creationdate", "recordid", "operation", "operations")) return "ual";
+      if (has("dateutc", "ipaddress") && some("username", "user") && some("application", "clientapp", "signinerrorcode")) return "signin";
+      if (some("dateutc", "activitydatetime") && some("activitydisplayname", "activity") && some("correlationid", "target1type", "actordisplayname", "actoruserprincipalname", "category")) return "audit";
+      if (has("name") && some("redirectto", "forwardto") && some("deletemessage", "movetofolder", "forwardasattachmentto")) return "rules";
+      if (has("senderaddress") && some("recipientaddress", "recipientstatus") && some("received", "origintimestamputc", "origintimestamp")) return "trace";
+      if (has("senderaddress", "recipientstatus", "messagesubject")) return "trace";
+      if (has("date", "ipaddress") && some("event", "eventname") && some("actor", "user") && some("description", "eventdescription")) return "google";
+      return "";
+    }
+    function jsonKind(s) {
+      const has = (re) => re.test(s);
+      if (has(/"cloudtrailevent"\s*:/i) || has(/"eventtime"\s*:/i) && has(/"eventsource"\s*:/i) && has(/"eventname"\s*:/i) && has(/"(?:useridentity|awsregion)"\s*:/i)) return "aws";
+      if (has(/admin#reports#activit/i)) return "google";
+      if (has(/"auditdata"\s*:/i) || has(/"operation"\s*:/i) && has(/"creationtime"\s*:/i) && has(/"(?:workload|recordtype|organizationid)"\s*:/i)) return "ual";
+      if (has(/"activitydisplayname"\s*:/i) && has(/"activitydatetime"\s*:/i)) return "audit";
+      if (has(/"createddatetime"\s*:/i) && has(/"userprincipalname"\s*:/i) && has(/"ipaddress"\s*:/i) && has(/"(?:appdisplayname|clientappused|appid)"\s*:/i)) return "signin";
+      if (has(/"(?:redirectto|forwardto)"\s*:/i) && has(/"(?:deletemessage|movetofolder)"\s*:/i) && has(/"name"\s*:/i)) return "rules";
+      if (has(/"senderaddress"\s*:/i) && has(/"recipientaddress"\s*:/i) && has(/"received"\s*:/i)) return "trace";
+      return "";
+    }
+    function csvLine(line, sep) {
+      const out = [];
+      for (let i = 0; i <= line.length && out.length < 400;) {
+        if (line.charCodeAt(i) !== 34) { let e = line.indexOf(sep, i); if (e < 0) e = line.length; out.push(line.slice(i, e)); i = e + 1; continue; }
+        let e = i + 1, part = "";
+        for (;;) {
+          const k = line.indexOf('"', e);
+          if (k < 0) { part += line.slice(e); e = line.length; break; }
+          part += line.slice(e, k);
+          if (line.charCodeAt(k + 1) !== 34) { e = k + 1; break; }
+          part += '"'; e = k + 2;
+        }
+        let next = line.indexOf(sep, e);
+        if (next < 0) next = line.length;
+        out.push(part + line.slice(e, next));
+        i = next + 1;
+      }
+      return out;
+    }
+    // What an export is, from its first 64 KB, as text.
+    function recognise(s) {
+      s = s.replace(/^\uFEFF/, "");
+      const first = s.search(/\S/);
+      if (first < 0) return null;
+      if (s[first] === "{" || s[first] === "[") {
+        const kind = jsonKind(s);
+        if (!kind) return null;
+        if (s[first] === "[") return { kind, shape: "array" };
+        if (/^\s*\{[^{}\[\]]{0,2000}?"(?:records|value|events|items)"\s*:\s*\[/i.test(s)) return { kind, shape: "wrapped" };
+        // One record a line, when the first line is a whole one.
+        const end = s.indexOf("\n", first);
+        if (end > 0 && json(s.slice(first, end).trim().replace(/,$/, ""))) return { kind, shape: "lines" };
+        return { kind, shape: "loose" };
+      }
+      for (const line of s.split("\n", 6)) {
+        const l = line.replace(/\r$/, "");
+        if (!l.trim() || l[0] === "#") continue;
+        for (const sep of [",", ";", "\t"]) {
+          if (l.indexOf(sep) < 0) continue;
+          const names = csvLine(l, sep).map(bareKey), kind = headerKind(names);
+          if (kind) return { kind, shape: "csv", sep };
+        }
+        return null;
+      }
+      return null;
+    }
+
+    // =================================================================================================== cutting
+    // Records out of pieces of any size, without holding the file. on(bytes of one record, where it starts).
+    function cutter(shape, sep, on, broken) {
+      const csv = shape === "csv", lines = shape === "lines", delimiter = sep ? sep.charCodeAt(0) : 44;
+      let buf = new Uint8Array(1 << 16), have = 0, base = 0, p = 0, start = csv || lines ? 0 : -1;
+      let inside = false, escaped = false, quote = false, stack = [];
+      const reset = () => { inside = escaped = quote = false; stack = []; };
+      const recordDepth = () => (shape === "wrapped" ? stack.length === 2 && stack[0] === 123 && stack[1] === 91 : !stack.length || (stack.length === 1 && stack[0] === 91));
+      function emit(a, b) { if (b > a) on(buf.subarray(a, b), base + a); }
+      function overflow() {
+        broken();
+        const e = buf.subarray(0, have).indexOf(10, start);
+        if (e < 0 || !(csv || lines)) { start = csv || lines ? p : -1; } else { start = e + 1; p = e + 1; }
+        reset();
+      }
+      function scan() {
+        while (p < have) {
+          const c = buf[p];
+          if (csv) {
+            if (inside) {
+              if (quote) {
+                quote = false;
+                if (c === 34) { p++; continue; }
+                // After the quote that ends a value comes the next value or the next line. Anything else means a quote was
+                // never closed: the line it is on is left out, so that it does not take the ones after it along.
+                if (c !== delimiter && c !== 10 && c !== 13) { overflow(); continue; }
+                inside = false;
+                continue;
+              }
+              if (c === 34) quote = true;
+            } else if (c === 34 && (p === start || buf[p - 1] === delimiter)) inside = true;
+            else if (c === 10) { emit(start, p); start = p + 1; }
+          } else if (lines) {
+            if (c === 10) { emit(start, p); start = p + 1; }
+          } else if (inside) {
+            if (escaped) escaped = false;
+            else if (c === 92) escaped = true;
+            else if (c === 34) inside = false;
+          } else if (c === 34) inside = true;
+          else if (c === 123 || c === 91) {
+            if (c === 123 && start < 0 && recordDepth()) start = p;
+            if (stack.length < 200) stack.push(c);
+          } else if (c === 125 || c === 93) {
+            stack.pop();
+            if (c === 125 && start >= 0 && recordDepth()) { emit(start, p + 1); start = -1; }
+          }
+          p++;
+          if (start >= 0 && p - start > MOST.record) {
+            if (lines) { broken(); const e = buf.subarray(0, have).indexOf(10, p); if (e < 0) { start = p; } else { start = p = e + 1; } } else overflow();
+          }
+        }
+      }
+      function compact() {
+        const keep = start >= 0 ? Math.min(start, p) : p;
+        // One byte before stays, to know what a quote at the start of the rest follows.
+        const from = Math.max(0, keep - 1);
+        if (!from) return;
+        buf.copyWithin(0, from, have);
+        have -= from; base += from; p -= from;
+        if (start >= 0) start -= from;
+      }
+      return {
+        push(b) {
+          for (let i = 0; i < b.length; i += MOST.block) {
+            const piece = b.subarray(i, i + MOST.block);
+            if (have + piece.length > buf.length) { const next = new Uint8Array(Math.max(buf.length * 2, have + piece.length)); next.set(buf.subarray(0, have)); buf = next; }
+            buf.set(piece, have);
+            have += piece.length;
+            scan();
+            compact();
+          }
+        },
+        end() {
+          // A quote that is never closed would swallow the rest, so the line it is on is left out and the rest read.
+          for (let i = 0; csv && inside && !quote && i < MOST.retries; i++) { overflow(); scan(); }
+          if (start >= 0 && start < have) {
+            if ((csv && (!inside || quote)) || lines) emit(start, have);
+            else broken();
+          }
+        },
+      };
+    }
+    function widths(b) {
+      const bom = b[0] === 0xff && b[1] === 0xfe ? "utf-16le" : b[0] === 0xfe && b[1] === 0xff ? "utf-16be" : "";
+      if (bom) return bom;
+      const n = Math.min(b.length, 512) & ~1;
+      let odd = 0, even = 0;
+      for (let i = 0; i < n; i += 2) { if (!b[i]) even++; if (!b[i + 1]) odd++; }
+      return n >= 16 && odd > n * 0.4 && !even ? "utf-16le" : n >= 16 && even > n * 0.4 && !odd ? "utf-16be" : "";
+    }
+    const headText = (bytes) => { const head = bytes.subarray(0, MOST.head), w = widths(head); return new TextDecoder(w || "utf-8").decode(head); };
+    function mine(head) { return !!(head && head.length && recognise(headText(head))); }
+
+    // Takes pieces, finds the records and hands on each as it was written: on(parsed object, offset, length, number).
+    function records(on) {
+      const utf8 = new TextDecoder("utf-8"), encoder = new TextEncoder();
+      let held = [], have = 0, cut_ = null, dead = false, wide = null, found = null, header = null, number = 0;
+      const state = { odd: 0, broken: 0 };
+      function one(bytes, offset) {
+        let s = utf8.decode(bytes);
+        if (found.shape === "csv") {
+          s = s.replace(/\r$/, "").replace(/^\uFEFF/, "");
+          if (!s.trim()) return;
+          if (!header) { if (s[0] === "#") return; header = csvLine(s, found.sep); return; }
+          const f = csvLine(s, found.sep);
+          number++;
+          if (f.length < 2) { state.odd++; return; }
+          const o = {};
+          for (let i = 0; i < header.length; i++) if (header[i] && f[i] !== undefined) o[header[i]] = f[i];
+          on(o, offset, bytes.length, number);
+        } else {
+          if (found.shape === "lines") { s = s.trim().replace(/^\uFEFF/, "").replace(/,$/, ""); if (!s || s === "[" || s === "]") return; }
+          const o = json(s);
+          number++;
+          if (!o || typeof o !== "object") { state.odd++; return; }
+          on(o, offset, bytes.length, number);
+        }
+      }
+      const pass = (b) => cut_.push(wide ? encoder.encode(wide.decode(b, { stream: true })) : b);
+      function begin() {
+        let head = held.length === 1 ? held[0] : new Uint8Array(have);
+        if (held.length !== 1) { let at = 0; for (const b of held) { head.set(b, at); at += b.length; } }
+        held = [];
+        const w = widths(head);
+        if (w) wide = new TextDecoder(w);
+        found = recognise(headText(head));
+        if (!found) { dead = true; return; }
+        cut_ = cutter(found.shape === "loose" ? "array" : found.shape, found.sep, one, () => state.broken++);
+        pass(head);
+      }
+      return {
+        push(b) {
+          if (dead || !b || !b.length) return;
+          if (cut_) { pass(b); return; }
+          held.push(b.slice());
+          have += b.length;
+          if (have >= MOST.head) begin();
+        },
+        end() {
+          if (!cut_ && !dead && have) begin();
+          if (!cut_) return null;
+          cut_.end();
+          return { kind: found.kind, shape: found.shape, header, odd: state.odd + state.broken };
+        },
+      };
+    }
+
+    // =================================================================================================== counting
+    function analysis() {
+      const accounts = new Map(), ips = new Map(), domains = new Set(), countries = new Map(), apps = new Map(), actions = [], mailDomains = new Map();
+      let n = 0, from = 0, to = 0, skipped = false, failedActions = 0;
+      const bump = (map, key, by, most) => { if (map.has(key)) map.set(key, map.get(key) + by); else if (map.size < (most || 2000)) map.set(key, by); };
+      function accountOf(name) {
+        let a = accounts.get(name);
+        if (!a) {
+          if (accounts.size >= MOST.accounts) { skipped = true; return null; }
+          accounts.set(name, (a = { name, first: 0, ips: new Map(), travel: new Map(), mfa: [], reads: new Map(), readFirst: 0, readApps: new Map(), down: new Map(), gone: new Map(), sent: new Map() }));
+        }
+        return a;
+      }
+      function ipOf(name) {
+        let x = ips.get(name);
+        if (!x) {
+          if (ips.size >= MOST.ips) { skipped = true; return null; }
+          ips.set(name, (x = { name, n: 0, first: 0, last: 0, users: new Set(), signIns: 0, ordinary: new Set(), countries: new Set(), ops: new Set() }));
+        }
+        return x;
+      }
+      // One account at one address.
+      function pairOf(a, ip) {
+        let p = a.ips.get(ip);
+        if (!p) {
+          if (a.ips.size >= 3000) { skipped = true; return null; }
+          a.ips.set(ip, (p = { ip, first: 0, last: 0, ok: 0, okFirst: 0, browser: 0, fails: [], oks: [], tools: new Map(), legacy: null, device: null, plainDevice: 0, risky: null }));
+        }
+        return p;
+      }
+      const span = (x, t) => { if (!x.first || t < x.first) x.first = t; if (t > x.last) x.last = t; };
+      const tally = (box, t, line, more) => { if (!box) box = { n: 0, first: 0, last: 0, line, more: more || "" }; box.n++; span(box, t); return box; };
+      // Records by day or by hour, with where they came from.
+      function bucket(map, key, t, ip, sync, line, items) {
+        let b = map.get(key);
+        if (!b) { if (map.size >= 20000) return; map.set(key, (b = { n: 0, first: 0, last: 0, sync: 0, line, ips: new Map() })); }
+        b.n += items || 1;
+        if (sync) b.sync++;
+        span(b, t);
+        if (ip) bump(b.ips, ip, items || 1, 50);
+      }
+
+      const DOWNLOADS = /^(?:filedownloaded|filesyncdownloadedfull)$/i;
+      const DELETES = /^(?:filedeleted|filerecycled|filedeletedfirststagerecyclebin|filedeletedsecondstagerecyclebin|folderrecycled|folderdeleted|softdelete|harddelete|movetodeleteditems)$/i;
+      const SENDS = /^(?:send|sendas|sendonbehalf)$/i;
+      // Operations that can be a matter of their own.
+      const MATTERS = /^(?:searchcreated|searchstarted|searchqueryperformed_ediscovery|searchexported|searchexportdownloaded|viewedsearchexported|searchpreviewed|addmailboxpermissions|add-mailboxpermission|anonymouslinkcreated|companylinkcreated)$/i;
+      function act(r) { if (actions.length < MOST.actions) actions.push(r); else skipped = true; }
+
+      function see(r, line) {
+        n++;
+        r.line = line;
+        const t = r.t;
+        if (t) { if (t < from || !from) from = t; if (t > to) to = t; }
+        if (r.type === "listed") { if (domainOf(r.who)) domains.add(domainOf(r.who)); act(r); return; }
+        const inside = r.ip && INSIDE.test(r.ip);
+        const x = r.ip && !inside ? ipOf(r.ip) : null;
+        if (x) { x.n++; if (t) span(x, t); }
+        const failedSignIn = r.type === "signin" && r.code !== 0;
+        if (r.type === "mail") {
+          // Every message of a trace has the company on one side, so its domain is the one seen most.
+          for (const d of new Set([r.who, ...r.to].map(domainOf))) if (d) bump(mailDomains, d, 1, 20000);
+          const a = accountOf(r.who);
+          if (a) { bucket(a.sent, Math.floor(t / 3600), t, r.ip, false, line, 1); const b = a.sent.get(Math.floor(t / 3600)); if (b) { b.to = b.to || new Set(); for (const m of r.to) if (b.to.size < 2000) b.to.add(m); } }
+          return;
+        }
+        const name = r.type === "rule" || r.type === "read" ? r.who : r.owner && SENDS.test(r.op) ? r.owner : r.who;
+        if (!name) return;
+        if (!failedSignIn && domainOf(name) && !/#ext#/i.test(name) && r.type !== "google") domains.add(domainOf(name));
+        const a = accountOf(name);
+        if (!a) return;
+        if (t && (!a.first || t < a.first) && !failedSignIn) a.first = t;
+        if (x) { x.users.add(name); if (x.ops.size < 8) x.ops.add(r.type === "signin" ? "sign-ins" : r.type === "read" ? "mail read" : "actions"); if (r.country) x.countries.add(r.country); }
+
+        if (r.type === "signin" || (r.type === "google" && (r.kind === "signin-ok" || r.kind === "signin-bad"))) {
+          const code = r.type === "google" ? (r.kind === "signin-ok" ? 0 : 50126) : r.code;
+          if (r.country) bump(countries, r.country + (code === 0 ? "" : " (failed)"), 1);
+          if (r.app && code === 0) bump(apps, r.app, 1);
+          const p = r.ip ? pairOf(a, r.ip) : null;
+          if (!p) return;
+          span(p, t);
+          if (x) x.signIns++;
+          const tool = program(r.ua);
+          if (WRONG.has(code)) { if (p.fails.length < MOST.times) p.fails.push(t, line); if (tool) p.tools.set(tool, p.tools.get(tool) || null); return; }
+          if (code === 500121) { if (a.mfa.length < MOST.times) a.mfa.push([t, r.ip, line]); return; }
+          if (RIGHT.has(code)) { p.right = tally(p.right, t, line); return; }
+          if (code !== 0) return;
+          p.ok++;
+          if (!p.okFirst || t < p.okFirst) p.okFirst = t;
+          if (p.oks.length < MOST.times) p.oks.push(t, line);
+          if (tool) { let box = p.tools.get(tool); box = tally(box, t, line, r.ua); p.tools.set(tool, box); }
+          else if (!r.device && !r.legacy) { p.browser++; if (x) x.ordinary.add(name); }
+          if (r.legacy) p.legacy = tally(p.legacy, t, line, r.client || r.ua);
+          if (r.device) p.device = tally(p.device, t, line, r.app); else p.plainDevice++;
+          if (r.risk === "high" || r.risk === "medium") { const settled = /dismissed|remediated|confirmedsafe/.test(r.state); if (!p.risky || (!settled && p.risky.settled) || (r.risk === "high" && p.risky.more !== "high")) p.risky = Object.assign(tally(p.risky, t, line, r.risk), { more: r.risk, settled }); else tally(p.risky, t, line); }
+          if (r.interactive && r.country && r.country.length < 41 && a.travel.size < 5000) { const key = r.country + " " + Math.floor(t / 3600); if (!a.travel.has(key)) a.travel.set(key, [t, r.country, r.lat, r.lon, r.ip, line]); }
+          return;
+        }
+
+        const p = r.ip ? pairOf(a, r.ip) : null;
+        if (p) span(p, t);
+        if (r.result === "Failure") { if (r.type === "change" || r.type === "command") failedActions++; if (r.type !== "aws") return; }
+        if (r.type === "read") {
+          const key = r.ip + "\n" + r.appid;
+          let m = a.reads.get(key);
+          if (!m && a.reads.size < 3000) a.reads.set(key, (m = { ip: r.ip, appid: r.appid, app: r.app, ua: r.ua, n: 0, items: 0, sync: 0, first: 0, last: 0, line }));
+          if (m) { m.n++; m.items += r.items; if (r.sync) m.sync++; span(m, t); }
+          if (!a.readFirst || t < a.readFirst) a.readFirst = t;
+          return;
+        }
+        if (r.type === "action") {
+          const op = r.op.toLowerCase();
+          if (DOWNLOADS.test(op)) bucket(a.down, Math.floor(t / 86400), t, r.ip, op === "filesyncdownloadedfull", line, 1);
+          else if (DELETES.test(op)) bucket(a.gone, Math.floor(t / 86400), t, r.ip, /secondstage|harddelete/.test(op), line, r.items);
+          else if (SENDS.test(op)) bucket(a.sent, Math.floor(t / 3600), t, r.ip, false, line, 1);
+          else if (MATTERS.test(op)) act(r);
+          return;
+        }
+        act(r);
+      }
+
+      // ---- what it comes to
+      function finish(file, kind, modified) {
+        const events = new Map(), suspects = new Map(), lists = [], notes = [];
+        const RANK = { low: 0, medium: 1, high: 2 };
+        const at = (line) => `${file}, record ${count(line || 1)}`;
+        const outside = (address_) => { const d = domainOf(address_); return !!d && domains.size > 0 && !domains.has(d); };
+        // One event for each matter. More records of the same one only make it longer and, when worse, louder.
+        function tell(key, e) {
+          if (!(e.t > 0)) return;
+          const had = events.get(key);
+          const ev = { t: e.t, first: e.first || e.t, kind: e.kind, what: e.what, who: e.who || "", host: e.host || "", path: "", detail: show(e.detail, 600), count: e.count || 1, sign: e.sign, level: e.level, from: at(e.line) };
+          if (!had) { events.set(key, ev); return; }
+          const worse = RANK[ev.level] > RANK[had.level] || (ev.level === had.level && ev.t >= had.t);
+          const first = Math.min(had.first, ev.first), last = Math.max(had.t, ev.t), total = had.count + ev.count;
+          if (worse) Object.assign(had, ev);
+          had.first = first; had.t = last; had.count = total;
+        }
+        const suspect = (ip, why, who) => { if (ip && !INSIDE.test(ip) && !suspects.has(ip)) suspects.set(ip, { why, who }); };
+        const known = (a, ip) => { const x = ips.get(ip), p = a.ips.get(ip); return (x && x.ordinary.size >= 2) || (p && p.browser > 0); };
+
+        // Within an hour, how many: the first time at which there were `most`, or 0.
+        function reached(times, most) {
+          for (let i = most - 1; i < times.length; i++) if (times[i] - times[i - most + 1] <= 3600) return times[i];
+          return 0;
+        }
+
+        const busiest = [...mailDomains].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
+        if (busiest && !domains.size) domains.add(busiest[0]);
+
+        // ---- sign-ins. Password spray first: it is one matter over many accounts.
+        const sprays = new Map();
+        for (const a of accounts.values()) for (const p of a.ips.values()) {
+          if (!p.fails.length || INSIDE.test(p.ip)) continue;
+          const tool = [...p.tools.keys()][0] || "";
+          const key = tool && tool !== "BAV2ROPC" ? tool : p.ip;
+          let s = sprays.get(key);
+          if (!s) sprays.set(key, (s = { key, tool: tool && tool !== "BAV2ROPC" ? tool : "", tries: [], ips: new Set() }));
+          s.ips.add(p.ip);
+          for (let i = 0; i < p.fails.length && s.tries.length < 200000; i += 2) s.tries.push([p.fails[i], a.name, p.fails[i + 1]]);
+        }
+        for (const s of sprays.values()) {
+          s.tries.sort((x, y) => x[0] - y[0] || (x[1] < y[1] ? -1 : 1));
+          // Eight accounts or more inside one hour.
+          const inHour = new Map();
+          let start = 0, spread = false;
+          for (const [t, who] of s.tries) {
+            inHour.set(who, (inHour.get(who) || 0) + 1);
+            while (t - s.tries[start][0] > 3600) { const w = s.tries[start++][1]; const k = inHour.get(w) - 1; if (k) inHour.set(w, k); else inHour.delete(w); }
+            if (inHour.size >= 8) { spread = true; break; }
+          }
+          if (!spread) continue;
+          const targets = new Set(s.tries.map((x) => x[1])), hit = [], right = [];
+          let good = 0;
+          for (const a of accounts.values()) for (const ip of s.ips) {
+            const p = a.ips.get(ip);
+            if (!p) continue;
+            good += p.ok;
+            if (p.ok && p.oks.length && targets.has(a.name)) { for (let i = 0; i < p.oks.length; i += 2) if (p.oks[i] >= s.tries[0][0]) { hit.push([a.name, ip]); break; } }
+            if (p.right && targets.has(a.name)) right.push(a.name);
+          }
+          // An office where many people mistype has far more sign-ins that work than ones that do not.
+          if (good > s.tries.length) continue;
+          const host = s.ips.size === 1 ? [...s.ips][0] : "";
+          for (const [who, ip] of hit) suspect(ip, "tried passwords on many accounts", who);
+          if (!hit.length) for (const ip of s.ips) suspect(ip, "tried passwords on many accounts", "");
+          tell("spray " + s.key, { t: s.tries[s.tries.length - 1][0], first: s.tries[0][0], line: s.tries[0][2], kind: "cloud-spray", sign: "password-spray", host, who: hit.length ? hit[0][0] : "", count: s.tries.length, level: hit.length ? "high" : "medium",
+            what: hit.length ? "One password tried on many accounts, and one let it in" : "One password tried on many accounts",
+            detail: `${plural(s.tries.length, "wrong password")} for ${plural(targets.size, "account")} from ${s.ips.size === 1 ? "one address" : plural(s.ips.size, "address", "addresses")}${s.tool ? " by the program " + s.tool : ""}` +
+              (hit.length ? `. Signed in afterwards: ${[...new Set(hit.map((h) => h[0]))].slice(0, 5).join(", ")}` : right.length ? `. The password was right for ${[...new Set(right)].slice(0, 5).join(", ")}, and a second check stopped it` : ". No sign-in from there is in this log") });
+        }
+
+        for (const a of accounts.values()) {
+          for (const p of a.ips.values()) {
+            if (!p.ok) continue;
+            const x = ips.get(p.ip), office = x && x.ordinary.size >= 2;
+            // Guessing at one account.
+            if (p.fails.length >= 20) {
+              const fails = [];
+              for (let i = 0; i < p.fails.length; i += 2) fails.push(p.fails[i]);
+              fails.sort((m, k) => m - k);
+              const tenth = reached(fails, 10);
+              let after = 0, line = 0;
+              for (let i = 0; tenth && i < p.oks.length; i += 2) if (p.oks[i] >= tenth && p.oks[i] - tenth <= 7200 && (!after || p.oks[i] < after)) { after = p.oks[i]; line = p.oks[i + 1]; }
+              if (after) {
+                const before = p.okFirst < fails[0] || office;
+                if (!before) suspect(p.ip, "guessed a password", a.name);
+                tell("guess " + a.name + p.ip, { t: after, first: fails[0], line, kind: "cloud-guessed", sign: "password-guessed", who: a.name, host: p.ip, count: fails.length, level: before ? "low" : "high", what: before ? "Many wrong passwords, then a sign-in from a known address" : "Many wrong passwords, then a sign-in",
+                  detail: `${plural(fails.length, "wrong password")} and then a sign-in that worked, at ${stamp(after)}` + (before ? ". This address had signed in before, so it may be a device with an old password" : ". The account had not signed in from this address before") });
+              }
+            }
+            for (const [tool, box] of p.tools) {
+              if (!box) continue;
+              const bav = tool === "BAV2ROPC", level = office ? "low" : bav ? "medium" : p.browser > 0 ? "low" : "high";
+              if (level !== "low") suspect(p.ip, "signed in with a program and not a browser", a.name);
+              tell("tool " + a.name + p.ip + tool, { t: box.last, first: box.first, line: box.line, kind: "cloud-program", sign: bav ? "old-mail-login" : "program-sign-in", who: a.name, host: p.ip, count: box.n, level, what: bav ? "Signed in the old way, with only a password (BAV2ROPC)" : "Signed in by a program and not a browser",
+                detail: `The sign-in says it was made by ${tool}. ${bav ? "That is how old mail protocols sign in, and they ask for no second check" : "Phishing kits and tools that take over accounts sign in like this, and so do some programs a company writes"}. ${tidy(box.more, 160)}` });
+            }
+            if (p.legacy && !p.tools.get("BAV2ROPC")) {
+              tell("legacy " + a.name + p.ip, { t: p.legacy.last, first: p.legacy.first, line: p.legacy.line, kind: "cloud-legacy", sign: "legacy-protocol", who: a.name, host: p.ip, count: p.legacy.n, level: suspects.has(p.ip) ? "medium" : "low", what: "Signed in by an old mail protocol",
+                detail: `By ${tidy(p.legacy.more, 80)}. Old protocols ask for no second check. Printers and old mail programs use them too` });
+            }
+            if (p.device) {
+              // Used before from here in the usual way, by this account or by others: a tool or a meeting room screen.
+              const usual = p.plainDevice > 0 || (x && x.ordinary.size >= 1);
+              if (!usual) suspect(p.ip, "signed in with a device code", a.name);
+              tell("device " + a.name + p.ip, { t: p.device.last, first: p.device.first, line: p.device.line, kind: "cloud-device-code", sign: "device-code", who: a.name, host: p.ip, count: p.device.n, level: usual ? "low" : "high", what: "Signed in with a device code",
+                detail: `To ${p.device.more || "an application"}. A code is typed on one machine and lets another one in. A common trick is to send somebody a code to type` + (usual ? ". This address is also used in the ordinary way" : ". Nothing else here was done from this address in the ordinary way") });
+            }
+            if (p.risky) {
+              const loud = !p.risky.settled && p.risky.more === "high", level = p.risky.settled ? "low" : "medium";
+              if (loud) suspect(p.ip, "was marked as a high risk by Microsoft", a.name);
+              tell("risk " + a.name + p.ip, { t: p.risky.last, first: p.risky.first, line: p.risky.line, kind: "cloud-risky", sign: "risky-sign-in", who: a.name, host: p.ip, count: p.risky.n, level: loud ? "high" : level, what: "Sign-in that Microsoft marked as risky",
+                detail: `Risk ${p.risky.more}${p.risky.settled ? ", and later marked as dealt with or safe" : ""}. The mark is Microsoft's own guess from the address and the way of signing in` });
+            }
+          }
+          // Second check asked again and again.
+          if (a.mfa.length >= 5) {
+            a.mfa.sort((m, k) => m[0] - k[0]);
+            const fifth = reached(a.mfa.map((m) => m[0]), 5);
+            if (fifth) {
+              let after = null;
+              for (const p of a.ips.values()) for (let i = 0; i < p.oks.length; i += 2) if (p.oks[i] >= fifth && p.oks[i] - fifth <= 3600 && (!after || p.oks[i] < after[0])) after = [p.oks[i], p.ip];
+              const ip = after ? after[1] : a.mfa[a.mfa.length - 1][1];
+              if (after && !known(a, ip)) suspect(ip, "got in after many refused second checks", a.name);
+              tell("push " + a.name, { t: after ? after[0] : a.mfa[a.mfa.length - 1][0], first: a.mfa[0][0], line: a.mfa[0][2], kind: "cloud-mfa-push", sign: "mfa-push", who: a.name, host: ip, count: a.mfa.length, level: after ? "high" : "medium", what: after ? "Second check refused many times, then a sign-in" : "Second check refused many times",
+                detail: `${plural(a.mfa.length, "time")} the password was right and the second check failed. Somebody who has the password can ask again and again until the owner says yes` });
+            }
+          }
+          // Two countries faster than anybody travels.
+          const seenAt = [...a.travel.values()].sort((m, k) => m[0] - k[0] || (m[1] < k[1] ? -1 : 1));
+          let jumps = 0, sample = null;
+          for (let i = 1; i < seenAt.length; i++) {
+            const [t1, c1, la1, lo1] = seenAt[i - 1], [t2, c2, la2, lo2, ip2, line] = seenAt[i];
+            if (c1 === c2) continue;
+            let far = t2 - t1 < 3600;
+            if (la1 !== null && la2 !== null) {
+              const rad = Math.PI / 180, h = Math.sin((la2 - la1) * rad / 2) ** 2 + Math.cos(la1 * rad) * Math.cos(la2 * rad) * Math.sin((lo2 - lo1) * rad / 2) ** 2;
+              const km = 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+              far = km > 1000 && km / Math.max((t2 - t1) / 3600, 0.02) > 900;
+            }
+            if (far) { jumps++; if (!sample) sample = { t: t2, first: t1, ip: ip2, line, c1, c2 }; }
+          }
+          if (sample) tell("travel " + a.name, { t: sample.t, first: sample.first, line: sample.line, kind: "cloud-travel", sign: "two-countries", who: a.name, host: sample.ip, count: jumps, level: "low", what: "Signed in from two countries too close together to travel",
+            detail: `${sample.c1} and then ${sample.c2}, ${Math.max(1, Math.round((sample.t - sample.first) / 60))} minutes later. A VPN, a mobile network or a cloud service does this too` });
+        }
+
+        // ---- things somebody did. Which address they came from can make them louder.
+        const created = new Map();
+        for (const r of actions) if (r.type === "change" && /^add user\.?$/i.test(r.op) && r.target.upn) created.set(r.target.upn, r.t);
+        function done(key, r, e) {
+          const s = r.ip && suspects.get(r.ip);
+          let level = e.level, detail = e.detail;
+          if (s && e.raise !== false) { level = "high"; detail += `. The same address ${s.why}`; }
+          tell(key, { t: r.t, line: r.line, who: r.who, host: r.ip, ...e, level, detail });
+        }
+
+        const standing = [];
+        for (const r of actions) {
+          if (r.type === "change") directory(r, done, created);
+          else if (r.type === "command") command(r, done, outside);
+          else if (r.type === "rule") inbox(r, done, outside);
+          else if (r.type === "action") other(r, done);
+          else if (r.type === "aws") amazon(r, done);
+          else if (r.type === "google") googleAct(r, done);
+          else if (r.type === "listed") {
+            const rule = ruleFrom(r.params, r.name), judged = judge(rule, outside);
+            standing.push({ text: `${r.who}: ${tidy(r.name, 80) || "(no name)"}${r.on ? "" : " (off)"}`, note: [judged.does, judged.why].filter(Boolean).join(". ") });
+            if (r.on && judged.level !== "low" && modified > 0) tell("listed " + r.who + r.name, { t: modified, line: r.line, kind: "cloud-mail-rule", sign: "mail-rule-now", who: r.who, level: judged.level, what: "A mailbox rule that is in place " + judged.what,
+              detail: `Rule "${tidy(r.name, 80)}". ${[judged.does, judged.why].filter(Boolean).join(". ")}. The list has no time for the rule, so the time here is when the list was saved` });
+          }
+        }
+
+        // ---- mail read, files fetched and removed, mail sent
+        const usual = (map, key) => { const other_ = [...map].filter(([k]) => k !== key).map(([, b]) => b.n).sort((m, k) => m - k); return other_.length ? other_[other_.length >> 1] : 0; };
+        const main = (b) => { let best = "", most = 0; for (const [ip, k] of b.ips) if (k > most) { best = ip; most = k; } return best; };
+        for (const a of accounts.values()) {
+          const fresh = [];
+          for (const m of a.reads.values()) {
+            const s = m.ip && suspects.get(m.ip);
+            if (s) {
+              tell("read " + a.name + m.ip, { t: m.last, first: m.first, line: m.line, kind: "cloud-mail-read", sign: "mail-read-suspect", who: a.name, host: m.ip, count: m.items, level: "high", what: "Mail read from an address behind a suspicious sign-in",
+                detail: `${plural(m.items, "message or folder", "messages or folders")} by ${m.app || "an application"}. The address ${s.why}` + (m.sync ? ". Whole folders were copied down, so count everything in the mailbox as taken" : "") });
+              continue;
+            }
+            // New to the account: nothing from there a day earlier, and the log goes back a few days before.
+            const p = a.ips.get(m.ip), x = ips.get(m.ip);
+            const newAddress = m.ip && !INSIDE.test(m.ip) && m.first - a.first > 3 * 86400 && p && p.first >= m.first - 86400 && (!x || x.users.size < 2);
+            const appFirst = [...a.reads.values()].filter((k) => k.appid === m.appid).reduce((k, o) => Math.min(k, o.first), m.first);
+            const newApp = !!m.appid && m.first === appFirst && appFirst - a.readFirst > 3 * 86400;
+            if (newApp) tell("app " + a.name + m.appid, { t: m.last, first: m.first, line: m.line, kind: "cloud-mail-read", sign: "mail-read-new-app", who: a.name, host: m.ip, count: m.items, level: "low", what: "Mail read by an application this account had not used before",
+              detail: `${m.app || m.appid}. A new phone or mail program does this too` });
+            else if (newAddress) fresh.push(m);
+          }
+          if (fresh.length) {
+            fresh.sort((m, k) => m.first - k.first);
+            tell("new " + a.name, { t: fresh.reduce((k, m) => Math.max(k, m.last), 0), first: fresh[0].first, line: fresh[0].line, kind: "cloud-mail-read", sign: "mail-read-new-address", who: a.name, host: fresh[0].ip, count: fresh.reduce((k, m) => k + m.items, 0), level: "low", what: "Mail read from an address new to this account",
+              detail: `${plural(new Set(fresh.map((m) => m.ip)).size, "address", "addresses")} not seen for this account before, among them ${[...new Set(fresh.map((m) => m.ip))].slice(0, 4).join(", ")}. A phone, a hotel or a home line does this too` });
+          }
+          for (const [day, b] of a.down) {
+            const ip = main(b), bad = [...b.ips].find(([k]) => suspects.has(k));
+            const middle = usual(a.down, day), many = b.n >= (middle ? 200 : 500) && b.n >= middle * 10;
+            if (!bad && !many) continue;
+            const synced = b.sync > b.n / 2;
+            tell("down " + a.name + day, { t: b.last, first: b.first, line: b.line, kind: "cloud-downloads", sign: bad ? "download-suspect" : "download-many", who: a.name, host: bad ? bad[0] : ip, count: bad && !many ? bad[1] : b.n, level: bad ? "high" : synced ? "low" : "medium", what: bad ? "Files downloaded from an address behind a suspicious sign-in" : "Far more files downloaded than usual",
+              detail: `${plural(b.n, "file")} on ${stamp(b.first).slice(0, 10)}` + (middle ? `, when a usual day for this account has ${count(middle)}` : "") + (synced ? ". Most were fetched by the sync client, as a new computer does" : "") + (bad ? `. The address ${suspects.get(bad[0]).why}` : "") });
+          }
+          for (const [day, b] of a.gone) {
+            const bad = [...b.ips].find(([k]) => suspects.has(k));
+            const middle = usual(a.gone, day), many = b.n >= 300 && b.n >= middle * 10;
+            if (!many && !(bad && b.n >= 20)) continue;
+            tell("gone " + a.name + day, { t: b.last, first: b.first, line: b.line, kind: "cloud-deletions", sign: "delete-many", who: a.name, host: bad ? bad[0] : main(b), count: b.n, level: bad ? "high" : b.sync > b.n / 2 ? "medium" : "low", what: "Many files or messages deleted",
+              detail: `${count(b.n)} on ${stamp(b.first).slice(0, 10)}` + (b.sync ? `, ${plural(b.sync, "record")} of them removed for good` : "") + (bad ? `. The address ${suspects.get(bad[0]).why}` : ". Tidying up does this too") });
+          }
+          for (const [hour, b] of a.sent) {
+            const bad = [...b.ips].find(([k]) => suspects.has(k));
+            const middle = usual(a.sent, hour), many = b.n >= 100 && b.n >= middle * 10;
+            if (!many && !(bad && b.n >= 1)) continue;
+            // In a message trace everybody who writes to the company is a sender too.
+            const to = b.to ? b.to.size : 0;
+            if (b.to && (!domains.has(domainOf(a.name)) || (to < 50 && !bad))) continue;
+            tell("sent " + a.name + (bad && !many ? bad[0] : hour), { t: b.last, first: b.first, line: b.line, kind: "cloud-mail-sent", sign: many ? "mail-burst" : "mail-sent-suspect", who: a.name, host: bad ? bad[0] : main(b), count: b.n, level: bad ? "high" : "medium", what: many ? "Very many messages sent in one hour" : "Mail sent from an address behind a suspicious sign-in",
+              detail: `${plural(b.n, "message")}${to ? " to " + plural(to, "address", "addresses") : ""} from ${a.name}` + (middle ? `, when a usual hour has ${count(middle)}` : "") + (bad ? `. The address ${suspects.get(bad[0]).why}` : ". A mailing that was meant looks the same: read one of them") });
+          }
+        }
+
+        // ---- lists
+        const list = (title, rows) => { if (rows.length) lists.push({ title, who: "", from: file, t: to, rows: rows.slice(0, MOST.rows) }); };
+        const byCount = (map) => [...map].sort((m, k) => k[1] - m[1] || (m[0] < k[0] ? -1 : 1)).map(([k, v]) => `${tidy(k, 100)}: ${count(v)}`);
+        list("Sign-ins by country", byCount(countries));
+        list("Sign-ins by application", byCount(apps));
+        list("Addresses for each account", [...accounts.values()].filter((a) => a.ips.size).sort((m, k) => k.ips.size - m.ips.size || (m.name < k.name ? -1 : 1)).slice(0, MOST.rows).map((a) => {
+          const all = [...a.ips.values()].sort((m, k) => k.ok - m.ok || (m.ip < k.ip ? -1 : 1));
+          return { text: `${tidy(a.name, 100)}: ${plural(all.length, "address", "addresses")}`, note: cut(all.slice(0, 12).map((p) => p.ip + (suspects.has(p.ip) ? " (behind a warning)" : "")).join(", "), 280) };
+        }));
+        standing.sort((m, k) => (m.text < k.text ? -1 : 1));
+        list("Mailbox rules as they stand now", standing);
+
+        let out = [...events.values()].sort((a, b) => a.t - b.t || a.first - b.first || (a.sign < b.sign ? -1 : a.sign > b.sign ? 1 : 0) || (a.who < b.who ? -1 : a.who > b.who ? 1 : 0) || (a.host < b.host ? -1 : 1));
+        if (out.length > MOST.events) { notes.push(`${count(out.length - MOST.events)} older events are left out.`); out = out.slice(-MOST.events); }
+        const seen = [...ips.values()].sort((a, b) => !!suspects.get(b.name) - !!suspects.get(a.name) || b.n - a.n || (a.name < b.name ? -1 : 1)).slice(0, MOST.seen).map((x) => ({ ip: x.name, n: x.n, first: x.first, last: x.last,
+          note: cut([suspects.has(x.name) ? "Behind a warning: " + suspects.get(x.name).why : "", [...x.ops].sort().join(", "), [...x.countries].sort().slice(0, 4).join(", "), x.users.size ? plural(x.users.size, "account") : ""].filter(Boolean).join(". "), 200) }));
+
+        if (kind === "signin" || kind === "ual") notes.push("A sign-in log shows that a password or a token was accepted. It does not show who was at the keyboard.");
+        if (kind === "ual") notes.push("The audit log only has what was switched on and kept at the time. Something missing from it can still have happened.");
+        if (kind === "ual" && !countries.size) notes.push("This log gives addresses and no countries. Add the Entra sign-in log to see where each sign-in came from.");
+        if (kind === "rules") notes.push("A list of rules shows what is in place now. It cannot show when a rule was made or what was removed.");
+        if (kind === "trace") notes.push("A message trace shows that mail was sent, and not what it said.");
+        if (kind === "rules" && !modified) notes.push("The file has no date of its own, so the rules are only listed.");
+        if (failedActions) notes.push(`${plural(failedActions, "change")} that failed ${failedActions === 1 ? "is" : "are"} not told as events.`);
+        if (skipped) notes.push("There are too many different accounts, addresses or changes to keep them all, so some are not counted.");
+        return { events: out, lists, seen, notes };
+      }
+      return { see, finish, get n() { return n; }, get from() { return from; }, get to() { return to; } };
+    }
+
+    // ---- what a mailbox rule does
+    const HIDING = /^(?:\\|\/|:)?(?:inbox[\\/:])?(rss(?: feeds| subscriptions)?|conversation history|archive|junk(?: e-?mail)?|deleted items|notes|sync issues)\b/i;
+    const MONEY = /invoice|payment|\bpay\b|payroll|bank|wire|transfer|remittance|direct deposit|iban|swift|purchase order|\bach\b|docusign/i;
+    const ALARM = /password|security|hack|phish|\bspam\b|fraud|scam|virus|suspicious|compromis|unusual|helpdesk|mfa|verification|do not (?:reply|open)|mailer-daemon|postmaster|undeliver/i;
+    const yes = (v) => /^(?:true|\$true|1)$/i.test(String(v || "").trim());
+    const given = (v) => { const s = String(v || "").trim(); return !!s && !/^(?:\$null|null|false|\{\}|\[\])$/i.test(s); };
+    const CONDITIONS = ["from", "fromaddresscontainswords", "subjectcontainswords", "subjectorbodycontainswords", "bodycontainswords", "sentto", "headercontainswords", "recipientaddresscontainswords", "hasattachment", "flaggedforaction", "withimportance", "messagetypematches", "mynameintobox", "mynameinccbox", "senttocconly", "senttome", "hasclassification", "receivedafterdate", "receivedbeforedate", "withinsizerangemaximum", "withinsizerangeminimum", "conditions"];
+    function ruleFrom(p, name) {
+      const words = ["subjectcontainswords", "subjectorbodycontainswords", "bodycontainswords", "fromaddresscontainswords", "headercontainswords", "from", "conditions"].map((k) => p[k]).filter(given).join(" ");
+      const forward = ["forwardto", "forwardasattachmentto", "redirectto"].filter((k) => given(p[k])).map((k) => p[k]);
+      return { name: name === undefined ? String(p.name || "") : name, words, forward, remove: yes(p.deletemessage) || yes(p.softdeletemessage), folder: given(p.movetofolder) ? String(p.movetofolder) : "", read: yes(p.markasread), stop: yes(p.stopprocessingrules),
+        conditions: CONDITIONS.some((k) => given(p[k])) || given(p.description) && /\bif\b|\bthe message\b|from|subject|body/i.test(p.description) };
+    }
+    function judge(rule, outside) {
+      const to = rule.forward.flatMap(mails), away = to.filter(outside);
+      const name = rule.name.trim();
+      const odd = !!name && (name.length === 1 || !/[\p{L}\p{N}]/u.test(name));
+      const hides = HIDING.exec(rule.folder.trim());
+      const hidden = hides && !/^(?:archive|junk|deleted)/i.test(hides[1]) ? 2 : hides ? 1 : 0;
+      const money = MONEY.test(rule.words) || MONEY.test(name), alarm = ALARM.test(rule.words) || ALARM.test(name);
+      const does = [rule.forward.length ? "Sends mail on to " + (to.length ? to.slice(0, 5).join(", ") : tidy(rule.forward.join(", "), 120)) : "", rule.remove ? "Deletes mail" : "", rule.folder ? "Moves mail to " + tidy(rule.folder, 60) : "", rule.read ? "Marks it as read" : "", rule.words ? "Looks at: " + tidy(rule.words, 120) : ""].filter(Boolean).join(". ");
+      const why = [away.length ? "The address is outside the organisation" : "", odd ? "The name is hardly a name" : "", money && (rule.remove || hides || rule.forward.length) ? "It picks out mail about money" : "", alarm && (rule.remove || hides) ? "It picks out mail that would warn the owner" : "",
+        hidden === 2 ? "Hardly anybody looks in that folder" : "", rule.remove && !rule.conditions ? "It has no condition, so it takes all mail" : ""].filter(Boolean).join(". ");
+      const hiding = rule.remove || !!hides;
+      let level = "low", what = "that sorts mail";
+      if (away.length) { level = "high"; what = "sends mail outside the organisation"; }
+      else if (rule.forward.length && !to.length) { level = "medium"; what = "sends mail on"; }
+      else if (hiding && (odd || money || alarm)) { level = rule.remove || hidden || odd ? "high" : "medium"; what = "hides mail"; }
+      else if (rule.remove && !rule.conditions) { level = "high"; what = "deletes all mail"; }
+      else if (hidden === 2) { level = "medium"; what = "hides mail"; }
+      else if (odd && (hiding || rule.forward.length)) { level = "medium"; what = "hides mail"; }
+      else if (odd) { level = "medium"; what = "has hardly a name"; }
+      else if (rule.forward.length) what = "sends mail on inside the organisation";
+      else if (rule.remove) what = "deletes some mail";
+      return { level, what, does, why, away };
+    }
+    function ruleEvent(r, done, rule, outside, verb) {
+      const judged = judge(rule, outside);
+      done("rule " + r.who + rule.name, r, { kind: "cloud-mail-rule", sign: judged.away.length ? "rule-forward" : judged.level === "low" ? "rule" : "rule-hide", level: judged.level, what: `Mailbox rule ${verb} that ${judged.what}`,
+        detail: `Rule "${tidy(rule.name, 80) || "(no name)"}". ${[judged.does, judged.why].filter(Boolean).join(". ")}` });
+    }
+    // UpdateInboxRules: what Outlook and OWA do. The actions are JSON inside a value.
+    function inbox(r, done, outside) {
+      const p = r.props, operation = p.ruleoperation || "";
+      const rule = { name: p.rulename || "", words: "", forward: [], remove: false, folder: "", read: false, conditions: given(p.rulecondition) };
+      if (/remove|delete/i.test(operation)) { done("rule-off " + r.who + rule.name, r, { kind: "cloud-mail-rule", sign: "rule-removed", level: "low", raise: false, what: "Mailbox rule removed", detail: `Rule "${tidy(rule.name, 80)}", removed from Outlook or webmail` }); return; }
+      const actions = json(p.ruleactions || "") || [];
+      for (const a of Array.isArray(actions) ? actions.slice(0, 50) : [actions]) {
+        const o = lower(a, 0);
+        if (!o || typeof o !== "object") continue;
+        const type = text(o.actiontype || o.name || o.type);
+        if (/forward|redirect/i.test(type)) rule.forward.push(str(a));
+        else if (/delete/i.test(type)) rule.remove = true;
+        else if (/markasread/i.test(type)) rule.read = true;
+        else if (/move|copy/i.test(type)) rule.folder = tidy(o.foldername || o.folderpath || o.folder || "a folder", 80);
+      }
+      const condition = p.rulecondition || "";
+      rule.words = tidy((condition.match(/'([^']{2,60})'/g) || [condition]).join(" ").replace(/'/g, ""), 200);
+      ruleEvent(r, done, rule, outside, /modify|set/i.test(operation) ? "changed" : "made");
+    }
+
+    const names = (s) => tidy(String(s || "").replace(/^smtp:/i, ""), 120);
+    function command(r, done, outside) {
+      const op = r.op.toLowerCase(), p = r.params;
+      const object = r.object || "", target = tidy(p.identity || p.mailbox || object.split("\\")[0], 120);
+      const say = (e) => done(op + " " + r.who + target + (e.sign || ""), r, e);
+      if (op === "new-inboxrule" || op === "set-inboxrule") {
+        const name = p.name || object.split("\\").pop() || "";
+        const rule = ruleFrom(p, tidy(name, 120));
+        // Turning a rule on or off and renaming it say little by themselves.
+        rule.conditions = op === "set-inboxrule" ? true : rule.conditions;
+        const who = mails(p.mailbox || object)[0];
+        ruleEvent(who ? { ...r, who: who } : r, done, rule, outside, op === "new-inboxrule" ? "made" : "changed");
+        return;
+      }
+      if (op === "remove-inboxrule" || op === "disable-inboxrule") { say({ kind: "cloud-mail-rule", sign: "rule-removed", level: "low", raise: false, what: "Mailbox rule removed or switched off", detail: `On ${object || target}` }); return; }
+      if (op === "set-mailbox") {
+        const to = given(p.forwardingsmtpaddress) ? names(p.forwardingsmtpaddress) : given(p.forwardingaddress) ? names(p.forwardingaddress) : "";
+        if (to) {
+          const away = outside(to.toLowerCase());
+          say({ kind: "cloud-forwarding", sign: "mailbox-forwarding", level: away ? "high" : "low", what: away ? "Mailbox set to send all mail outside the organisation" : "Mailbox set to send all mail on", detail: `${target} now sends its mail to ${to}${yes(p.delivertomailboxandforward) ? " and keeps a copy" : ", and keeps no copy unless that was set before"}` });
+        }
+        if (p.auditenabled !== undefined && !yes(p.auditenabled)) say({ kind: "cloud-audit-off", sign: "mailbox-audit-off", level: "medium", what: "Audit log of a mailbox switched off", detail: `For ${target}` });
+        return;
+      }
+      if (op === "set-adminauditlogconfig" && p.unifiedauditlogingestionenabled !== undefined && !yes(p.unifiedauditlogingestionenabled)) {
+        say({ kind: "cloud-audit-off", sign: "audit-off", level: "high", what: "The audit log was switched off", detail: "UnifiedAuditLogIngestionEnabled was set to false. What happens while it is off is not recorded" });
+        return;
+      }
+      if (op === "set-mailboxauditbypassassociation" && yes(p.auditbypassenabled)) { say({ kind: "cloud-audit-off", sign: "audit-bypass", level: "high", what: "An account was taken out of mailbox auditing", detail: `What ${target} does in mailboxes is no longer recorded` }); return; }
+      if (op === "new-transportrule" || op === "set-transportrule") {
+        const to = ["redirectmessageto", "blindcopyto", "copyto", "addtorecipients"].flatMap((k) => mails(p[k])), away = to.filter(outside), removes = yes(p.deletemessage);
+        say({ kind: "cloud-forwarding", sign: "transport-rule", level: away.length ? "high" : removes ? "medium" : "low", what: away.length ? "A rule for all mail now sends a copy outside the organisation" : removes ? "A rule for all mail now deletes messages" : "A rule for all mail was made or changed", detail: `Rule "${tidy(p.name || object, 80)}". ${r.details}` });
+        return;
+      }
+      if ((op === "set-remotedomain" || op === "new-remotedomain") && yes(p.autoforwardenabled)) { say({ kind: "cloud-forwarding", sign: "remote-domain", level: "medium", what: "Sending mail on automatically to other domains was allowed", detail: r.details }); return; }
+      if (op === "set-hostedoutboundspamfilterpolicy" && /^on$/i.test(p.autoforwardingmode || "")) { say({ kind: "cloud-forwarding", sign: "forwarding-allowed", level: "medium", what: "Sending mail on automatically outside the organisation was allowed", detail: r.details }); return; }
+      if (op === "add-mailboxpermission" || op === "add-recipientpermission") { say({ kind: "cloud-mailbox-access", sign: "mailbox-permission", level: "low", what: "Somebody was given access to a mailbox", detail: `${names(p.user || p.trustee)} got ${tidy(p.accessrights, 60)} on ${target}` }); return; }
+      if (op === "new-compliancesearch" || op === "start-compliancesearch") { say({ kind: "cloud-search", sign: "search", level: "low", what: "A search over everybody's mail and files was run", detail: r.details }); return; }
+      if (op === "new-compliancesearchaction" || op === "new-mailboxexportrequest") {
+        const out = op === "new-mailboxexportrequest" || yes(p.export);
+        say({ kind: "cloud-search", sign: out ? "search-export" : "search-action", level: "medium", what: out ? "Mail was exported in bulk" : "Messages were removed or acted on by a search", detail: r.details });
+      }
+    }
+
+    const POWER = /global administrator|company administrator|privileged (?:role|authentication)|exchange administrator|sharepoint administrator|security administrator|application administrator|cloud application administrator|authentication administrator|user administrator|conditional access administrator/i;
+    const PERMISSIONS = /\b(?:mail\.(?:read|readwrite|send)(?:\.all|\.shared)?|mailboxsettings\.readwrite|ews\.accessasuser\.all|full_access_as_app|imap\.accessasuser\.all|files\.readwrite\.all|files\.read\.all|sites\.read\.all|directory\.readwrite\.all|rolemanagement\.readwrite\.directory|application\.readwrite\.all)\b/gi;
+    const BAD_APPS = /perfectdata|supermailer|newsletter software/i, WATCHED_APPS = /^(?:em client|cloudsponge|sigparser|rclone|fastmail)/i;
+    function directory(r, done, created) {
+      const op = r.op.toLowerCase().replace(/\.$/, "").replace(/\s+/g, " "), props = r.props, target = r.target;
+      const whom = target.upn || target.name || "";
+      const say = (e) => done(op + " " + whom + " " + (e.sign || ""), r, e);
+      const about = whom ? "On " + whom : "";
+      const all = () => Object.keys(props).filter((k) => !/^old/.test(k)).map((k) => unquote(props[k])).join(" ");
+      if (/security info/.test(op) && /register|delet|chang|updat/.test(op)) {
+        const said = r.raw || all(), password = /app password/i.test(said);
+        say({ kind: "cloud-mfa", sign: password ? "app-password" : /delet/.test(op) ? "mfa-removed" : "mfa-added", level: password ? "medium" : "low", what: password ? "An app password was made" : /delet/.test(op) ? "A way of passing the second check was removed" : "A way of passing the second check was added or changed", detail: [r.op.replace(/\.$/, ""), tidy(said, 200), about].filter(Boolean).join(". ") });
+        return;
+      }
+      if (/disable strong authentication/.test(op)) { say({ kind: "cloud-mfa", sign: "mfa-off", level: "medium", what: "The second check at sign-in was switched off for an account", detail: about }); return; }
+      if (op === "update user" && /strongauthentication/.test(Object.keys(props).join(" "))) { say({ kind: "cloud-mfa", sign: "mfa-changed", level: "low", what: "The second check of an account was changed", detail: about }); return; }
+      if (/^(?:app password created|create app password)/.test(op)) { say({ kind: "cloud-mfa", sign: "app-password", level: "medium", what: "An app password was made", detail: about }); return; }
+      if (op === "consent to application") {
+        const granted = unquote(props.consentactionpermissions || "") + " " + (props.scope || "");
+        const scopes = [...new Set((granted.match(PERMISSIONS) || []).map((s) => s.toLowerCase()))];
+        const admin = /true/i.test(props.consentcontextisadminconsent || ""), app = target.display || target.name;
+        const bad = BAD_APPS.test(app), watched = WATCHED_APPS.test(app);
+        const level = bad ? "high" : watched || (scopes.length && !admin) ? "medium" : "low";
+        say({ kind: "cloud-consent", sign: bad || watched ? "consent-known-tool" : "consent", level, what: admin ? "An application was approved for the whole organisation" : "An account let an application in",
+          detail: `Application "${tidy(app, 80)}"${scopes.length ? " may use " + scopes.slice(0, 8).join(", ") : ""}. It keeps that access after the password is changed` + (bad || watched ? ". This application has been named in reports of stolen mail" : "") });
+        return;
+      }
+      if (/add (?:delegated permission grant|app role assignment)/.test(op)) { say({ kind: "cloud-app", sign: "permission", level: "low", what: "An application was given permissions", detail: [about, tidy(all(), 160)].filter(Boolean).join(". ") }); return; }
+      if (/(?:add|update) service principal credentials|certificates and secrets management|add service principal credential/.test(op)) { say({ kind: "cloud-app", sign: "app-credential", level: "low", what: "A secret or certificate was added to an application", detail: `${about}. Whoever holds it can sign in as the application` }); return; }
+      if (op === "add user") { say({ kind: "cloud-account", sign: "account-new", level: "low", what: "A new account was made", detail: about }); return; }
+      if (op === "invite external user") { say({ kind: "cloud-account", sign: "guest", level: "low", what: "A guest from outside was invited", detail: about }); return; }
+      if (/^add (?:eligible |scoped )?member to role/.test(op)) {
+        const role = tidy(unquote(props.roledisplayname || props.roletemplateid || ""), 80), power = POWER.test(role);
+        const born = created.get(target.upn), young = power && born && r.t >= born && r.t - born <= 86400;
+        say({ kind: "cloud-role", sign: young ? "new-account-admin" : power ? "admin-role" : "role", level: young ? "medium" : "low", what: young ? "A new account was made an administrator" : "An account was given a role", detail: `${whom || "An account"} was given ${role || "a role"}` + (young ? ", within a day of the account being made" : "") });
+        return;
+      }
+      if (/conditional access policy|^(?:add|update|delete) policy$/.test(op)) {
+        const now = all(), before = Object.keys(props).filter((k) => /^old/.test(k)).map((k) => unquote(props[k])).join(" ");
+        if (!/conditional/.test(op) && !/"state"/.test(now + before)) return;
+        const off = /"state"\s*:\s*"(?:disabled|enabledforreportingbutnotenforced)"/i.test(now) && !/"state"\s*:\s*"(?:disabled|enabledforreportingbutnotenforced)"/i.test(before);
+        const gone = /^delete/.test(op);
+        say({ kind: "cloud-policy", sign: gone ? "policy-removed" : off ? "policy-off" : "policy-changed", level: gone || off ? "medium" : "low", what: gone ? "A sign-in policy was deleted" : off ? "A sign-in policy was switched off" : "A sign-in policy was made or changed", detail: `Policy "${tidy(target.display || target.name, 80)}". Conditional Access decides who may sign in, from where and how` });
+        return;
+      }
+      if (/disable security defaults/.test(op)) { say({ kind: "cloud-policy", sign: "policy-off", level: "medium", what: "Security defaults were switched off", detail: about }); return; }
+      if (/^(?:register device|add registered owner to device|add device)$/.test(op)) { say({ kind: "cloud-device", sign: "device", level: "low", what: "A device was joined or registered", detail: `${about}. A registered device can keep access after the password is changed` }); }
+    }
+
+    function other(r, done) {
+      const op = r.op.toLowerCase();
+      const say = (e) => done(op + " " + r.who + " " + e.sign, r, { ...e, detail: e.detail || `${r.op} by ${r.who}` });
+      if (/export/.test(op)) say({ kind: "cloud-search", sign: "search-export", level: "medium", what: "Results of a search over mail and files were exported", detail: r.details });
+      else if (/^search/.test(op)) say({ kind: "cloud-search", sign: "search", level: "low", what: "A search over mail and files was run", detail: r.details });
+      else if (/mailboxpermission/.test(op)) say({ kind: "cloud-mailbox-access", sign: "mailbox-permission", level: "low", what: "Somebody was given access to a mailbox", detail: r.details });
+      else if (suspectLinks.test(op)) say({ kind: "cloud-link", sign: "link", level: "low", what: "A link to a file was made for sharing", detail: r.details });
+    }
+    const suspectLinks = /linkcreated$/;
+
+    function amazon(r, done) {
+      const op = r.op, req = r.req;
+      const say = (e) => done("aws " + op + " " + r.who + " " + e.sign, r, e);
+      const named = r.details;
+      if (op === "GetCallerIdentity") {
+        if (PROBE.test(r.ua)) say({ kind: "cloud-aws-probe", sign: "aws-probe", level: "high", what: "Keys were tried out with an attacker's tool", detail: `GetCallerIdentity, which only asks whose key this is, from ${tidy(r.ua, 160)}` });
+        return;
+      }
+      if (op === "ConsoleLogin") {
+        const mfa = text(r.extra.mfaused);
+        if (!r.failed && /^no$/i.test(mfa) && (r.identity === "IAMUser" || r.identity === "Root")) say({ kind: "cloud-aws-signin", sign: "aws-no-mfa", level: r.identity === "Root" ? "medium" : "low", what: r.identity === "Root" ? "The root account signed in to the console with no second check" : "Signed in to the console with no second check", detail: named });
+        else if (!r.failed && r.identity === "Root") say({ kind: "cloud-aws-root", sign: "aws-root", level: "medium", what: "The root account signed in to the console", detail: named });
+        return;
+      }
+      if (r.failed) return;
+      if (/^(?:StopLogging|DeleteTrail|DeleteDetector|StopConfigurationRecorder|DeleteConfigurationRecorder)$/.test(op)) say({ kind: "cloud-audit-off", sign: "aws-logging-off", level: "high", what: op === "DeleteDetector" ? "Threat detection (GuardDuty) was removed" : "Recording of what happens in AWS was stopped or removed", detail: `${op}. ${named}` });
+      else if (/^(?:UpdateTrail|PutEventSelectors|DeleteFlowLogs)$/.test(op)) say({ kind: "cloud-audit-off", sign: "aws-logging-changed", level: op === "DeleteFlowLogs" ? "medium" : "low", what: "Logging in AWS was changed", detail: `${op}. ${named}` });
+      else if (op === "CreateAccessKey") say({ kind: "cloud-aws-key", sign: "aws-key", level: "low", what: "A new access key was made", detail: `For ${tidy(req.username || r.who, 80)}` });
+      else if (/^(?:CreateLoginProfile|UpdateLoginProfile)$/.test(op)) say({ kind: "cloud-aws-key", sign: "aws-password", level: "low", what: "A console password was set for a user", detail: `For ${tidy(req.username || r.who, 80)}` });
+      else if (op === "CreateUser") say({ kind: "cloud-account", sign: "account-new", level: "low", what: "A new AWS user was made", detail: named });
+      else if (/^(?:Attach(?:User|Role|Group)Policy|Put(?:User|Role|Group)Policy|CreatePolicy|CreatePolicyVersion)$/.test(op)) {
+        const doc = str(req.policydocument || "");
+        const admin = /AdministratorAccess|IAMFullAccess/.test(str(req.policyarn || "")) || /"Action"\s*:\s*\[?\s*"\*(?::\*)?"/.test(doc) && /"Effect"\s*:\s*"Allow"/.test(doc);
+        if (admin) say({ kind: "cloud-role", sign: "aws-admin", level: "medium", what: "Full administrator rights were given", detail: `${op}. ${named}` });
+      } else if (/^(?:ModifySnapshotAttribute|ModifyImageAttribute|ModifyDBSnapshotAttribute|PutBucketPolicy|PutBucketAcl|DeletePublicAccessBlock|DeleteBucketPublicAccessBlock)$/.test(op)) {
+        const all = str(req);
+        const open = /"Principal"\s*:\s*(?:\\?"\*|\{\s*"AWS"\s*:\s*"\*)|AllUsers|"(?:group|valuestoadd)"\s*:\s*\[?\s*"all"/i.test(all) || /PublicAccessBlock/.test(op);
+        const shared = /"userid"\s*:\s*"\d{12}"/i.test(all);
+        if (open || shared) say({ kind: "cloud-aws-exposed", sign: "aws-exposed", level: "medium", what: shared && !open ? "A copy of a disk or database was shared with another AWS account" : "Data was opened to everybody", detail: `${op}. ${named}` });
+      }
+      if (r.identity === "Root" && !r.service) say({ kind: "cloud-aws-root", sign: "aws-root", level: "medium", what: "The root account was used", detail: `${op}. ${named}` });
+    }
+
+    function googleAct(r, done) {
+      const say = (e) => done("google " + r.kind + " " + r.who + " " + r.details, r, e);
+      const detail = [r.op, r.details].filter(Boolean).join(". ");
+      if (r.kind === "suspicious") say({ kind: "cloud-risky", sign: "google-suspicious", level: "medium", what: "Google marked something on an account as suspicious", detail });
+      else if (r.kind === "forward") say({ kind: "cloud-forwarding", sign: "mailbox-forwarding", level: "high", what: "Mail set to be sent outside the organisation", detail });
+      else if (r.kind === "mfa-off") say({ kind: "cloud-mfa", sign: "mfa-off", level: "medium", what: "The second check at sign-in was switched off for an account", detail });
+      else if (r.kind === "mfa") say({ kind: "cloud-mfa", sign: "mfa-changed", level: "low", what: "A password, second check or way back into an account was changed", detail });
+      else if (r.kind === "role") say({ kind: "cloud-role", sign: "role", level: "low", what: "An account was given a role", detail });
+      else if (r.kind === "account") say({ kind: "cloud-account", sign: "account-new", level: "low", what: "A new account was made", detail });
+      else if (r.kind === "consent") say({ kind: "cloud-consent", sign: "consent", level: "low", what: "An account let an application in", detail });
+    }
+
+    // =================================================================================================== reading
+    const SHAPES = { csv: "CSV", array: "JSON", wrapped: "JSON", lines: "JSON lines", loose: "JSON" };
+    function open(where) {
+      const file = String((where && where.name) || "cloud export"), modified = Math.floor((where && where.modified) || 0);
+      const work = analysis();
+      let kind = "", unread = 0;
+      const feed = records((o, offset, length, number) => {
+        const r = normalise(kind, o);
+        if (r) work.see(r, number); else unread++;
+      });
+      // The kind is only known once the first records come, so it is asked for on the way in.
+      let head = [], have = 0;
+      const settle = () => {
+        if (kind || !head.length) return;
+        const all = new Uint8Array(have);
+        let at = 0;
+        for (const b of head) { all.set(b, at); at += b.length; }
+        const found = recognise(headText(all));
+        kind = found ? found.kind : "-";
+        head = [];
+        feed.push(all);
+      };
+      return {
+        push(b) {
+          if (!b || !b.length || kind === "-") return;
+          if (kind) { feed.push(b); return; }
+          head.push(b.slice());
+          have += b.length;
+          if (have >= MOST.head) settle();
+        },
+        end() {
+          settle();
+          const got = kind && kind !== "-" ? feed.end() : null;
+          if (!got) return null;
+          const out = work.finish(file, got.kind, modified);
+          const odd = got.odd + unread;
+          const notes = out.notes;
+          notes.unshift("The times are in UTC.");
+          if (odd) notes.push(`${plural(odd, "record")} could not be read: cut short, damaged or in another layout.`);
+          if (!work.n) notes.push("No record of this export could be read.");
+          const result = { what: `${NAMES[got.kind]} (${SHAPES[got.shape]})`, records: work.n, notes, events: out.events, lists: out.lists, seen: out.seen };
+          if (work.from) { result.from = work.from; result.to = work.to; }
+          return result;
+        },
+      };
+    }
+    function read(bytes, where) {
+      if (!bytes || !bytes.length || !mine(bytes.subarray(0, MOST.head))) return null;
+      const log = open(where);
+      log.push(bytes);
+      return log.end();
+    }
+
+    // =================================================================================================== the table
+    function look(bytes, where) {
+      if (!bytes || !bytes.length || !mine(bytes.subarray(0, MOST.head))) return null;
+      const width = widths(bytes);
+      if (width) bytes = new TextEncoder().encode(new TextDecoder(width).decode(bytes));
+      let room = 4096, n = 0, header = null, kind = "";
+      const types = { at: Float64Array, len: Uint32Array, t: Float64Array, op: Uint32Array, who: Uint32Array, ip: Uint32Array, result: Uint32Array, app: Uint32Array };
+      const col = {};
+      for (const k of Object.keys(types)) col[k] = new types[k](room);
+      const words = [""], ids = new Map([["", 0]]);
+      const idOf = (s) => { let i = ids.get(s); if (i === undefined) { i = words.length; words.push(s); ids.set(s, i); } return i; };
+      const form = recognise(headText(bytes)) || {};
+      kind = form.kind;
+      const feed = records((o, offset, length) => {
+        const r = normalise(kind, o);
+        if (!r) return;
+        if (n >= room) { room *= 2; for (const k of Object.keys(types)) { const next = new types[k](room); next.set(col[k]); col[k] = next; } }
+        col.at[n] = offset; col.len[n] = length; col.t[n] = r.t;
+        col.op[n] = idOf(show(r.op, 100)); col.who[n] = idOf(show(r.who, 120)); col.ip[n] = idOf(r.ip); col.result[n] = idOf(show(r.result, 80)); col.app[n] = idOf(show(r.app, 80));
+        n++;
+      });
+      feed.push(bytes);
+      const got = feed.end();
+      if (!got) return null;
+      header = got.header;
+      const utf8 = new TextDecoder("utf-8");
+      const sliced = (i) => utf8.decode(bytes.subarray(col.at[i], col.at[i] + col.len[i]));
+      function original(i) {
+        let s = sliced(i);
+        if (got.shape === "csv") {
+          const f = csvLine(s.replace(/\r$/, ""), form.sep), o = {};
+          for (let j = 0; j < header.length; j++) if (header[j] && f[j] !== undefined && f[j] !== "") o[header[j]] = f[j];
+          return o;
+        }
+        return json(s.trim().replace(/,$/, "")) || {};
+      }
+      const columns = [{ id: "t", label: "When", type: "time" }, { id: "op", label: "What", type: "text" }, { id: "who", label: "Account", type: "text" }, { id: "ip", label: "From", type: "text" }, { id: "result", label: "Result", type: "text" }, { id: "app", label: "App", type: "text" }, { id: "details", label: "Details", type: "text" }];
+      const filters = [["op", "What"], ["who", "Account"], ["ip", "From"], ["result", "Result"], ["app", "App"]].map(([id, label]) => {
+        const tally = new Map();
+        for (let i = 0; i < n; i++) if (col[id][i]) tally.set(col[id][i], (tally.get(col[id][i]) || 0) + 1);
+        return { id, label, options: [...tally].sort((a, b) => b[1] - a[1] || (words[a[0]] < words[b[0]] ? -1 : 1)).slice(0, 200).map(([v, k]) => ({ value: words[v], label: words[v], n: k })) };
+      }).filter((f) => f.options.length);
+
+      function rowOf(i) {
+        const raw = original(i), r = normalise(kind, raw) || { details: "" }, safe = masked(raw, 0), more = [];
+        const walk = (v, name) => {
+          if (more.length >= 200 || v === "" || v === null || v === undefined) return;
+          if (typeof v !== "object") { more.push({ label: tidy(name, 120), value: tidy(v, 4000) }); return; }
+          if (Array.isArray(v)) v.forEach((x, k) => walk(x, `${name} ${k + 1}`));
+          else for (const k of Object.keys(v)) walk(v[k], name ? name + "." + k : k);
+        };
+        walk(safe, "");
+        return { cells: [col.t[i], words[col.op[i]], words[col.who[i]], words[col.ip[i]], words[col.result[i]], words[col.app[i]], show(r.details)], more };
+      }
+
+      let lastQ = "", hits = null, lastKey = "", lastRows = null;
+      function view(given_) {
+        const ask = given_ || {}, q = String(ask.q || "").trim().slice(0, 500).toLowerCase(), desc = ask.desc !== false;
+        const sort = columns.some((c) => c.id === ask.sort) && ask.sort !== "details" ? ask.sort : "t";
+        const picked = {};
+        for (const f of filters) { const v = ask.filters && ask.filters[f.id]; if (v && v.length) picked[f.id] = new Set([].concat(v).map(String)); }
+        const key = JSON.stringify([q, Object.keys(picked).map((k) => [k, [...picked[k]]]), sort, desc]);
+        if (key !== lastKey) {
+          if (q && q !== lastQ) {
+            lastQ = q;
+            hits = new Uint8Array(n);
+            // What is secret is not searched for, so that nobody can guess at it.
+            for (let i = 0; i < n; i++) {
+              const s = sliced(i);
+              if (/pass|secret|token|cookie|bearer|eyJ|key/i.test(s)) { if (JSON.stringify(masked(original(i), 0)).toLowerCase().includes(q)) hits[i] = 1; }
+              else if (s.toLowerCase().includes(q)) hits[i] = 1;
+            }
+          }
+          const rows = [];
+          for (let i = 0; i < n; i++) {
+            if (q && !hits[i]) continue;
+            let ok = true;
+            for (const id of Object.keys(picked)) if (!picked[id].has(words[col[id][i]])) { ok = false; break; }
+            if (ok) rows.push(i);
+          }
+          if (sort === "t") rows.sort((a, b) => col.t[a] - col.t[b] || a - b);
+          else rows.sort((a, b) => (words[col[sort][a]] < words[col[sort][b]] ? -1 : words[col[sort][a]] > words[col[sort][b]] ? 1 : a - b));
+          if (desc) rows.reverse();
+          lastKey = key;
+          lastRows = rows;
+        }
+        const offset = Math.max(0, Math.floor(+ask.offset || 0)), limit = Math.max(1, Math.min(1000, Math.floor(+ask.limit || 200)));
+        const notes = ["The times are in UTC."];
+        if (got.odd) notes.push(`${plural(got.odd, "record")} could not be read.`);
+        return { title: `${NAMES[got.kind]} (${SHAPES[got.shape]})`, at: "", columns, rows: lastRows.slice(offset, offset + limit).map(rowOf), total: lastRows.length, filters, notes };
+      }
+      return { view };
+    }
+    return { mine, read, open, look };
+  }
+  (root.TRAWL_READERS || (root.TRAWL_READERS = {})).cloud = reader;
+})(typeof window !== "undefined" ? window : globalThis);
