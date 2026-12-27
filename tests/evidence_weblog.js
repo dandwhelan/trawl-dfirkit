@@ -67,11 +67,11 @@ const ATTACKS = [
   ["proxyshell", { page: "/autodiscover/autodiscover.json", query: "@a.example.com/mapi/nspi/?&Email=autodiscover/autodiscover.json%3F@a.example.com" }], ["proxyshell", { method: "POST", page: "/autodiscover/autodiscover.json", query: `@a.example.com/powershell/?X-Rps-CAT=${S}` }],
   ["proxylogon", { method: "POST", page: "/ecp/y.js", ok: true }], ["proxylogon", { method: "POST", page: "/owa/auth/Current/themes/resources/logon.css" }],
   ["toolshell", { method: "POST", page: "/_layouts/15/ToolPane.aspx", query: "DisplayMode=Edit&a=/ToolPane.aspx", referer: "/_layouts/SignOut.aspx" }],
-  ["viewstate", { page: "/a.aspx", query: "__VIEWSTATE=%2FwEyAAAA" }], ["viewstate-tool", { method: "POST", page: "/a.aspx", referer: "https://www.example.com/a.aspx", ua: "Mozilla/5.0 (Windows NT 10.0) Mozilla/5.0 (test)" }], ["edge", { page: "/moveitisapi/moveitisapi.dll", query: "action=m2" }], ["router", { page: "/shell", query: "cd+/tmp" }], ["php-cgi", { method: "POST", page: "/index.php", query: "%ADd+allow_url_include%3d1+%ADd+auto_prepend_file%3dphp://input" }], ["upload", { method: "PUT", page: "/a.jsp", status: 201 }],
+  ["viewstate", { page: "/a.aspx", query: "__VIEWSTATE=%2FwEyAAAA" }], ["viewstate-tool", { method: "POST", page: "/a.aspx", referer: "https://www.example.com/a.aspx", ua: "Mozilla/5.0 (Windows NT 10.0) Mozilla/5.0 (test)" }], ["edge", { page: "/moveitisapi/moveitisapi.dll", query: "action=m2" }], ["router", { page: "/shell", query: "cd+/tmp" }], ["php-cgi", { method: "POST", page: "/index.php", query: "%ADd+allow_url_include%3d1+%ADd+auto_prepend_file%3dphp://input" }], ["upload", { method: "PUT", page: "/a.jsp", status: 201 }], ["upload", { method: "PUT", page: "/b.jsp/", status: 201 }], ["upload", { method: "PUT", page: "/remote.php/dav/files/sam/x.php", status: 201 }], ["upload", { method: "MOVE", page: "/files/x.asp;.jpg", status: 201 }],
   ["struts", { page: "/a.action", query: "redirect:${%23a}" }], ["php-app", { method: "POST", page: "/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php", status: 500 }], ["edge", { page: "/tmui/login.jsp/..;/tmui/locallb/a.jsp", status: 500 }], ["router", { page: "/boaform/admin/formLogin" }],
   ["traversal", { page: "/cgi-bin/.%2e/.%2e/.%2e/a" }], ["traversal", { page: "/a.php", query: "file=../../../../etc/passwd" }], ["traversal", { page: "/a%252e%252e%252fb" }], ["traversal", { page: "/a.php", query: "page=php://filter/x" }],
   ["sql", { page: "/a.php", query: "id=1'+OR+'1'='1" }], ["sql", { page: "/a.php", query: "id=1+UNION+ALL+SELECT+NULL,NULL" }], ["sql", { page: "/a.php", query: "id=1%3BWAITFOR+DELAY+'0:0:5'" }], ["sql", { page: "/a.php", query: "id=1+and+sleep(5)" }],
-  ["command", { page: "/api/run", query: "x=1%3Bcat+/tmp/a" }], ["command", { page: "/ping", query: "host=192.0.2.1%26%26whoami" }], ["script", { page: "/a.php", query: "x=%3Cscript%3Ea" }],
+  ["command", { page: "/api/run", query: "x=1%3Bcat+/tmp/a" }], ["command", { page: "/api/run", query: "a=1%3Btasklist&x=1" }], ["command", { page: "/api/run", query: "tasklist=1&cmd=tasklist" }], ["command", { page: "/ping", query: "host=192.0.2.1%26%26whoami" }], ["script", { page: "/a.php", query: "x=%3Cscript%3Ea" }],
   ["file-server", { page: "/management/CommitPage.aspx" }], ["file-server", { page: "/management/admindatabase.aspx" }], ["file-server", { method: "POST", page: "/goanywhere/lic/accept/00000000-0000-4000-8000-000000000001" }],
   ["private-files", { page: "/.env" }], ["private-files", { page: "/.git/config" }], ["private-files", { page: "/wp-config.php.bak" }],
 ];
@@ -82,6 +82,10 @@ const HARMLESS = [
   { page: "/style..css" }, { page: "/a/../b.css" }, { page: "/environment" }, { page: "/a.php", query: "text=100%25+sure" }, { page: "/a.php", query: "price=$%7Bamount%7D" }, { page: "/a.aspx", query: "__VIEWSTATE=%2FwEPDwUK" }, { page: "/docs/the-shell.html" }, { page: "/a.php", query: "a=1&id=2&ls=3" }, { page: "/moveitisapi/moveitisapi.dll", query: "action=capa" }, { page: "/api/list", query: "public=true" }, { page: "/search", query: "jql=project%3D'A'+and+status%3D'Open'" }, { page: "/a.php", query: "note=wait;+update+me+soon" },
   { page: "/server-status", query: "auto", ip: "127.0.0.1" }, { page: "/list", query: "%24filter=Name+eq+'x'+and+Price+lt+5" }, { page: "/a.php", query: "path=../../b" }, { page: "/shell" },
   { page: "/management/dashboard.aspx" }, { page: "/goanywhere/auth/Login.xhtml" }, { page: "/a.php", query: "t=5" },
+  // A list of tasks by its number, and documents saved to a cloud storage: the script is the page before them.
+  { page: "/plan/task.php", query: "tasklist=KO7vz7Bn&task=8HNjtV3m&actionID=modify" }, { page: "/a.php", query: "a=1&whoami=2" },
+  { method: "PUT", page: "/remote.php/dav/files/sam/plan.docx", ip: "10.0.0.9", status: 201 }, { method: "MOVE", page: "/remote.php/dav/uploads/sam/77/.file", ip: "10.0.0.9", status: 201 },
+  { method: "POST", page: "/index.php/apps/files/api/v1/files/Photos/lake.jpg", ip: "10.0.0.9", times: 3 },
 ];
 
 if (what === "formats") {
@@ -114,6 +118,8 @@ if (what === "formats") {
     shell: { folder: "/Portal", requests: [{ t: "03:12:31", ip: OUT, method: "POST", page: "/Portal/Upload.aspx", referer: "https://www.example.com/Portal/Upload.aspx" }, { t: "03:12:40", ip: OUT, page: "/Portal/Uploads/photo_0412.aspx", ua: "python-requests/2.31.0" },
       { t: "03:14:02", ip: OUT, method: "POST", page: "/Portal/Uploads/photo_0412.aspx", ua: "python-requests/2.31.0", times: 14, every: 25 }] },
     shellCommand: { requests: [{ t: "11:20:30", ip: OUT, page: "/aspnet_client/system_web/4_0_30319/error.aspx", query: `cmd=whoami&pass=${S}` }] },
+    // A web shell that is told what to do by what follows its name, as a folder would.
+    shellPath: { requests: [{ t: "02:20:30", ip: "10.0.9.9", method: "POST", page: "/wp-content/uploads/x.php/apps/list", times: 3 }] },
     shellRare: { requests: [{ t: "02:20:30", ip: OUT, method: "POST", page: "/help2.aspx", ua: "", times: 5, every: 60 }] },
     shellInside: { requests: [{ t: "02:20:30", ip: "10.0.9.9", method: "POST", page: "/images/x.aspx", times: 3 }] },
     shellSeen: { requests: [{ t: "02:20:30", ip: OUT, page: "/uploads/c99.php", status: 404 }] },

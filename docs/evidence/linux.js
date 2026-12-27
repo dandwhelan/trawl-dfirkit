@@ -607,17 +607,18 @@
         if (bad) put(s, { kind: "logon-failed", what: "Refused to run a command as " + as, who: tidy(g[1], 100), host: "", detail: `${bad[0][0].toUpperCase()}${bad[0].slice(1)}: ${cut(c.command, 200)}` });
         else put(s, { kind: "process", what: `Ran a command as ${as} (sudo)`, who: tidy(g[1], 100), path: programOf(c.command, ""), command: c.command, decoded: c.decoded, sign: c.sign, detail: [c.note, of("PWD") && "in " + of("PWD")].filter(Boolean).join("; ") });
       }
-      function accounts(s, prog, msg) {
+      function accounts(s, prog, pid, msg) {
         let g;
+        const ref = `${prog} ${pid}`; // every line one command wrote
         if ((g = /^new user: name=([^,]{1,100}), UID=(\d{1,10}), GID=(\d{1,10}), home=([^,]{0,200}), shell=([^,]{0,100})/.exec(msg))) {
           // Packages make accounts nobody can sign in to. They are said, and are no finding.
           const service = +g[2] > 0 && +g[2] < 1000 && /(?:nologin|false)$/.test(g[5]), strong = g[2] === "0" || g[3] === "0";
-          put(s, { kind: service ? "service-account" : "account", what: service ? "Account made for a service" : g[2] === "0" ? "Account made with the rights of root" : "Account made", who: tidy(g[1], 100), detail: `Number ${g[2]}${g[2] === "0" ? ", which is root" : ""}${strong && g[2] !== "0" ? ", in the group of root" : ""}, home ${tidy(g[4], 100)}, shell ${tidy(g[5], 60)}` });
-        } else if ((g = /^add '([^']{1,100})' to group '([^']{1,100})'/.exec(msg))) put(s, { kind: "group", what: RIGHTS.test(g[2]) ? `Put in ${g[2]}, a group with extra rights` : `Put in the group ${tidy(g[2], 60)}`, who: tidy(g[1], 100), detail: `By ${prog}` });
-        else if ((g = /^user (\S{1,100}) added by (\S{1,100}) to group (\S{1,100})/.exec(msg))) put(s, { kind: "group", what: RIGHTS.test(g[3]) ? `Put in ${g[3]}, a group with extra rights` : `Put in the group ${tidy(g[3], 60)}`, who: tidy(g[1], 100), detail: `By ${tidy(g[2], 100)}, with ${prog}` });
-        else if ((g = /^change user '([^']{1,100})' UID from '(\d{1,10})' to '(\d{1,10})'/.exec(msg))) put(s, { kind: "account", what: g[3] === "0" ? "Account given the number of root" : "Account given another number", who: tidy(g[1], 100), detail: `From ${g[2]} to ${g[3]}` });
-        else if ((g = /^delete user '([^']{1,100})'/.exec(msg))) put(s, { kind: "account", what: "Account deleted", who: tidy(g[1], 100), detail: "" });
-        else if ((g = /^pam_unix\((?:passwd|chpasswd|usermod):chauthtok\): password changed for (\S{1,100})/.exec(msg)) || (g = /^change user '([^']{1,100})' password/.exec(msg))) { if (!twice(s, "password " + g[1])) put(s, { kind: "account", what: "Password changed", who: tidy(g[1], 100), detail: `By ${prog}` }); }
+          put(s, { ref, kind: service ? "service-account" : "account", what: service ? "Account made for a service" : g[2] === "0" ? "Account made with the rights of root" : "Account made", who: tidy(g[1], 100), detail: `Number ${g[2]}${g[2] === "0" ? ", which is root" : ""}${strong && g[2] !== "0" ? ", in the group of root" : ""}, home ${tidy(g[4], 100)}, shell ${tidy(g[5], 60)}` });
+        } else if ((g = /^add '([^']{1,100})' to group '([^']{1,100})'/.exec(msg))) put(s, { ref, kind: "group", what: RIGHTS.test(g[2]) ? `Put in ${g[2]}, a group with extra rights` : `Put in the group ${tidy(g[2], 60)}`, who: tidy(g[1], 100), detail: `By ${prog}` });
+        else if ((g = /^user (\S{1,100}) added by (\S{1,100}) to group (\S{1,100})/.exec(msg))) put(s, { ref, kind: "group", what: RIGHTS.test(g[3]) ? `Put in ${g[3]}, a group with extra rights` : `Put in the group ${tidy(g[3], 60)}`, who: tidy(g[1], 100), detail: `By ${tidy(g[2], 100)}, with ${prog}` });
+        else if ((g = /^change user '([^']{1,100})' UID from '(\d{1,10})' to '(\d{1,10})'/.exec(msg))) put(s, { ref, kind: "account", what: g[3] === "0" ? "Account given the number of root" : "Account given another number", who: tidy(g[1], 100), detail: `From ${g[2]} to ${g[3]}` });
+        else if ((g = /^delete user '([^']{1,100})'/.exec(msg))) put(s, { ref, kind: "account", what: "Account deleted", who: tidy(g[1], 100), detail: "" });
+        else if ((g = /^pam_unix\((?:passwd|chpasswd|usermod):chauthtok\): password changed for (\S{1,100})/.exec(msg)) || (g = /^change user '([^']{1,100})' password/.exec(msg))) { if (!twice(s, "password " + g[1])) put(s, { ref, kind: "account", what: "Password changed", who: tidy(g[1], 100), detail: `By ${prog}` }); }
       }
       function su(s, pid, msg) {
         let g;
@@ -674,7 +675,7 @@
           if (/^sshd(?:-session|-auth)?$/i.test(prog)) ssh(s, pid, msg);
           else if (prog === "sudo") sudo(s, msg);
           else if (prog === "su") su(s, pid, msg);
-          else if (/^(?:useradd|usermod|userdel|adduser|groupadd|gpasswd|passwd|chpasswd|chage)$/.test(prog)) accounts(s, prog, msg);
+          else if (/^(?:useradd|usermod|userdel|adduser|groupadd|gpasswd|passwd|chpasswd|chage)$/.test(prog)) accounts(s, prog, pid, msg);
           else if (prog === "dropbear" && (g = /^(?:(?:Password|Pubkey|PAM password) auth succeeded|(Bad (?:PAM )?password attempt|Login attempt for nonexistent user)) (?:for )?'?([^']{0,100}?)'? ?(?:with .{0,120} )?from ([^\s]{2,60}):\d{1,5}\s*$/.exec(msg))) {
             const host = address(g[3]) || tidy(g[3], 60);
             put(s, { kind: g[1] ? "logon-failed" : "logon", what: g[1] ? "SSH sign-in failed" : "Signed in over SSH", who: tidy(g[2], 100), host, detail: `From ${host}${g[1] ? "" : ", with " + (/^Pubkey/.test(msg) ? "a key" : "a password")}` });
@@ -801,7 +802,7 @@
           const outer = pairs(body.replace(/\smsg='[^']{0,8000}'/, " ")), inner = /\smsg='(.{0,8000}?)'(?:\x1d|$|\s)/.exec(" " + body), p = inner ? pairs(inner[1]) : outer;
           const op = said(p, "op"), res = said(p, "res") || said(outer, "res"), exe = said(p, "exe"), sshd = /\/sshd(?:-session|-auth)?$/.test(exe), host = address(said(p, "addr")) || address(said(p, "hostname"));
           const acct = said(p, "acct") || said(outer, "ID") || (said(p, "id") && !NOBODY.test(said(p, "id")) ? (said(p, "id") === "0" ? "root" : "account number " + tidy(said(p, "id"), 12)) : ""), who = tidy(acct.replace(/^\((?:unknown user|invalid user|unknown)\)$/, "a name that is not here"), 100), by = person(outer);
-          const good = /^(?:success|yes|1)$/.test(res);
+          const good = /^(?:success|yes|1)$/.test(res); const ref = "audit " + tidy(said(outer, "pid"), 12); // every line one command wrote
           if (type === "USER_LOGIN" && good) events.add({ t, kind: "logon", what: sshd ? "Signed in over SSH" : "Signed in at the machine", who, host, detail: host ? `From ${host}` : `On ${tidy(said(p, "terminal"), 40)}`, from: from() });
           else if (type === "USER_AUTH" && !good && /^PAM:/.test(op)) events.add({ t, kind: "logon-failed", what: sshd ? "SSH sign-in failed" : "Wrong password", who, host, detail: host ? `From ${host}` : `For ${tidy(exe, 100)}`, from: from() });
           else if (type === "USER_CMD") {
@@ -809,10 +810,10 @@
             if (!raw || !good) return;
             const c = told(raw, true);
             events.add({ t, kind: "process", what: "Ran a command as root (sudo)", who: by, path: programOf(c.command, ""), command: c.command, decoded: c.decoded, sign: c.sign, detail: [c.note, said(p, "cwd") && "in " + tidy(said(p, "cwd"), 150)].filter(Boolean).join("; "), from: from() });
-          } else if (type === "ADD_USER" && good && /^add(?:ing)?[- ]user$/.test(op)) events.add({ t, kind: "account", what: "Account made", who, detail: by ? `By ${by}, with ${tidy(exe, 60)}` : `With ${tidy(exe, 60)}`, from: from() });
-          else if (type === "DEL_USER" && good && /^delet(?:e|ing)[- ]user(?: entries)?$/.test(op)) events.add({ t, kind: "account", what: "Account deleted", who, detail: by ? "By " + by : "", from: from() });
-          else if (type === "USER_MGMT" && good && /^add(?:ing)?[- ](?:user[- ]to[- ](?!shadow)|to[- ])group/.test(op)) { const group = tidy(said(p, "grp"), 60); events.add({ t, kind: "group", what: RIGHTS.test(group) ? `Put in ${group}, a group with extra rights` : `Put in the group ${group}`, who, detail: by ? "By " + by : "", from: from() }); }
-          else if (type === "USER_CHAUTHTOK" && good && /chauthtok|password/i.test(op)) events.add({ t, kind: "account", what: "Password changed", who, detail: by ? `By ${by}, with ${tidy(exe, 60)}` : "", from: from() });
+          } else if (type === "ADD_USER" && good && /^add(?:ing)?[- ]user$/.test(op)) events.add({ t, ref, kind: "account", what: "Account made", who, detail: by ? `By ${by}, with ${tidy(exe, 60)}` : `With ${tidy(exe, 60)}`, from: from() });
+          else if (type === "DEL_USER" && good && /^delet(?:e|ing)[- ]user(?: entries)?$/.test(op)) events.add({ t, ref, kind: "account", what: "Account deleted", who, detail: by ? "By " + by : "", from: from() });
+          else if (type === "USER_MGMT" && good && /^add(?:ing)?[- ](?:user[- ]to[- ](?!shadow)|to[- ])group/.test(op)) { const group = tidy(said(p, "grp"), 60); events.add({ t, ref, kind: "group", what: RIGHTS.test(group) ? `Put in ${group}, a group with extra rights` : `Put in the group ${group}`, who, detail: by ? "By " + by : "", from: from() }); }
+          else if (type === "USER_CHAUTHTOK" && good && /chauthtok|password/i.test(op)) events.add({ t, ref, kind: "account", what: "Password changed", who, detail: by ? `By ${by}, with ${tidy(exe, 60)}` : "", from: from() });
           else if (type === "MAC_STATUS" && said(p, "enforcing") === "0" && said(p, "old_enforcing") === "1") events.add({ t, kind: "setting", what: "SELinux was told to stop blocking", who: by, detail: "It still writes down what it would have blocked", sign: "guard", from: from() });
           else if (type === "CONFIG_CHANGE" && said(p, "audit_enabled") === "0" && said(p, "old") !== "0") events.add({ t, kind: "setting", what: "The audit log was switched off", who: by, detail: "", sign: "guard", from: from() });
           else if (type === "DAEMON_END" && !NOBODY.test(said(p, "auid")) && by) events.add({ t, kind: "setting", what: "The audit log's program was stopped by an account", who: by, detail: "", sign: "guard", from: from() });

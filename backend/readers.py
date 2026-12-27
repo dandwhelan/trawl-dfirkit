@@ -43,6 +43,7 @@ class Entry(NamedTuple):
     zero: bool = False   # the created time has no fraction of a second
     accessed: str = ""   # last opened, where the system kept it up to date
     runs: bool = False   # Linux: somebody may run it. Only a bodyfile says so
+    link: bool = False   # Linux: a symbolic link, which holds nothing itself. Only a bodyfile says so
 
 
 FORMATS = {
@@ -397,7 +398,7 @@ def _read_body(path: Path, include_deleted: bool = False, traces: bool = False) 
                 continue
             folder, _, leaf = full.rpartition("\\")
             yield Entry(folder, leaf, int(size), _unix_time(modified), "", _unix_time(created), _unix_time(changed),
-                        "", gone, False, _unix_time(accessed), bool(_BODY_RUNS.match(mode)))
+                        "", gone, False, _unix_time(accessed), bool(_BODY_RUNS.match(mode)), mode.startswith("l"))
 
 
 def _read_text(path: Path) -> Iterator[Entry]:

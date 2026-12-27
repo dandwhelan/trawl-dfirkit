@@ -654,6 +654,13 @@ Frontend (`frontend/src/`):
   time is the file's last change. A backup, a certificate or a tunnel is an ordinary job, so those signs do not count there.
   A time nobody could turn into UTC is marked `loose`, and nothing may call it UTC. The hiding patterns are the text reader's (tested), with
   `MORE_HIDE` for Linux.
+- What one command on Linux did to an account is one finding: `byOneCommand` in the worker goes by `ref` (the program and its
+  number, which the reader gives each account event), and a password set within a minute of the account being made belongs to
+  it. The finding keeps the key of the line it is named after. A later command always stays a finding of its own, and the
+  Toolkit still lists every line. `OneCommandIsOneFinding` in `tests/test_evidence_linux.py`.
+- A web address can go on after a script's name (`/index.php/apps/files/a.pdf`): that part is told to the script and is no
+  folder, so only what stands before it says where the script is, and only the last name says what a PUT saves.
+- `Entry.link` (`more.link`) says a bodyfile's row is a symbolic link. Nothing in a link can be encrypted.
 - Refresh and Back: every place is a browser history entry (`{key, pos}`), and
   `Explorer.open` takes `resume` (a snapshot) and `changed` (told when there is
   a new one). `docs/remember.js` keeps the snapshot in this tab's

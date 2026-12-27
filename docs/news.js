@@ -7,6 +7,9 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-27", items: [
+    { kind: "fixed", name: "One finding for one account command on Linux", words: "Making an account in ten groups gave ten findings. It is now one, which names the groups and says which of them give extra rights. A later change is still a finding of its own." },
+    { kind: "fixed", name: "Cloud storage taken for a web shell", words: "Files opened or saved through ownCloud, and pages with a list of tasks, are no longer taken for attacks. A script page put on the server still is." },
+    { kind: "fixed", name: "Linux files that only looked bad", words: "Names cron and at never run, and the settings file of the web browser Lynx, are no longer findings." },
     { kind: "new", name: "Eight more themes", words: "The arrow beside the light and dark button now also has Ocean, Indigo, Wine and Cocoa, and four light ones: Paper, Sage, Lilac and High contrast." },
     { kind: "new", name: "Internet Explorer and opened files", words: "Trawl now reads the history Windows keeps for Internet Explorer and File Explorer: pages, searches, downloads and the files an account opened, also on USB drives and shares." },
     { kind: "new", name: "Browser extensions", words: "Trawl now lists the extensions of Chrome, Edge, Brave and Firefox with what each may do, and one that did not come from a store is a finding." },

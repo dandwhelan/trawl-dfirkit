@@ -180,6 +180,11 @@ class WebLogSigns(unittest.TestCase):
         self.assertIn("(cmd=whoami&pass=(hidden))", e["detail"])
         self.assertIn("aspnet_client, where a web site keeps no pages", e["detail"])
 
+    def test_what_follows_a_script_is_no_folder(self):
+        (e,) = self.events("shellPath")
+        self.assertEqual(("web-shell", "/wp-content/uploads/x.php/apps/list", 3), (e["kind"], e["page"], e["count"]))
+        self.assertIn("it sits in wp-content/uploads, where a web site keeps no pages", e["detail"])
+
     def test_a_page_almost_nobody_used_is_only_low(self):
         (e,) = self.events("shellRare")
         self.assertEqual(("web-shell", "low", "/help2.aspx", 5), (e["kind"], e["level"], e["page"], e["count"]))

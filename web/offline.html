@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-viLh6FViw2fqHZHPyRj3drQ2Vn3UDduhEgVOkWpC/s4=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-1oNKa9iu5/RVQJ/Cl8bQJ3NdsMdfIetEK4SIv/ZTFn0=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-VmmDxM6kvTwxh5tatJO9CS//MRdTln9veeTK2KvkAQY='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-viLh6FViw2fqHZHPyRj3drQ2Vn3UDduhEgVOkWpC/s4=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-d+ZOMFFeUts0hlyzEcDwunsVCxywCZh6jFEhTyaZW+Y=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-VmmDxM6kvTwxh5tatJO9CS//MRdTln9veeTK2KvkAQY='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5210,6 +5210,7 @@ window.JEB_WORKER = function jebWorker() {
       if (r.check === "after-disk" && !A.afterDisk.test(low)) continue;
       if (r.check === "turned" && !name.includes("\u202e")) continue;
       if (r.check === "runs" && !more.runs) continue;
+      if (r.id === "encrypted-files" && more.link) continue; // a link holds nothing that could be encrypted
       const at = clockOf(r, created, modified, changed, born, accessed);
       const key = i + "|" + path + "\\" + low + "|" + gone, old = L.spots.get(key);
       if (!old || at >= old.at) {
@@ -5642,7 +5643,7 @@ window.JEB_WORKER = function jebWorker() {
         if (r.folder) { if (includeDeleted || !r.gone) folderIndex(full); return; }
         const cut = full.lastIndexOf("\\"), folder = cut < 0 ? "" : full.slice(0, cut), name = full.slice(cut + 1);
         // [kit
-        const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed, runs: r.runs };
+        const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed, runs: r.runs, link: r.link };
         if (r.gone && !includeDeleted) { if (A) spot(-1, folder, name, r.size, r.modified, more); }
         else addFile(folder, name, r.size, r.modified, "", more);
         // kit]
@@ -7078,8 +7079,46 @@ window.JEB_WORKER = function jebWorker() {
   const sidOf = (x) => (x.number || (/^S-1-\d+-/i.test(x.name || "") ? x.name : "")).toUpperCase();
   const bareAccount = (n) => String(n || "").split("\\").pop().toLowerCase();
   let createdIdx = null;
+  // On Linux one command writes a line for each group it puts an account in, and a new account gets its password right
+  // after. That is one thing somebody did: which event each of those lines belongs to. A later command is one of its own.
+  const EXTRA_RIGHTS = /, a group with extra rights$/, ACCOUNT_MADE = /^Account made(?: with the rights of root)?$/;
+  function byOneCommand(events) {
+    const lines = new Map(), made = new Map(), of = new Map();
+    for (const e of events) {
+      if (e.src !== "linux" || e.again || !e.ref || (e.kind !== "account" && e.kind !== "group")) continue;
+      const isMade = e.kind === "account" && ACCOUNT_MADE.test(e.what);
+      if (isMade) { const l = made.get(e.who); if (l) l.push(e); else made.set(e.who, [e]); }
+      if (!isMade && e.kind !== "group") continue;
+      const key = e.ref + "|" + e.who, list = lines.get(key) || [], last = list[list.length - 1];
+      // A number is used again after a while, and a log without numbers has only the time to go by.
+      if (last && e.t - last[0].t <= (/\d$/.test(e.ref) ? 60 : 2)) last.push(e); else list.push([e]);
+      lines.set(key, list);
+    }
+    for (const list of lines.values()) for (const all of list) {
+      const first = all.find((e) => e.kind === "account") || all.find((e) => EXTRA_RIGHTS.test(e.what)) || all[0];
+      for (const e of all) if (e !== first && e.kind === "group") of.set(e, first);
+    }
+    for (const e of made.size ? events : []) {
+      if (e.src !== "linux" || e.what !== "Password changed" || !e.ref) continue;
+      const first = (made.get(e.who) || []).find((m) => e.t >= m.t && e.t - m.t <= 60);
+      if (first) of.set(e, first);
+    }
+    return of;
+  }
+  const partOf = (e) => (e.src === "linux" ? (createdIdx || buildCreatedIndex(E.more.events)).one.get(e) : undefined);
+  function toldTogether(e, g) {
+    // Every part of every time it was done, so that a group with rights is never left out for a newer line without one.
+    const parts = g.all.filter((x) => partOf(x)), groups = parts.filter((x) => x.kind === "group"), says = [], made = e.kind === "account";
+    if (!parts.length) return null;
+    const named = (list) => { const all = [...new Set(list.map((x) => x.what.replace(/^Put in (?:the group )?/, "").replace(EXTRA_RIGHTS, "")))].sort(); return all.length > 12 ? `${all.slice(0, 12).join(", ")} and ${all.length - 12} more` : all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}` : all[0]; };
+    const extra = groups.filter((x) => EXTRA_RIGHTS.test(x.what)), others = groups.filter((x) => !EXTRA_RIGHTS.test(x.what)), rights = extra.length && named(extra);
+    if (groups.length) says.push((made ? "As it was made it was put in " : "The same command put it in ") + [rights && `${rights}, which ${/ and /.test(rights) ? "give" : "gives"} extra rights`, others.length && named(others)].filter(Boolean).join(", and in "));
+    if (parts.some((x) => x.kind === "account")) says.push("Its password was set within a minute");
+    return { ...(made && extra.length && e.what === "Account made" ? { what: "Account made, with extra rights" } : {}),
+      detail: e.detail.replace(/(?=\. (?:This is the machine's|Written in the machine's)|$)/, () => (e.detail ? ". " : "") + says.join(". ")) };
+  }
   function buildCreatedIndex(events) {
-    const bySid = new Map(), byName = new Map(), noSid = new Map(), krbtgt = [];
+    const bySid = new Map(), byName = new Map(), noSid = new Map(), krbtgt = [], one = byOneCommand(events);
     for (const c of events) {
       if (c.src !== "logs" || c.kind !== "account" || c.what !== "Account created") continue;
       const ci = accountIn(c);
@@ -7091,7 +7130,7 @@ window.JEB_WORKER = function jebWorker() {
       else if (name) { let l = noSid.get(name); if (!l) noSid.set(name, l = []); l.push(entry); }
       if (name) { let l = byName.get(name); if (!l) byName.set(name, l = []); l.push(entry); }
     }
-    return { bySid, byName, noSid, krbtgt };
+    return { bySid, byName, noSid, krbtgt, one };
   }
   // Active Directory promotes a new domain as ANONYMOUS LOGON, creating krbtgt and filling the built-in groups within seconds.
   const nearKrbtgt = (t) => (createdIdx || buildCreatedIndex(E.more.events)).krbtgt.some((k) => Math.abs(t - k) <= 600);
@@ -7804,12 +7843,15 @@ window.JEB_WORKER = function jebWorker() {
         if ((e.kind !== "account" && e.kind !== "group") || e.src === "registry") return "";
         const c = createdFor(e);
         if (c) { const o = c.was ? { ...c, ...c.was } : c; return o.what + " " + o.who + " " + o.detail; }
-        return e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail);
+        if (e.src === "linux") { const o = partOf(e) || e; return o.what + " " + o.who; }
+        return e.what + " " + e.who + " " + e.detail;
       },
-      lead: (e) => e.what === "Account created",
+      lead: (e) => e.what === "Account created" || (e.src === "linux" && !partOf(e)),
+      counts: (e) => e.src === "linux" && !partOf(e),
       calm: (g) => { const e = g.head || g.e; return bySetup(e) || lateSetup(e) || byDomainSetup(e) || defaultUserRemoved(e); },
       // The event names who did it. The finding is about the account that it was done to, so it says that one first.
-      told: (e) => {
+      told: (e, g) => {
+        if (e.src === "linux") return toldTogether(e, g);
         const it = accountIn(e), by = e.who ? "by " + e.who : "by an account it does not name";
         if (!it) return null;
         if (!it.how) return { who: it.name, detail: `Done ${by}. Account number ${it.number}` };
@@ -8554,14 +8596,14 @@ window.JEB_WORKER = function jebWorker() {
         const many = r.many && g.n > 1 && g.fresh;
         const what = r.total ? `Sent ${sizeText(g.sent)}, received ${sizeText(g.received)}, over ${g.n.toLocaleString("en-GB")} ${g.n === 1 ? "hour" : "hours"}` : many ? `${g.n.toLocaleString("en-GB")} ${r.many}` : e.what;
         const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
-        const told = (!many && r.told && r.told(e)) || {}, shownEvent = many ? g.fresh : e, newest = shownEvent.name ? (r.names ? shownEvent.who || "no account name" : shownEvent.name) : shownEvent.who || "no account name";
+        const told = (!many && r.told && r.told(e, g)) || {}, shownEvent = many ? g.fresh : e, newest = shownEvent.name ? (r.names ? shownEvent.who || "no account name" : shownEvent.name) : shownEvent.who || "no account name";
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
         const more = inFiles + (r.sum ? r.sum(g) : "");
         const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (more ? (/[.]$/.test(e.detail) ? "" : ".") + more : "");
         const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
         found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
-          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who: told.who || who, detail, from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
+          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what: told.what || what, who: told.who || who, detail, from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
             ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
       }
     }
@@ -10401,6 +10443,9 @@ window.JEB_WORKER = function jebWorker() {
         if (!byRule.has(row.rule)) byRule.set(row.rule, []);
         byRule.get(row.rule).push(row);
       }
+      // Ransomware adds its ending to a whole name. When no file has one in front of ".lynx", it is the browser Lynx's own.
+      const coded = A.rules.findIndex((r) => r.id === "encrypted-files");
+      if ((byRule.get(coded) || []).every((x) => /^[^.]+\.lynx$/.test(x.name.toLowerCase()))) byRule.delete(coded);
       const NTDS_SYS32 = /^(?:[a-z]:\\)?windows\\system32$/i;
       const NTDS_WINSXS = /^(?:[a-z]:\\)?windows\\winsxs\\(?:amd64|x86|wow64|arm64)_microsoft-windows-(?:d\.\.rvices|directoryservices)-domain-files_31bf3856ad364e35_\d+\.\d+\.\d+\.\d+_none_[0-9a-f]{16}$/i;
       const ntdsIdx = A.rules.findIndex((r) => r.id === "ntds-copy");

@@ -95,6 +95,11 @@ _NOT_RUN = (r"(?:txt|log|conf|cfg|cnf|ini|json|ya?ml|xml|html?|css|md|csv|sql|pe
             r"|rpm(?:new|save)|dpkg-\w+|t?gz|xz|bz2|zst|zip|tar|rpm|deb|jar|war|iso|jpe?g|png|gif|svg|pdf|docx?|xlsx?)")
 
 
+# Ransomware adds its ending to a whole name: "plan.docx.lynx". The web browser Lynx has a "keymap.lynx" of its own, so
+# when no file has an ending in front of that one, nothing here was encrypted.
+_ONLY_LYNX = re.compile(r"^[^.]+\.lynx$")
+
+
 def _rule(id: str, question: str, title: str, shows: str, cannot: str, next: str, *, names=(), starts=(), ends=(),
           where=(), outside=(), skip=(), skip_max=1025, skip_where=(), min_size=0, check="", like="", weight=1, clock="modified", many=False,
           times=("Created", "Last changed"), system="windows", expect=False, needs_folder=False, pack=0, places=None) -> dict:
@@ -1150,7 +1155,8 @@ RULES = [
     _rule("cron", "persist", "Scheduled jobs (cron)",
           "Commands set to run on a schedule, for the system or for one account.",
           "That a job is harmful. Read what it runs.", "Collect the files and read each line.", weight=2,
-          system="linux", where=("under/var/spool/cron", "in/etc/cron.d")),
+          # No cron runs a file whose name begins with a dot, such as Debian's own .placeholder.
+          system="linux", where=("under/var/spool/cron", "in/etc/cron.d"), like=r"\\[^.\\][^\\]*$"),
     _rule("nix-startup", "persist", "System start-up and schedule files",
           "crontab and rc.local run commands on a schedule or at start-up. Last changed is the last edit.",
           "What was added, without the file.", "Collect the files and compare them with a clean copy.",
@@ -1423,7 +1429,8 @@ RULES = [
     _rule("nix-at", "persist", "Jobs waiting to run once",
           "A job set with at runs once and is then deleted. One here has not run yet.",
           "Jobs that already ran.", "Read the end of the file, where the commands are.", weight=2, system="linux",
-          where=("under/var/spool/at", "under/var/spool/cron/atjobs")),
+          # at keeps the number of its last job in .SEQ. A job's name is a letter and thirteen signs.
+          where=("under/var/spool/at", "under/var/spool/cron/atjobs"), like=r"\\(?!\.seq$)[^\\]+$"),
     _rule("nix-user-units", "persist", "Services set up for one account",
           "Units in an account's own folder start when it signs in, and need no administrator to add.",
           "That one is harmful or was turned on.", "Read the ExecStart line of each.", weight=2, system="linux",
@@ -1678,7 +1685,8 @@ class Spotter:
         return (not r["_starts"] or low.startswith(r["_starts"])) and (not r["_ends"] or low.endswith(r["_ends"]))
 
     def see(self, folder: str, name: str, size: int, modified: str, created: str = "", changed: str = "",
-            born: str = "", gone: bool = False, zero: bool = False, accessed: str = "", runs: bool = False) -> None:
+            born: str = "", gone: bool = False, zero: bool = False, accessed: str = "", runs: bool = False,
+            link: bool = False) -> None:
         self.examined += 1
         if gone:
             self.gone += 1
@@ -1722,6 +1730,8 @@ class Spotter:
                 continue
             if r["check"] == "runs" and not runs:
                 continue
+            if r["id"] == "encrypted-files" and link:
+                continue  # a link holds nothing that could be encrypted
             if r["_like"] and not r["_like"].search(path + "\\" + low):
                 continue
             at = when(r, created, modified, changed, born, accessed)
@@ -1748,6 +1758,9 @@ class Spotter:
                     continue
                 row = [*row[:9], row[9] + "c", *row[10:]]
             by_rule[row[0]].append(row)
+        coded = next(i for i, r in enumerate(self.rules) if r["id"] == "encrypted-files")
+        if all(_ONLY_LYNX.match(row[2].lower()) for row in by_rule.get(coded, ())):
+            by_rule.pop(coded, None)
         if self._ntds_live:
             ntds_i = next((i for i, r in enumerate(self.rules) if r["id"] == "ntds-copy"), -1)
             if ntds_i in by_rule:
