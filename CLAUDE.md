@@ -641,6 +641,8 @@ Frontend (`frontend/src/`):
   rule (tested). A new sign needs telling and ordinary commands in
   `tests/evidence_linux.js`. A log with no year gets it from the file's last change.
   `wtmp` and `btmp` are records of one size (`signIns`, `FORMS`: 384 bytes, or 400 on ARM), always in UTC, so their route says `"bytes"`.
+  systemd's journal (`journalLines`) is turned into the lines `auth.log` would have and goes through `syslog`: only what signs somebody in, `sudo`, `su`
+  and accounts count there, and its packed long lines are counted and said, not opened.
   `joinLinux` in the worker drops an event two logs both have and counts failed tries
   before a sign-in. `onNix` says that a collection is Linux or ESXi (`nix` in what
   `findings` and `evidence` give), so that no advice sends anybody to a Windows record.
@@ -854,4 +856,4 @@ on GitHub's machine and must never be uploaded.
 - Local auth (password gate + session cookie) for shared LAN use.
 - "Explain this score" — per-import breakdown of score contributions.
 - Evidence still to read: `.7z` collections, what UAC writes besides its
-  bodyfile, Linux's journal, and the server version reading evidence at all.
+  bodyfile, and the server version reading evidence at all.

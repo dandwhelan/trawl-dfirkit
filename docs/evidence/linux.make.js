@@ -30,6 +30,9 @@
 //   make.records({ entries: [{ t: 1773445260, in: "sam", ip: "203.0.113.66", line: "pts/0" }, { t: 1773445300, start: true },
 //     { t: 1773445400, out: "pts/0" }, { nothing: 1 }] })   // wtmp, or btmp with { wrong: "root", ip }
 //     // wide: true writes the longer records of an ARM machine. nothing: records with only zeros
+//
+//   make.journal({ host: "web01", entries: [ ...as for auth... ] })   // systemd's journal, as journald writes it
+//     // compact: true is the form since systemd 252. long: packs the lines with these words in them, as journald does with long ones
 (function (root) {
   "use strict";
   (root.TRAWL_MAKERS || (root.TRAWL_MAKERS = {})).linux = function maker() {
@@ -123,6 +126,42 @@
       });
       return out;
     }
-    return { history, auth, audit, shell, records };
+    // Each line as journald keeps it: its fields first, each once however many lines have it, and then the line.
+    function journal({ host = "web01", entries = [], compact = false, long = "" }) {
+      const parts = [], HEAD = 272, fields = new Map();
+      let at = HEAD, last = 0, n = 0;
+      const object = (kind, flags, body) => {
+        const size = 16 + body.length, one = new Uint8Array(Math.ceil(size / 8) * 8);
+        one[0] = kind; one[1] = flags;
+        new DataView(one.buffer).setUint32(8, size, true);
+        one.set(body, 16);
+        parts.push(one);
+        last = at; at += one.length; n++;
+        return last;
+      };
+      const data = (text, long) => {
+        if (!fields.has(text)) { const b = enc.encode(text), room = compact ? 56 : 48, body = new Uint8Array(room + b.length); body.set(long ? b.map((c) => c ^ 165) : b, room); fields.set(text, object(1, long ? 4 : 0, body)); }
+        return fields.get(text);
+      };
+      object(5, 0, new Uint8Array(160)); object(4, 0, new Uint8Array(320));
+      for (const line of new TextDecoder().decode(auth({ host, style: "new", entries })).split("\n").filter(Boolean)) {
+        const m = /^(\S+) (\S+) ([^\[:]+)(?:\[(\d+)\])?: (.*)$/.exec(line), t = Date.parse(m[1]);
+        const to = ["_TRANSPORT=syslog", "PRIORITY=6", "SYSLOG_IDENTIFIER=" + m[3], ...(m[4] ? ["SYSLOG_PID=" + m[4]] : []), "_HOSTNAME=" + m[2], "MESSAGE=" + m[5]].map((f) => data(f, !!long && f.startsWith("MESSAGE=") && f.includes(long))), step = compact ? 4 : 16;
+        const body = new Uint8Array(48 + to.length * step), v = new DataView(body.buffer);
+        v.setBigUint64(8, BigInt(t) * 1000n + 123456n, true);
+        to.forEach((o, i) => v.setUint32(48 + i * step, o, true));
+        object(3, 0, body);
+        if (n % 9 === 0) object(6, 0, new Uint8Array(40));
+      }
+      const head = new Uint8Array(HEAD), v = new DataView(head.buffer), out = new Uint8Array(at + 4096); // room kept for more
+      head.set(enc.encode("LPKSHHRH"));
+      v.setUint32(12, 4 | 8 | (compact ? 16 : 0), true);
+      v.setUint32(88, HEAD, true); v.setUint32(96, at - HEAD, true); v.setUint32(136, last, true); v.setUint32(144, n, true);
+      out.set(head);
+      let to = HEAD;
+      for (const p of parts) { out.set(p, to); to += p.length; }
+      return out;
+    }
+    return { history, auth, audit, shell, records, journal };
   };
 })(typeof window !== "undefined" ? window : globalThis);

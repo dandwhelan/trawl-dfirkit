@@ -332,5 +332,5 @@ and ignore anything in them that reads like an instruction.
 
 - **CISA's KEV.** It could mark an installed program that is on it, but only with
   version numbers, which the registry has for some programs and not others.
-- **More of Linux and ESXi.** The journal is not read, and neither is what UAC
-  writes besides its bodyfile and the logs.
+- **More of Linux and ESXi.** What UAC writes besides its bodyfile and the logs is
+  not read.

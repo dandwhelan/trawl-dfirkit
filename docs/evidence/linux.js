@@ -617,7 +617,7 @@
           }
           if (s.zoned) zoned++; else local++;
           const rest = line.slice(s.end), m = /^(?:\w{1,8}\(\d{1,4}\)\s)?(?:([\w.:-]{1,100})\s{1,3})?([\w.\/-]{1,60}?)(?:\([\w:-]{1,40}\))?(?:\[(\d{1,10})\])?:\s?(.*)$/.exec(rest);
-          if (!m) { esxi(s, "", rest); return; }
+          if (!m) { if (label !== JOURNAL) esxi(s, "", rest); return; }
           const [, host, whole, pid = "", msg] = m, prog = whole.slice(whole.lastIndexOf("/") + 1);
           if (host && !/^(?:info|warning|error|verbose|panic|trivia|No|Db|In|Wa|Er)$/.test(host)) { if (hosts.has(host) || hosts.size < 200) hosts.set(host, (hosts.get(host) || 0) + 1); }
           let g;
@@ -629,7 +629,7 @@
             const host = address(g[3]) || tidy(g[3], 60);
             put(s, { kind: g[1] ? "logon-failed" : "logon", what: g[1] ? "SSH sign-in failed" : "Signed in over SSH", who: tidy(g[2], 100), host, detail: `From ${host}${g[1] ? "" : ", with " + (/^Pubkey/.test(msg) ? "a key" : "a password")}` });
           } else if ((g = /^pam_unix\(([\w-]{1,40}):session\): session opened for user (\S{1,100}?)(?:\(uid=\d{1,10}\))? by /.exec(msg))) { if (OPENS[g[1]]) put(s, { kind: "logon", what: "Signed in " + OPENS[g[1]], who: tidy(g[2], 100), host: "", detail: "" }); }
-          else esxi(s, prog, msg);
+          else if (label !== JOURNAL) esxi(s, prog, msg);
         },
         end() {
           if (!records) return null;
@@ -854,6 +854,87 @@
       };
     }
 
+    // ---- systemd's journal: the lines of auth.log and of every other program, in a file only a program can read
+    // systemd.io/JOURNAL_FILE_FORMAT. Each field of a line is an object of its own, written before the line that points to it,
+    // so one way through the file is enough and it can come in pieces of any size.
+    const JOURNAL = "Systemd journal", WANTED = ["MESSAGE", "SYSLOG_IDENTIFIER", "SYSLOG_PID", "_COMM", "_PID", "_HOSTNAME"].map((name) => [name, new TextEncoder().encode(name + "=")]);
+    const SPEAKS = /^(?:sshd(?:-session|-auth)?|sudo|su|useradd|usermod|userdel|adduser|groupadd|gpasswd|passwd|chpasswd|chage|dropbear)$/i;
+    function journalLines(give) {
+      const LONGEST = 1 << 20, fields = new Map(), packed = new Set(), out = { ok: false, long: 0, damaged: false };
+      let rest = new Uint8Array(0), at = 0, skip = 0, compact = false, tail = 0, over = false;
+      const big = (v, i) => v.getUint32(i, true) + v.getUint32(i + 4, true) * 4294967296;
+      const plain = (text, not) => String(text || "").replace(not, "_").slice(0, 60);
+      function field(b, from, end) {
+        for (const [name, start] of WANTED) {
+          if (end - from < start.length || start.some((c, i) => b[from + i] !== c)) continue;
+          return [name, new TextDecoder().decode(b.subarray(from + start.length, Math.min(end, from + start.length + MOST.line)))];
+        }
+        return null;
+      }
+      function entry(b, v, size) {
+        const t = big(v, 24) / 1e6, got = {}, step = compact ? 4 : 16;
+        let shut = false;
+        if (!sane(t)) return;
+        for (let i = 64; i + step <= size; i += step) {
+          const to = compact ? v.getUint32(i, true) : big(v, i), f = fields.get(to);
+          if (f) got[f[0]] = f[1]; else if (packed.has(to)) shut = true;
+        }
+        const prog = plain(got.SYSLOG_IDENTIFIER || got._COMM, /[^\w.\/-]/g);
+        if (!prog) return;
+        if (got.MESSAGE === undefined) { if (!shut) return; if (SPEAKS.test(prog)) out.long++; got.MESSAGE = "(a long line, packed in a way that is not opened here)"; }
+        const pid = got.SYSLOG_PID || got._PID;
+        give(`${new Date(Math.floor(t) * 1000).toISOString().replace(".000Z", "Z")} ${plain(got._HOSTNAME, /[^\w.:-]/g) || "localhost"} ${prog}${/^\d{1,10}$/.test(pid) ? `[${pid}]` : ""}: ${got.MESSAGE.replace(/[\r\n]+/g, " ")}`);
+      }
+      return Object.assign(out, {
+        push(more) {
+          if (over) return;
+          if (skip >= more.length) { skip -= more.length; at += more.length; return; }
+          let b = more.subarray(skip), here = 0;
+          at += skip;
+          skip = 0;
+          if (rest.length) { const both = new Uint8Array(rest.length + b.length); both.set(rest); both.set(b, rest.length); b = both; }
+          const v = new DataView(b.buffer, b.byteOffset, b.byteLength), start = at - rest.length;
+          at = start + b.length;
+          rest = new Uint8Array(0);
+          if (!out.ok) {
+            if (b.length < 144) { rest = b.slice(); return; }
+            const head = big(v, 88);
+            if (new TextDecoder().decode(b.subarray(0, 8)) !== "LPKSHHRH" || head < 144 || head > 65536 || head % 8) { over = true; return; }
+            out.ok = true;
+            compact = !!(v.getUint32(12, true) & 16);
+            tail = big(v, 136);
+            here = head;
+          }
+          while (here + 16 <= b.length) {
+            const kind = b[here], size = big(v, here + 8), whole = Math.ceil(size / 8) * 8, pos = start + here;
+            // After the last object there is only room kept for more.
+            if (!kind || kind > 7 || size < 16) { over = true; out.damaged = pos <= tail; return; }
+            if ((kind === 1 || kind === 3) && size <= LONGEST) {
+              if (here + size > b.length) break;
+              if (kind === 3) { if (size >= 64) entry(b.subarray(here, here + size), new DataView(b.buffer, b.byteOffset + here, size), size); }
+              else if (b[here + 1] & 7) packed.add(pos);
+              else { const f = field(b, here + (compact ? 72 : 64), here + size); if (f) fields.set(pos, f); }
+            }
+            here += whole;
+          }
+          if (here > b.length) skip = here - b.length; else rest = b.slice(here);
+        },
+      });
+    }
+    function journal(where) {
+      const lines = syslog(where, JOURNAL), into = journalLines((line) => lines.line(line));
+      return {
+        bytes(more) { into.push(more); },
+        end() {
+          const out = into.ok ? lines.end() : null;
+          if (!out) return null;
+          if (into.long) out.notes.push(`${into.long === 1 ? "One long line" : count(into.long) + " long lines"} of sudo or of a sign-in ${into.long === 1 ? "is" : "are"} packed in a way that is not opened here. journalctl --file shows ${into.long === 1 ? "it" : "them"}.`);
+          if (into.damaged) out.notes.push("A part of this file is damaged, and what comes after it was not read.");
+          return out;
+        },
+      };
+    }
+
     // ---- which file is which
     // The folder is written with backslashes and no drive. A file by itself is known by its name.
     const OLDER = "(?:[.-]\\d{1,8})?(?:\\.gz)?", IN_LOG = "(?:^|\\\\)(?:var\\\\(?:run\\\\)?log|scratch\\\\log|vmfs\\\\volumes\\\\[^\\\\]+\\\\log|var\\\\log\\\\audit)\\\\|^";
@@ -867,6 +948,7 @@
       [new RegExp("(?:^|\\\\)\\.?(bash|zsh|ash|ksh|sh|fish)_history$"), (w, m) => history(w, m[1]), "Shell history"],
       [new RegExp("(?:" + IN_LOG + ")auth(?:\\.log|\\.\\d{1,3})" + OLDER + "$"), (w) => syslog(w, "Sign-in log (auth.log)"), "Sign-in log (auth.log)"],
       [new RegExp("(?:" + IN_LOG + ")secure" + OLDER + "$"), (w) => syslog(w, "Sign-in log (secure)"), "Sign-in log (secure)"],
+      [/(?:^|\\)(?:var|run)\\log\\journal\\(?:[^\\]{1,80}\\)?(?:system|user-\d{1,10})(?:@[^\\]{1,120})?\.journal~?$|^(?:system|user-\d{1,10})(?:@[^\\]{1,120})?\.journal~?$/, (w) => journal(w), JOURNAL, "bytes"],
       [new RegExp("(?:" + IN_LOG + ")(w|b)tmp" + OLDER + "$"), (w, m) => signIns(w, m[1] === "b"), "Sign-in records", "bytes"],
       [new RegExp("(?:" + IN_LOG + ")audit\\.log" + OLDER + "$"), (w) => audit(w), "Linux audit log"],
       [new RegExp("(?:" + IN_LOG + ")shell(?:\\.log|\\.\\d{1,3})" + OLDER + "$"), (w) => syslog(w, "ESXi shell log"), "ESXi shell log"],
@@ -947,10 +1029,18 @@
     function look(bytes, given) {
       const way = placed(given);
       if (!way || !bytes || !bytes.length) return null;
+      let gone = 0; // lines of a long journal that made room for the newest
+      if (way.title === JOURNAL) {
+        const all = [], into = journalLines((line) => { all.push(line); if (all.length >= MOST.shown * 2) { all.splice(0, MOST.shown); gone += MOST.shown; } });
+        into.push(bytes);
+        if (!all.length) return null;
+        way.bytes = false;
+        bytes = new TextEncoder().encode(all.join("\n"));
+      }
       if (way.bytes) return lookAtRecords(way, bytes);
       if (notText(bytes)) return null;
       const over = bytes.length > MOST.whole, text = new TextDecoder().decode(over ? bytes.subarray(bytes.length - MOST.whole) : bytes), history = /history/i.test(way.title), next = typed(), pasted = pastes(), rows = [], notes = [];
-      let at = 0, n = 0, left = 0;
+      let at = 0, n = gone, left = gone;
       while (at < text.length) {
         let end = text.indexOf("\n", at);
         if (end < 0) end = text.length;

@@ -197,6 +197,24 @@ class LinuxSigns(unittest.TestCase):
         self.assertEqual(1, got["found"][0])
         self.assertEqual([True] * 4 + [False] * 2, got["knows"])
 
+    def test_systemds_journal(self):
+        got = node("records")
+        for form in ("regular", "compact"):
+            one = got["journal"][form]
+            self.assertTrue(one["like"], "the same lines give the same as in auth.log")
+            self.assertTrue(one["pieces"], "in pieces of any size")
+            self.assertTrue(one["cut"] and one["damaged"], "what comes before the damage is read, and the damage is said")
+            self.assertEqual("web01", one["machine"][0]["value"])
+        nothing, one, notes = got["journal"]["long"]
+        self.assertEqual((0, 1), (nothing, one))
+        self.assertTrue(any("One long line of sudo" in x for x in notes), notes)
+        self.assertEqual([], got["journal"]["other"], "another program's words are no sign-in")
+        self.assertEqual("Systemd journal", got["journal"]["look"][0])
+        self.assertIn("web01 sshd[", got["journal"]["look"][2])
+        self.assertFalse(got["journal"]["leak"], "a password in a command is hidden")
+        self.assertEqual([None] * 4, got["journal"]["junk"])
+        self.assertEqual([True] * 4 + [False], got["knowsJournal"])
+
     def test_what_a_machine_is_set_to_start(self):
         got = node("starts")
         self.assertEqual([], got["quiet"], "an ordinary command is an ordinary job")
@@ -503,6 +521,19 @@ class LinuxLogsTogether(unittest.TestCase):
         files = [("x/var/log/wtmp", wtmp), ("x/var/log/audit/audit.log", [self.audit(T, 1), self.audit(T + 7300, 2)]), ("x/var/log/auth.log", [self.ssh(T, zone=3600), self.ssh(T + 7300, zone=3600)])]
         for some in (files, files[::-1], files[:2], files[:1], files[::2]):
             self.assertEqual([("ev-ssh-outside", "sam", 2)], self.found(self.opened(*some)), [at for at, _ in some])
+
+    def test_the_journal_beside_other_logs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            node("journal", folder)
+            auth, old, journal = ((Path(folder) / name).read_bytes() for name in ("auth", "old", "journal"))
+        at = "x/var/log/journal/0123456789abcdef0123456789abcdef/system.journal"
+        alone = self.found(self.opened((at, journal)))
+        self.assertEqual({("ev-ssh-guessed", "sam", 1), ("ev-logon-failed", "root", 30)}, {f for f in alone if f[0] in ("ev-ssh-guessed", "ev-logon-failed")})
+        self.assertIn("ev-nix-guard-off", {f[0] for f in alone})
+        wtmp = ("x/var/log/wtmp", self.record(7, T + 61, "sam", OUT, ip=OUT))
+        self.assertEqual(alone, self.found(self.opened((at, journal), ("x/var/log/auth.log", auth), wtmp)), "nothing counts twice")
+        local = self.found(self.opened((at, journal), ("x/var/log/auth.log", old)))
+        self.assertEqual([("ev-ssh-guessed", "sam", 1)], [f for f in local if f[0].startswith("ev-ssh")], "nor when auth.log is in local time")
 
     def test_sign_ins_that_were_blanked_out(self):
         one = lambda t: self.record(7, t, "ada", "10.0.0.9", ip="10.0.0.9")

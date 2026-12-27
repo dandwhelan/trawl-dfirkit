@@ -2129,7 +2129,7 @@ window.JEB_WORKER = function jebWorker() {
   // one event. A sign-in that auth.log and the audit log both have counts once. And each sign-in says how many tries
   // came before it from the same address.
   function joinLinux() {
-    const X = E.more, seen = new Map(), twice = new Set(), told = new Map(), tries = new Map(), audit = (e) => /^(?:audit\.log|[wb]tmp)/i.test(e.from), again = new Map(), signIn = (e) => e.kind === "logon" || e.kind === "logon-failed";
+    const X = E.more, seen = new Map(), twice = new Set(), told = new Map(), tries = new Map(), second = (e) => (/^(audit)\.log|^[wb](tmp)|\.(journal)\b/i.exec(e.from) || []).slice(1).join(""), audit = (e) => !!second(e), again = new Map(), signIn = (e) => e.kind === "logon" || e.kind === "logon-failed";
     const mine = X.events.filter((e) => e.src === "linux");
     if (!mine.length) return;
     for (const e of mine) {
@@ -2151,10 +2151,10 @@ window.JEB_WORKER = function jebWorker() {
     for (const e of mine) {
       if (twice.has(e) || !signIn(e)) continue;
       if (audit(e) && inAuth(e)) { e.again = true; continue; }
-      // The audit log and wtmp both go by UTC. A sign-in that only those two have is still one.
+      // The audit log, wtmp and the journal all go by UTC. A sign-in that only those have is still one.
       if (audit(e)) {
         const at = e.kind + "|" + (e.host || e.who), last = again.get(at);
-        if (last && e.t - last.t <= 5 && last.from.slice(0, 4) !== e.from.slice(0, 4)) { e.again = true; continue; }
+        if (last && e.t - last.t <= 5 && second(last) !== second(e)) { e.again = true; continue; }
         again.set(at, e);
       }
       if (!e.host) continue;
@@ -4383,7 +4383,7 @@ window.JEB_WORKER = function jebWorker() {
     "a-4624": "signins", "a-win-4625": "signins", "a-win-4648": "signins", "a-win-rdp-lsm": "signins", "a-win-1149": "signins", "a-4778": "signins", "a-win-lnk": "opened", "a-win-jumplists": "opened", "a-win-shellbags": "opened", "a-win-office-trust": "opened",
     "a-win-usb-devices": "drives", "a-win-mountpoints2": "drives", "a-setupapi": "drives", "a-win-shares": "drives", "a-win-browser-history": "browser", "a-iis": "web", "a-win-run-keys": "starts", "a-win-startup-folder": "starts", "a-win-services-key": "starts",
     "a-win-task-files": "starts", "a-sysmon": "logs", "a-win-task-events": "logs", "a-win-service-install": "logs", "a-win-log-cleared": "logs", "a-win-defender-config": "logs",
-    "a-linux-bash-history": "commands", "a-linux-auth-log": "signins", "a-linux-wtmp-btmp": "signins", "a-linux-cron": "lists", "a-linux-systemd-units": "lists", "a-linux-sudo-log": "commands", "a-linux-auditd": "commands", "a-esxi-shell-log": "commands", "a-esxi-auth-log": "signins", "a-esxi-hostd-log": "signins", "a-esxi-vobd-log": "commands" };
+    "a-linux-bash-history": "commands", "a-linux-auth-log": "signins", "a-linux-wtmp-btmp": "signins", "a-linux-journal": "signins", "a-linux-cron": "lists", "a-linux-systemd-units": "lists", "a-linux-sudo-log": "commands", "a-linux-auditd": "commands", "a-esxi-shell-log": "commands", "a-esxi-auth-log": "signins", "a-esxi-hostd-log": "signins", "a-esxi-vobd-log": "commands" };
   // Those Linux and ESXi notes share a tool with Windows, so they are counted by their own files.
   const HELD_FILES = { "a-linux-bash-history": /history$/i, "a-linux-auth-log": /^Sign-in log/, "a-linux-sudo-log": /^Sign-in log/, "a-linux-auditd": /^Linux audit log/, "a-esxi-shell-log": /^ESXi shell/, "a-esxi-auth-log": /^ESXi sign-in/, "a-esxi-hostd-log": /^ESXi host log/, "a-esxi-vobd-log": /^ESXi events/ };
   const topicOf = (at) => NOTES.topics[at] || at, platformOf = (at) => NOTES.platforms[at.split("/")[0]] || at.split("/")[0];

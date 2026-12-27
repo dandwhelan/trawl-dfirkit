@@ -7,6 +7,7 @@
 //        node evidence_linux.js <repo> large     long logs, and long commands made to be slow
 //        node evidence_linux.js <repo> small     a few lines for each thing that can go wrong
 //        node evidence_linux.js <repo> records   wtmp and btmp, whole, cut and scrambled
+//        node evidence_linux.js <repo> journal <folder>   writes one made-up day as auth.log and as a journal
 //        node evidence_linux.js <repo> make <folder>   writes the two made-up machines below, for the next one
 //        node evidence_linux.js <repo> open <file on disk>=<path it was dropped with> ...   the whole way through the worker
 const path = require("path"), fs = require("fs");
@@ -259,8 +260,35 @@ if (what === "read") {
   const v = R.look(M.records({ entries: [...wtmp, { nothing: 2 }] }), W), ask = (a) => { const got = v.view(a); return [got.total, got.rows.map((r) => r.cells)]; };
   out.look = ask({ sort: "n", desc: false });
   out.found = ask({ q: "ada" });
+  // The journal says what auth.log says, whatever its form and however it comes.
+  const said = [{ t: T, wrong: "root", ip: OUT, times: 3, every: 2 }, { t: T + 60, in: "sam", ip: OUT, key: true }, { t: T + 70, sudo: "/usr/bin/systemctl stop auditd", who: "sam" }, { t: T + 80, made: "helper" }, { t: T + 81, group: "sudo", who: "helper" },
+    { t: T + 95, say: "kernel: usb 1-1: new device" }, { t: T + 99, sudo: "/usr/bin/mysql --password=" + S, who: "sam" }], J = place("system.journal", "var\\log\\journal\\0123456789abcdef0123456789abcdef");
+  const same = (got) => JSON.stringify((got.events || []).map(({ from, ...e }) => e)), asText = same(R.read(M.auth({ host: "web01", style: "new", entries: said }), place("auth.log")));
+  out.journal = {};
+  for (const compact of [false, true]) {
+    const j = M.journal({ entries: said, compact }), whole = R.read(j, J), one = { like: same(whole) === asText, pieces: [1, 5, 16, 100, 4096].every((size) => JSON.stringify(pieces(j, J, size)) === JSON.stringify(whole)), notes: whole.notes, machine: whole.machine, records: whole.records };
+    const half = (j.length - 4096) >> 1, bad = j.slice(), cut = R.read(j.subarray(0, half), J); // the last 4096 bytes are room for more
+    bad.fill(255, half, half + 600);
+    one.cut = !!cut && cut.events.length < whole.events.length;
+    one.damaged = (R.read(bad, J).notes || []).some((x) => /damaged/.test(x));
+    out.journal[compact ? "compact" : "regular"] = one;
+  }
+  const long = R.read(M.journal({ entries: [said[1], said[2], said[5]], long: " " }), J), one2 = R.read(M.journal({ entries: [said[1], said[2]], long: "COMMAND" }), J);
+  out.journal.long = [(long.events || []).length, one2.events.length, one2.notes];
+  out.journal.other = R.read(M.journal({ entries: [{ t: T, say: "myapp[4]: User x@203.0.113.9 logged in as admin" }] }), J).events || []; // any program can write any words
+  const seen = R.look(M.journal({ entries: said }), J).view({ sort: "n", desc: false });
+  out.journal.look = [seen.title, seen.total, seen.rows[3].cells[1]];
+  out.journal.leak = JSON.stringify([seen, R.read(M.journal({ entries: said }), J)]).includes(S);
+  out.journal.junk = [R.read(noise, J), R.look(noise, J), R.read(lines("text"), J), R.read(new Uint8Array(5000), J)];
+  out.knowsJournal = ["var\\log\\journal\\0123456789abcdef0123456789abcdef\\system.journal", "[root]\\var\\log\\journal\\0123\\user-1000@0006-ab.journal~", "run\\log\\journal\\0123\\system@ab-01-02.journal", "system.journal", "opt\\app\\my.journal"].map((at) => R.knows(at));
   out.knows = ["var\\log\\wtmp", "var\\log\\wtmp.1", "[root]\\var\\log\\btmp-20260301.gz", "wtmp", "home\\sam\\wtmp", "var\\log\\wtmp.txt"].map((at) => R.knows(at));
   print(out);
+} else if (what === "journal") {
+  const entries = [{ t: T, wrong: "root", ip: OUT, times: 30, every: 1 }, { t: T + 60, in: "sam", ip: OUT, key: true }, { t: T + 70, sudo: "/usr/bin/systemctl stop auditd", who: "sam" }];
+  fs.writeFileSync(path.join(rest[0], "auth"), M.auth({ host: "web01", style: "new", entries }));
+  fs.writeFileSync(path.join(rest[0], "old"), M.auth({ host: "web01", style: "old", zone: 120, entries }));
+  fs.writeFileSync(path.join(rest[0], "journal"), M.journal({ entries, compact: true }));
+  print({ written: 3 });
 } else if (what === "small") {
   // A few lines for each thing that can go wrong: what is read from them, and what is shown of them.
   const L = "Mar 13 23:41:00 web01 ", hex = (s) => [...enc.encode(s)].map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(""), A = (id, type, body, t = T) => `type=${type} msg=audit(${t}.201:${id}): ${body}`;
