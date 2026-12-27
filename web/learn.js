@@ -309,6 +309,57 @@
       where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Secure Preferences (Edge and Brave are alike; Firefox keeps extensions.json in its profile)",
       look: "Open a copy of Secure Preferences in a text editor and look for the extension's ID under extensions, settings. On the running machine, chrome://extensions or edge://extensions shows the same list, and Load unpacked beside the ones loaded from a folder."
     },
+    cloud: {
+      name: "Cloud audit and sign-in logs",
+      what: "Microsoft 365, Entra ID, AWS and Google Workspace each keep a record of who signed in, from where, and what was changed, read or downloaded. An administrator exports it as CSV or JSON.",
+      why: "A mail break-in leaves nothing on any computer. The sign-in, the mailbox rule, the mail that was read and the forwarding are only here.",
+      cannot: "Who was at the keyboard. Only what was switched on is recorded, it is kept for a limited time (often 30 to 180 days), and some kinds need a paid licence.",
+      where: "Microsoft Purview, Audit, Export; the Entra admin centre, Sign-in logs and Audit logs, Download; Get-InboxRule and a message trace in Exchange; the S3 bucket of a CloudTrail trail; the Google admin console, Audit and investigation",
+      look: "Sort by time, pick one account and one address, and read everything from the first sign-in that does not fit.",
+      more: [["Export audit log records", "https://learn.microsoft.com/en-us/purview/audit-log-export-records"], ["Investigate with MailItemsAccessed", "https://learn.microsoft.com/en-us/purview/audit-log-investigate-accounts"]]
+    },
+    firewall: {
+      name: "Firewall logs",
+      what: "A firewall can write a line for each connection it lets through or refuses: the time, both addresses, the port and sometimes how much was sent. It also notes sign-ins to itself and changes to its settings.",
+      why: "It sees the network from outside each machine. It can show who came in, where data went and which machine tried to reach the others, even when the machine's own records are gone.",
+      cannot: "What was inside a connection, which program or person made it, or anything its rules do not log. Many only log what they refuse.",
+      where: "On the firewall, or on the log server it sends to. pfSense: /var/log/filter.log and system.log. Windows: C:\\Windows\\System32\\LogFiles\\Firewall\\pfirewall.log. Linux: kern.log or the journal",
+      look: "Pick one address and read everything it did in time order. Then look for the same address in the web server, VPN and sign-in records.",
+      more: [["pfSense log format", "https://docs.netgate.com/pfsense/en/latest/monitoring/logs/raw-filter-format.html"], ["Windows Firewall logging", "https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/configure-logging"]],
+    },
+    device: {
+      name: "Firewall and router settings",
+      what: "The settings backup or tech support file of a firewall or router: its administrators, VPN accounts, rules, tunnels, scripts and version, and in some a part of its log.",
+      why: "Many intruders now come in through the firewall itself. What they leave is often a new administrator, a new VPN account or a rule that lets them back in.",
+      cannot: "It is how the device was set when the file was made. It seldom says who changed what or when, and code that hides in the device's memory does not show in it.",
+      where: "Made from the device's own web page or command line: FortiGate, Configuration Backup or execute tac report; Cisco, show tech-support; SonicWall, Export Settings or Tech Support Report; Sophos, Import export or CTR; Palo Alto, tech support file; pfSense, Diagnostics, Backup and Restore; MikroTik, /export.",
+      look: "Read the administrators and VPN accounts first and ask somebody who knows the network about each one. Then the rules from the internet. Compare with an older backup if there is one.",
+      more: []
+    },
+    nas: {
+      name: "Logs of a storage box (NAS or SAN)",
+      what: "A storage box keeps its own logs of who signed in, what was changed in its settings and, when switched on, which files were read, written, renamed and deleted. Synology and QNAP keep them in small databases and can export them. Netgear, TrueNAS and NetApp write lines of text. A support file (Synology's debug.dat, QNAP's diagnostic file, ReadyNAS's Download Logs) packs many of them together.",
+      why: "Ransomware crews and miners go after these boxes, and delete the backups and snapshots on them. The box's logs may be the only record of it.",
+      cannot: "File transfer logging is often off, so no record of a file is no proof it was left alone. The logs are small and old lines are dropped. Whoever is an administrator can clear them. Times can be the box's own local time. Trawl knows the words of these logs only in part, so read the log itself too.",
+      where: "Synology: Support Center, Support Services, log generation (debug.dat), or Log Center, Logs, Export. The databases are in /var/log/synolog. QNAP: System Logs or QuLog Center, export; the databases are /etc/logs/event.log and conn.log. ReadyNAS: System, Logs, Download Logs. NetApp: the audit and EMS logs in /mroot/etc/log. TrueNAS: System, Audit, export.",
+      look: "Open the databases with sqlite3 or DB Browser for SQLite, on a copy. Search text logs for the account and the address.",
+    },
+    anylog: {
+      name: "Any other log",
+      what: "A text file with a time on most of its lines, written by a program Trawl has no words for. Trawl finds the times, the names, the internet addresses and the columns in it, and shows it as a table.",
+      why: "The log of one odd program can be the only place that has the address or the minute that matters.",
+      cannot: "What its lines mean. Trawl marks nothing in it but a long silence, so read it yourself around the times the other findings give.",
+      where: "Anywhere. Ask whoever looks after the program where it writes its log",
+      look: "Open it in the Toolkit, filter to the minutes around a finding, and search for the address or account you already have."
+    },
+    addresses: {
+      name: "Internet addresses across the case",
+      what: "Every internet address in the records, put together: which logs have it, how often, from when to when, and what a firewall let through or refused.",
+      why: "An address that signs in to a server, shows in the web log and was let through the firewall ties three records to one visitor.",
+      cannot: "Who used it. One address can be shared by a whole company, a mobile network or a VPN, and one person can use many. Logs in local time can be hours apart from those in UTC.",
+      where: "Made by Trawl from the web server, firewall, cloud, storage box and other logs in the case, and the sign-ins",
+      look: "Look up who the address belongs to with a whois service, on a computer that is not part of the case. Then read everything it did, in time order."
+    },
     weblog: {
       name: "Web server logs",
       what: "A web server writes a line for every request: the time, the page, the address it came from and whether it worked. IIS, Apache, nginx and Tomcat each do this.",
