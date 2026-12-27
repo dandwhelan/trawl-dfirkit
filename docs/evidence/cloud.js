@@ -98,7 +98,9 @@
       const s = text(v).trim();
       if (!s) return 0;
       let m, t = 0;
-      if ((m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d))?(?:\.\d+)?\s*(Z|UTC|GMT|[+-]\d\d:?\d\d)?/i.exec(s))) {
+      if (/^\d{9,10}(\.\d+)?$/.test(s)) t = +s;
+      else if (/^\d{12,13}$/.test(s)) t = +s / 1000;
+      else       if ((m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d))?(?:\.\d+)?\s*(Z|UTC|GMT|[+-]\d\d:?\d\d)?/i.exec(s))) {
         t = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6] || 0) / 1000;
         const z = /^([+-])(\d\d):?(\d\d)/.exec(m[7] || "");
         if (z) t -= (z[1] === "-" ? -1 : 1) * (z[2] * 3600 + z[3] * 60);
@@ -120,10 +122,10 @@
     // ---- addresses
     const INSIDE = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.|255\.|::1$|::$|fe80:|f[cd][0-9a-f]{2}:)/i;
     function address(v) {
-      let s = text(v).trim();
+      let s = text(v).trim().replace(/#\d+$/, "");
       let m = /^\[([0-9a-f:.]+)(?:%\w+)?\](?::\d+)?$/i.exec(s) || /^(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/.exec(s);
       if (m) s = m[1];
-      s = s.toLowerCase().replace(/^::ffff:(?=\d+\.)/, "");
+      s = s.toLowerCase().replace(/^(?:::)?ffff:(?=\d+\.)/, "");
       return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(s) || (s.length < 46 && /^[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}$/.test(s)) ? s : "";
     }
     const account = (v) => { const s = tidy(v, 120); return s.indexOf("@") > 0 ? s.toLowerCase() : s; };
@@ -213,8 +215,10 @@
       const op = tidy(pick(o, "operation") || pick(outer, "operation", "operations"), 120);
       if (!t || !op) return null;
       const key = op.toLowerCase();
-      const user = account(pick(o, "userid") || pick(outer, "userid", "userids"));
-      const ip = address(pick(o, "clientip", "clientipaddress", "actoripaddress") || pick(outer, "clientip"));
+      // A data loss rule is run by the service. Who sent or saved the data is in the message or the file.
+      const dlp = /^dlp/i.test(text(pick(o, "operation"))) ? obj(o.exchangemetadata || o.sharepointmetadata) : {};
+      const user = account(text(dlp.from) || pick(o, "userid") || pick(outer, "userid", "userids"));
+      const ip = address(pick(o, "clientipaddress")) || address(pick(o, "clientip")) || address(pick(o, "actoripaddress") || pick(outer, "clientip"));
       const status = text(pick(o, "resultstatus"));
       const result = /fail|false/i.test(status) ? "Failure" : "Success";
       const workload = tidy(pick(o, "workload"), 60);
@@ -261,6 +265,17 @@
           details: [p.mailaccesstype || "", plural(items || 1, "item"), base.ua].filter(Boolean).join(", ") });
       }
 
+      if (key === "alerttriggered") {
+        const data = obj(json(text(o.data)) ? lower(json(text(o.data)), 0) : null), level = severity(o.severity || data.sev || data.severity);
+        const title = tidy(o.name || data.an || pick(o, "alertid"), 160);
+        return note(t, op, user, ip, "Success", workload, "", title, matter("alert", "microsoft-alert", level === "high" ? "high" : level, "Microsoft 365 raised an alert", [title, tidy(o.category, 60)].filter(Boolean).join(", "), title));
+      }
+      if (/^dlp(?:rulematch)$/.test(key)) {
+        const rules = arr(o.policydetails).flatMap((q) => arr(obj(q).rules)).map(obj), high = rules.some((q) => /high/i.test(text(q.severity)));
+        const detail = [tidy(rules.map((q) => text(q.rulename)).filter(Boolean)[0], 120), tidy(dlp.filename || dlp.subject, 160)].filter(Boolean).join(", ");
+        return note(t, op, user, ip, "Success", workload, "", detail, matter("alert", "data-rule", high ? "medium" : "low", "A rule for sensitive data matched", detail, ""));
+      }
+      if (text(o.errortype) || /^fail/i.test(status)) { const n_ = note(t, op, user, ip, "Failure", workload, "", tidy(o.errormessage || pick(o, "objectid"), 200)); if (text(o.errortype)) return n_; }
       const file = tidy(pick(o, "sourcefilename"), 160);
       const subject = o.item && typeof o.item === "object" ? tidy(o.item.subject, 160) : "";
       return Object.assign(base, { type: "action", object: tidy(pick(o, "objectid"), 300), items: Array.isArray(o.affecteditems) ? o.affecteditems.length || 1 : 1,
@@ -316,13 +331,404 @@
     }
 
     function traced(o) {
-      const t = time(pick(o, "received", "origintimestamputc", "origintimestamp", "datetimeutc", "date"));
+      // Exchange Server writes several lines for one message. The one for taking it in counts.
+      if (o.eventid !== undefined && !/^RECEIVE$/i.test(text(o.eventid))) return null;
+      const t = time(pick(o, "received", "origintimestamputc", "origintimestamp", "datetimeutc", "datetime", "date"));
       const who = account(pick(o, "senderaddress", "sender"));
       const to = tidy(pick(o, "recipientaddress", "recipientstatus", "recipient"), 2000).toLowerCase();
       if (!t || !who) return null;
       const all = mails(to), subject = tidy(pick(o, "subject", "messagesubject"), 200);
-      return { t, type: "mail", op: "Message", who, ip: address(pick(o, "fromip", "originalclientip", "clientip")), result: tidy(pick(o, "status", "deliverystatus"), 60), app: "Mail flow", ua: "", to: all, id: tidy(pick(o, "messageid", "messagetraceid"), 200),
+      return { t, type: "mail", op: "Message", who, ip: address(pick(o, "fromip", "originalclientip", "originalclientip", "clientip")), result: tidy(pick(o, "status", "deliverystatus"), 60), app: "Mail flow", ua: "", to: all, id: tidy(pick(o, "messageid", "messagetraceid"), 200),
         details: [all.length ? "To " + cut(all.join(", "), 160) : to, subject].filter(Boolean).join(", ") };
+    }
+
+    // =================================================================================================== other services
+    // A matter of its own that a record states outright.
+    const matter = (kind, sign, level, what, detail, object) => ({ kind: "cloud-" + kind, sign, level, what, detail, object: object || "" });
+    function note(t, op, who, ip, result, app, ua, details, it) {
+      return t && op ? { t, type: "note", op, who: account(who), ip: address(ip), result: result || "Success", app: tidy(app, 80), ua: tidy(ua, 300), details: tidy(details, 400), matter: it || null } : null;
+    }
+    // A sign-in, in the terms Entra's own log uses: code 0 worked, 50126 wrong password, 500121 second check failed.
+    function entry(t, op, who, ip, code, app, ua, more) {
+      if (!t) return null;
+      const m = more || {};
+      return { t, type: "signin", op: tidy(op, 120), who: account(who), ip: address(ip), result: code === 0 ? "Success" : "Failure", app: tidy(app, 80), ua: tidy(ua, 300), code, country: tidy(m.country, 40),
+        lat: isFinite(m.lat) && m.lat !== "" && m.lat !== null && m.lat !== undefined ? Number(m.lat) : null, lon: Number(m.lon) || 0, client: m.client || "", device: false, legacy: !!m.legacy, risk: "", state: "", interactive: true,
+        details: [m.why, app, m.country, ua].filter(Boolean).map((v) => tidy(v, 160)).join(", ") };
+    }
+    const file = (t, op, who, ip, app, ua, details, gone) => (t ? { t, type: "action", op: gone ? "FileDeleted" : "FileDownloaded", who: account(who), ip: address(ip), result: "Success", app, ua: tidy(ua, 300), owner: "", items: 1, object: "", details: tidy([op, details].filter(Boolean).join(", "), 400) } : null);
+    const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+    const arr = (v) => (Array.isArray(v) ? v : []);
+    const ADMIN_ROLE = /super|global|owner|organi[sz]ation admin|org_admin|full admin/i;
+
+    function okta(o) {
+      const t = time(o.published || o.timestamp), type = text(o.eventtype);
+      if (!t || !type) return null;
+      const actor = obj(o.actor), client = obj(o.client), geo = obj(client.geographicalcontext), at = obj(geo.geolocation), outcome = obj(o.outcome);
+      const ua = text(obj(client.useragent).rawuseragent || client.useragent), who = text(actor.alternateid || actor.displayname), ip = client.ipaddress;
+      const result = text(outcome.result), why = text(outcome.reason), words = text(o.displaymessage);
+      const failed = /FAILURE|DENY|UNANSWERED|ABANDONED/i.test(result), ok = !failed;
+      const targets = arr(o.target).map((x) => text(obj(x).alternateid || obj(x).displayname)).filter((x) => x && x !== "unknown");
+      const more = { country: geo.country, lat: at.lat, lon: at.lon, why };
+      if (type === "user.session.start" || type === "user.authentication.verify" && !failed) return entry(t, words || type, who, ip, failed ? (/CREDENTIALS|PASSWORD/i.test(why) ? 50126 : -1) : 0, "Okta", ua, more);
+      if (/^user\.mfa\.okta_verify\.deny_push|^user\.authentication\.auth_via_mfa$/.test(type) && (failed || /deny_push/.test(type))) return entry(t, words || type, who, ip, 500121, "Okta", ua, more);
+      const detail = [words, targets.length ? "On " + targets.slice(0, 3).join(", ") : ""].filter(Boolean).join(". ");
+      const say = (kind, sign, level, what) => (ok ? matter(kind, sign, level, what, detail, targets[0]) : null);
+      let it = null;
+      if (type === "user.account.report_suspicious_activity_by_enduser") it = matter("alert", "reported", "high", "A user reported that a sign-in or a change was not theirs", detail);
+      else if (type === "security.threat.detected" || type === "security.breached_credential.detected") it = matter("alert", "okta-threat", "medium", "Okta flagged a threat", detail);
+      else if (type === "user.mfa.factor.deactivate" || type === "user.mfa.factor.suspend") it = say("mfa", "mfa-removed", "low", "A way of passing the second check was removed");
+      else if (type === "user.mfa.factor.reset_all") it = say("mfa", "mfa-off", "medium", "Every second check of an account was reset");
+      else if (type === "user.mfa.factor.activate") it = say("mfa", "mfa-added", "low", "A way of passing the second check was added or changed");
+      else if (type === "system.api_token.create") it = say("app", "app-credential", "medium", "An API token was made");
+      else if (type === "user.account.privilege.grant" || type === "group.privilege.grant") {
+        const role = obj(obj(o.debugcontext).debugdata).privilegegranted;
+        it = say("role", ADMIN_ROLE.test(text(role)) ? "admin-role" : "role", ADMIN_ROLE.test(text(role)) ? "medium" : "low", "An account was given a role");
+      } else if (/^system\.idp\.lifecycle\.(create|activate|update)/.test(type)) it = say("app", "identity-provider", "medium", "A second identity provider was added or changed");
+      else if (/^(policy|zone)(\.rule)?(\.lifecycle)?\.(delete|deactivate)/.test(type)) it = say("policy", "policy-off", "medium", "A sign-in policy or network zone was switched off or removed");
+      else if (/^(policy|zone)(\.rule)?(\.lifecycle)?\.(update|create|activate)/.test(type)) it = say("policy", "policy-changed", "low", "A sign-in policy was made or changed");
+      else if (type === "user.lifecycle.create") it = say("account", "account-new", "low", "A new account was made");
+      else if (type === "user.session.impersonation.initiate" || type === "user.session.impersonation.start") it = say("mailbox-access", "impersonation", "low", "Somebody acted as a user");
+      return note(t, words || type, who, ip, failed ? result : "Success", targets[0] || "Okta", ua, detail, it);
+    }
+
+    function github(o) {
+      const t = time(o.timestamp || o.createdat), action = text(o.action);
+      if (!t || !action) return null;
+      const who = text(o.actor), ip = o.actorip, ua = text(o.useragent), target = text(o.repo || o.user || o.team || o.org || o.business);
+      if (/^(git\.clone|repo\.download_zip)$/.test(action)) return file(t, action, who, ip, "GitHub", ua, target);
+      const detail = [action, target].filter(Boolean).join(" on ");
+      const say = (kind, sign, level, what) => matter(kind, sign, level, what, detail, target);
+      let it = null;
+      if (action === "repo.access" && /public/i.test(text(o.visibility)) || action === "repo.access" && o.publicrepo === true) it = say("aws-exposed", "made-public", "medium", "A repository was made public");
+      else if (/disable_two_factor|two_factor_requirement\.disable/.test(action)) it = say("mfa", "mfa-off", "high", "The second check is no longer required");
+      else if (/^(audit_log_streaming\.destroy|audit_log_streaming\.update)/.test(action)) it = say("audit-off", "audit-off", "high", "The audit log stream was removed or changed");
+      else if (/^(protected_branch\.destroy|repository_ruleset\.destroy|repository_secret_scanning\w*\.disable|secret_scanning\w*\.disable)/.test(action)) it = say("policy", "policy-off", "medium", "A protection on code was switched off or removed");
+      else if (/^(repo|org|team)\.(add_member|invite_member)$/.test(action)) it = say("account", "guest", "low", "Somebody was added");
+      else if (/^(org\.update_member|team\.update_permission|repo\.update_member)$/.test(action)) it = say("role", /admin|owner/i.test(text(o.permission)) ? "admin-role" : "role", /admin|owner/i.test(text(o.permission)) ? "medium" : "low", "Somebody's rights were changed");
+      else if (/^(personal_access_token\.|public_key\.create|deploy_key\.|oauth_authorization\.create|org_credential_authorization\.grant)/.test(action)) it = say("app", "app-credential", "low", "A key or token was added");
+      else if (/^(integration_installation\.create|oauth_application\.create)/.test(action)) it = say("consent", "consent", "low", "An application was let in");
+      else if (/^hook\.(create|config_changed)/.test(action)) it = say("app", "webhook", "low", "A webhook that sends data out was made or changed");
+      else if (/^(repo\.destroy|org\.delete)/.test(action)) return file(t, action, who, ip, "GitHub", ua, target, true);
+      const n = note(t, action, who, ip, "Success", "GitHub", ua, detail, it);
+      if (n) n.country = text(obj(o.actorlocation).countrycode);
+      return n;
+    }
+
+    function duo(o) {
+      const access = obj(o.accessdevice), where = obj(access.location);
+      // An authentication.
+      if (o.result !== undefined && (o.authdevice !== undefined || o.accessdevice !== undefined || o.factor !== undefined)) {
+        const t = time(o.isotimestamp || o.timestamp);
+        const user = obj(o.user), who = text(user.name || o.username || o.email), result = text(o.result), why = text(o.reason);
+        const app = text(obj(o.application).name || o.integration), ip = access.ip || o.ip;
+        if (/fraud/i.test(result) || /marked_fraud/i.test(why)) return note(t, "Reported as fraud", who, ip, "Failure", app, "", why, matter("alert", "reported", "high", "A second check was reported as fraud by the account's owner", `${who}, to ${app}. Somebody else had the password`));
+        const code = /success/i.test(result) ? 0 : /no_response|user_cancel|user_mistake|timeout|denied_by_user|invalid_passcode|user_marked/i.test(why) ? 500121 : -1;
+        return entry(t, "Second check: " + result, who, ip, code, app, "", { country: where.country, why: why.replace(/_/g, " "), client: text(o.factor) });
+      }
+      // Activity log.
+      if (o.activityid !== undefined) {
+        const t = time(o.ts || o.isotimestamp || o.timestamp), action = text(obj(o.action).name || o.action), actor = obj(o.actor);
+        const ip = obj(access.ip).address || access.ip, target = text(obj(o.target).name);
+        const it = /credential_create|phone_create|token_create|bypass/i.test(action) ? matter("mfa", /bypass/i.test(action) ? "mfa-off" : "mfa-added", /bypass/i.test(action) ? "medium" : "low", /bypass/i.test(action) ? "A way past the second check was made" : "A way of passing the second check was added or changed", [action, target].filter(Boolean).join(" on "), target) : null;
+        return note(t, action, actor.name, ip, /fail|denied/i.test(text(obj(o.outcome).result)) ? "Failure" : "Success", text(obj(o.application).name) || "Duo", "", [action, target].filter(Boolean).join(" on "), it);
+      }
+      // Trust Monitor.
+      if (o.sekey !== undefined) {
+        const t = time(o.surfacedtimestamp || o.enabledfor && o.bypassstatusenabled);
+        const who = text(obj(o.surfacedauth).user && o.surfacedauth.user.name || obj(o.enabledfor).name || obj(o.registeringuser).name || obj(o.triggeringuser).name);
+        const why = arr(o.explanations).map((x) => text(obj(x).summary)).filter(Boolean).join(" ") || text(o.type).replace(/_/g, " ");
+        const ip = obj(obj(o.surfacedauth).accessdevice).ip;
+        return note(t, "Trust Monitor: " + (text(o.type) || "sign-in"), who, ip, "Success", "Duo", "", why, matter("alert", "duo-unusual", o.priorityevent === true ? "medium" : "low", "Duo flagged something unusual", why, text(o.sekey)));
+      }
+      // Administrator's log.
+      const t = time(o.isotimestamp ? text(o.isotimestamp).replace(/:\s+/g, ":") : o.timestamp), action = text(o.action);
+      if (!t || !action) return null;
+      const who = text(o.username), object = text(o.object), described = obj(json(text(o.description)));
+      const detail = [action.replace(/_/g, " "), object, text(o.description)].filter(Boolean).join(", ");
+      if (/^admin_login(_error)?$/.test(action)) return entry(t, action, who, described.ipaddress || described.ip_address, /error/.test(action) ? 50126 : 0, "Duo administration", "", {});
+      const say = (kind, sign, level, what) => matter(kind, sign, level, what, detail, object);
+      let it = null;
+      if (/^bypass_create/.test(action) || action === "user_update" && /bypass/i.test(text(o.description))) it = say("mfa", "mfa-off", "medium", "A way past the second check was made");
+      else if (/^(phone|hardtoken|webauthncredential|u2ftoken)_delete/.test(action)) it = say("mfa", "mfa-removed", "low", "A way of passing the second check was removed");
+      else if (/^(phone_create|hardtoken_create|webauthncredential_create|activation_)/.test(action)) it = say("mfa", "mfa-added", "low", "A way of passing the second check was added or changed");
+      else if (/^admin_(create|update_role)|^admin_activate/.test(action)) it = say("role", "admin-role", "low", "An administrator was added or changed");
+      else if (/^integration_(create|skey_bulk_view|skey_view)/.test(action)) it = say("app", "app-credential", "low", "An application was added or its secret was looked at");
+      else if (/^policy_(delete)/.test(action)) it = say("policy", "policy-off", "medium", "A sign-in policy was removed");
+      else if (/^policy_(create|update)/.test(action)) it = say("policy", "policy-changed", "low", "A sign-in policy was made or changed");
+      else if (/^user_create/.test(action)) it = say("account", "account-new", "low", "A new account was made");
+      return note(t, action, who, "", "Success", "Duo administration", "", detail, it);
+    }
+
+    function auth0(o) {
+      const d = o.data && typeof o.data === "object" ? o.data : o;
+      const t = time(d.date), type = text(d.type);
+      if (!t || !type) return null;
+      const where = obj(d.locationinfo), who = text(d.username || d.userid || obj(obj(d.details).body).email), ip = d.ip, ua = text(d.useragent), app = text(d.clientname) || "Auth0";
+      const more = { country: where.countrycode || where.countryname, lat: where.latitude, lon: where.longitude, why: text(d.description) };
+      if (type === "s") return entry(t, "Signed in", who, ip, 0, app, ua, more);
+      if (type === "fp" || type === "fu") return entry(t, "Sign-in failed", who, ip, type === "fu" ? 50034 : 50126, app, ua, more);
+      if (type === "f") return entry(t, "Sign-in failed", who, ip, -1, app, ua, more);
+      if (type === "gd_auth_rejected" || type === "gd_auth_failed") return entry(t, "Second check refused", who, ip, 500121, app, ua, more);
+      const detail = [text(d.description), app].filter(Boolean).join(", ");
+      let it = null;
+      if (/^(pwd_leak|breached|pwd_leak_reset)/.test(type) || type === "signup_pwd_leak") it = matter("alert", "leaked-password", "medium", "A sign-in with a password that has leaked was stopped or noticed", detail);
+      else if (/^limit_|^api_limit/.test(type)) it = matter("alert", "blocked", type === "api_limit" ? "low" : "medium", "Auth0 blocked an address or an account for too many tries", detail);
+      else if (type === "gd_unenroll") it = matter("mfa", "mfa-removed", "low", "A way of passing the second check was removed", detail);
+      else if (type === "gd_enrollment_complete") it = matter("mfa", "mfa-added", "low", "A way of passing the second check was added or changed", detail);
+      return note(t, text(d.description) || type, who, ip, /^f|^limit|fail|reject/.test(type) ? "Failure" : "Success", app, ua, detail + " (" + type + ")", it);
+    }
+
+    function jumpcloud(o) {
+      const t = time(o.timestamp), type = text(o.eventtype);
+      if (!t || !type) return null;
+      const by = obj(o.initiatedby), geo = obj(o.geoip), res = obj(o.resource);
+      const who = text(by.email || by.username || o.username || by.type), ip = o.clientip, ua = text(obj(o.useragent).name || o.useragent), app = text(obj(o.application).displaylabel || obj(o.application).name || o.service);
+      const target = text(res.email || res.username || res.name || res.displayname);
+      const more = { country: geo.countrycode, lat: geo.latitude, lon: geo.longitude, why: text(o.errormessage) };
+      if (/_(login|auth|bind)(_attempt)?$|^sso_auth$|^login_attempt/.test(type) && o.success !== undefined) {
+        const ok = !/false/i.test(text(o.success));
+        return entry(t, type, type === "ldap_bind_attempt" ? text(o.username) || who : who, ip, ok ? 0 : 50126, app, ua, more);
+      }
+      const detail = [type.replace(/_/g, " "), target].filter(Boolean).join(", ");
+      const say = (kind, sign, level, what) => matter(kind, sign, level, what, detail, target);
+      let it = null;
+      if (/(mfa|totp|webauthn|duo).*(delete|disable|reset|remove)|(delete|disable|reset).*(mfa|totp)/.test(type)) it = say("mfa", "mfa-off", "medium", "The second check was switched off or reset");
+      else if (/(mfa|totp|webauthn).*(enroll|create|enable)/.test(type)) it = say("mfa", "mfa-added", "low", "A way of passing the second check was added or changed");
+      else if (/^(admin_create|administrator_create)|admin_grant|_admin_enable/.test(type)) it = say("role", "admin-role", "medium", "An administrator was added");
+      else if (/^user_create/.test(type)) it = say("account", "account-new", "low", "A new account was made");
+      else if (/api_?key.*(create|generate)/.test(type)) it = say("app", "app-credential", "low", "An API key was made");
+      else if (/(policy|authentication_policy).*delete/.test(type)) it = say("policy", "policy-off", "medium", "A sign-in policy was removed");
+      else if (type === "device_command" && /erase|wipe/i.test(text(o.command))) it = say("command", "device-wiped", "medium", "A device was told to erase itself");
+      else if (/(command_run|command_result)/.test(type)) it = say("command", "remote-command", "low", "A command was run on a device");
+      return note(t, type, who, ip, /false/i.test(text(o.success)) ? "Failure" : "Success", app || "JumpCloud", ua, detail, it);
+    }
+
+    function box(o) {
+      const t = time(o.createdat), type = text(o.eventtype);
+      if (!t || !type) return null;
+      const by = obj(o.createdby), source = obj(o.source), extra = obj(o.additionaldetails);
+      const who = text(by.login || by.name), ip = o.ipaddress, target = text(source.name || source.itemname || source.login);
+      if (/^(DOWNLOAD|ITEM_DOWNLOAD)$/.test(type)) return file(t, type, who, ip, "Box", "", target);
+      if (/^(DELETE|ITEM_TRASH|DELETE_USER_CONTENT)$/.test(type)) return file(t, type, who, ip, "Box", "", target, true);
+      if (type === "LOGIN" || type === "ADMIN_LOGIN" || type === "FAILED_LOGIN") return entry(t, type, who || text(source.login), ip, type === "FAILED_LOGIN" ? 50126 : 0, "Box", "", {});
+      const detail = [type.replace(/_/g, " ").toLowerCase(), target].filter(Boolean).join(", ");
+      const say = (kind, sign, level, what, more) => matter(kind, sign, level, what, more || detail, target);
+      let it = null;
+      if (type === "SHIELD_ALERT") {
+        const alert = obj(extra.shieldalert), summary = obj(alert.alertsummary);
+        it = say("alert", "box-shield", Number(alert.riskscore) >= 60 ? "medium" : "low", "Box Shield raised an alert", [text(alert.rulename || alert.rulecategory), text(summary.description)].filter(Boolean).join(". "));
+      } else if (type === "FILE_MARKED_MALICIOUS") it = say("alert", "malicious-file", "medium", "A file was marked as harmful");
+      else if (/^(CHANGE_ADMIN_ROLE|ADD_ADMIN)/.test(type)) it = say("role", "admin-role", "medium", "An account was given administrator rights");
+      else if (/^(MULTI_FACTOR_AUTH_DISABLE|REMOVE_DEVICE_ASSOCIATION|DISABLE_TWO_FACTOR)/.test(type)) it = say("mfa", "mfa-removed", "low", "A way of passing the second check was removed");
+      else if (/^(SHARE|ITEM_SHARED_CREATE|SHARE_CREATE|ENABLE_SHARED)/.test(type)) it = say("link", "link", "low", "A link to a file was made for sharing");
+      else if (type === "NEW_USER") it = say("account", "account-new", "low", "A new account was made");
+      return note(t, type, who, ip, "Success", "Box", "", detail, it);
+    }
+
+    function slack(o) {
+      const t = time(o.datecreate), action = text(o.action);
+      if (!t || !action) return null;
+      const user = obj(obj(o.actor).user), context = obj(o.context), entity = obj(o.entity), details = obj(o.details);
+      const who = text(user.email || user.name || user.id), ip = context.ipaddress, ua = text(context.ua);
+      const thing = obj(entity[text(entity.type)]), target = text(thing.email || thing.name);
+      if (action === "user_login" || action === "user_login_failed") return entry(t, action, who, ip, action === "user_login" ? 0 : 50126, "Slack", ua, {});
+      if (action === "file_downloaded") return file(t, action, who, ip, "Slack", ua, target);
+      const detail = [action.replace(/[_.]/g, " "), target].filter(Boolean).join(", ");
+      const say = (kind, sign, level, what) => matter(kind, sign, level, what, detail, target);
+      let it = null;
+      if (action === "anomaly") it = matter("alert", "slack-anomaly", "medium", "Slack flagged something unusual", "Reason: " + arr(details.reason).map(text).concat(typeof details.reason === "string" ? [details.reason] : []).join(", ").replace(/_/g, " "));
+      else if (/^(role_change_to_(admin|owner)|role_assigned|permissions_assigned)/.test(action)) it = say("role", "admin-role", "medium", "An account was given administrator rights");
+      else if (/^pref\.(sso_setting|two_factor_auth|enterprise_mobile|session_duration|ip_allowlist|who_can_manage)/.test(action)) it = say("policy", "policy-changed", /sso|two_factor|allowlist/.test(action) ? "medium" : "low", "A sign-in setting was changed");
+      else if (/export/.test(action) && /start|upload|download/.test(action)) it = say("search", "search-export", "medium", "Messages were exported");
+      else if (/^(app_installed|app_approved|app_scopes_expanded)/.test(action)) it = say("consent", "consent", "low", "An application was let in");
+      else if (action === "file_public_link_created") it = say("link", "link", "low", "A link to a file was made for sharing");
+      else if (action === "user_created" || action === "guest_created") it = say("account", "account-new", "low", "A new account was made");
+      return note(t, action, who, ip, "Success", "Slack", ua, detail, it);
+    }
+
+    // Alerts and incidents of Microsoft Defender, and what its streaming export sends.
+    function defender(o) {
+      const category = text(o.category);
+      if (/^AdvancedHunting-/i.test(category)) {
+        const p = obj(o.properties), t = time(p.timestamp || o.time);
+        const who = p.accountupn || p.senderfromaddress || p.accountname || p.initiatingprocessaccountupn || p.recipientemailaddress;
+        const action = text(p.actiontype);
+        // A sign-in to a machine over the network. A wrong password counts like any other.
+        if (/DeviceLogonEvents/i.test(category) && /^Logon(Failed|Success)$/i.test(action) && address(p.remoteip)) {
+          return entry(t, action, p.accountupn || p.accountname, p.remoteip, /Failed/i.test(action) ? 50126 : 0, text(p.devicename), "", { why: text(p.logontype) });
+        }
+        const it = /AlertInfo/i.test(category) ? matter("alert", "defender", severity(p.severity), "Microsoft Defender raised an alert", [text(p.title), text(p.category), text(p.servicesource)].filter(Boolean).join(", "), text(p.alertid)) : null;
+        return note(t, category.replace(/^AdvancedHunting-/i, "") + (p.actiontype ? ": " + text(p.actiontype) : ""), who, p.ipaddress || p.remoteip || p.senderipv4 || p.localip, /fail|block/i.test(action) ? "Failure" : "Success", text(p.application || p.devicename), "", [text(p.title || p.subject || p.filename || p.processcommandline), text(p.devicename || obj(p).computer)].filter(Boolean).join(", "), it);
+      }
+      const t = time(o.createddatetime || o.firstactivitydatetime || o.lastupdatedatetime);
+      const title = text(o.title || o.displayname);
+      if (!t || !title) return null;
+      const evidence = arr(o.evidence).concat(...arr(o.alerts).map((a) => arr(obj(a).evidence)));
+      let who = "", ip = "";
+      for (const e of evidence.slice(0, 200)) {
+        const x = obj(e), a = obj(x.useraccount);
+        who = who || text(a.userprincipalname || a.accountname);
+        const at = text(x.ipaddress);
+        if (at && !/^(?:127\.|::1$|0\.0\.0\.0)/.test(at)) ip = ip || at;
+      }
+      const settled = /falsepositive|informationalexpected/i.test(text(o.classification));
+      const detail = [title, text(o.category), text(o.servicesource), settled ? "Marked as a false alarm or as expected" : text(o.status)].filter(Boolean).join(", ");
+      return note(t, title, who, ip, "Success", text(o.productname || o.servicesource) || "Microsoft Defender", "", detail,
+        matter("alert", "defender", settled ? "low" : severity(o.severity), o.providerincidentid !== undefined || o.incidentweburl !== undefined ? "Microsoft Defender opened an incident" : "Microsoft Defender raised an alert", detail, text(o.id)));
+    }
+    const severity = (s) => (/high|critical/i.test(text(s)) ? "high" : /medium/i.test(text(s)) ? "medium" : "low");
+
+    function guardduty(o) {
+      const service = obj(o.service);
+      const t = time(o.updatedat || service.eventlastseen || o.createdat), type = text(o.type);
+      if (!t || !type) return null;
+      const action = obj(service.action), resource = obj(o.resource), key = obj(resource.accesskeydetails);
+      let ip = "";
+      for (const k of Object.keys(action)) {
+        const a = obj(action[k]);
+        const remote = obj(a.remoteipdetails || obj(arr(a.portprobedetails)[0]).remoteipdetails);
+        ip = ip || text(remote.ipaddressv4 || remote.ipaddressv6);
+      }
+      const level = service.archived === true ? "low" : Number(o.severity) >= 7 ? "high" : Number(o.severity) >= 4 ? "medium" : "low";
+      const detail = [type, text(o.title), text(resource.resourcetype)].filter(Boolean).join(", ");
+      return note(t, type, key.username || "", ip, "Success", "GuardDuty", "", detail, matter("alert", "guardduty", level, "AWS GuardDuty reported a finding", detail, type));
+    }
+
+    // Azure's own activity log: what was done to the resources of a subscription.
+    function activity(o) {
+      const value = (v) => (v && typeof v === "object" ? text(v.value || v.localizedvalue) : text(v));
+      const t = time(o.time || o.eventtimestamp), op = value(o.operationname);
+      if (!t || !op) return null;
+      const identity = obj(o.identity), claims = obj(identity.claims), request = obj(o.httprequest);
+      const who = text(o.caller) || text(claims.httpschemasxmlsoaporgws200505identityclaimsupn || claims.httpschemasxmlsoaporgws200505identityclaimsname || claims.upn || claims.name || claims.appid) || text(identity.authorization && obj(identity.authorization.evidence).principalid);
+      const ip = o.calleripaddress || request.clientipaddress || claims.ipaddr;
+      const status = value(o.resulttype || o.status) || value(o.resultsignature);
+      const failed = /fail/i.test(status), started = /start|accept/i.test(status);
+      const resource = text(o.resourceid), name = resource.split("/").pop();
+      const detail = [op, tidy(resource, 160)].filter(Boolean).join(" on ");
+      const say = (kind, sign, level, what) => matter(kind, sign, level, what, detail, resource);
+      const k = op.toLowerCase();
+      let it = null;
+      if (failed || started) it = null;
+      else if (/roleassignments\/write$/.test(k)) {
+        const owner = /8e3af657-a8ff-443c-a75c-2fe8c4bcb635|18d7d88d-d35e-4fb5-a5c3-7773c20a72d9/i.test(JSON.stringify(o));
+        it = say("role", owner ? "admin-role" : "role", owner ? "medium" : "low", owner ? "Somebody was made an owner of Azure resources" : "Somebody was given a role on Azure resources");
+      } else if (/runcommand\/action$/.test(k) || /virtualmachines\/runcommands\/write$/.test(k)) it = say("command", "remote-command", "medium", "A command was run on a virtual machine from the cloud");
+      else if (/virtualmachines\/extensions\/write$/.test(k)) it = say("command", "vm-extension", "low", "An extension was put on a virtual machine");
+      else if (/(diagnosticsettings|logprofiles)\/delete$/.test(k)) it = say("audit-off", "azure-logging-off", "high", "Logging of an Azure resource was removed");
+      else if (/(activitylogalerts|securitysolutions)\/delete$|pricings\/write$/.test(k)) it = say("audit-off", "azure-alerts-changed", "medium", "An alert or a protection was removed or changed");
+      else if (/(listkeys|listcredentials|publishxml|listsecrets|listclusteradmincredential)\/action$/.test(k)) it = say("app", "keys-read", "low", "Keys or passwords of a resource were fetched");
+      else if (/securityrules\/write$|firewallrules\/write$/.test(k) && /"(?:\*|0\.0\.0\.0(?:\/0)?|internet)"/i.test(JSON.stringify(o))) it = say("aws-exposed", "opened", "medium", "A firewall was opened to the whole internet");
+      else if (/policyassignments\/delete$/.test(k)) it = say("policy", "policy-off", "medium", "An Azure policy was removed");
+      else if (/snapshots\/begingetaccess\/action$|disks\/begingetaccess\/action$/.test(k)) it = say("aws-exposed", "disk-export", "medium", "A copy of a disk was made ready for download");
+      if (!failed && !started && /(virtualmachines|resourcegroups|storageaccounts|vaults|databases)\/delete$/.test(k)) return file(t, op, who, ip, "Azure", "", name, true);
+      return note(t, op, who, ip, failed ? "Failure" : "Success", "Azure", "", detail, it);
+    }
+
+    // Entra ID Protection: what Microsoft itself thinks is wrong about a sign-in or an account.
+    function risk(o) {
+      const t = time(o.activitydatetime || o.detecteddatetime || o.risklastupdateddatetime), type = text(o.riskeventtype || o.risktype) || (o.isprocessing !== undefined || o.riskstate !== undefined ? "risky user" : "");
+      if (!t || !type) return null;
+      const state = text(o.riskstate).toLowerCase(), settled = /dismissed|remediated|confirmedsafe|none/.test(state);
+      const level = settled ? "low" : severity(o.risklevel);
+      const who = o.userprincipalname || o.userdisplayname;
+      const detail = [type, "risk " + (text(o.risklevel) || "not given"), state].filter(Boolean).join(", ");
+      return note(t, "Risk: " + type, who, o.ipaddress, "Success", "Entra ID Protection", "", detail, matter("risky", "identity-protection", level, "Microsoft marked an account or a sign-in as risky", detail + ". The mark is Microsoft's own guess", type));
+    }
+
+    function azure(o) {
+      const category = text(o.category && typeof o.category === "object" ? o.category.value : o.category);
+      const p = obj(typeof o.properties === "string" ? lower(json(o.properties), 0) : o.properties);
+      if (/signinlogs$/i.test(category)) {
+        const merged = Object.assign(Object.create(null), p);
+        merged.createddatetime = p.createddatetime || o.time;
+        merged.ipaddress = p.ipaddress || o.calleripaddress;
+        merged.userprincipalname = p.userprincipalname || p.serviceprincipalname || p.appdisplayname;
+        const r = signIn(merged);
+        if (r && !p.userprincipalname && /serviceprincipal|managedidentity/i.test(category)) r.who = tidy(p.serviceprincipalname || p.appdisplayname || p.resourcedisplayname, 120);
+        return r;
+      }
+      if (/^auditlogs$/i.test(category)) {
+        const app_ = p.initiatedby && obj(p.initiatedby.app), by = p.initiatedby && obj(p.initiatedby.user);
+        const r = entraAudit(Object.assign(Object.create(null), p, { activitydatetime: p.activitydatetime || o.time, activitydisplayname: p.activitydisplayname || o.operationname }));
+        // Where the record itself has no address for who did it, the wrapper round it does.
+        if (r && !r.ip && !(by && by.ipaddress) && !(app_ && app_.ipaddress)) r.ip = address(o.calleripaddress);
+        return r;
+      }
+      if (/risk/i.test(category)) return risk(p);
+      if (/^(administrative|action|write|delete|security|policy|servicehealth|alert|recommendation|autoscale|resourcehealth)$/i.test(category) || !category && o.eventtimestamp) return activity(o);
+      const t = time(o.time);
+      return t ? note(t, text(o.operationname) || category, p.userprincipalname || text(o.identity && o.identity.upn), o.calleripaddress || p.ipaddress, "Success", category, "", tidy(o.resourceid, 200)) : null;
+    }
+
+    function gcp(o) {
+      const p = obj(o.protopayload || o.jsonpayload), t = time(o.timestamp || o.receivetimestamp);
+      const method = text(p.methodname);
+      if (!t || !method) return null;
+      const meta = obj(p.requestmetadata), auth = obj(p.authenticationinfo), status = obj(p.status);
+      const who = text(auth.principalemail || auth.principalsubject), ip = meta.calleripaddress || meta.callerip, ua = text(meta.callersupplieduseragent);
+      const failed = !!status.code, resource = text(p.resourcename);
+      const detail = [method, tidy(resource, 160)].filter(Boolean).join(" on ");
+      const say = (kind, sign, level, what) => matter(kind, sign, level, what, detail, resource);
+      let it = null;
+      if (failed) it = null;
+      else if (/setiampolicy|setiampermissions/i.test(method)) {
+        const sent = JSON.stringify([p.servicedata, p.request, p.metadata]);
+        const added = arr(obj(obj(p.servicedata).policydelta).bindingdeltas).filter((d) => /add/i.test(text(obj(d).action)));
+        if (added.some((d) => /^all(users|authenticatedusers)$/i.test(text(d.member))) || !added.length && /"all(Authenticated)?Users"/i.test(sent)) it = say("aws-exposed", "made-public", "medium", "Something was opened to everybody");
+        else if (added.some((d) => /roles\/(owner|editor|iam\.\w*admin)/i.test(text(d.role)))) it = say("role", "admin-role", "medium", "Somebody was given wide rights in Google Cloud");
+        else it = say("role", "role", "low", "Rights in Google Cloud were changed");
+      } else if (/CreateServiceAccountKey|UploadServiceAccountKey/i.test(method)) it = say("app", "app-credential", "medium", "A key for a service account was made");
+      else if (/CreateServiceAccount$/i.test(method)) it = say("account", "account-new", "low", "A new service account was made");
+      else if (/DeleteSink|DeleteLog$/i.test(method)) it = say("audit-off", "gcp-logging-off", "high", "Logging in Google Cloud was removed");
+      else if (/UpdateSink|CreateExclusion/i.test(method)) it = say("audit-off", "gcp-logging-changed", "medium", "Logging in Google Cloud was changed");
+      else if (/firewalls\.(insert|patch|update)$/i.test(method) && /0\.0\.0\.0\/0/.test(JSON.stringify(p.request || ""))) it = say("aws-exposed", "opened", "low", "A firewall rule is open to the whole internet");
+      else if (/setMetadata|setCommonInstanceMetadata/i.test(method)) it = say("command", "vm-metadata", "low", "Start-up settings of machines were changed");
+      return note(t, method, who, ip, failed ? "Failure" : "Success", text(p.servicename).replace(".googleapis.com", ""), ua, detail, it);
+    }
+
+    // Google Workspace's Reports API. One activity can hold several events.
+    function reports(o) {
+      const id = obj(o.id), t = time(id.time), app = text(id.applicationname), actor = obj(o.actor);
+      if (!t) return null;
+      const who = text(actor.email || actor.key || actor.profileid), ip = o.ipaddress;
+      return arr(o.events && !Array.isArray(o.events) ? [o.events] : o.events).slice(0, 50).map((ev) => {
+        const e = obj(ev), name = text(e.name), params = Object.create(null);
+        for (const x of arr(e.parameters).slice(0, 80)) { const q = obj(x); if (q.name) params[bareKey(text(q.name))] = text(q.value !== undefined ? q.value : q.boolvalue !== undefined ? q.boolvalue : q.intvalue !== undefined ? q.intvalue : arr(q.multivalue).join(", ")) || JSON.stringify(q.multivalue || q.multimessagevalue || ""); }
+        if (!name) return null;
+        const target = params.useremail || params.affectedemailaddress || params.doctitle || params.appname || params.rolename || params.groupemail || "";
+        const low = name.toLowerCase();
+        if (app === "login" && /^login_(success|failure)$/.test(low)) return entry(t, name, who || target, ip, low === "login_success" ? 0 : 50126, "Google Workspace", "", { client: params.logintype });
+        if (app === "drive" && low === "download") return file(t, name, who, ip, "Google Drive", "", target);
+        if (app === "drive" && /^(delete|trash)$/.test(low)) return file(t, name, who, ip, "Google Drive", "", target, true);
+        const detail = [name, target].filter(Boolean).join(", ");
+        const say = (kind, sign, level, what) => matter(kind, sign, level, what, detail, target);
+        let it = null;
+        if (/suspicious|gov_attack|account_disabled_password_leak|account_disabled_hijacked|account_disabled_spamming|leaked/.test(low)) it = say("risky", "google-suspicious", "medium", "Google marked something on an account as suspicious");
+        else if (low === "email_forwarding_out_of_domain") it = say("forwarding", "mailbox-forwarding", "high", "Mail set to be sent outside the organisation");
+        else if (low === "2sv_disable" || /^(allow|enforce)_strong_authentication$/.test(low) && /false/i.test(params.newvalue || "")) it = say("mfa", "mfa-off", "medium", "The second check at sign-in was switched off");
+        else if (/^(2sv_enroll|password_edit|recovery_\w+_edit|change_password|reset_signin_cookies)$/.test(low)) it = say("mfa", "mfa-changed", "low", "A password, second check or way back into an account was changed");
+        else if (/^(grant_admin_privilege|assign_role|grant_delegated_admin_privileges)$/.test(low)) it = say("role", /super|delegated/i.test(params.rolename || low) ? "admin-role" : "role", /super/i.test(params.rolename || "") || low === "grant_admin_privilege" ? "medium" : "low", "An account was given a role");
+        else if (low === "create_user") it = say("account", "account-new", "low", "A new account was made");
+        else if (app === "token" && low === "authorize") it = say("consent", "consent", /mail\.google\.com|gmail\.(modify|readonly|settings|send|insert|compose)|auth\/drive(?![.\w])/i.test(params.scope + params.scopedata) ? "medium" : "low", "An account let an application in");
+        else if (/authorize_api_client_access|add_to_trusted_oauth2_apps/.test(low)) it = say("consent", "consent", "medium", "An application was trusted for the whole organisation");
+        else if (app === "drive" && /change_(document_visibility|user_access|acl_editors)/.test(low) && /people_with_link|public_on_the_web/i.test(params.visibility || params.newvalue || "")) it = say("link", "link", "low", "A file was shared with anybody who has the link");
+        else if (app === "admin" && /email_route|gmail_setting|routing|outbound_gateway/.test(low)) it = say("forwarding", "transport-rule", "low", "A mail routing setting was made or changed");
+        return note(t, name, who, ip, /fail|denied/i.test(low) ? "Failure" : "Success", app || "Google Workspace", "", detail, it);
+      }).filter(Boolean);
+    }
+
+    // Exchange Server's own IMAP and POP logs.
+    function mailclient(o) {
+      const t = time(o.datetime), command = text(o.command).toLowerCase();
+      if (!t) return null;
+      const context = text(o.context), ip = text(o.cip), user = text(o.user);
+      if (user && /^(login|pass|authenticate|auth)$/.test(command)) {
+        const ok = /R=(?:"")?OK|R=ok/.test(context + " " + text(o.parameters)) && !/LogonFail|AuthFail|failed/i.test(context);
+        return entry(t, command.toUpperCase(), user, ip, ok ? 0 : 50126, "Mail by IMAP or POP", "", { legacy: true, client: "IMAP or POP" });
+      }
+      return note(t, command || "session", user, ip, "Success", "Mail by IMAP or POP", "", tidy(context, 200));
     }
 
     // A record of any of the JSON shapes or CSV layouts, as it was read.
@@ -336,17 +742,20 @@
       }
       if (kind === "signin") return signIn(o);
       if (kind === "audit") return entraAudit(o);
+      const own_ = SERVICES[kind];
+      if (own_) return own_(o);
       if (kind === "rules") return listed(o);
       if (kind === "trace") return traced(o);
       if (kind === "aws") {
         if (typeof o.cloudtrailevent === "string") { const inner = json(o.cloudtrailevent); if (!inner) return null; o = lower(inner, 0); }
         return aws(o);
       }
-      return google(o);
+      return o.id && typeof o.id === "object" ? reports(o) : google(o);
     }
+    const SERVICES = { okta, github, duo, auth0, jumpcloud, box, slack, defender, guardduty, azure, risk, gcp, mailclient, activity };
 
     // =================================================================================================== which kind
-    const NAMES = { ual: "Microsoft 365 unified audit log", signin: "Entra sign-in log", audit: "Entra audit log", rules: "List of mailbox rules", trace: "Message trace", aws: "AWS CloudTrail log", google: "Google Workspace audit log" };
+    const NAMES = { okta: "Okta system log", github: "GitHub audit log", duo: "Duo log", auth0: "Auth0 log", jumpcloud: "JumpCloud events", box: "Box events", slack: "Slack audit log", defender: "Microsoft Defender export", guardduty: "AWS GuardDuty findings", azure: "Azure monitoring log", activity: "Azure activity log", risk: "Entra ID Protection risk export", gcp: "Google Cloud audit log", mailclient: "Exchange IMAP or POP log", ual: "Microsoft 365 unified audit log", signin: "Entra sign-in log", audit: "Entra audit log", rules: "List of mailbox rules", trace: "Message trace", aws: "AWS CloudTrail log", google: "Google Workspace audit log" };
     function headerKind(names) {
       const has = (...all) => all.every((n) => names.includes(n)), some = (...all) => all.some((n) => names.includes(n));
       if (has("auditdata") && some("creationdate", "recordid", "operation", "operations")) return "ual";
@@ -360,6 +769,22 @@
     }
     function jsonKind(s) {
       const has = (re) => re.test(s);
+      const key = (...names) => names.every((n) => new RegExp('\\\\?"' + n + '\\\\?"\\s*:', "i").test(s));
+      const some = (...names) => names.some((n) => key(n));
+      if (has(/type\.googleapis\.com\/google\.cloud\.audit\.AuditLog/) || key("protoPayload", "methodName")) return "gcp";
+      if (has(/"category"\s*:\s*"(?:\w*SignInLogs|AuditLogs|UserRiskEvents|RiskyUsers|ServicePrincipalRiskEvents|RiskyServicePrincipals)"/i) && key("operationName") && some("resourceId", "tenantId")) return "azure";
+      if (some("resourceId") && key("operationName") && some("callerIpAddress", "eventTimestamp", "correlationId") && has(/"resourceId"\s*:\s*"\/(?:subscriptions|SUBSCRIPTIONS|providers\/Microsoft)/i) && some("category", "eventTimestamp")) return "azure";
+      if (key("riskEventType") && some("userPrincipalName", "userDisplayName")) return "risk";
+      if (has(/"@odata\.type"\s*:\s*"#microsoft\.graph\.security\.(?:alert|incident)"/i) || key("providerAlertId", "serviceSource") || key("incidentWebUrl") || has(/"category"\s*:\s*"AdvancedHunting-/)) return "defender";
+      if (key("schemaVersion", "accountId", "severity", "resource", "service")) return "guardduty";
+      if (key("eventType", "published", "actor") && some("legacyEventType", "displayMessage", "authenticationContext")) return "okta";
+      if (has(/"action"\s*:\s*"[a-z_]+\.[a-z_.]+"/) && key("actor") && some("actor_id", "_document_id", "org_id", "business", "actor_location", "org", "repo") && some("created_at", "@timestamp")) return "github";
+      if (key("access_device", "result") && some("auth_device", "txid") || key("isotimestamp", "action", "username") || key("activity_id", "actor", "action") || key("sekey", "surfaced_timestamp") || key("sekey", "bypass_status_enabled")) return "duo";
+      if (key("log_id", "type", "date")) return "auth0";
+      if (key("event_type", "initiated_by") && some("client_ip", "service", "organization") || key("event_type", "organization", "timestamp", "client_ip")) return "jumpcloud";
+      if (key("event_type", "created_by", "event_id", "created_at")) return "box";
+      if (key("date_create", "action", "actor") && some("context", "entity")) return "slack";
+      if (key("applicationName", "actor", "events") && some("time")) return "google";
       if (has(/"cloudtrailevent"\s*:/i) || has(/"eventtime"\s*:/i) && has(/"eventsource"\s*:/i) && has(/"eventname"\s*:/i) && has(/"(?:useridentity|awsregion)"\s*:/i)) return "aws";
       if (has(/admin#reports#activit/i)) return "google";
       if (has(/"auditdata"\s*:/i) || has(/"operation"\s*:/i) && has(/"creationtime"\s*:/i) && has(/"(?:workload|recordtype|organizationid)"\s*:/i)) return "ual";
@@ -397,11 +822,18 @@
         const kind = jsonKind(s);
         if (!kind) return null;
         if (s[first] === "[") return { kind, shape: "array" };
-        if (/^\s*\{[^{}\[\]]{0,2000}?"(?:records|value|events|items)"\s*:\s*\[/i.test(s)) return { kind, shape: "wrapped" };
+        const wrap = /^\s*\{[^{}\[\]]{0,2000}?("response"\s*:\s*\{[^{}\[\]]{0,500}?)?"(?:records|value|events|items|entries|logs|authlogs|findings|response)"\s*:\s*\[/i.exec(s);
+        if (wrap) return { kind, shape: "wrapped", depth: wrap[1] ? 3 : 2 };
         // One record a line, when the first line is a whole one.
         const end = s.indexOf("\n", first);
         if (end > 0 && json(s.slice(first, end).trim().replace(/,$/, ""))) return { kind, shape: "lines" };
         return { kind, shape: "loose" };
+      }
+      if (/^#Software: Microsoft Exchange Server/i.test(s)) {
+        const fields = /^#Fields:\s*(.+)$/im.exec(s.slice(0, 4000)), names = fields ? fields[1].trim().split(",").map(bareKey) : [];
+        if (names.includes("eventid") && names.includes("senderaddress") && names.includes("recipientaddress")) return { kind: "trace", shape: "csv", sep: "," };
+        if (names.includes("seqnumber") && names.includes("cip") && names.includes("command")) return { kind: "mailclient", shape: "csv", sep: "," };
+        return null;
       }
       for (const line of s.split("\n", 6)) {
         const l = line.replace(/\r$/, "");
@@ -418,12 +850,12 @@
 
     // =================================================================================================== cutting
     // Records out of pieces of any size, without holding the file. on(bytes of one record, where it starts).
-    function cutter(shape, sep, on, broken) {
+    function cutter(shape, sep, on, broken, depth) {
       const csv = shape === "csv", lines = shape === "lines", delimiter = sep ? sep.charCodeAt(0) : 44;
       let buf = new Uint8Array(1 << 16), have = 0, base = 0, p = 0, start = csv || lines ? 0 : -1;
       let inside = false, escaped = false, quote = false, stack = [];
       const reset = () => { inside = escaped = quote = false; stack = []; };
-      const recordDepth = () => (shape === "wrapped" ? stack.length === 2 && stack[0] === 123 && stack[1] === 91 : !stack.length || (stack.length === 1 && stack[0] === 91));
+      const recordDepth = () => (shape === "wrapped" ? stack.length === depth && stack[depth - 1] === 91 : !stack.length || (stack.length === 1 && stack[0] === 91));
       function emit(a, b) { if (b > a) on(buf.subarray(a, b), base + a); }
       function overflow() {
         broken();
@@ -519,7 +951,8 @@
         if (found.shape === "csv") {
           s = s.replace(/\r$/, "").replace(/^\uFEFF/, "");
           if (!s.trim()) return;
-          if (!header) { if (s[0] === "#") return; header = csvLine(s, found.sep); return; }
+          if (s[0] === "#") { if (/^#Fields:/i.test(s)) header = s.slice(8).trim().split(","); return; }
+          if (!header) { header = csvLine(s, found.sep); return; }
           const f = csvLine(s, found.sep);
           number++;
           if (f.length < 2) { state.odd++; return; }
@@ -543,7 +976,7 @@
         if (w) wide = new TextDecoder(w);
         found = recognise(headText(head));
         if (!found) { dead = true; return; }
-        cut_ = cutter(found.shape === "loose" ? "array" : found.shape, found.sep, one, () => state.broken++);
+        cut_ = cutter(found.shape === "loose" ? "array" : found.shape, found.sep, one, () => state.broken++, found.depth);
         pass(head);
       }
       return {
@@ -630,13 +1063,14 @@
           return;
         }
         const name = r.type === "rule" || r.type === "read" ? r.who : r.owner && SENDS.test(r.op) ? r.owner : r.who;
-        if (!name) return;
+        if (!name) { if (r.type === "note" && r.matter) act(r); return; }
         if (!failedSignIn && domainOf(name) && !/#ext#/i.test(name) && r.type !== "google") domains.add(domainOf(name));
         const a = accountOf(name);
         if (!a) return;
         if (t && (!a.first || t < a.first) && !failedSignIn) a.first = t;
         if (x) { x.users.add(name); if (x.ops.size < 8) x.ops.add(r.type === "signin" ? "sign-ins" : r.type === "read" ? "mail read" : "actions"); if (r.country) x.countries.add(r.country); }
 
+        if (r.country && r.type === "note" && x) x.countries.add(r.country);
         if (r.type === "signin" || (r.type === "google" && (r.kind === "signin-ok" || r.kind === "signin-bad"))) {
           const code = r.type === "google" ? (r.kind === "signin-ok" ? 0 : 50126) : r.code;
           if (r.country) bump(countries, r.country + (code === 0 ? "" : " (failed)"), 1);
@@ -664,7 +1098,7 @@
 
         const p = r.ip ? pairOf(a, r.ip) : null;
         if (p) span(p, t);
-        if (r.result === "Failure") { if (r.type === "change" || r.type === "command") failedActions++; if (r.type !== "aws") return; }
+        if (r.result === "Failure") { if (r.type === "change" || r.type === "command") failedActions++; if (r.type !== "aws" && r.type !== "note") return; }
         if (r.type === "read") {
           const key = r.ip + "\n" + r.appid;
           let m = a.reads.get(key);
@@ -681,6 +1115,7 @@
           else if (MATTERS.test(op)) act(r);
           return;
         }
+        if (r.type === "note") { if (r.matter) act(r); return; }
         act(r);
       }
 
@@ -847,6 +1282,7 @@
           else if (r.type === "rule") inbox(r, done, outside);
           else if (r.type === "action") other(r, done);
           else if (r.type === "aws") amazon(r, done);
+          else if (r.type === "note") { const m = r.matter; done("note " + m.kind + m.sign + r.who + m.object, r, { kind: m.kind, sign: m.sign, level: m.level, what: m.what, detail: m.detail || r.details, raise: m.kind !== "cloud-alert" }); }
           else if (r.type === "google") googleAct(r, done);
           else if (r.type === "listed") {
             const rule = ruleFrom(r.params, r.name), judged = judge(rule, outside);
@@ -1156,7 +1592,7 @@
       let kind = "", unread = 0;
       const feed = records((o, offset, length, number) => {
         const r = normalise(kind, o);
-        if (r) work.see(r, number); else unread++;
+        if (Array.isArray(r)) { for (const one of r) work.see(one, number); } else if (r) work.see(r, number); else unread++;
       });
       // The kind is only known once the first records come, so it is asked for on the way in.
       let head = [], have = 0;
@@ -1215,7 +1651,7 @@
       const form = recognise(headText(bytes)) || {};
       kind = form.kind;
       const feed = records((o, offset, length) => {
-        const r = normalise(kind, o);
+        const got_ = normalise(kind, o), r = Array.isArray(got_) ? got_[0] : got_;
         if (!r) return;
         if (n >= room) { room *= 2; for (const k of Object.keys(types)) { const next = new types[k](room); next.set(col[k]); col[k] = next; } }
         col.at[n] = offset; col.len[n] = length; col.t[n] = r.t;
@@ -1245,7 +1681,7 @@
       }).filter((f) => f.options.length);
 
       function rowOf(i) {
-        const raw = original(i), r = normalise(kind, raw) || { details: "" }, safe = masked(raw, 0), more = [];
+        const raw = original(i), got_ = normalise(kind, raw), r = (Array.isArray(got_) ? got_[0] : got_) || { details: "" }, safe = masked(raw, 0), more = [];
         const walk = (v, name) => {
           if (more.length >= 200 || v === "" || v === null || v === undefined) return;
           if (typeof v !== "object") { more.push({ label: tidy(name, 120), value: tidy(v, 4000) }); return; }
