@@ -652,6 +652,11 @@ Frontend (`frontend/src/`):
   What the machine starts by itself (`crontab`, `cron.d`, `.service`, `rc.local`, `ld.so.preload`) is read by `starts` there:
   every line is in a list, and only one with a sign (`TELLS_HERE`, `FROM_TMP`, `FROM_HIDDEN`) is an event, `sign: "set"`, whose
   time is the file's last change. A backup, a certificate or a tunnel is an ordinary job, so those signs do not count there.
+  The machine's time zone is from `/etc/localtime` (a link, which `untar` keeps as its words, or a zone file), `timedatectl`, `/etc/timezone` or
+  `/etc/sysconfig/clock` (`clock` in the reader, `nixClock` and `X.clock` in the worker, `rank` says which counts). `orderMore` turns `local` events
+  into UTC with it and keeps the words from before in `was.detail`, so that no key moves. A name server's questions (`questions`) and OpenVPN's
+  sign-ins (`vpn`) have rules that need `dnslog` and `vpnlog`. A rule's `and` is a second kind of record it cannot do without: `ev-web-far-in`
+  joins the web server's log to the sign-ins by address (`wentFurther`), only for an account that had never come from there before.
   A time nobody could turn into UTC is marked `loose`, and nothing may call it UTC. The hiding patterns are the text reader's (tested), with
   `MORE_HIDE` for Linux.
 - Refresh and Back: every place is a browser history entry (`{key, pos}`), and

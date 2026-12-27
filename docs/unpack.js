@@ -319,6 +319,14 @@
             if (!(await skip(size + padding(size)))) return;
             continue;
           }
+          // Which time zone a Linux machine is in is most often said by where /etc/localtime leads, so that is kept as its words.
+          if (type === "2" && link && /(?:^|\/)etc\/localtime$/.test(name) && files.size < MOST_FILES) {
+            const words = new TextEncoder().encode(link);
+            files.set(name, { name, size: words.length, when, at: held, from: passed });
+            held += words.length;
+            yield words;
+            continue;
+          }
           // Links, devices and the like have no contents, whatever the size says.
           if (!"07".includes(type)) { if (type > "7" && !(await skip(size + padding(size)))) return; continue; }
           if (name.endsWith("/")) continue;

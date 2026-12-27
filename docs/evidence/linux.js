@@ -3,6 +3,8 @@
 //   and secure (SSH, sudo, su, accounts), the audit log (programs started, sign-ins, accounts, protection switched
 //   off), and ESXi's shell.log, auth.log, hostd.log and vobd.log. Older copies (auth.log.1) are read the same way;
 //   the worker unpacks the ones that end in .gz.
+// And: the time zone the machine's clock is in, what vim remembers of the files it opened, who signed in to OpenVPN, and
+//   the questions dnsmasq, Pi-hole or BIND were asked, for data that was sent out in them.
 // Each command is held against SIGNS below, a table of what is worth a look and why. The rules in docs/worker.js
 // (EV_RULES, ev-nix-* and ev-esxi-*) only ask for a sign by its name, so a command is judged in one place.
 // docs/evidence/README.md has the contract.
@@ -10,7 +12,8 @@
 // Times. The audit log, ESXi's logs and newer syslog lines say which time zone they mean. Older syslog lines
 // ("Mar 13 22:14:01") are the machine's own time and leave the year out: the year is worked back from the day the file
 // was last changed, one less each time the months start again. A history often has no times at all: its commands are
-// then a list, not events.
+// then a list, not events. The machine's own time is marked ``local``, and the worker turns it into UTC with the time zone
+// that ``clock`` finds.
 //
 // Passwords. A command can hold one, so every command goes through ``safe`` before anything else sees it: ``hide``,
 // the same lines as the other readers, and MORE_HIDE for what Linux programs take.
@@ -224,6 +227,7 @@
     const START_UP = "/(?:etc/(?:crontab|cron\\.\\w{1,10}/|rc\\.local|rc\\.d/|profile|bash\\.bashrc|bashrc|ld\\.so\\.preload|systemd/system/|systemd/system-generators/|init\\.d/|udev/rules\\.d/|update-motd\\.d/)|var/spool/cron|(?:usr/)?lib/systemd/system/)";
     const HOME = "(?:~|\\$HOME|/root|/home/[^/\\s]{1,60})", OWN_START = "(?:" + HOME + "/)?\\.(?:bashrc|profile|bash_profile|bash_login|zshrc|config/systemd/user/|config/autostart/)";
     const HISTORY = "[^\\s;|&]{0,80}(?:\\.\\w{0,4}sh_history|fish_history|\\$HISTFILE)\\b", TOOLS = "(?:linpeas\\w{0,20}|linenum|linux-exploit-suggester\\S{0,5}|pspy(?:32|64)?s?|mimipenguin|deepce|pwnkit|dirtypipe|traitor-amd64|gs-netcat|nxc|netexec|crackmapexec|bloodhound-python|bloodhound\\.py|evil-winrm|msfconsole|msfvenom|villain|hoaxshell|sliver-client|sliver-server|merlin-agent|kerbrute|certipy\\S{0,3}|coercer|responder\\.py|ntlmrelayx|secretsdump|wmiexec|smbexec|atexec|dcomexec|getuserspns|getnpusers|impacket-\\w{2,20}|ebpfkit|bpfdos)";
+    const EDITS = "vim?|nvim|nano|pico|emacs|joe|mcedit|hexedit|gedit";
     const CMD = (names) => FIRST + "(?:/\\S{0,30}/)?(?:" + names + ")(?=\\s|$)";
     const any = (...parts) => new RegExp(parts.join("|"), "i");
     const LEAVES = /^\s{0,9}(?:sudo\s{1,9})?(?:pkill|killall|kill|[pef]?grep|find|locate|which|whereis|rm|ps|ls|apt(?:-get)?|yum|dnf|man|systemctl\s{1,9}(?:stop|disable|status))\b/i; // looking for a thing, or removing it, is not running it
@@ -248,11 +252,13 @@
       ["coded", "Turns coded text into a page the web server runs", any("\\bbase64\\s{1,9}(?:-d|-di|--decode)\\b.{0,400}" + INTO + "[\"']?\\S{0,200}\\.(?:php\\d?|phtml|jspx?|aspx?|ashx|war)\\b")],
       ["miner", "Mines cryptocurrency", any("\\bstratum\\d?\\+(?:tcp|udp|ssl|tls)://", "(?:^|[\\s/])xmrig\\b", "--donate-level\\b", "\\s--nicehash\\b", "--algo[=\\s](?:rx/|cn/|cryptonight|randomx)", "\\b(?:kinsing|kdevtmpfsi|kthreaddk)\\b", "\\b(?:minexmr|supportxmr|moneroocean|c3pool|hashvault|nanopool|2miners|xmrpool)\\.(?:com|org|pro|stream|eu)\\b"), LEAVES],
       ["tool", "Names a known attack tool", any(OPEN + "(?:" + TOOLS + ")(?:\\.sh|\\.py|\\.pl)?(?=[\\s;&|)`\"']|$)", "\\bgsocket\\.io/"), LEAVES],
+      ["tool", "Names a file by a number, as the public attacks on Exploit-DB are", any(OPEN + "(?!(?:19|20)\\d\\d\\.)(?:\\d{5}\\.(?:c|cc|cpp|py|pl|rb|sh)|\\d{4}\\.c)(?=[\\s;&|)`\"']|$)", "\\bexploit-db\\.com/(?:download|raw|exploits)/\\d", at("searchsploit") + "\\s")],
       ["fetch-run", "Downloads something and runs it in one go", any(at("curl|wget|fetch|lwp-download") + "[^|]{0,600}\\|\\s{0,9}" + SUDO + "(?:env\\s.{0,60})?" + RUN + "\\b" + ONLY_READS, SH + "\\s{1,9}(?:-\\w{1,6}\\s{1,9}){0,2}(?:<\\(|[\"']?\\$\\(|[\"']?`)\\s{0,9}(?:curl|wget)\\b", at("curl|wget") + ".{0,400}(?:;|&&)\\s{0,9}" + SUDO + "chmod\\s.{0,200}(?:;|&&|&)\\s{0,9}(?:(?:sudo|nohup)\\s{1,9}){0,2}(?:\\./|" + TMP + "/|" + SH + "\\s)", "\\beval\\s.{0,20}\\b(?:curl|wget)\\b", "\\bexec\\(.{0,80}urlopen")],
       // ---- hiding, and switching things off
       ["wipe", "Wipes the machine", any(at("rm") + "\\s[^;|&]{0,100}--no-preserve-root\\b", at("dd") + "\\s(?=[^;|&]{0,200}\\bif=/dev/(?:zero|u?random)\\b)[^;|&]{0,200}\\bof=/dev/(?:[sv]da|xvda|nvme0n1)" + SHUT)],
       ["spawn", "Opens a shell from inside another program", any("\\bpython[\\d.]{0,5}\\s.{0,120}\\bpty\\.spawn\\s{0,3}\\(\\s{0,3}\\\\?[\"']" + SH + "\\b", at("find") + "\\s.{0,200}-exec\\s{1,9}" + SH + "\\s{0,3}(?:-p\\s{0,3})?\\\\?;", at("g?awk|nawk|mawk") + "\\s.{0,40}\\bBEGIN\\s{0,3}\\{\\s{0,3}system\\(\\s{0,3}\\\\?[\"']" + SH + "[\"'\\\\]", at("vim?|rvim") + "\\s.{0,60}-c\\s{1,3}[\"']:?!?\\s{0,3}" + SH + "\\b", at("script") + "\\s{1,9}(?:-\\w{1,3}\\s{1,9}){0,2}(?:-\\w{0,2}c\\s{1,3}[\"']?" + SH + "[\"']?\\s{1,9})?/dev/null" + SHUT)],
       ["logs", "Empties, changes or deletes a log", any("\\bjournalctl\\s.{0,60}--vacuum-time=0(?![\\d.])", at("dd") + "\\s.{0,200}\\bof=" + LOG, at("mv") + "\\s{1,9}(?:-\\S{1,9}\\s{1,9}){0,3}" + LOG + "\\s{0,9}(?:/dev/null|/tmp|/dev/shm)", at("rm|shred|unlink|truncate|wipe|srm") + "\\s[^;|&]{0,200}" + LOG, "(?:^|[^>\\d&])>\\|?\\s{0,9}" + LOG, at("cp|ln") + "\\s{1,9}(?:-\\S{1,9}\\s{1,9}){0,3}/dev/null\\s{1,9}" + LOG, at("sed") + "\\s[^;|]{0,40}-i[^;|]{0,300}\\s[\"']?/var/(?:run/)?log/[\\w./*{},-]{1,200}[\"']?(?=\\s{0,9}(?:$|[;&|])|\\s{1,9}(?:/|\\d?>))", "\\bjournalctl\\s.{0,60}--vacuum-(?:time=\\d{1,2}s\\b|size=\\d{1,3}K?(?![\\dKMGT])|files=1\\b)", at("find") + "\\s{1,9}/var/log\\b(?!.{0,300}\\s-[cma](?:time|min)\\s)(?![^;|&]{0,300}-name\\s{1,9}[\"']?\\*[\\w.*-]{0,12}\\.(?:gz|xz|bz2|zip|old|\\d)).{0,300}(?:\\s-delete\\b|\\brm\\s)")],
+      ["logs", "Opens one of Linux's own records of sign-ins in an editor", any(at(EDITS) + "\\s[^;|&]{0,100}/(?:var/(?:run/)?log/(?:lastlog|wtmp|btmp|faillog)|(?:var/)?run/utmp)" + SHUT)],
       ["creds", "Reads passwords or keys", any(at("find") + "\\s.{0,200}(?:-i?name|-i?path)\\s{1,9}[\"']?\\S{0,60}(?:\\.netrc|\\.git-credentials|\\.vault-token|\\.npmrc|\\.pgpass|\\.aws/credentials|\\.docker/config\\.json)[\"']?\\s.{0,100}-exec\\s{1,9}(?:sh\\s{1,9}-c|cat|cp)\\b", at("cat|grep") + "\\s[^;]{0,200}\\.(?:bash|zsh|mysql)_history\\b[^;]{0,200}>\\s{0,3}(?:/tmp|/dev/shm)/", at("cat|cp|less|more|head|tail|strings|base64|tar|scp|curl|vi|vim|nano|xxd") + "\\s[^;|]{0,200}/etc/(?:g?shadow|krb5\\.keytab)-?" + SHUT, at("unshadow"), "\\b169\\.254\\.169\\.254/\\S{0,200}(?:\\biam/|security-credentials|identity/oauth2|user-data)", "\\bmetadata\\.google\\.internal/\\S{0,200}service-accounts", "\\b169\\.254\\.170\\.2/",
         at("cat|less|more|base64|strings") + "\\s(?:2>|[^;|>]){0,200}/(?:\\.aws/credentials|\\.ssh/id_[a-z0-9]{2,12}|\\.kube/config|\\.docker/config\\.json|\\.git-credentials|\\.pgpass|\\.my\\.cnf)" + SHUT, at("curl") + "\\s[^;|]{0,300}(?:@|file://|-T\\s{0,3}|--upload-file\\s{1,3})[\"']?\\S{0,100}/(?:\\.aws/credentials|\\.ssh/id_[a-z0-9]{2,12}|\\.kube/config|\\.docker/config\\.json|\\.git-credentials|\\.pgpass|\\.my\\.cnf)" + SHUT, at("find") + "\\s.{0,200}-i?name\\s{1,9}[\"']?\\*?(?:id_rsa|id_dsa|id_ed25519|id_ecdsa|\\.pem|\\.kdbx|\\.ppk|credentials)")],
       ["guard", "Switches off a firewall, a log or a security program", any("\\bsystemctl\\s{1,9}(?:-\\S{1,20}\\s{1,9}){0,4}(?:stop|disable|mask|kill)\\s{1,9}(?:[\\w@.-]{1,60}\\s{1,9}){0,6}(?<stopped>" + GUARDS + ")" + SHUT + "(?!.{0,200}\\bsystemctl\\s{1,9}(?:re)?start\\s{1,9}\\k<stopped>)", "\\bservice\\s{1,9}" + GUARDS + "\\s{1,9}stop\\b", "/etc/init\\.d/" + GUARDS + "\\s{1,9}stop\\b", "\\bchkconfig\\s{1,9}(?:\\S{1,30}\\s{1,9}){0,3}" + GUARDS + "\\s{1,9}off\\b", "\\bupdate-rc\\.d\\s{1,9}(?:-f\\s{1,9})?" + GUARDS + "\\s{1,9}(?:remove|disable)\\b",
@@ -267,6 +273,7 @@
       ["root", "Lets an account act as root, or anyone in, without a password", any(INTO + "/etc/doas\\.conf\\b", at("sed") + "\\s(?=[^;&]{0,200}(?:NOPASSWD|!authenticate|timestamp_timeout=-))[^;&]{0,40}-i[^;&]{0,300}/etc/sudoers", "\\bpam_(?:permit|exec)\\.so\\b.{0,200}/etc/pam\\.d/")],
       ["account", "Makes an account or sets a password", any(CMD("useradd|adduser") + "\\s", "(?:\\|\\s{0,9}(?:sudo\\s{1,9})?|^)(?:/\\S{0,30}/)?chpasswd" + SHUT, CMD("passwd") + "(?!\\s{1,9}(?:-S|--status|-l|--lock)\\b)", at("esxcli") + ".{0,60}\\bsystem\\s{1,9}account\\s{1,9}(?:add|set)\\b", at("vim-cmd") + ".{0,60}vimsvc/auth/")],
       ["account", "Gives a service's account a shell to sign in with", any(CMD("chsh|usermod") + "(?:\\s.{0,60})?\\s(?:-s|--shell)[\\s=]{1,3}" + SH + "\\s{1,9}(?:nobody|daemon|bin|sys|games|man|lp|mail|news|www-data|apache|nginx|mysql|postgres|sync)" + SHUT)],
+      ["account", "Opens the list of accounts, or of who may act as root, in an editor", any(at(EDITS) + "\\s[^;|&]{0,100}/etc/(?:passwd|group|sudoers(?:\\.d/[\\w.-]{1,60})?)" + SHUT)],
       ["suid", "Makes a program run as its owner, whoever starts it", any(at("chmod") + "\\s{1,9}(?:-\\S{1,12}\\s{1,9}){0,3}(?:0?[4567]\\d{3}|(?:ug?|a)?\\+[rwx]{0,3}s[rwx]{0,3})\\s", at("setcap") + "\\s.{0,60}cap_(?:setuid|sys_admin|dac_override|sys_ptrace)\\b", at("install") + "\\s.{0,60}-m\\s{0,3}0?[4567]\\d{3}\\b")],
       ["key", "Adds a key that can sign in", any(INTO + "\\S{0,200}authorized_keys2?\\b", at("curl|wget") + "\\s.{0,300}-[oO]\\s{0,3}\\S{0,200}authorized_keys2?\\b", at("cp|mv") + "\\s[^;|&]{0,300}authorized_keys2?\\b")],
       ["stay", "Sets something to start by itself", any(INTO + START_UP, at("cp|mv|install|ln|curl|wget") + "\\s[^;|&]{0,300}\\s[\"']?" + START_UP, "\\|\\s{0,9}" + SUDO + "(?:/\\S{0,30}/)?crontab\\s{1,9}(?:-u\\s{1,9}\\S{1,60}\\s{1,9})?-(?=[\\s;&|)\"']|$)", at("crontab") + "\\s{1,9}(?:-u\\s{1,9}\\S{1,60}\\s{1,9})?(?:/|\\./)\\S", "(?:\\bcurl|\\bwget|\\bnc\\b|base64|/tmp/|/dev/shm/|nohup|/dev/tcp).{0,300}" + INTO + OWN_START, at("insmod") + "\\s")],
@@ -348,6 +355,25 @@
       if (m[3]) { const t = time(m[3], mo, m[2], m[4], m[5], m[6]); return t ? { t, zoned: false, end: m[0].length } : null; }
       const day = time(2024, mo, m[2], m[4], m[5], m[6]) / 86400 - 19723; // of the year. 2024 had a 29 February
       return day >= 0 ? { t: 0, day, mo, d: +m[2], h: +m[4], mi: +m[5], s: +m[6], zoned: false, end: m[0].length } : null;
+    }
+    // Lines that leave the year out. A log goes forward, so a day more than a month earlier is in the next year. A smaller step
+    // back is a clock that was put right, or two lines out of order. Those can go back over a New Year as well.
+    function noYear() {
+      let turn = 0, was = -1, last = null;
+      return {
+        of(s) {
+          if (was >= 0 && s.day < was - 31) turn++; else if (was >= 0 && was < 2 && s.day > 363) turn--;
+          was = s.day;
+          return (last = [turn, s.mo, s.d, s.h, s.mi, s.s]);
+        },
+        // The last line belongs to the year the file was last changed in, or the one before when that would put it later.
+        from(now) {
+          const year = new Date(now * 1000).getUTCFullYear() + 1;
+          let y0 = 0;
+          for (let y = year; last && y > year - 6 && !y0; y--) { const t = time(y, ...last.slice(1)); if (t && t <= now + 86400) y0 = y; }
+          return (bare) => (y0 ? time(y0 - (last[0] - bare[0]), ...bare.slice(1)) : 0);
+        },
+      };
     }
     const address = (s) => { const m = /^\[?(?:::ffff:)?((?:\d{1,3}\.){3}\d{1,3}|[0-9a-f]{0,4}:[0-9a-f:]{1,40}(?:\d{1,3}(?:\.\d{1,3}){3})?)(?:%\w{1,20})?\]?$/i.exec(String(s || "").trim()); return m ? m[1] : ""; };
 
@@ -566,10 +592,11 @@
     const OPENS = { login: "at the machine's screen", gdm: "at the desktop", "gdm-password": "at the desktop", lightdm: "at the desktop", sddm: "at the desktop", cockpit: "by the Cockpit web page", "xrdp-sesman": "by Remote Desktop (xrdp)", vsftpd: "by FTP", proftpd: "by FTP", dovecot: "to the mail server" };
     function syslog(where, label) {
       const events = keeper(), hosts = new Map(), failed = new Set(), switched = new Set(), said = new Map(), byPam = new Map(), pasted = pastes();
-      let n = 0, records = 0, turn = 0, was = -1, final = null, yearless = 0, zoned = 0, local = 0;
+      const years = noYear();
+      let n = 0, records = 0, bareNow = null, yearless = 0, zoned = 0, local = 0;
       const put = (s, e) => {
         const at = { ...e, from: `${where.name}, line ${n}` };
-        if (s.t) at.t = s.t; else { at.t = 1; at.bare = [turn, s.mo, s.d, s.h, s.mi, s.s]; }
+        if (s.t) at.t = s.t; else { at.t = 1; at.bare = bareNow; }
         if (!s.zoned) at.local = true;
         events.add(at);
       };
@@ -605,6 +632,7 @@
         const before = g[2].slice(0, at), raw = g[2].slice(at + 8), of = (name) => tidy((new RegExp("(?:^|; )" + name + "=([^;]{1,300}?) ;").exec(before) || [])[1], 200), c = told(raw, true), as = of("USER") || "root";
         const bad = /^(?:command not allowed|user NOT in sudoers|(?:\d{1,3} )?incorrect password attempts?|a password is required|user NOT authorized)/i.exec(before);
         if (bad) put(s, { kind: "logon-failed", what: "Refused to run a command as " + as, who: tidy(g[1], 100), host: "", detail: `${bad[0][0].toUpperCase()}${bad[0].slice(1)}: ${cut(c.command, 200)}` });
+        else if (/^list\s*$/.test(raw)) put(s, { kind: "process", what: "Asked what it may run with sudo", who: tidy(g[1], 100), path: "", command: "sudo -l", decoded: "", sign: "", detail: of("PWD") && "In " + of("PWD") });
         else put(s, { kind: "process", what: `Ran a command as ${as} (sudo)`, who: tidy(g[1], 100), path: programOf(c.command, ""), command: c.command, decoded: c.decoded, sign: c.sign, detail: [c.note, of("PWD") && "in " + of("PWD")].filter(Boolean).join("; ") });
       }
       function accounts(s, prog, msg) {
@@ -624,6 +652,10 @@
         if ((g = /^(FAILED SU )?\(to (\S{1,100})\) (\S{1,100}) on (\S{1,40})/.exec(msg))) {
           remember(switched, pid);
           put(s, { kind: g[1] ? "logon-failed" : "explicit-logon", what: g[1] ? "Switching account failed (su)" : `Switched to ${tidy(g[2], 60)} (su)`, who: tidy(g[3], 100), host: "", detail: `${g[1] ? "To " + tidy(g[2], 60) + ", on" : "On"} ${tidy(g[4], 40)}` });
+        } else if ((g = /^(Successful|FAILED) su for (\S{1,100}) by (\S{1,100})\s*$/.exec(msg))) {
+          // What Debian wrote before 2018. root changing into somebody else is every other service that starts.
+          remember(switched, pid);
+          if (g[3] !== "root") put(s, { kind: g[1] === "FAILED" ? "logon-failed" : "explicit-logon", what: g[1] === "FAILED" ? "Switching account failed (su)" : `Switched to ${tidy(g[2], 60)} (su)`, who: tidy(g[3], 100), host: "", detail: g[1] === "FAILED" ? "To " + tidy(g[2], 60) : "" });
         } else if ((g = /^pam_unix\(su(?:-l)?:session\): session opened for user (\S{1,100}?)(?:\(uid=\d{1,10}\))? by (\S{0,100}?)\(uid=(\d{1,10})\)/.exec(msg)) && !switched.has(pid) && g[3] !== "0")
           put(s, { kind: "explicit-logon", what: `Switched to ${tidy(g[1], 60)} (su)`, who: tidy(g[2], 100), host: "", detail: "" });
       }
@@ -657,14 +689,7 @@
           const s = stamp(line);
           if (!s) return;
           records++;
-          if (!s.t) {
-            // A log goes forward, so a day more than a month earlier is in the next year. A smaller step back is a clock
-            // that was put right, or two lines out of order. Those can go back over a New Year as well.
-            if (was >= 0 && s.day < was - 31) turn++; else if (was >= 0 && was < 2 && s.day > 363) turn--;
-            was = s.day;
-            final = [turn, s.mo, s.d, s.h, s.mi, s.s];
-            yearless++;
-          }
+          if (!s.t) { bareNow = years.of(s); yearless++; }
           if (s.zoned) zoned++; else local++;
           const rest = line.slice(s.end), m = /^(?:\w{1,8}\(\d{1,4}\)\s)?(?:([\w.:-]{1,100})\s{1,3})?([\w.\/-]{1,60}?)(?:\([\w:-]{1,40}\))?(?:\[(\d{1,10})\])?:\s?(.*)$/.exec(rest);
           if (!m) { if (label !== JOURNAL) esxi(s, "", rest); return; }
@@ -685,15 +710,9 @@
           if (!records) return null;
           // ESXi writes no name of the machine, and always says its times are UTC.
           const out = { what: !hosts.size && !local && /^Sign-in/.test(label) ? "ESXi sign-in log (auth.log)" : label, records, notes: [] }, now = sane(where.modified) ? where.modified : 0;
-          // The last line belongs to the year the file was last changed in, or the one before when that would put it later.
-          let y0 = 0;
           const done = events.done(() => true);
           const bare = done.events.filter((e) => e.bare);
-          if (bare.length && now) {
-            const year = new Date(now * 1000).getUTCFullYear() + 1;
-            for (let y = year; y > year - 6 && !y0; y--) { const t = time(y, ...final.slice(1)); if (t && t <= now + 86400) y0 = y; }
-            for (const e of bare) e.t = y0 ? time(y0 - (final[0] - e.bare[0]), ...e.bare.slice(1)) : 0;
-          }
+          if (bare.length && now) { const when = years.from(now); for (const e of bare) e.t = when(e.bare); }
           // With no dates there is a list, newest first. When it is too long, the ordinary ones make room here as well.
           const inOrder = (a, b) => { for (let i = 0; i < 6; i++) if (a.bare[i] !== b.bare[i]) return a.bare[i] - b.bare[i]; return 0; };
           const listed = () => {
@@ -997,6 +1016,212 @@
     }
 
     // ---- which file is which
+    // ---- which time zone the machine's clock is in
+    // /etc/localtime is what programs go by: most often a link to a file named after the zone, sometimes a copy of that file.
+    // /etc/timezone (Debian), /etc/sysconfig/clock (old Red Hat) and what timedatectl said when UAC ran give the name.
+    // ``rank``: which of them counts when they differ, the lowest first.
+    const ZONE = /^[A-Za-z][A-Za-z0-9_+-]{1,30}(?:\/[A-Za-z0-9_+-]{1,30}){0,2}$/;
+    const CLOCK = "The machine's time zone";
+    function clock(where, way) {
+      let name = "", held = [], size = 0;
+      const said = (zone, from) => ({ what: CLOCK, records: 1, notes: ["Older logs are written in this time zone. Trawl turns their times into UTC with it."], zone,
+        ...(zone.name ? { machine: [{ label: "Time zone", value: zone.name, from }] } : {}) });
+      return {
+        line(line) {
+          const m = way === "ctl" ? /^\s*Time ?zone:\s+(\S+)/.exec(line) : way === "conf" ? /^\s*(?:ZONE|TIMEZONE)\s*=\s*["']?([^"'\s#]+)/.exec(line) : /^\s*([^\s#]+)\s*$/.exec(line);
+          if (m && !name && ZONE.test(m[1])) name = m[1];
+        },
+        bytes(b) { if (size < 65536) { held.push(b.slice()); size += b.length; } },
+        end() {
+          if (way !== "file") return name ? said({ name, rank: way === "ctl" ? 1 : way === "conf" ? 3 : 2 }, source(where)) : null;
+          const b = new Uint8Array(size);
+          let at = 0;
+          for (const part of held) { b.set(part, at); at += part.length; }
+          const link = size < 300 && /(?:^|\/)zoneinfo\/(?:posix\/|right\/)?([^\0\s]+)/.exec(new TextDecoder().decode(b));
+          if (link) return ZONE.test(link[1]) ? said({ name: link[1], rank: 0 }, source(where)) : null;
+          const steps = zoneFile(b);
+          return steps ? said({ name: "", steps, rank: 0 }, source(where)) : null;
+        },
+      };
+    }
+    // "2:00:00" in seconds, with a sign.
+    const inSeconds = (s) => { const g = /^([+-]?)(\d{1,3})(?::(\d\d))?(?::(\d\d))?$/.exec(s); return g ? (g[1] === "-" ? -1 : 1) * (+g[2] * 3600 + (+g[3] || 0) * 60 + (+g[4] || 0)) : NaN; };
+    // A zone file (RFC 9636): when the clocks changed, and to how many seconds ahead of UTC. Newer files stop at the last
+    // change of the law and end with a line for the years after it, "CET-1CEST,M3.5.0,M10.5.0/3".
+    function zoneFile(b) {
+      const v = new DataView(b.buffer), tzif = (at) => at + 44 <= b.length && b[at] === 0x54 && b[at + 1] === 0x5a && b[at + 2] === 0x69 && b[at + 3] === 0x66;
+      const head = (at) => { const [utc, std, leap, times, types, chars] = [0, 1, 2, 3, 4, 5].map((i) => v.getUint32(at + 20 + i * 4)); return { utc, std, leap, times, types, chars, at: at + 44 }; };
+      if (!tzif(0)) return null;
+      let h = head(0), wide = 4;
+      const long = (x, w) => x.times * w + x.times + x.types * 6 + x.chars + x.leap * (w + 4) + x.std + x.utc;
+      if (b[4] >= 0x32) { const next = h.at + long(h, 4); if (!tzif(next)) return null; h = head(next); wide = 8; } // cut short otherwise
+      const end = h.at + long(h, wide), types = h.at + h.times * wide + h.times;
+      if (!h.types || h.types > 256 || h.times > 5000 || end > b.length) return null;
+      const ahead = (i) => (i < h.types ? v.getInt32(types + i * 6) : 0), steps = [[-1e11, ahead(0)]];
+      for (let i = 0; i < h.times; i++) steps.push([wide === 8 ? Number(v.getBigInt64(h.at + i * 8)) : v.getInt32(h.at + i * 4), ahead(b[h.at + h.times * wide + i])]);
+      const NAME = "(?:[A-Za-z]{3,10}|<[\\w+-]{3,10}>)", OFF = "[+-]?\\d{1,3}(?::\\d\\d){0,2}", DAY = "M(\\d{1,2})\\.(\\d)\\.(\\d)(?:\\/(" + OFF + "))?";
+      const g = wide === 8 && new RegExp("^\\n" + NAME + "(" + OFF + ")(?:" + NAME + "(" + OFF + ")?," + DAY + "," + DAY + ")?\\n").exec(new TextDecoder().decode(b.subarray(end, end + 200)));
+      if (g) {
+        const std = -inSeconds(g[1]), dst = g[2] ? -inSeconds(g[2]) : std + 3600, last = steps[steps.length - 1][0];
+        // The n-th such weekday of the month, the fifth being the last. ``now``: what the clocks show until then.
+        const day = (y, mo, week, weekday, at, now) => {
+          const first = Date.UTC(y, mo - 1, 1), d = 1 + ((+weekday - new Date(first).getUTCDay() + 7) % 7) + (week - 1) * 7, most = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+          return first / 1000 + ((d > most ? d - 7 : d) - 1) * 86400 + (at ? inSeconds(at) : 7200) - now;
+        };
+        if (g[3]) for (let y = Math.max(1980, last > 0 ? new Date(last * 1000).getUTCFullYear() : 1980); y < 2100; y++) {
+          for (const step of [[day(y, g[3], g[4], g[5], g[6], std), dst], [day(y, g[7], g[8], g[9], g[10], dst), std]].sort((x, z) => x[0] - z[0])) if (step[0] > last) steps.push(step);
+        } else if (steps.length > 1) steps[steps.length - 1][1] = std; else steps[0][1] = std;
+      }
+      return steps.every(([, off]) => Math.abs(off) <= 93600) ? steps : null;
+    }
+
+    // ---- what vim remembers: ~/.viminfo has the files it opened last, and what was typed after ":"
+    // Since version 8 most of it has a time. An intruder who empties the shell's history often leaves this file.
+    const VIM_LIST = "Opened or typed in vim", SIGN_INS = /^\/(?:var\/(?:run\/)?log\/(?:lastlog|wtmp|btmp|faillog)|(?:var\/)?run\/utmp)$/;
+    function vim(where) {
+      const files = new Map(), typed = new Map(), home = where.user === "root" ? "/root" : where.user ? "/home/" + where.user : "";
+      let n = 0, part = "", marked = "", is = false;
+      const file = (raw, t) => {
+        const path = raw.startsWith("~/") && home ? home + raw.slice(1) : raw, old = files.get(path);
+        if (!path || (!old && files.size >= 5000)) return;
+        if (!old) files.set(path, { path, t, n }); else if (t > old.t) { old.t = t; old.n = n; }
+      };
+      const colon = (raw, t) => { if (typed.size < 5000 || typed.has(raw)) { const old = typed.get(raw); if (!old || t > old.t) typed.set(raw, { raw, t, n: old ? old.n : n }); } };
+      const words = (raw) => { try { return JSON.parse(raw); } catch (e) { return raw.slice(1, -1); } }; // vim's own quoting is close to JSON's
+      const whyFile = (path) => (SIGN_INS.test(path) ? "Linux's own record of sign-ins. It is no text, so nobody reads it in vim" : /^\/etc\/(?:passwd|shadow|gshadow|group|sudoers(?:\.d\/.{1,80})?)$/.test(path) ? "The list of accounts, or of who may act as root" : "");
+      const whyTyped = (raw) => (/^:.{0,60}\/[^\/]{0,60}\b(?:\d{1,3}\\?\.){3}\d{1,3}\b/.test(raw) && /^:\s{0,3}(?:%|\d|[.$,]|g|v)/.test(raw) ? "Changes or deletes the lines with an address in them" : /^:\s{0,3}(?:set\s{1,3}shell=.{0,40}sh\b|!\s{0,3}(?:\/\S{0,30}\/)?(?:ba|z|da|k)?sh\s*$|(?:py3?|lua|perl|ruby)\s.{0,80}(?:os\.(?:system|exec)|pty))/.test(raw) ? "Opens a shell from inside vim" : "");
+      return {
+        line(line) {
+          n++;
+          let m;
+          if (n < 4 && /^# This viminfo file was generated by Vim/.test(line)) is = true;
+          if (/^# /.test(line)) { part = line; return; }
+          if ((m = /^'[0-9]\s+\d+\s+\d+\s+(.+)$/.exec(line))) file(m[1], 0);
+          else if ((m = /^\|4,(?:39|4[89]|5[0-7]),\d+,\d+,(\d{9,11}),(".*")$/.exec(line))) file(words(m[2]), sane(+m[1]) ? +m[1] : 0);
+          else if ((m = /^> (.+)$/.exec(line))) file((marked = m[1]), 0);
+          else if ((m = /^\t\*\t(\d{9,11})\b/.exec(line)) && marked) file(marked, sane(+m[1]) ? +m[1] : 0);
+          else if (/^# Command Line/.test(part) && /^:./.test(line)) colon(line, 0);
+          else if ((m = /^\|2,0,(\d{9,11}),\d*,(".*")$/.exec(line))) colon(":" + words(m[2]), sane(+m[1]) ? +m[1] : 0);
+        },
+        end() {
+          if (!is && !files.size) return null;
+          const events = keeper(), out = { what: "What vim remembers (.viminfo)", records: files.size + typed.size, notes: [] }, rows = [];
+          for (const f of files.values()) {
+            const note = whyFile(f.path);
+            rows.push({ text: cut(f.path, 499), note });
+            if (f.t) events.add({ t: f.t, kind: "opened", what: "Opened in vim", who: where.user, path: f.path, command: "", decoded: "", sign: SIGN_INS.test(f.path) ? "logs" : "", detail: note, from: `${where.name}, line ${f.n}` });
+          }
+          for (const c of typed.values()) if (!/^:(?:w?q?!?|x|wqa?!?|qa!?|e!?|n|noh|\d+|\$|set?(?: \S+)?)$/.test(c.raw)) {
+            const note = whyTyped(c.raw), text = clean(c.raw);
+            rows.push({ text: cut(text, 499), note });
+            if (c.t && note) events.add({ t: c.t, kind: "process", what: "Typed in vim", who: where.user, path: "", command: text, decoded: "", sign: /address/.test(note) ? "logs" : "spawn", detail: note, from: `${where.name}, line ${c.n}` });
+          }
+          finish(out, events.done(() => true));
+          if (rows.length) out.lists = [{ title: VIM_LIST, who: where.user, from: source(where), t: sane(where.modified) ? where.modified : 0, rows: [...rows.filter((r) => r.note), ...rows.filter((r) => !r.note)].slice(0, MOST.rows) }];
+          if (!out.events) out.notes.push("This version of vim keeps no times. Only when the file last changed is known.");
+          return out;
+        },
+      };
+    }
+
+    // ---- who signed in to a VPN: the log of an OpenVPN server
+    const CTIME = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) {1,2}(\d{1,2}) (\d\d):(\d\d):(\d\d) (\d{4}) /;
+    function vpn(where) {
+      const events = keeper(), first = new Map(), said = "OpenVPN server log";
+      let n = 0, records = 0, local = 0, failed = 0;
+      return {
+        line(line) {
+          n++;
+          let m = CTIME.exec(line), s = null;
+          if (m) { const mo = MONTHS[m[1].toLowerCase()], t = mo ? time(m[6], mo, m[2], m[3], m[4], m[5]) : 0; s = t ? { t, zoned: false, end: m[0].length } : null; } else if ((s = stamp(line)) && !s.t) s = null;
+          if (!s) return;
+          records++;
+          if (!s.zoned) local++;
+          // Only a server has the visitor's address in front of every line. "sam/203.0.113.7:50211" once it knows who that is.
+          const g = /^(?:[^\s\/]{1,100}\/)?\[?([0-9a-fA-F.:]{3,60}?)\]?:\d{1,5} (?:\[([^\]]{1,100})\] Peer Connection Initiated with |(TLS Auth Error: Auth Username\/Password verification failed))/.exec(line.slice(s.end));
+          const host = g && address(g[1]);
+          if (!host) return;
+          const all = { t: s.t, host, from: `${where.name}, line ${n}`, ...(s.zoned ? {} : { local: true }) };
+          if (g[3]) { failed++; events.add({ ...all, kind: "vpn-failed", what: "VPN sign-in failed (OpenVPN)", who: "", detail: `From ${host}, wrong name or password` }); return; }
+          const who = tidy(g[2], 100), pair = who + "|" + host;
+          if (!first.has(pair) && first.size < 100000) first.set(pair, s.t);
+          events.add({ ...all, kind: "vpn-in", what: "Signed in to the VPN (OpenVPN)", who, first: first.get(pair) || 0, detail: `From ${host}` });
+        },
+        end() {
+          if (!records) return null;
+          const out = finish({ what: said, records, notes: [] }, events.done(() => true));
+          if (out.events && local) out.notes.push(LOCAL);
+          if (!out.events) out.notes.push("Nobody signed in, in the lines of this log.");
+          return out;
+        },
+      };
+    }
+
+    // ---- the questions a name server was asked: dnsmasq (also inside Pi-hole) and BIND
+    // A file can be sent out in questions: each asks for a name whose beginning is a piece of the file, and whoever owns the
+    // end of the name is sent every one of them. What gives that away is hundreds of long names, all different, under one
+    // name. Ordinary lookups are not kept: a small office asks for a hundred thousand a day.
+    const DNS = { long: 50, names: 200, share: 0.6, ends: 100000, kept: 500000 };
+    // These look something up by its hash or its address in the same way. Their names belong to them, so nobody else is sent the questions.
+    const ASKS_LIKE_IT = /^(?:sophosxl\.net|sophosxl\.com|mcafee\.com|e5\.sk|trendmicro\.com|barracudabrts\.com|barracudacentral\.org|mailshell\.net|senderbase\.org|spamhaus\.(?:org|net))$/;
+    const NAMED_DATE = /^(\d{1,2})-([A-Z][a-z]{2})-(\d{4}) (\d\d):(\d\d):(\d\d)(?:\.\d{1,6})? /;
+    function questions(where) {
+      const ends = new Map(), years = noYear();
+      let n = 0, asked = 0, records = 0, bare = false, local = false, kept = 0;
+      const hash = (text) => { let a = 0x811c9dc5, b = 0x1b873593; for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13); } return (a >>> 0) * 0x200000 + ((b >>> 0) & 0x1fffff); };
+      return {
+        line(line) {
+          n++;
+          if (!line.trim()) return;
+          records++;
+          const at = line.indexOf("query");
+          if (at < 0) return;
+          const m = /^query\[[\w=]{1,20}\] (\S{1,1000}) from (\S{2,60})/.exec(line.slice(at, at + 1100)) || /^query: (\S{1,1000}) IN \w/.exec(line.slice(at, at + 1100));
+          if (!m) return;
+          const by = m[2] || (/\bclient (?:@\S{1,20} )?([0-9a-fA-F.:]{3,60})#\d/.exec(line.slice(0, at)) || [])[1] || "";
+          asked++;
+          const name = m[1].toLowerCase().replace(/\.$/, ""), parts = name.split("."), two = parts.length > 2 && /^[a-z]{2}$/.test(parts[parts.length - 1]) && /^(?:com?|net|org|gov|edu|ac|ne|or|go)$/.test(parts[parts.length - 2]) ? 3 : 2;
+          if (parts.length <= two || parts[parts.length - 1] === "arpa") return;
+          const end = parts.slice(-two).join("."), start = name.length - end.length - 1;
+          let one = ends.get(end);
+          if (!one) { if (ends.size >= DNS.ends) return; ends.set(end, one = { end, n: 0, long: 0, chars: 0, names: null, by: new Map(), first: null, last: null, line: 0, sample: "" }); }
+          one.n++;
+          if (start < DNS.long) return;
+          let s = null;
+          const d = NAMED_DATE.exec(line);
+          if (d) { const mo = MONTHS[d[2].toLowerCase()], t = mo ? time(d[3], mo, d[1], d[4], d[5], d[6]) : 0; if (t) s = { t, zoned: false }; } else s = stamp(line);
+          const when = !s ? 0 : s.t || years.of(s);
+          if (s && !s.t) bare = true;
+          if (s && !s.zoned) local = true;
+          one.long++;
+          if (!one.names) one.names = new Set();
+          const id = hash(name);
+          if (!one.names.has(id) && kept < DNS.kept) { one.names.add(id); kept++; one.chars += start - (parts.length - two - 1); }
+          if (by && (one.by.has(by) || one.by.size < 50)) one.by.set(by, (one.by.get(by) || 0) + 1);
+          if (when) { if (!one.first) one.first = when; one.last = when; }
+          one.line = n;
+          if (!one.sample) one.sample = m[1];
+        },
+        end() {
+          if (!asked) return records ? { what: "Name server log", records, notes: ["It has no questions in it: the name server was not told to write them down."] } : null;
+          const now = sane(where.modified) ? where.modified : 0, turned = bare && now ? years.from(now) : () => 0, at = (v) => (Array.isArray(v) ? turned(v) : v || 0), events = keeper(), rows = [];
+          for (const one of [...ends.values()].filter((x) => x.names && x.names.size >= DNS.names && x.long >= x.n * DNS.share).sort((a, b) => b.chars - a.chars).slice(0, 50)) {
+            const own = ASKS_LIKE_IT.test(one.end), who = [...one.by].sort((a, b) => b[1] - a[1]).map(([host]) => host), t = at(one.last), size = Math.round(one.chars * 0.75);
+            const words = `${count(one.names.size)} different long names under ${one.end}${who.length ? `, asked for by ${who.slice(0, 3).join(", ")}${who.length > 3 ? ` and ${who.length - 3} more` : ""}` : ""}`;
+            rows.push({ text: cut(words + ". For example " + one.sample, 499), note: own ? "" : "Data was sent out in the names" });
+            if (own || !t) continue;
+            events.add({ t, first: at(one.first), kind: "dns-out", what: "Data was sent out in the names that were asked for (DNS)", who: "", host: who[0] || "", page: one.end, sent: size, sign: "dns", command: "",
+              detail: `${words}. They can hold about ${size >= 1e6 ? (size / 1e6).toFixed(1) + " MB" : size >= 1000 ? Math.round(size / 1000) + " KB" : size + " bytes"}. For example ${cut(one.sample, 150)}`, from: `${where.name}, line ${one.line}`, ...(local ? { local: true } : {}) });
+          }
+          const out = finish({ what: "Name server log (questions asked)", records: asked, notes: [] }, events.done(() => true));
+          if (rows.length) out.lists = [{ title: "Long names asked for by the hundred", who: "", from: source(where), t: now, rows }];
+          else out.notes.push(`${count(asked)} questions for names under ${count(ends.size)} others. None of them looks like data being sent out in the names. Ordinary questions are not listed.`);
+          if (out.events && local) out.notes.push(LOCAL);
+          return out;
+        },
+      };
+    }
+
     // The folder is written with backslashes and no drive. A file by itself is known by its name.
     const OLDER = "(?:[.-]\\d{1,8})?(?:\\.gz)?", IN_LOG = "(?:^|\\\\)(?:var\\\\(?:run\\\\)?log|scratch\\\\log|vmfs\\\\volumes\\\\[^\\\\]+\\\\log|var\\\\log\\\\audit)\\\\|^";
     // Not the ones inside a Windows drive: Cygwin and WSL keep a whole Linux in a folder of theirs.
@@ -1006,6 +1231,13 @@
       [new RegExp(NIX + "(?:etc\\\\systemd\\\\system\\\\(?:[^\\\\]+\\.service\\.d\\\\[^\\\\]+\\.conf|[^\\\\]+\\.service)|(?:home\\\\[^\\\\]+|root)\\\\\\.config\\\\systemd\\\\user\\\\[^\\\\]+\\.service)$"), (w) => starts(w, "unit"), "systemd service"],
       [new RegExp(NIX + "etc\\\\(?:rc\\.d\\\\)?rc\\.local$|" + NIX + "etc\\\\rc\\.local\\.d\\\\local\\.sh$"), (w) => starts(w, "rc"), "Start-up script"],
       [new RegExp(NIX + "etc\\\\ld\\.so\\.preload$"), (w) => starts(w, "preload"), "Libraries every program loads"],
+      [new RegExp(NIX + "etc\\\\localtime$"), (w) => clock(w, "file"), CLOCK, "bytes"],
+      [new RegExp(NIX + "etc\\\\timezone$"), (w) => clock(w, "name"), CLOCK],
+      [new RegExp(NIX + "etc\\\\sysconfig\\\\clock$"), (w) => clock(w, "conf"), CLOCK],
+      [/(?:^|\\)timedatectl(?:_status)?\.txt$/, (w) => clock(w, "ctl"), CLOCK],
+      [/(?:^|\\)\.viminfo$/, (w) => vim(w), "What vim remembers (.viminfo)"],
+      [new RegExp("(?:" + IN_LOG + ")(?:openvpn\\\\(?!.*status)[^\\\\]*\\.log|(?:openvpn|ovpn)(?!.*status)[\\w-]{0,40}\\.log)" + OLDER + "$"), (w) => vpn(w), "OpenVPN server log"],
+      [new RegExp("(?:" + IN_LOG + ")(?:pihole\\\\)?(?:dnsmasq|pihole)(?:\\.log)?" + OLDER + "$|(?:" + IN_LOG + ")(?:named|bind9?)\\\\[^\\\\]*quer[^\\\\]*$|^(?:query|queries|querylog|named-quer\\w{1,3})(?:\\.log)?" + OLDER + "$"), (w) => questions(w), "Name server log"],
       [/(?:^|\\live_response\\process\\|^live_response\\process\\)running_processes_full_paths\.txt$/, (w) => running(w, "exe"), "Running programs (/proc)"],
       [/(?:^|\\live_response\\process\\|^live_response\\process\\)ps_-eo_user_pid_ppid_pcpu_pmem_tty_stat_lstart_args\.txt$/, (w) => running(w, "ps"), "Running programs (ps)"],
       [new RegExp("(?:^|\\\\)\\.?(bash|zsh|ash|ksh|sh|fish)_history$"), (w, m) => history(w, m[1]), "Shell history"],
@@ -1100,6 +1332,7 @@
         way.bytes = false;
         bytes = new TextEncoder().encode(all.join("\n"));
       }
+      if (way.title === CLOCK && way.bytes) return null;
       if (way.bytes) return lookAtRecords(way, bytes);
       if (notText(bytes)) return null;
       const over = bytes.length > MOST.whole, text = new TextDecoder().decode(over ? bytes.subarray(bytes.length - MOST.whole) : bytes), history = /history/i.test(way.title), next = typed(), pasted = pastes(), rows = [], notes = [];

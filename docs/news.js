@@ -7,6 +7,10 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-27", items: [
+    { kind: "new", name: "Data sent out in DNS questions", words: "Trawl now reads the log of a name server (dnsmasq, Pi-hole or BIND) and tells when a computer sent data out in the names it asked for, with its address and how much." },
+    { kind: "new", name: "From the web site to an account", words: "New findings when a web server's own account becomes somebody else, and when an address that attacked the web site also signs in over SSH or the VPN." },
+    { kind: "new", name: "OpenVPN and vim on Linux", words: "Trawl now reads who signed in to an OpenVPN server and from where, and which files vim remembers, also when the shell's history was emptied." },
+    { kind: "better", name: "Linux times in UTC", words: "Many Linux logs are in the machine's own time. Trawl now finds its time zone in the collection and turns them into UTC, so they line up with everything else." },
     { kind: "new", name: "Eight more themes", words: "The arrow beside the light and dark button now also has Ocean, Indigo, Wine and Cocoa, and four light ones: Paper, Sage, Lilac and High contrast." },
     { kind: "new", name: "Internet Explorer and opened files", words: "Trawl now reads the history Windows keeps for Internet Explorer and File Explorer: pages, searches, downloads and the files an account opened, also on USB drives and shares." },
     { kind: "new", name: "Browser extensions", words: "Trawl now lists the extensions of Chrome, Edge, Brave and Firefox with what each may do, and one that did not come from a store is a finding." },

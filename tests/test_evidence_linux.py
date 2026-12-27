@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -17,6 +18,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -487,6 +489,11 @@ class LinuxLogsTogether(unittest.TestCase):
                 pairs.append(f"{path}={at}")
             return node("open", *pairs, most=most)
 
+    def each(self, ask, cases):
+        """The answer to each case, four at a time: every one of them starts Node."""
+        with ThreadPoolExecutor(4) as pool:
+            return list(pool.map(ask, cases))
+
     @staticmethod
     def record(kind=0, t=0, who="", host="", line="pts/0", ip=""):
         """One record of wtmp or btmp, laid out as utmp(5) has it for a PC. With nothing given it is only zeros."""
@@ -611,6 +618,133 @@ class LinuxLogsTogether(unittest.TestCase):
         got = self.opened(("x/var/log/auth.log", [self.ssh(T, ip="203.0.113.77"), *[self.ssh(T + 1 + i, "Failed") for i in range(60)]]), most=50)
         self.assertEqual((11, 50), (got["evidence"]["more"]["dropped"], got["evidence"]["more"]["events"]))
         self.assertEqual([("ev-ssh-outside", "sam", 1), ("ev-ssh-noise", "sam", 49)], self.found(got))
+
+    # ---- the machine's time zone
+
+    @staticmethod
+    def zone_file(steps=(), rule="CET-1CEST,M3.5.0,M10.5.0/3"):
+        """A made-up zone file (RFC 9636): one hour ahead in winter, two in summer. ``steps``: (when, summer or not)."""
+        def block(wide, steps):
+            head = b"TZif2" + bytes(15) + struct.pack(">6I", 0, 0, 0, len(steps), 2, 9)
+            return head + b"".join(struct.pack(">q" if wide else ">i", t) for t, _ in steps) + bytes(int(s) for _, s in steps) + struct.pack(">iBBiBB", 3600, 0, 0, 7200, 1, 4) + b"CET\0CEST\0"
+        return block(False, ()) + block(True, steps) + f"\n{rule}\n".encode()
+
+    def zoned(self, *clock, t=T, ahead=3600):
+        """One sign-in from the internet, in a log in local time, beside files that say the time zone."""
+        got = self.opened(("x/var/log/auth.log", [self.ssh(t, zone=ahead)]), *clock)
+        one = next(f for f in got["findings"] if f["event"])
+        return got, one
+
+    def test_local_times_become_utc_with_the_machines_time_zone(self):
+        bare, before = self.zoned()
+        self.assertTrue(bare["loose"])
+        self.assertIn(LOCAL.strip(), before["event"]["detail"])
+        summer = T + 120 * 86400
+        clocks = (("x/etc/timezone", ["Europe/Brussels"]), ("x/etc/localtime", b"/usr/share/zoneinfo/Europe/Brussels"), ("x/etc/localtime", self.zone_file()), ("x/etc/sysconfig/clock", ['ZONE="Europe/Brussels"', "UTC=true"]),
+                  ("x/etc/localtime", self.zone_file([(T - 9 * 86400, False), (T + 9 * 86400, True)], "CET-1")),
+                  ("uac/live_response/system/timedatectl_status.txt", ["               Local time: Sat 2026-03-14 00:41:00 CET", "                Time zone: Europe/Brussels (CET, +0100)"]))
+        for clock, (got, one), (_, later) in zip(clocks, self.each(self.zoned, clocks), self.each(lambda clock: self.zoned(clock, t=summer, ahead=7200), clocks)):
+            with self.subTest(clock=clock[0], n=len(clock[1])):
+                self.assertFalse(got["loose"])
+                self.assertEqual("2026-03-13 23:41:00", one["when"])
+                self.assertEqual(before["key"], one["key"], "a mark somebody made still fits")
+                self.assertIn("turned into UTC with its time zone", one["event"]["detail"])
+                self.assertNotIn(LOCAL.strip(), json.dumps([got["findings"], got["report"], got["evidence"]]))
+                if clock is not clocks[4]:  # whose rule has no summer time
+                    self.assertEqual("2026-07-11 23:41:00", later["when"])
+                if clock[1][:4] != b"TZif":
+                    self.assertIn("Europe/Brussels", one["event"]["detail"])
+
+    def test_a_time_zone_that_is_none(self):
+        clocks = (("x/etc/timezone", ["Mars/Olympus_Mons"]), ("x/etc/timezone", ["<b>x</b>"]), ("x/etc/localtime", b"TZif2" + bytes(9)), ("x/etc/localtime", self.zone_file()[:90]), ("x/etc/localtime", b"TZif2" + b"\xff" * 200))
+        self.assertEqual([True] * 5, [got["loose"] for got, _ in self.each(self.zoned, clocks)])
+
+    def test_what_programs_go_by_counts_first(self):
+        zones = [("x/etc/timezone", ["America/New_York"]), ("x/etc/localtime", b"../usr/share/zoneinfo/Europe/Brussels")]
+        for some in (zones, zones[::-1]):
+            self.assertEqual("2026-03-13 23:41:00", self.zoned(*some)[1]["when"])
+
+    # ---- a web server's account, and the address that attacked the site
+
+    def su(self, t, words):
+        return f"{datetime.fromtimestamp(t, timezone.utc):%b %d %H:%M:%S} web01 su[{t % 9999}]: {words}"
+
+    def test_a_web_servers_account_that_becomes_somebody_else(self):
+        def told(*words):
+            got = self.opened(("x/var/log/auth.log", [self.su(T + i, w) for i, w in enumerate(words)]))
+            return [who for rule, who, _ in self.found(got) if rule == "ev-served-switch"]
+        self.assertEqual(["www-data"], told("Successful su for sam by www-data"))
+        journal = self.opened(("x/var/log/auth.log", [self.su(T, "Successful su for sam by www-data")]), ("copy/var/log/auth.log.1", [f"{datetime.fromtimestamp(T, timezone.utc):%Y-%m-%dT%H:%M:%S}+00:00 web01 su[5]: Successful su for sam by www-data"]), ("x/etc/timezone", ["Etc/UTC"]))
+        self.assertEqual([("ev-served-switch", "www-data", 1)], self.found(journal), "one switch in two logs, one of them in local time")
+        self.assertEqual([], told("Successful su for nobody by root", "Successful su for www-data by root", "Successful su for root by sam", "FAILED su for root by www-data"))
+
+    @staticmethod
+    def request(t, ip, page, status=200, method="GET", agent="Mozilla/5.0 (X11; Linux x86_64) Firefox/120.0"):
+        return f'{ip} - - [{datetime.fromtimestamp(t, timezone.utc):%d/%b/%Y:%H:%M:%S} +0000] "{method} {page} HTTP/1.1" {status} 512 "-" "{agent}"'
+
+    def test_an_address_that_attacked_the_site_and_then_signed_in(self):
+        people = [self.request(T - 5000 + i * 40, f"10.0.0.{i % 9 + 1}", f"/page{i % 5}") for i in range(100)]
+        scan = [self.request(T - 900 + i, OUT, f"/gone/{i}", 404) for i in range(200)]
+        attack = [self.request(T, OUT, "/a/?q=user/password&name[%23post_render][]=x&name[%23markup]=y", method="POST")]
+        web = lambda *more: ("x/var/log/apache2/access.log", sorted([*people, *more], key=lambda x: x[x.index("[") + 13:]))  # one day
+        far = lambda *files: sorted({f["rule"] for f in self.opened(*files)["findings"] if f["rule"] in ("ev-web-far-in", "ev-web-scan-far", "ev-web-noise", "ev-web-attack")})
+        after, always = ("x/var/log/auth.log", [self.ssh(T + 600)]), ("x/var/log/auth.log", [self.ssh(T - 90000), self.ssh(T + 600)])
+        utc = ("x/etc/timezone", ["Etc/UTC"])
+        self.assertEqual(["ev-web-attack", "ev-web-far-in", "ev-web-scan-far"], far(web(*scan, *attack), after, utc))
+        self.assertEqual(["ev-web-attack", "ev-web-scan-far"], far(web(*scan, *attack), always, utc), "somebody who came from there before")
+        self.assertEqual(["ev-web-attack", "ev-web-scan-far"], far(web(*scan, *attack), after), "with no time zone nobody can say what came first")
+        self.assertEqual(["ev-web-noise"], far(web(*scan), after, utc), "a scan by itself")
+        self.assertEqual([], far(web(), after, utc))
+
+    # ---- vim, OpenVPN and a name server
+
+    def test_what_vim_remembers(self):
+        old = ["# This viminfo file was generated by Vim 7.4.", "", "# Command Line History (newest to oldest):", ":wq", ":%s/203\\.0\\.113\\.66//g", "", "# File marks:", "'0  1  0  /var/log/lastlog", "'1  9  2  ~/notes.txt", "", "# History of marks within files (newest to oldest):", "", "> /etc/passwd", "\t\"\t12\t0"]
+        got = self.opened(("x/root/.viminfo", old))
+        self.assertEqual([("ev-nix-typed", 1)], [(f["rule"], f["event"]["n"]) for f in got["findings"] if f["event"]])
+        rows = [r for r in got["lists"]]
+        text = json.dumps(rows)
+        for words in ("/var/log/lastlog", "/etc/passwd", "/root/notes.txt", "Opened or typed in vim"):
+            self.assertIn(words, text)
+        self.assertNotIn('":wq"', text)
+        new = ["# This viminfo file was generated by Vim 8.2.", f'|4,48,1,0,{T},"/var/log/wtmp"', f'|4,49,9,2,{T - 60},"/etc/hosts"']
+        found = [(f["rule"], f["when"], f["event"]["what"]) for f in self.opened(("x/home/sam/.viminfo", new))["findings"] if f["event"] and f["rule"] == "ev-nix-logs"]
+        self.assertEqual([("ev-nix-logs", "2026-03-13 23:41:00", "Opened in vim")], found)
+        plain = ["# This viminfo file was generated by Vim 9.0.", "> /home/sam/shop/index.php", ":set number"]
+        self.assertEqual([], self.found(self.opened(("x/home/sam/.viminfo", plain))))
+
+    def test_who_signed_in_to_the_vpn(self):
+        line = lambda t, ip, who: f"{datetime.fromtimestamp(t, timezone.utc):%Y-%m-%d %H:%M:%S} {ip}:50211 [{who}] Peer Connection Initiated with [AF_INET]{ip}:50211"
+        log = [line(T - 86400 * d, "198.51.100.7", "ada") for d in range(5, 0, -1)] + [line(T - 3000, "198.51.100.9", "sam"), line(T, OUT, "sam"), line(T + 60, "198.51.100.7", "ada"), f"{datetime.fromtimestamp(T + 90, timezone.utc):%Y-%m-%d %H:%M:%S} Initialization Sequence Completed"]
+        got = self.opened(("x/var/log/openvpn/openvpn.log", log))
+        one = next(f for f in got["findings"] if f["event"])
+        self.assertEqual(("ev-vpn-in", 8), (one["rule"], one["event"]["n"]))
+        self.assertIn(f"sam. From {OUT}", one["event"]["detail"], "the pair that appeared last, not the newest sign-in")
+        self.assertEqual(8, len(got["signins"]))
+        for name in ("sam", OUT, "198.51.100.7"):
+            self.assertNotRegex(got["ai"]["hidden"]["text"], rf"\b{name}\b")
+        web = [self.request(T - 60, OUT, "/a/?q=user/password&name[%23post_render][]=x", method="POST"), *[self.request(T - 5000 + i * 40, f"10.0.0.{i % 9 + 1}", "/") for i in range(100)]]
+        got = self.opened(("x/var/log/openvpn/openvpn.log", log), ("x/var/log/apache2/access.log", web), ("x/etc/timezone", ["Etc/UTC"]))
+        self.assertEqual([("sam", 1)], [(f["event"]["who"], f["event"]["n"]) for f in got["findings"] if f["rule"] == "ev-web-far-in"])
+
+    def test_data_sent_out_in_dns_questions(self):
+        line = lambda i, name, by="10.0.0.31": f"{datetime.fromtimestamp(T + i, timezone.utc):%b %d %H:%M:%S} dnsmasq[700]: query[A] {name} from {by}"
+        piece = lambda i: f"{i:06d}" + hashlib.sha256(str(i).encode()).hexdigest()[:50]
+        sent = [line(i, f"{piece(i)}.{piece(i + 9000)}.example.net") for i in range(300)]
+        def told(log):
+            got = self.opened(("x/var/log/dnsmasq.log", log), ("x/etc/timezone", ["Etc/UTC"]))
+            return got, [(f["event"]["what"], f["when"], f["event"]["sent"]) for f in got["findings"] if f["rule"] == "ev-dns-out"]
+        got, out = told([line(0, "www.example.org"), *sent])
+        self.assertEqual([("Data was sent out in the names that were asked for (DNS)", "2026-03-13 23:45:59", 300 * 112 * 3 // 4)], out)
+        self.assertIn("300 different long names under example.net, asked for by 10.0.0.31", got["report"])
+        self.assertNotIn("10.0.0.31", got["ai"]["hidden"]["text"])
+        self.assertEqual([], [f["rule"] for f in got["findings"] if f["rule"] == "ev-nix-typed"], "the list of long names is not something typed")
+        self.assertEqual([], told(sent[:150])[1])  # too few to say
+        self.assertEqual([], told([line(i, f"img{i}.cdn.example.net") for i in range(900)])[1])  # many names, all short
+        self.assertEqual([], told([line(i, f"{piece(1)}.{piece(2)}.example.net") for i in range(900)])[1])  # one long name again and again
+        self.assertEqual([], told([line(i, f"{piece(i)}.{piece(i)}.sophosxl.net") for i in range(300)])[1])  # a security program's look-ups by hash
+        bind = [f"{datetime.fromtimestamp(T + i, timezone.utc):%d-%b-%Y %H:%M:%S}.123 queries: info: client @0x7f 10.0.0.31#5353 ({piece(i)}.{piece(i + 9000)}.example.net): query: {piece(i)}.{piece(i + 9000)}.example.net IN TXT + (10.0.0.1)" for i in range(300)]
+        self.assertEqual(1, len([f for f in self.opened(("x/var/log/named/query.log", bind))["findings"] if f["rule"] == "ev-dns-out"]))
 
 
 if __name__ == "__main__":
