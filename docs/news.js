@@ -7,6 +7,12 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-27", items: [
+    { kind: "new", name: "What a web request started", words: "From a UAC collection of a Linux web server, Trawl now tells which running programs a web request started, from which address and when." },
+    { kind: "new", name: "A web server that hands out its shell", words: "A new strong finding when requests climbed out of the web site to the server's own shell and were answered, with how many there were and from how many addresses." },
+    { kind: "better", name: "Web attacks that did nothing", words: "An attack that only got the site's home page back, just as large as everybody else gets it, is now a weak finding and no longer a strong one." },
+    { kind: "better", name: "Copies of the Kinsing miner", words: "The miner Kinsing leaves copies of itself with random letters after its name. Trawl now knows those too, and a folder full of them is one finding." },
+    { kind: "better", name: "ESXi sign-ins in syslog", words: "ESXi writes who signed in over SSH to syslog.log. Trawl now reads that log and its older, packed parts." },
+    { kind: "fixed", name: "One unknown file stopped a set of logs", words: "Opening several logs together failed when one packed file was of a kind Trawl does not know. The others now open, and that one is listed as not read." },
     { kind: "new", name: "Data sent out in DNS questions", words: "Trawl now reads the log of a name server (dnsmasq, Pi-hole or BIND) and tells when a computer sent data out in the names it asked for, with its address and how much." },
     { kind: "new", name: "From the web site to an account", words: "New findings when a web server's own account becomes somebody else, and when an address that attacked the web site also signs in over SSH or the VPN." },
     { kind: "new", name: "OpenVPN and vim on Linux", words: "Trawl now reads who signed in to an OpenVPN server and from where, and which files vim remembers, also when the shell's history was emptied." },
