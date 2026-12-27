@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-fsp2Pp36CiRQDg4mpLRXYrt6n7Kl0p0HLBoiHIpMITM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-VzbLLTwixqwHFMmowpvNfUHeXODiqUDel1nWrRpb/bM=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-3lIVO82dA0wSenUtVk5ZNw/esD8bb0qaIxBQhaG5ThA='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-fsp2Pp36CiRQDg4mpLRXYrt6n7Kl0p0HLBoiHIpMITM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-Slt5OaDal9OrrmCFV9wbqK7/MbAjxJ05QZuYcs7pj1U=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-3lIVO82dA0wSenUtVk5ZNw/esD8bb0qaIxBQhaG5ThA='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7269,7 +7269,8 @@ window.JEB_WORKER = function jebWorker() {
       [rx(String.raw`\s-p="?(?:[a-z](?::\\?[^\s"]{0,200})?|\\\\[^\s"]{1,200})"?(?=\s|$)`, String.raw`\s-n=\d{1,3}(?=\s|$)`), IN_REPORTS("Akira")],
       [rx(String.raw`\s--password[\s=]`, String.raw`\s--spread(?:-process|-vcenter)?(?=\s|$)`), IN_REPORTS("Qilin")],
       [rx(String.raw`\s--password[\s=]`, String.raw`\s--(?:super|ultra)fast\b`), IN_REPORTS("The Gentlemen")],
-      [rx(String.raw`\s--dir\s`, String.raw`\s--mode\s+(?:fast|medium|slow|entire)\b`, String.raw`\s--noprint\b`), IN_REPORTS("Lynx")]],
+      [rx(String.raw`\s--dir\s`, String.raw`\s--mode\s+(?:fast|medium|slow|entire)\b`, String.raw`\s--noprint\b`), IN_REPORTS("Lynx")],
+      [rx(String.raw`\s-pass=\S`, String.raw`\s-enc=\d`), IN_REPORTS("SafePay")]],
     tunnels: [
       // VS Code's own way in from elsewhere, started from somewhere VS Code does not install itself.
       [(text) => { const m = /^\s*(?:"([^"]+)"|(\S+))\s+(?:.{0,200}\s)?tunnel(?=\s|$)/i.exec(text), p = m && (m[1] || m[2]); return !!p && /\\code(?:-insiders|-tunnel(?:-insiders)?)?(?:\.exe)?$/i.test(p) && !/\\microsoft vs code(?: insiders)?\\/i.test(p); }, "It opens this computer to whoever holds an account with Microsoft or GitHub, through VS Code, which does not normally run from this folder."],
@@ -7278,7 +7279,8 @@ window.JEB_WORKER = function jebWorker() {
       [rx(/\sclient\s(?:.{0,200}\s)?R:(?:socks|[\w.]{1,80}(?::[\w.]{1,80}){1,3})(?=[\s"]|$)/), "The order of these words is that of Chisel, a tunnel, whatever the program is called. R: opens the way back into this network."],
       [rx(/\s-connect\s+\S{1,200}:\d{2,5}\b/, /\s-(?:ignore-cert|accept-fingerprint)\b/), "These are the switches of Ligolo, a tunnel, whatever the program is called."],
       [rx(/\b(?:ssh|plink|klink)(?:\.exe)?"?\s(?:.{0,300}\s)?-R\s*"?(?:(?:\*|[\w.]+):)?(?:\d{1,5}|\d{1,5}:[\w.-]{1,80}:(?:22|135|445|3389|5985|5986))"?(?=\s|$)/), "It gives the other end a way back into this network through SSH."],
-      [(text) => /\s(?:service\s+install|tunnel\s(?:.{0,200}\s)?run(?:\s.{0,80})?\s--token)\s+"?eyJ[\w+\/=-]{10,}/.test(text) && !/\bcloudflared\b/i.test(text), "It is given a key of the kind Cloudflare's tunnel takes, but the program goes by another name."]],
+      [(text) => /\s(?:service\s+install|tunnel\s(?:.{0,200}\s)?run(?:\s.{0,80})?\s--token)\s+"?eyJ[\w+\/=-]{10,}/.test(text) && !/\bcloudflared\b/i.test(text), "It is given a key of the kind Cloudflare's tunnel takes, but the program goes by another name."],
+      [rx(String.raw`^\s*"?(?:[a-z]:\\(?:programdata|perflogs|temp|windows\\temp|users\\public)|%(?:public|programdata|allusersprofile|temp|tmp)%)\\[^"]{1,200}?\.exe"?\s(?:.{0,200}[\s=\/@"])?${HERE_ONLY}(?:\d{1,3}\.){3}\d{1,3}:\d{2,5}\b`, String.raw`\s--?(?:key|secret|token|auth|psk)\b`), "It gives a program, kept where programs do not normally live, an address on the internet and a key to get in there with."]],
     loosens: [
       [rx(REG_SET + setTo(String.raw`\bfdenytsconnections\b`, "0")), "It switches on Remote Desktop."],
       [rx(REG_SET + setTo(String.raw`\blocalaccounttokenfilterpolicy\b`, "1")), "It gives local accounts full administrators' rights over the network."],
@@ -7287,10 +7289,24 @@ window.JEB_WORKER = function jebWorker() {
       [rx(String.raw`\bnetsh(?:\.exe)?"?\s+advfirewall\s+firewall\s+add\s+rule\b`, String.raw`\blocalport=(?:\d+,)*(?:22|135|445|3389|5985|5986)\b`, String.raw`\baction=allow\b`, String.raw`\bdir=in\b`), "It opens the firewall for signing in from other computers."],
       [rx(String.raw`\bnew-netfirewallrule\b`, String.raw`-localport\s+["']?(?:22|135|445|3389|5985|5986)\b`, String.raw`-action\s+["']?allow\b`), "It opens the firewall for signing in from other computers."],
       [rx(String.raw`\bnet1?(?:\.exe)?"?\s+share\s+"?[^\s="]{1,80}=\s*"?[a-z]:\\?"?(?=\s|$)`), "It shares a whole drive with the network."],
-      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+share\s+"?[^\s="]{1,80}=\s*"?` + OPEN_PLACE + String.raw`.{0,200}\/grant:"?everyone\b`), "It shares a folder that anybody here can write to with everybody on the network."]],
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+share\s+"?[^\s="]{1,80}=\s*"?` + OPEN_PLACE + String.raw`.{0,200}\/grant:"?everyone\b`), "It shares a folder that anybody here can write to with everybody on the network."],
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+localgroup\s+"?remote (?:desktop|management) users"?\s.{0,120}\/add\b|\badd-localgroupmember\b.{0,120}["']remote (?:desktop|management) users["']`), "It lets an account sign in to this machine from another computer."],
+      [rx(String.raw`\b(?:takeown|icacls)(?:\.exe)?"?\s.{0,120}\\termsrv\.dll\b`), "It takes hold of the file Remote Desktop itself is made of. Changing it lets several people be signed in at once without the first one noticing."],
+      [rx(String.raw`\bnetsh(?:\.exe)?"?\s+advfirewall\s+firewall\s+set\s+rule\s+group="?(?:network discovery|file and printer sharing|remote desktop|windows management instrumentation[^"]{0,10}|windows remote management)"?\s+new\s+enable="?yes\b`), "It opens the firewall for a whole group of ways in from other computers."]],
     empowers: [
       [rx(String.raw`\bnet1?(?:\.exe)?"?\s+group\s+"?` + POWER_GROUP + String.raw`"?\s.{0,200}\/add\b|\badd-adgroupmember\s+(?:.{0,160}?-identity\s+)?["']?` + POWER_GROUP + String.raw`(?=["'\s;|]|$)`), "It puts an account in a group with power over the whole domain, or over the VMware hosts that trust it."]],
+    accounts: [
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+localgroup\s+"?administr[^\s"]{3,10}"?\s.{1,120}\/add\b|\badd-localgroupmember\b.{0,120}["'\s]administr[^\s"']{3,10}`), "It gives an account an administrator's rights on this machine."],
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+user\s+(?:"?[^\s"\/]{1,60}"?\s.{0,120}\/add\b|\/add\s+\S)|\bnew-localuser\s`), "It makes an account."],
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+user\s+"?[\w-]{1,15}\$"?\s+"?[^\s"\/]`), "It sets the password of a computer's own account. Nobody signs in with one, and whoever knows its password can act as that computer."]],
+    guesses: [
+      [rx(String.raw`\s--?(?:u|users?|l|login|usernames?)[\s=]+"?[^\s"]*(?:user|name|login|account)[^\s"]*\.(?:txt|lst|csv)\b`, String.raw`\s--?(?:p|pass\w*)[\s=]+"?[^\s"]*(?:pass|pwd|pw)[^\s"]*\.(?:txt|lst|csv)\b`), "It is given one file with names and one with passwords."]],
+    sent: [
+      [rx(String.raw`\\\\(?:127\.0\.0\.1|localhost|%computername%)\\(?:admin|[a-z])\$\\\w{1,40}\s+2\^?>\^?&1`), "What it answers is written to a hidden share of this same machine, to be read from another one."],
+      [rx(String.raw`\/q\s+\/c\s.{1,4000}\s1?\^?>\s*"?(?:(?:[a-z]:|%systemroot%|%windir%)?\\(?:windows\\)?temp\\)[a-z]{4,12}(?:\.tmp)?"?\s+2\^?>\^?&1`), "What it answers is written to a file with a name made of random letters, to be read from another computer."]],
     stays: [
+      [rx(String.raw`\bsc(?:\.exe)?"?\s+(?:\\\\\S+\s+)?create\s.{0,200}\bbinpath=\s*.{0,60}?\\svchost(?:\.exe)?"?\s+-k\b`), "It makes a service that hides among Windows' own, inside svchost. Windows and real installers do not make theirs with this command."],
+      [rx(String.raw`\bschtasks(?:\.exe)?"?\s.{0,300}\/create\b`, String.raw`\/xml\s+"?(?:(?:[a-z]:\\(?:programdata|perflogs|users\\public|windows\\temp)|%(?:programdata|allusersprofile|public)%)\\[^\\"]{1,120}\.\w{2,4})"?(?:\s|$)`), "It makes a scheduled task from a file lying loose in a folder where every account can write."],
       [rx(String.raw`\bschtasks(?:\.exe)?"?\s.{0,300}\/create\b`, String.raw`\/tr\s.{0,120}?` + OPEN_PLACE + String.raw`(?!chocolatey\\(?:bin\\)?choco\.exe\b)`), "It makes a scheduled task that starts something from a folder where programs do not normally live."],
       [rx(String.raw`\bsc(?:\.exe)?"?\s+(?:\\\\\S+\s+)?create\s.{0,200}\bbinpath=\s*.{0,60}?` + OPEN_PLACE), "It makes a service from a file in a folder where programs do not normally live."],
       [rx(String.raw`\breg(?:\.exe)?"?\s+add\s.{0,60}\\currentversion\\run(?:once)?\b.{0,200}\/d\s.{0,60}?` + OPEN_PLACE + String.raw`(?![^\\]+\\appdata\\local\\(?!temp\\))(?<!%localappdata%\\)`), "It makes something start at every sign-in, from a folder where programs do not normally live."]],
@@ -7317,6 +7333,12 @@ window.JEB_WORKER = function jebWorker() {
       [rx(String.raw`\bhttps?:\/\/(?:\d{8,10}|(?=[\da-fx.]{0,40}0x)(?:0x[\da-f]{1,8}|\d{1,3})(?:\.(?:0x[\da-f]{1,2}|\d{1,3})){0,3})(?=[:\/\s"']|$)|\b(?:irm|iwr|invoke-restmethod|curl|wget)(?:\.exe)?\s+["']?\d{8,10}\/`), "The address is written as one number or in hexadecimal, which hides where it goes."],
       [rx(OPEN_PLACE + String.raw`[^"]{0,200}\\(?:node|php|pythonw?|deno|bun|javaw?|autoit3|luajit|lua)\.exe"?\s+(?:(?!-m\s)-\S+\s+(?:[\w.=]+\s+)?){0,6}"?` + OPEN_PLACE + String.raw`[^\s"]{1,200}\.(?:cfg|conf|txt|log|dat|tmp|ini|bin|png|jpg)"?(?=\s|$)`), "It runs a script that has the ending of a settings or text file."],
       [rx(String.raw`\bfor\s+\/r\b|\bget-childitem\b|\bgci\b|\bfindstr\b`, String.raw`\\user data\b|\\cache_data\b|\\firefox\\profiles\b`, String.raw`\(?["']?f_\*|\\cache_data\b|\\cache2\\entries\b`, String.raw`%~z\w|\.length\b|\b(?:copy|move|ren|copy-item|move-item|expand|start|call|iex)\b`), "It looks through the browser's cache for a file a web page had put there, so that nothing had to be downloaded."]],
+    saves: [
+      [rx(String.raw`\bbcp(?:\.exe)?"?\s.{0,400}\bqueryout\s+"?[^"\s]{1,200}\.(?:exe|dll|ps1|bat|cmd|hta|vbs|sys|aspx?)\b`), "It writes a program out of a table in the database. A program can be brought to a database server that way with nothing being downloaded."],
+      [rx(String.raw`\b(?:curl|wget)(?:\.exe)?"?\s`, String.raw`\bhttps?:\/\/${HERE_ONLY}(?:\d{1,3}\.){3}\d{1,3}(?=[:\/])`, String.raw`\.(?:exe|dll|ps1|bat|cmd|hta|vbs|js|msi|scr)\b`), "It fetches a program from an address that is only a number, with no name."],
+      [rx(String.raw`\b(?:curl|wget)(?:\.exe)?"?\s.{0,400}[a-z]:\\windows\\(?:servic~\d|serviceprofiles)\\.{0,200}\.(?:exe|dll|ps1|bat|cmd|hta|vbs|js|msi|scr)\b`), "It has the account of a service, which nobody signs in with, fetch a program."],
+      [rx(String.raw`\bhttp:\/\/${HERE_ONLY}(?:\d{1,3}\.){3}\d{1,3}:443(?=[\/\s"']|$)`), "It talks openly through the door that is kept for protected pages. That gets past a firewall which only looks at the door."],
+      [rx(String.raw`\bcurl(?:\.exe)?"?\s.{0,200}-o\s+"?` + OPEN_PLACE + String.raw`[^"]{1,200}\.(?:exe|dll|ps1|bat|cmd|hta|vbs|js|msi|scr)"?\s.{0,60}https?:\/\/\S{1,300}\s*&&?\s*\S`), "It fetches a program into a folder for temporary files and goes straight on to the next command."]],
     loads: [ // one that sets it to start by itself is with ``stays``
       [rx(String.raw`^(?!.{0,200}(?:\bschtasks\b|\breg(?:\.exe)?"?\s+add\b|\bsc(?:\.exe)?"?\s+(?:\\\\\S+\s+)?create\b))`, String.raw`\b(?:rundll32|regsvr32)(?:\.exe)?"?\s+(?:[\/-]\w+(?::\w*)?\s+){0,4}"?(?:[a-z]:\\(?:programdata|perflogs|temp|windows\\temp|windows\\tasks|users\\public|users\\[^\\"]{1,60}\\(?:downloads|desktop|documents|music|pictures|videos|appdata\\(?:roaming|local\\temp)))\\|%(?:public|programdata|allusersprofile|temp|tmp|appdata)%\\)`), "It has Windows' own program run code from a file that any account can put there."]],
     forgets: [
@@ -7329,7 +7351,8 @@ window.JEB_WORKER = function jebWorker() {
     gathers: [
       // An archive of only the newer files, or only some kinds of file, in pieces. Backups take everything and need no pieces.
       [rx(String.raw`^(?:"[^"]{1,300}"|\S+)\s+(?:a|m)\s`, String.raw`\s-t[nab]\d{1,5}[dhm]\b`, String.raw`\s-v\d{1,6}[kmgb]?\b|\s-n@?\*?\.?\w|\s-hp`), "It packs only files changed lately, in the way published reports have for files about to be taken."],
-      [rx(String.raw`^(?:"[^"]{1,300}"|\S+)\s+(?:a|m)\s`, String.raw`(?:\s-n\*\.\w{2,5}\b.{0,40}){2}`, String.raw`\s-(?:v\d{1,6}[kmgb]?|hp\S*|m0)\b`), "It packs only some kinds of document, in the way published reports have for files about to be taken."]],
+      [rx(String.raw`^(?:"[^"]{1,300}"|\S+)\s+(?:a|m)\s`, String.raw`(?:\s-n\*\.\w{2,5}\b.{0,40}){2}`, String.raw`\s-(?:v\d{1,6}[kmgb]?|hp\S*|m0)\b`), "It packs only some kinds of document, in the way published reports have for files about to be taken."],
+      [rx(String.raw`(?:^|[\s"\\\/])(?:win)?rar(?:\.exe)?"?\s+(?:a|m)\s`, String.raw`\s-hp\S`, String.raw`\s-inul\b|\\(?:programdata|perflogs|users\\public|windows\\temp)\\(?:[^\\"\s]+\\)?rar\.exe`), "It packs files without a word on the screen, with a password that hides their names as well."]],
   };
   // Remote control by itself, and not a tunnel or a copying tool: ZeroTier's own installer hides its two parts this way.
   const CONTROLS = /\b(?:anydesk|screenconnect|connectwise control|teamviewer|rustdesk|splashtop|netsupport|simplehelp|ultraviewer|supremo|remote utilities|dwagent|dwservice|aeroadmin|ammyy|hoptodesk|action1|mesh ?agent|atera|remotepc|todesk|awesun)\b/i;
@@ -7381,7 +7404,9 @@ window.JEB_WORKER = function jebWorker() {
     return true;
   }
   // Tools that run a command here for somebody at another computer leave a service with their own name, which starts it.
-  const sentHere = (e) => { const m = e.kind === "process" && /started by (?:[^,]*\\)?(psexesvc|paexec[\w-]*|csexecsvc|remcomsvc|winexesvc)\.exe\b/i.exec(e.detail); return m ? m[1].toLowerCase() : ""; };
+  // WMI starts things for other computers too, and a script lying loose in a folder for data is no management tool's.
+  const BY_WMI = /started by (?:[^,]*\\)?wmiprvse\.exe\b/i, LOOSE_SCRIPT = /(?:[a-z]:\\(?:programdata|perflogs|temp|users\\public|windows\\temp)|%(?:programdata|allusersprofile|public)%)\\[^\\"\s]{1,80}\.(?:bat|cmd|ps1|vbs|js)(?=["\s]|$)/i;
+  const sentHere = (e) => { if (e.kind === "process" && BY_WMI.test(e.detail) && LOOSE_SCRIPT.test(saidBy(e)) && !oddParent(e) && !meant("sent", e)) return "wmiprvse"; const m = e.kind === "process" && /started by (?:[^,]*\\)?(psexesvc|paexec[\w-]*|csexecsvc|remcomsvc|winexesvc)\.exe\b/i.exec(e.detail); return m ? m[1].toLowerCase() : ""; };
 
   // What a service that was turned off was there for, when it was not to protect: getting files back, or writing things down.
   const guarded = (e) => (e.kind !== "service-stopped" ? "" : /shadow|backup|system restore|veeam/i.test(e.detail) ? "recovery" : /event ?log|sysmon/i.test(e.detail) ? "records" : "");
@@ -8070,7 +8095,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A program that comes with Windows, such as certutil, mshta or regsvr32, was told to download, unpack or run something else. Intruders do this because these programs are already here and are trusted.",
       cannot: "That it is harmful. Some installers and administrators' scripts do the same.",
       next: "Read the address or the file it names, and find what arrived in the same minute. Then see what started it.",
-      pick: (e) => fresh(e) && (PROXIES.test(saidBy(e)) || (MORE_PROXIES.test(saidBy(e)) && !SENDS.test(saidBy(e)))) && !BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) || does("fetches")(e), sum: inWords("fetches") },
+      pick: (e) => fresh(e) && (PROXIES.test(saidBy(e)) || (MORE_PROXIES.test(saidBy(e)) && !SENDS.test(saidBy(e)))) && !BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) || does("fetches")(e) || does("saves")(e), sum: inWords("fetches", "saves") },
     { id: "ev-defender-rule", question: "ran", weight: 2, needs: "logs", learn: "defender", title: "Defender stopped something because of what it did",
       shows: "One of Defender's rules about behaviour was broken, such as an Office program starting another one or a web shell being written. The rule says what was tried, whatever the file was called.",
       cannot: "That it was an attack. These rules also stop ordinary software, and some only write it down and let it happen: read whether it says blocked.",
@@ -8236,6 +8261,26 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it worked. The domain controller's Security log has the change itself, as event 4728 or 4756.",
       next: "Ask who the account belongs to. Take it out of the group if nobody knows, and read everything it has done since.",
       pick: does("empowers"), sum: inWords("empowers") },
+    { id: "ev-account-command", question: "persist", weight: 2, needs: "logs", learn: "accounts", title: "A command made an account, or changed what one may do",
+      shows: "A command here makes an account, gives one an administrator's rights on this machine, or sets the password of a computer's own account. Intruders do the first two one after the other, to have a way back in.",
+      cannot: "That it worked, or that it was an intruder. Help desks and scripts that set up machines type the same.",
+      next: "Ask who the account belongs to. The Security log has the change itself, as events 4720 and 4732, unless it was cleared.",
+      pick: does("accounts"), sum: inWords("accounts") },
+    { id: "ev-guess-command", question: "creds", weight: 3, needs: "logs", learn: "logon", title: "A program was given lists of names and passwords to try",
+      shows: "A command here hands a program one file with names and one with passwords. That is how passwords are guessed on many machines or accounts at once.",
+      cannot: "Which passwords worked. Testers who were hired to do this leave the same.",
+      next: "Look for the two files and for what the program wrote beside them. Then look for failed sign-ins on other machines from this one, and for the ones that worked.",
+      pick: does("guesses"), sum: inWords("guesses") },
+    { id: "ev-remote-output", question: "remote", weight: 3, needs: "logs", learn: "service-installed", title: "A command was sent here the way attack tools send one",
+      shows: "The command has its answer written to a place where another computer picks it up. Impacket, NetExec and tools like them do it in just this way, and Windows' own remote management does not.",
+      cannot: "Which computer it came from. The network sign-in in the Security log in the same second has its address. Testers use the same tools.",
+      next: "Read the commands in the order they came. The account they ran under is one the intruder has the password or hash of.",
+      pick: (e) => (oddParent(e) ? "" : does("sent")(e)), sum: inWords("sent") },
+    { id: "ev-uac-handler", question: "ran", weight: 3, needs: "registry", learn: "load-points", title: "A setting that gets a program past the administrator question",
+      shows: "One account has its own answer to what Windows should start for a kind of link or file that a trusted part of Windows opens with full rights. What it names is then started with those rights, and nobody is asked.",
+      cannot: "That it was used, or that it worked: newer versions of Windows and Defender stop most of these.",
+      next: "Look at what the setting starts, and for the same program running as an administrator just after the time here.",
+      pick: (e) => e.kind === "uac-handler" && (e.what + " " + e.command + " " + e.who).toLowerCase().slice(0, 200) },
     { id: "ev-stay-command", question: "persist", weight: 2, needs: "logs", learn: "tasks", title: "A command set something to start by itself",
       shows: "A command here makes a scheduled task, a service or a sign-in entry for something kept where programs do not normally live.",
       cannot: "That it is harmful, or that it is still there. Updaters of some ordinary software are set up the same way.",
@@ -8272,8 +8317,8 @@ window.JEB_WORKER = function jebWorker() {
       next: "Ask whether the IT team put it there. If not, read its own log for who connected and when, and take it off from its folder.",
       pick: (e) => e.kind === "installed" && e.hidden && (CONTROLS.test(e.detail) || remoteName(e)) && "hidden " + (e.detail || e.name) },
     { id: "ev-sent-here", question: "remote", weight: 2, needs: "logs", learn: "service-installed", title: "Commands were run here from another computer",
-      shows: "PsExec, or a tool like it, put a small service on this machine, and that service started what is listed here for somebody at another computer.",
-      cannot: "Which computer. The network sign-in in the Security log in the same second has its address. IT teams use PsExec too.",
+      shows: "PsExec, or a tool like it, put a small service on this machine, and that service started what is listed here for somebody at another computer. Under WmiPrvSE.exe it is Windows' own remote management that started a script lying loose in a folder for data.",
+      cannot: "Which computer. The network sign-in in the Security log in the same second has its address. IT teams use PsExec too, and a program on this machine can also ask WMI.",
       next: "Read the commands, then find the network sign-in just before the first one: its address is where to look next.",
       pick: sentHere, many: "commands sent from another computer", by: (g) => `Started by ${g.key}.exe. `, each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
     { id: "ev-odd-parent", question: "ran", weight: 3, needs: "logs", learn: "process", title: "A shell or script host was started by an unusual parent",
@@ -11229,6 +11274,7 @@ window.JEB_WORKER = function jebWorker() {
   // thing they did is ordinary by itself. So the model is also shown what was new on this machine around the latest
   // sessions: programs, downloads, pages and names looked up that are there on no more than one other day.
   const AROUND = { before: 1200, after: 5400, most: 14, steps: 2, sent: 50e6, kinds: ["process", "download", "installed", "powershell", "service", "task", "autostart", "visit", "dns", "ran", "seen", "network-use"] };
+  const ASSIST_HOST = "remoteassistance.support.services.microsoft.com"; // the pages Quick Assist itself is made of
   function aroundRemote(live, rules, whole, most) {
     if (!E || most < 1) return [];
     const ev = E.more.events, days = new Map(), out = [], name = (e) => (e.name || "").toLowerCase();
@@ -11249,7 +11295,7 @@ window.JEB_WORKER = function jebWorker() {
         const e = ev[i];
         if (!AROUND.kinds.includes(e.kind) || !inScope({ when: stampOf(e.t) }, whole)) continue;
         if (e.kind === "network-use") { if (e.sent >= AROUND.sent) put("sent " + name(e), 0, e.t, () => eventLine(e, true)); continue; }
-        if (!subject(e) || (e.name && itself(pathed(e.folder, e.name).toLowerCase())) || days.get(subject(e)).size > 2) continue;
+        if (!subject(e) || (e.name && itself(pathed(e.folder, e.name).toLowerCase())) || (e.kind === "visit" && e.host === ASSIST_HOST) || days.get(subject(e)).size > 2) continue;
         // One line for each program that ran, the one with its command if there is one, and one for each page or file.
         const ran = ["process", "ran", "seen"].includes(e.kind);
         put(ran ? "ran " + name(e) : e.kind + " " + (e.kind === "dns" ? name(e) : (e.host || "") + (e.detail || "") + e.name), ran && !e.command ? 1 : 0, e.t, () => eventLine(e, true));

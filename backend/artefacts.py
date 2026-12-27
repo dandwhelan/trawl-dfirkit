@@ -134,7 +134,9 @@ RULES = [
                  "get-veeamcreds.ps1", "zerologon.exe", "nopac.exe", "petitpotam.exe",
                  "juicypotato.exe", "juicypotatong.exe", "sweetpotato.exe", "printspoofer.exe", "printspoofer64.exe",
                  "godpotato.exe", "godpotato-net4.exe", "sigmapotato.exe", "deadpotato.exe", "badpotato.exe",
-                 "roguepotato.exe", "fscan.exe", "fscan64.exe", "powercat.ps1", "tinymet.exe", "invoke-kerberoast.ps1",
+                 "roguepotato.exe", "rasmanpotato.exe", "efspotato.exe", "sharpefspotato.exe", "localpotato.exe",
+                 "rottenpotato.exe", "rottenpotatong.exe", "hotpotato.exe", "coercedpotato.exe", "genericpotato.exe",
+                 "petitpotato.exe", "rustpotato.exe", "multipotato.exe", "printnotifypotato.exe", "fscan.exe", "fscan64.exe", "powercat.ps1", "tinymet.exe", "invoke-kerberoast.ps1",
                  "invoke-sharefinder.ps1", "invoke-smbexec.ps1", "invoke-wmiexec.ps1", "invoke-tater.ps1", "winpwnage.exe", "powerup.ps1",
                  "privesccheck.ps1", "group3r.exe", "krbrelayup.exe", "whisker.exe", "adfsdump.exe")),
     _rule("tool-blind", "traces", "Tool for switching off security software, by name",
@@ -622,9 +624,10 @@ RULES = [
     # ------------------------------------------------------------- remote access
     _rule("anydesk", "remote", "AnyDesk",
           "ad_svc.trace and connection_trace.txt record sessions coming in, with times and the other side's "
-          "AnyDesk number. ad.trace records sessions started from here.",
+          "AnyDesk number. ad.trace records sessions started from here, and file_transfer_trace.txt names the files that "
+          "were sent.",
           "What was done in a session.", "Collect all three files. connection_trace.txt is a plain list of sessions.",
-          weight=3, names=("ad.trace", "ad_svc.trace", "connection_trace.txt", "anydesk.exe")),
+          weight=3, names=("ad.trace", "ad_svc.trace", "connection_trace.txt", "file_transfer_trace.txt", "anydesk.exe")),
     _rule("teamviewer", "remote", "TeamViewer",
           "Connections_incoming.txt lists every session into this machine, with start and end times "
           "and the other side's TeamViewer number.",
@@ -996,7 +999,7 @@ RULES = [
           "Failed sign-ins to SQL Server with the address they came from, and settings that were changed, such as "
           "xp_cmdshell being turned on.",
           "Sign-ins that worked, unless that was asked for. Seven files are kept by default, one for each start.",
-          "Collect the ERRORLOG files and search them for xp_cmdshell and Login failed.", many=True,
+          "Collect the ERRORLOG files. Trawl reads the failed sign-ins and the changed settings in them.", many=True,
           names=("errorlog", "errorlog.1", "errorlog.2", "errorlog.3", "errorlog.4", "errorlog.5", "errorlog.6"),
           where=("under/microsoft sql server/*/mssql/log",)),
     _rule("gateway-logs", "remote", "Remote Desktop gateway and network policy logs",

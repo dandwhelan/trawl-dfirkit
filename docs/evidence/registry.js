@@ -1061,6 +1061,18 @@
         }
       }
     }
+    // Parts of Windows that are trusted to run with full rights without asking look here, in what one account may change, for
+    // what to start. "Folder" is left out: other file managers put themselves there.
+    const TRUSTED_OPENS = ["ms-settings", "mscfile", "exefile", "Launcher.SystemSettings", "AppX82a6gwre4fdg3bt635tn5ctqjf8msdd2"];
+    function handlers(x) {
+      const h = x.h;
+      for (const name of TRUSTED_OPENS) for (const verb of ["open", "runas"]) {
+        const k = h.key(`${name}\\shell\\${verb}\\command`), command = k ? h.text(h.values(k), "").trim() : "";
+        // What Windows itself has for a program: the program, with what it was given.
+        if (!command || /^"?%1"?(?:\s+%\*)?$/.test(command)) continue;
+        x.event({ t: k.t, kind: "uac-handler", what: "Account's own answer to what Windows should start", who: x.who, path: program(command), command, detail: `${name}, ${verb}. The time is when its key last changed`, from: x.from(k) });
+      }
+    }
     // Linux systems inside Windows.
     function linuxInside(x) {
       const h = x.h;
@@ -1335,7 +1347,7 @@
       { id: "Amcache.hve", is: has("Root\\InventoryApplicationFile", "Root\\InventoryApplication", "Root\\InventoryDriverBinary", "Root\\File", "Root\\Programs"), read: [amcacheFiles, amcacheDrivers, amcacheApps] },
       { id: "SOFTWARE", is: (h) => h.key(CURRENT + "\\ProfileList") || (!account(h) && has(CURRENT, "Microsoft\\Windows\\CurrentVersion")(h)), soft: "",
         read: [facts, profiles, autostarts, winlogon, debuggers, loadedBySoftware, weakened, recordsOff, installed, portableDevices, defender, networks] },
-      { id: "UsrClass.dat", is: (h) => h.key("Local Settings") && !account(h), user: true, read: [muiCache, comServers, bags] },
+      { id: "UsrClass.dat", is: (h) => h.key("Local Settings") && !account(h), user: true, read: [muiCache, comServers, handlers, bags] },
       { id: "NTUSER.DAT", is: (h) => account(h) || has("Software\\Microsoft", "Software\\Classes")(h), soft: "Software\\", user: true, read: [autostarts, winlogon, loadedByAccount, recordsOff, installed, userAssist, rdpOut, shares, lists, office, typed, dialogs, remotes, trusted, linuxInside, licences, bags] },
       { id: "BCD", is: (h) => h.key("Objects") && h.key("Description") },
     ];

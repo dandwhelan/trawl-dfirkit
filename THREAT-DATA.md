@@ -70,6 +70,40 @@ Huntress on [GootLoader](https://www.huntress.com/blog/gootloader-threat-detecti
 [e-card lures](https://www.forescout.com/blog/seasonalinvite-new-phishing-campaign-abuses-ecards-and-rmm/); JFrog on
 [Miasma](https://research.jfrog.com/post/miasma-worm-returns-to-npm/); and the
 [RULER project](https://ruler-project.github.io/RULER/) for the folder ScreenConnect keeps files in.
+How a session of Quick Assist looks in its own browser history is from
+[a write-up by Hack Upon The Gale](https://hackuponthegale.github.io/blog/dfir/QuickAssist1).
+
+Then Trawl was tried on reports nobody had tuned it on: 155 commands, files, tasks and settings from 28 reports of 2024 to
+2026. The version from before this work told 54 of them and the one with the rules above 64, both counted before anything
+was changed for these reports. With the rules made from them it is 85, which says less, because they were made for these.
+Most of the rest are commands that anybody in IT types, such as `ipconfig`, and those stay quiet by themselves.
+The reports: Talos on [Qilin](https://blog.talosintelligence.com/uncovering-qilin-attack-methods-exposed-through-multiple-cases/) and
+[Velociraptor](https://blog.talosintelligence.com/velociraptor-leveraged-in-ransomware-attacks/); Trend Micro on
+[Crypto24](https://www.trendaisecurity.com/en-us/resources-insights/trendai-security-blog/crypto24-ransomware-stealth-attacks) and
+[a web shell](https://www.trendmicro.com/en_us/research/25/a/investigating-a-web-shell-intrusion-with-trend-micro--managed-xd.html); Bitdefender on
+[3AM](https://www.bitdefender.com/en-us/blog/businessinsights/3am-ransomware-hybrid-ai-attack),
+[CACTUS](https://www.bitdefender.com/en-us/blog/businessinsights/cactus-analyzing-a-coordinated-ransomware-attack-on-corporate-networks) and
+[Curly COMrades](https://www.bitdefender.com/en-us/blog/businessinsights/curly-comrades-new-threat-actor-targeting-geopolitical-hotbeds); ASEC on
+[Trigona](https://asec.ahnlab.com/en/90793/) and [GotoHTTP](https://asec.ahnlab.com/en/94685/); Kudelski on
+[MuddyWater](https://kudelskisecurity.com/research/inside-a-muddywater-intrusion-exploitation-of-sharepoint-and-living-off-the-land-tactics);
+[Fox-IT](https://www.fox-it.com/be-en/research/weak-passwords-led-to-safepay-ransomware-yet-again/) and
+[Sygnia](https://www.sygnia.co/blog/safepay-onedrive-exfiltration-technique/) on SafePay; Rapid7 on
+[Chaos](https://www.rapid7.com/blog/post/tr-muddying-tracks-state-sponsored-shadow-behind-chaos-ransomware/) and
+[ModeloRAT](https://www.rapid7.com/blog/post/tr-it-support-dissecting-modelorat-campaign-microsoft-teams-compromise/);
+[Varonis](https://www.varonis.com/blog/seo-poisoning) on poisoned searches; S-RM on
+[Weaxor](https://www.s-rminform.com/latest-thinking/react2shell-used-as-initial-access-vector-for-weaxor-ransomware-deployment); Mandiant on
+[UNC1549](https://cloud.google.com/blog/topics/threat-intelligence/analysis-of-unc1549-ttps-targeting-aerospace-defense);
+[Kaspersky](https://securelist.com/soc-files-web-shell-chase/115714) on a web shell; Unit 42 on
+[leaked machine keys](https://unit42.paloaltonetworks.com/initial-access-broker-exploits-leaked-machine-keys/),
+[Spring Ring](https://unit42.paloaltonetworks.com/spring-ring-voice-phishing-campaigns/) and
+[TinyRCT](https://unit42.paloaltonetworks.com/cl-sta-1062-tinyrct-backdoor/);
+[Fortinet](https://www.fortinet.com/blog/threat-research/t-sql-being-abused-to-deliver-malware-on-compromised-ms-sql-servers) on SQL Server;
+[JPCERT](https://blogs.jpcert.or.jp/en/2025/11/APT-C-60_update.html) on APT-C-60;
+[Elastic](https://www.elastic.co/security-labs/fake-installers-to-monero) on fake installers;
+[eSentire](https://www.esentire.com/blog/romulus-clickfix-to-legionloader-and-warden-stealer-breaking-down-a-multi-stage-malware-intrusion) on ROMULUS;
+[ReliaQuest](https://reliaquest.com/blog/threat-spotlight-help-desk-lures-drop-kongtukes-evolved-modelorat/) on KongTuke; and
+[Blackpoint](https://blackpointcyber.com/blog/ikonrat-a-poisoned-update-in-the-supply-chain/) on IkonRAT.
+
 The pages were read through a tool that sums them up, so a switch or a file
 name can differ from the report in small ways. The DFIR Report's own rule repositories are GPL-3.0 and were not read.
 
@@ -131,12 +165,16 @@ looks at a command that no older rule has, so a mark on an older finding still f
 | ---- | --------- |
 | `ev-mapped` | One account that asks for several different things about the domain within an hour |
 | `ev-encrypt-prep` | Links to other machines followed, the most requests at a time, every virtual machine switched off by force |
-| `ev-encryptor` | The switches of Akira, Qilin, The Gentlemen and Lynx, whatever the program is called |
+| `ev-encryptor` | The switches of Akira, Qilin, The Gentlemen, Lynx and SafePay, whatever the program is called |
 | `ev-tunnel-command` | Chisel, Ligolo, Cloudflare's tunnel and SSH, by what they are told to do |
 | `ev-loosened-command` | Remote Desktop switched on, the firewall opened for it, a whole drive shared |
 | `ev-group-command` | An account put in Domain Admins, ESX Admins and the like |
+| `ev-account-command` | An account made, an administrator made, or the password of a computer's own account set, by a command |
+| `ev-guess-command` | A program given one file of names and one of passwords |
+| `ev-remote-output` | A command whose answer goes where Impacket and NetExec pick it up |
+| `ev-uac-handler` | An account's own answer to what a trusted part of Windows starts |
 | `ev-stay-command` | A task, service or sign-in entry for a file where programs do not normally live |
-| `ev-sent-here` | What PsExec's service, or one like it, started here |
+| `ev-sent-here` | What PsExec's service, or one like it, started here, and loose scripts that WMI started |
 | `ev-esxi-note` | An ESXi host's web page written over |
 | `misplaced-inside`, `turned-ending` | Windows' own names in the wrong part of its folder, and names written backwards |
 | `password-log`, `screenconnect-renamed` | The files Mimikatz writes passwords to, and ScreenConnect under another name |

@@ -152,7 +152,10 @@ const hives = {
     [U + "Microsoft\\Windows\\CurrentVersion\\Lxss\\{a0000001-0000-4000-8000-000000000001}"]: { t: at(5), values: { DistributionName: "Ubuntu", BasePath: "\\\\?\\C:\\Users\\j.example\\AppData\\Local\\wsl\\{a0000001}" } },
     [U + "Microsoft\\Office\\16.0\\Word\\Security\\Trusted Documents\\TrustRecords"]: { t: at(6), values: { "file:///C:/Users/j.example/Downloads/invoice.docm": trust([255, 255, 255, 127]), "%USERPROFILE%/Documents/notes.docx": trust([1, 0, 0, 0]) } } }],
   "C/Users/j.example/AppData/Local/Microsoft/Windows/UsrClass.dat": ["UsrClass.dat", { "Local Settings\\Software": { values: {} },
-    "CLSID\\{a0000001-0000-4000-8000-000000000002}\\InprocServer32": { t: at(7), values: { "": "C:\\Users\\j.example\\AppData\\Roaming\\a.dll" } }, "CLSID\\{a0000001-0000-4000-8000-000000000003}\\InprocServer32": { t: at(7), values: { "": "C:\\Windows\\System32\\shell32.dll" } } }],
+    "CLSID\\{a0000001-0000-4000-8000-000000000002}\\InprocServer32": { t: at(7), values: { "": "C:\\Users\\j.example\\AppData\\Roaming\\a.dll" } }, "CLSID\\{a0000001-0000-4000-8000-000000000003}\\InprocServer32": { t: at(7), values: { "": "C:\\Windows\\System32\\shell32.dll" } },
+    // One trusted part of Windows sent to a script; an account's own choice for what Windows has itself; and another file manager.
+    "ms-settings\\shell\\open\\command": { t: at(9), values: { "": "%TEMP%\\r.bat", DelegateExecute: "" } }, "exefile\\shell\\open\\command": { t: at(9), values: { "": '"%1" %*' } },
+    "Folder\\shell\\open\\command": { t: at(9), values: { "": '"C:\\Program Files\\Example Files\\files.exe" "%1"' } }, "ms-settings-example\\shell\\open\\command": { t: at(9), values: { "": "C:\\Example\\a.exe" } } }],
 };
 // What an ordinary Windows has in the same places. It must give nothing, whatever the values are called.
 const stock = {

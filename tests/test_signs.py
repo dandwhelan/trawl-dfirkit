@@ -59,7 +59,7 @@ FOUND = {
     "ev-directory": 1, "ev-gpo": 1, "ev-computer-account": 1, "ev-lockout": 1, "ev-wmi": 1, "ev-task-deleted": 1, "ev-port-forward": 1,
     "ev-remote-shell-in": 1, "ev-remote-shell-out": 1, "ev-gateway-outside": 1, "ev-admin-share": 1, "ev-control-pipe": 1, "ev-recovery": 3, "ev-defender-off": 0,
     "ev-cover-command": 1, "ev-audit-policy": 1, "ev-clock": 1, "ev-firewall": 1, "ev-backdated-log": 1, "ev-injected": 1, "ev-sql-shell": 1,
-    "ev-mail-command": 1, "ev-dns-plugin": 1, "ev-com": 1, "ev-macros": 1, "ev-linux-inside": 1, "ev-sysinternals": 1, "ev-remote-ran": 1,
+    "ev-mail-command": 1, "ev-dns-plugin": 1, "ev-com": 1, "ev-uac-handler": 1, "ev-macros": 1, "ev-linux-inside": 1, "ev-sysinternals": 1, "ev-remote-ran": 1,
     "ev-attack-service": 2, "ev-attack-pipe": 1, "ev-defender-rule": 2, "ev-driver": 2, "ev-load-point": 10, "ev-print-monitor": 1,
     "ev-hidden-account": 1, "ev-plain-passwords": 1, "ev-weakened": 5, "ev-ransom-message": 1, "ev-safe-remote": 1, "ev-records-off": 2, "ev-service": 0, "ev-service-usual": 1,
 }
@@ -103,6 +103,7 @@ class SignTests(unittest.TestCase):
             ("wsl", "C:\\Users\\j.example\\AppData\\Local\\wsl\\{a0000001}"),
             ("tool-used", "PsExec"), ("tool-used", "ZoomIt"),
             ("com-server", "C:\\Users\\j.example\\AppData\\Roaming\\a.dll"),
+            ("uac-handler", "%TEMP%\\r.bat"),
             ("load-point", "mimilib"), ("load-point", "C:\\ProgramData\\filter"), ("load-point", "C:\\ProgramData\\cert.dll"),
             ("load-point", "C:\\ProgramData\\mon.dll"), ("print-monitor", "exmon.dll"), ("load-point", "C:\\Windows\\System32\\clock.dll"),
             ("load-point", "%SystemRoot%\\System32\\spy.dll"), ("load-point", "C:\\ProgramData\\init.dll"),

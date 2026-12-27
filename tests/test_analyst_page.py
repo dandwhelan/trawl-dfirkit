@@ -415,6 +415,7 @@ class ReviewTests(unittest.TestCase):
             self.assertIn(words, records)
         for words in ("outlook.exe", "wuauserv", "agent.exe", "TMP", "TeamViewer"):
             self.assertNotIn(words, records, "it is there on most days, or Windows' own")
+        self.assertNotIn("remoteassistance.support", records, "Quick Assist's own pages are in its finding")
         lines = re.findall(r"^\[E\d+\]", records, re.M)
         self.assertRegex(call["text"], rf"worth a look or stronger, what was new on the machine around the latest remote session \({len(lines)} records\), and none of the other records\.")
         on_events = [c for c in call["result"]["claims"] if all(r["go"]["type"] == "time" for r in c["refs"])]

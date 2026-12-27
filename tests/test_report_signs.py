@@ -78,6 +78,26 @@ class CommandTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
+class FromElsewhereTests(unittest.TestCase):
+    """Windows' own remote management (WMI) started something: only a script lying loose in a folder for data is told, and once."""
+
+    def told(self, line, parent="C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"):
+        [found] = findings([{**ran("cmd.exe", line), "path": "C:\\Windows\\System32\\cmd.exe", "detail": "started by " + parent}])
+        return [f["rule"] for f in found if f["rule"] != "event-logs"]
+
+    def test_a_loose_script_and_the_way_tools_ask(self):
+        self.assertEqual(["ev-sent-here"], self.told("cmd /c c:\\programdata\\run.bat > c:\\programdata\\log.txt 2>&1"))
+        self.assertEqual(["ev-odd-parent"], self.told("cmd.exe /Q /c cd 1> \\\\127.0.0.1\\ADMIN$\\__1700000000 2>&1"), "one finding, the older one")
+        self.assertEqual(["ev-remote-output"], self.told("cmd.exe /Q /c quser 1> \\Windows\\Temp\\suLGnR 2>&1"))
+
+    def test_management_tools_are_not_told(self):
+        for line in ("cmd /c \"C:\\Program Files\\Example\\inventory.bat\"", "cmd /c C:\\ProgramData\\Example\\Agent\\inventory.bat", "cmd /c ver"):
+            with self.subTest(line):
+                self.assertEqual([], self.told(line))
+        self.assertEqual([], self.told("cmd /c c:\\programdata\\run.bat", "C:\\Windows\\System32\\services.exe"))
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
 class MappedTests(unittest.TestCase):
     """Looking round a domain is only told when one account asked for several different things within an hour."""
 
