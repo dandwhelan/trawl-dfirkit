@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-b5WSI2efCzFrJmyMPKCHlmzsgOXMJOSevsBQd6GgF+A=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-938kbuP3iWgNq4fw7lBJMr12XZBZ9NZIZLUKsbz/zOM=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-MqevdtSqEkdi8NVi62hoh4sYU0CCZVS+KDP+NP+ZFnQ='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-b5WSI2efCzFrJmyMPKCHlmzsgOXMJOSevsBQd6GgF+A=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-epGnmtPeCsxyhKdxlK+r7y2SLV9Vg5COuCVN9pF/uZo=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-MqevdtSqEkdi8NVi62hoh4sYU0CCZVS+KDP+NP+ZFnQ='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7323,6 +7323,12 @@ window.JEB_WORKER = function jebWorker() {
   // the day the registry says that Windows was installed.
   const installedAt = () => { const m = E.more.machine.find((x) => x.label === "Windows installed"); return m ? m.value.slice(0, 19) : ""; };
   const installDay = () => Date.parse(installedAt().replace(" ", "T") + "Z") / 1000;
+  // A package that is installed makes an account for its service, locks its password and puts it in a group, all within seconds.
+  // Nobody can sign in to such an account. One that is put in a group with extra rights is not passed over.
+  const byPackage = (g) => (g.e.src === "linux" && g.all.every((e) => {
+    const at = (createdIdx || buildCreatedIndex(E.more.events)).service.get(e.who + "|" + (e.machine || ""));
+    return at && at.some((t) => e.t >= t && e.t - t <= 60) && (/^usermod\b/.test((e.ref || "").replace(/^\S+ (?=\S+ )/, "")) && e.what === "Password changed" || (e.kind === "group" && !EXTRA_RIGHTS.test(e.what)));
+  }) ? "The account was made for a service in the same minute, as a package does when it is installed, and nobody can sign in to it. This is a part of that." : "");
   const bySetup = (e) => {
     const by = /^(?:[^\\]+\\)?(MINWINPC|WIN-[A-Z0-9]{11})\$$/.exec(e.who || ""), m = E.more.machine.find((x) => x.label === "Computer name");
     const name = m ? m.value : "", day = installDay();
@@ -7411,13 +7417,15 @@ window.JEB_WORKER = function jebWorker() {
       if (name) { let l = byName.get(name); if (!l) byName.set(name, l = []); l.push(entry); }
     }
     // On Linux: the first time an account that was just made came in from another machine.
-    const cameIn = new Map(), making = new Map();
+    const cameIn = new Map(), making = new Map(), service = new Map();
     for (const e of events) { // in time order
       if (e.src !== "linux") continue;
-      if (e.kind === "account" && ACCOUNT_MADE.test(e.what)) making.set(e.who, e);
-      else if (e.kind === "logon" && !e.again && e.host && !LOOPBACK.test(e.host) && making.has(e.who)) { const made = making.get(e.who); making.delete(e.who); if (e.t - made.t <= 86400 && !e.loose === !made.loose) cameIn.set(made, e); }
+      const whose = e.machine ? e.who + "|" + e.machine : e.who;
+      if (e.kind === "service-account") { const at = e.who + "|" + (e.machine || ""), l = service.get(at); if (l) l.push(e.t); else service.set(at, [e.t]); }
+      else if (e.kind === "account" && ACCOUNT_MADE.test(e.what)) making.set(whose, e);
+      else if (e.kind === "logon" && !e.again && e.host && !LOOPBACK.test(e.host) && making.has(whose)) { const made = making.get(whose); making.delete(whose); if (e.t - made.t <= 86400 && !e.loose === !made.loose) cameIn.set(made, e); }
     }
-    return { bySid, byName, noSid, krbtgt, one, cameIn };
+    return { bySid, byName, noSid, krbtgt, one, cameIn, service };
   }
   // Active Directory promotes a new domain as ANONYMOUS LOGON, creating krbtgt and filling the built-in groups within seconds.
   const nearKrbtgt = (t) => (createdIdx || buildCreatedIndex(E.more.events)).krbtgt.some((k) => Math.abs(t - k) <= 600);
@@ -7528,7 +7536,27 @@ window.JEB_WORKER = function jebWorker() {
   // The addresses that did more to the web site than look at it, by the web server's own log, and those that got in over SSH
   // after guessing. Worked out before the rules are asked.
   let farOnWeb = new Map(), farAtAll = new Set(), firstIn = new Map();
+  // One account whose password is used from many places. Somebody at home, on a phone and at work has three. Addresses that begin
+  // with another number are other providers, and most often other countries.
+  const MANY_PLACES = 5, A_MONTH = 30 * 86400;
+  function manyPlaces(events) {
+    const by = new Map();
+    for (const e of events) {
+      if (!nixIn(e) || !outsideHost(e) || !/\bwith a password\b/.test(e.detail)) continue;
+      const at = e.who + "|" + (e.machine || ""), l = by.get(at), one = { e, place: e.host.split(/[.:]/)[0].toLowerCase() };
+      if (l) l.push(one); else by.set(at, [one]);
+    }
+    for (const l of by.values()) {
+      const now = new Map();
+      for (let i = 0, from = 0; i < l.length; i++) {
+        now.set(l[i].place, (now.get(l[i].place) || 0) + 1);
+        for (; l[i].e.t - l[from].e.t > A_MONTH; from++) { const n = now.get(l[from].place) - 1; if (n) now.set(l[from].place, n); else now.delete(l[from].place); }
+        if (now.size >= MANY_PLACES) for (let k = i; k >= from && !l[k].e.places; k--) l[k].e.places = true;
+      }
+    }
+  }
   function wentFurther(events) {
+    manyPlaces(events);
     farOnWeb = new Map(); firstIn = new Map(); farAtAll = new Set();
     for (const e of events) { // in time order
       if (!e.host) continue;
@@ -7862,11 +7890,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What was sent to the shell: that is in the request's body, which this log leaves out. A few sites answer everything with one page.",
       next: "Take the server off the internet. Look for what the web server's account started and which files it made from the first of these requests on. The server's error log may have what was sent.",
       pick: (e) => e.kind === "web-ran" && "shell", lead: (e) => e.sign === "own-shell" },
-    { id: "ev-web-sent", question: "ran", weight: 3, needs: "weblog", learn: "weblog", title: "Commands were sent to the web server's own shell",
-      shows: "The web server's error log kept what visitors sent it, and these requests went to the server's own shell. A shell runs what it is given, so these are the commands somebody gave this machine through the web.",
-      cannot: "What each one answered, or that it did what it set out to. Only the start of a long one is kept.",
+    { id: "ev-web-sent", question: "ran", weight: 3, needs: "weblog", learn: "weblog", title: "Commands were sent through the web site",
+      shows: "The web server kept what visitors sent it, in its error log or in the audit log of its guard (ModSecurity), and these requests carried commands for the server: to its own shell, or to a page of the site.",
+      cannot: "That a command did what it set out to. An error log does not say what was answered, and an answer of 200 does not show that a page ran anything. Only the start of a long one is kept.",
       next: "Read them in the Toolkit under Web server logs, those that download or hide something first. Look for the addresses and file names in them in every other record.",
-      pick: (e) => e.kind === "web-sent" && "sent", lead: (e) => e.sign !== "sent",
+      pick: (e) => e.kind === "web-sent" && e.level !== "low" && "sent", lead: (e) => e.sign !== "sent",
       sum: (g) => { const tells = new Map(); for (const e of g.all) if (e.sign !== "sent") { const say = e.detail.split(/[;.]/)[0]; tells.set(say, (tells.get(say) || 0) + 1); }
         return `. In all ${g.n.toLocaleString("en-GB")} different command${g.n === 1 ? "" : "s"}${tells.size ? ". What they do: " + [...tells].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([say, k]) => `${say.toLowerCase()} (${k})`).join("; ") : ""}`; } },
     { id: "ev-web-login", question: "remote", weight: 3, needs: "weblog", learn: "weblog", title: "Passwords were guessed on the web site, and one may have worked",
@@ -7922,6 +7950,12 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Who it was. Rented servers are looked after this way every day, and somebody with a stolen key looks the same as its owner. A name in place of an address is not judged here.",
       next: "Ask whether the address is one your people use. An account that never came from there before comes first. An ESXi host should not be reachable from the internet at all.",
       pick: (e) => nixIn(e) && !(e.tried >= GUESSES) && outsideHost(e) && ("from " + e.host + " " + e.who) },
+    { id: "ev-ssh-many", question: "remote", weight: 3, needs: "linux", learn: "nixlogs", title: "One Linux account was signed in to with its password from many places on the internet",
+      shows: "Within a month this account's password was used from five or more networks on the internet that have nothing to do with each other. A password that was guessed is soon used by others too, because lists of them are sold and shared.",
+      cannot: "Who they were. Somebody who travels, or who uses a VPN that changes its address, can look the same, and so can an account that a team shares.",
+      next: "Ask the account's owner about the addresses. Test accounts and those of services come first: nobody should sign in to them from outside. Then read what the account ran.",
+      pick: (e) => e.places && "many " + e.who,
+      sum: (g) => { const from = [...new Set(g.all.map((e) => e.host))]; return `. In all ${from.length} addresses: ${from.slice(0, 8).join(", ")}${from.length > 8 ? ` and ${from.length - 8} more` : ""}`; } },
     { id: "ev-ssh-in", question: "remote", weight: 1, needs: "linux", learn: "nixlogs", title: "Sign-ins to this Linux machine or ESXi host",
       shows: "Sign-ins that worked from inside the network or at the machine itself, counted together.",
       cannot: "That each was the account's owner. An intruder who is already inside the network comes from an inside address too.",
@@ -8248,7 +8282,7 @@ window.JEB_WORKER = function jebWorker() {
       },
       lead: (e) => e.what === "Account created" || (e.src === "linux" && !partOf(e)),
       counts: (e) => e.src === "linux" && !partOf(e),
-      calm: (g) => { const e = g.head || g.e; return bySetup(e) || lateSetup(e) || byDomainSetup(e) || defaultUserRemoved(e); },
+      calm: (g) => { const e = g.head || g.e; return byPackage(g) || bySetup(e) || lateSetup(e) || byDomainSetup(e) || defaultUserRemoved(e); },
       // The event names who did it. The finding is about the account that it was done to, so it says that one first.
       told: (e, g) => {
         if (e.src === "linux") return toldTogether(e, g);

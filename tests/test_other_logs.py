@@ -222,6 +222,31 @@ class LogServers(Case):
         for name in ("backuphost", "salesbox"):
             self.assertNotIn(name, json.dumps(text["text"] if "text" in text else text))
 
+    def test_one_password_used_from_many_places(self):
+        row = lambda day, ip, who="test", how="password": f"Mar {day:2d} 04:09:12 combo sshd[95{day}]: Accepted {how} for {who} from {ip} port 5100 ssh2\n"
+        far = ["203.0.113.5", "198.51.100.7", "192.0.2.9", "8.8.4.4", "9.9.9.9", "1.1.1.1"]
+        many = lambda text: [f["event"]["detail"] for f in self.open({"all.txt": text.encode()}, [["findings"]])[1][0]["findings"] if f["rule"] == "ev-ssh-many"]
+        told = many("".join(row(i + 2, ip) for i, ip in enumerate(far)))
+        self.assertEqual(len(told), 1)
+        self.assertIn("In all 6 addresses", told[0])
+        self.assertEqual(many("".join(row(i + 2, ip) for i, ip in enumerate(far[:4]))), [], "four places are one person's")
+        self.assertEqual(many("".join(row(i + 2, ip, how="publickey") for i, ip in enumerate(far))), [], "a key is not guessed")
+        self.assertEqual(many("".join(row(i + 2, ip, who=f"user{i}") for i, ip in enumerate(far))), [])
+        self.assertEqual(many("".join(row(i + 2, f"203.0.113.{i}") for i in range(9))), [], "one provider")
+
+    def test_what_a_package_does_to_its_own_account_is_ordinary(self):
+        def calm(*lines):
+            text = "".join(f"Mar 11 01:00:{12 + i} web1 {line}\n" for i, line in enumerate(lines))
+            found = self.open({"var/log/auth.log": text.encode()}, [["findings"]])[1][0]["findings"]
+            return sorted((f["event"]["what"], bool(f["calm"])) for f in found if f["rule"] == "ev-account")
+        made = "useradd[90]: new user: name=pgsql, UID=112, GID=118, home=/var/lib/pgsql, shell=/usr/sbin/nologin"
+        lock, group = "usermod[95]: change user 'pgsql' password", "gpasswd[97]: user pgsql added by root to group ssl-cert"
+        self.assertEqual([("Password changed", True), ("Put in the group ssl-cert", True)], calm(made, lock, group))
+        self.assertEqual([("Password changed", False)], calm(lock))
+        self.assertEqual([("Password changed", False)], calm(made, "passwd[95]: pam_unix(passwd:chauthtok): password changed for pgsql"), "somebody gave it a password")
+        self.assertEqual([False], [c for what, c in calm(made, "gpasswd[97]: user pgsql added by root to group sudo")])
+        self.assertEqual([("A service's account can now be signed in to", False)], calm("usermod[99]: change user 'www-data' shell from '/usr/sbin/nologin' to '/bin/bash'"))
+
     def test_telnet_and_ftp(self):
         lines = (f"Mar 11 01:00:12 old in.telnetd[680]: connect from {FAR}\nMar 11 01:00:20 old login: LOGIN ON 2 BY fred FROM far.example\n"
                  f"Mar 11 01:02:12 old ftpd[720]: FTP LOGIN FROM far.example [{FAR}], fred\nMar 11 01:03:12 old ftpd[721]: ANONYMOUS FTP LOGIN FROM far.example [{FAR}], secret@example\n").encode()

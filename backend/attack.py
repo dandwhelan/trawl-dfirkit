@@ -325,6 +325,7 @@ RULES = {
     "ev-ssh-in": ("T1021.004",),
     "ev-ssh-noise": ("T1110",),
     "ev-nix-plain": ("T1133",),
+    "ev-ssh-many": ("T1078", "T1021.004"),
     "ev-vpn-in": ("T1133",),
     "ev-dns-out": ("T1048",),
     "ev-dns-tunnel": ("T1572",),
