@@ -1,0 +1,1007 @@
+// Reads the tech support files and settings backups of firewalls and network boxes: Fortinet FortiGate (settings backup
+// and ``execute tac report``), Cisco ASA, IOS and IOS XE (running-config and ``show tech-support``), SonicWall (settings
+// export .exp and Tech Support Report), Sophos Firewall (Entities.xml), WatchGuard (Policy Manager's XML), Palo Alto
+// (running-config.xml, and the tech support file's gpsvc.log), pfSense and OPNsense (config.xml) and MikroTik (/export).
+// A file is told by what is in it. Their traffic logs belong to the ``firewall`` reader.
+// docs/evidence/README.md has the contract. These files are full of passwords and keys: ``read`` gives named fields
+// only and passes each through ``scrub``, and ``look`` shows a file only through it or with the elements' own names.
+// A published hole is named only for a version the vendor's advisory lists, and the advisory is linked where it is.
+(function (root) {
+  "use strict";
+  function reader() {
+    const MOST = { whole: 96 * 1024 ** 2, events: 2000, rows: 200, line: 4000, value: 20000, lines: 400000, seen: 2000, text: 1500000 };
+    const HID = "(hidden)";
+    const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
+    const cut = (s, most) => (s.length > most ? s.slice(0, most) + "…" : s);
+    const tidy = (s, most) => cut(String(s === undefined || s === null ? "" : s).replace(/[\u0000-\u001f\u007f]+/g, " ").trim(), most || 300);
+    const partly = (s) => (s && s.length > 8 ? s.slice(0, 4) + "…" + s.slice(-4) : s ? s.slice(0, 2) + "…" : "");
+    const plural = (n, one, many) => `${count(n)} ${n === 1 ? one : many || one + "s"}`;
+
+    // ---- what must not be shown
+    // A name of a setting, element or field whose value is a secret.
+    const SECRET_NAME = /pass|pwd|secret|psk|community|private|(?:^|[-_.])prv(?:$|[-_.])|^prv$|^crt$|^(?:ca)?cert(?:ificate)?$|certificate$|hash|token|key|credential|otp|seed|bindpw|^tls$|^auth(?:pwd)?$/i;
+    // In a line of text: a word like that, then its value. After "=" or ":" only the value goes; after a space, the rest.
+    const WORD = "[\\w.-]{0,40}(?:pass(?:word|wd|phrase|code)?|secret|psk|community|pwd|token|private-key|pre-shared-key|key-string|key|md5|phash|hash)[\\w.-]{0,40}";
+    const PAIR = new RegExp("(\\b" + WORD + "\\\\?[\"']?\\s{0,5}[=:]\\s{0,5})(\\\\\"(?:[^\"\\\\]|\\\\(?!\").)*(?:\\\\\")?|\"(?:[^\"\\\\]|\\\\.)*\"?|'[^']*'?|[^\\s;,\"'\\\\}]+)", "gi");
+    const SPACED = new RegExp("(\\b" + WORD + "[\"']?[ \\t]{1,20})(?![=:\\s])(\\S.*)$", "i");
+    const NO_VALUE = /^(?:\(hidden\)|""|''|-+|\*+|yes|no|none|enable[d]?|disable[d]?)$/i;
+    function hideLine(s) {
+      if (s.includes("://")) s = s.replace(/(:\/\/[^\s:@\/"']{1,200}:)([^\s@"']{1,300})(?=@)/g, "$1" + HID);
+      if (s.includes("</")) s = s.replace(/(<[\w-]{0,60}(?:pass|secret|key|hash|community|psk)[\w-]{0,60}>)(?!\(hidden\))[^<]+/gi, "$1" + HID);
+      s = s.replace(/\bENC\s+\S.*$/, "ENC " + HID)
+        .replace(PAIR, (all, before, v) => (NO_VALUE.test(v) ? all : before + HID))
+        .replace(SPACED, (all, before, v) => (NO_VALUE.test(v) || /^[=:]/.test(v) || /=\(hidden\)/.test(v) ? all : before + HID));
+      // Cisco puts some secrets after words that do not say so.
+      s = s.replace(/^(\s*snmp-server host \S+(?: (?:vrf \S+|informs|traps|version (?:1|2c|3(?: (?:auth|noauth|priv))?)))*\s+)(?!\(hidden\))\S.*$/i, "$1" + HID)
+        .replace(/(\bsnmp-server user .*?\s(?:auth|encrypted)\s).*$/i, "$1" + HID)
+        .replace(/((?:\bstandby\b|\bvrrp\b|\bglbp\b|\bnhrp\b).*?\bauthentication\s+)(?!\(hidden\))\S.*$/i, "$1" + HID);
+      return s;
+    }
+    // Takes secrets out one line at a time, keeping track of keys and certificates that go over many lines.
+    function scrubber() {
+      let pem = false, hex = false, quote = false, section = "";
+      return (line) => {
+        if (line.length > MOST.line) line = line.slice(0, MOST.line) + "…";
+        if (pem) { if (/-----END /.test(line)) pem = false; return HID; }
+        if (quote) { if ((line.replace(/\\./g, "").split("\"").length - 1) % 2) quote = false; return HID; }
+        const s = line.trim();
+        // A certificate written as numbers ends at "quit". A line that is not indented means it was cut off.
+        if (hex) { if (s === "quit" || s === "!" || !/^\s/.test(line)) hex = false; else return HID; }
+        if (s.includes("-----BEGIN ")) {
+          if (!s.includes("-----END ")) pem = true;
+          return line.slice(0, line.indexOf("-----BEGIN ")).replace(/["']\s*$/, "") + HID;
+        }
+        if (/^certificate(?: self-signed| ca)?(?: [0-9A-Fa-f]{1,40})?$/i.test(s)) { hex = true; return line; }
+        if (/^(?:[0-9A-F]{8}\s+){3,}[0-9A-F]{2,8}$/i.test(s)) return HID;
+        // The SNMP community is the "name" of its own section, in FortiOS and in RouterOS.
+        if (/^(?:config |\/)/.test(s)) section = s;
+        if (/snmp community/.test(section) || /^\/snmp community/.test(s)) line = line.replace(/(\bset name\s+)\S.*$/i, "$1" + HID).replace(/(\bname=)("(?:[^"\\]|\\.)*"|\S+)/gi, "$1" + HID);
+        const out = hideLine(line);
+        // A secret in quotes that goes on to the next line.
+        if (out !== line && /^set \S+ "/.test(s) && (s.replace(/\\./g, "").split("\"").length - 1) % 2) quote = true;
+        return out;
+      };
+    }
+    const scrub = (s) => tidy(String(s === undefined || s === null ? "" : s).split("\n").map(hideLine).join("\n"), 600);
+
+    // ---- times and addresses
+    const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    function time(y, mo, d, h, mi, s) {
+      const t = Date.UTC(+y, mo - 1, +d, +h, +mi, +(s || 0)) / 1000, back = new Date(t * 1000);
+      return +y >= 1990 && +y < 2100 && back.getUTCMonth() === mo - 1 && back.getUTCDate() === +d && +h < 24 && +mi < 60 && +(s || 0) < 61 ? t : 0;
+    }
+    const month = (w) => MONTHS.indexOf(String(w).slice(0, 3).toLowerCase()) + 1;
+    // Cisco's "12:34:56.789 UTC Tue Oct 17 2023", "Oct 17 2023 12:34:56 UTC" and "*Oct 17 12:34:56.789 EST".
+    function ciscoTime(s, year, now) {
+      let m = /(\d\d?):(\d\d):(\d\d)(?:\.\d+)?\s+([A-Za-z]{2,5})?\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+([A-Z][a-z]{2})\s+(\d\d?)\s+(\d{4})/.exec(s);
+      if (m) return { t: time(m[7], month(m[5]), m[6], m[1], m[2], m[3]), zone: m[4] || "" };
+      m = /\b([A-Z][a-z]{2})\s+(\d\d?)(?:\s+(\d{4}))?\s+(\d\d):(\d\d):(\d\d)(?:\.\d+)?(?:\s+([A-Z]{2,5})\b)?/.exec(s);
+      if (!m || !month(m[1])) return null;
+      let y = m[3] || year;
+      if (!m[3] && year && now && time(year, month(m[1]), m[2], m[4], m[5], m[6]) > now + 86400) y = year - 1;
+      return y ? { t: time(y, month(m[1]), m[2], m[4], m[5], m[6]), zone: m[7] || "" } : { t: 0, zone: "" };
+    }
+    const zoneNote = (z) => (/^(?:UTC|GMT)$/i.test(z) ? "" : z ? `The time zone is the device's own, ${z}.` : "The device does not say which time zone this is.");
+
+    const V4 = /(?<![\w.:-])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w]|\.\d)/g;
+    const V6 = /(?<![\w:.])([23][0-9a-f]{3}:[0-9a-f:]{2,36}[0-9a-f:])(?![\w:.])/gi;
+    function outside(a, b, c, d) {
+      if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+      return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b < 128));
+    }
+    function addresses(text) {
+      const out = [];
+      if (/\d\.\d/.test(text)) for (const m of text.matchAll(V4)) if (outside(+m[1], +m[2], +m[3], +m[4])) out.push(`${+m[1]}.${+m[2]}.${+m[3]}.${+m[4]}`);
+      if (text.includes(":")) for (const m of text.matchAll(V6)) if ((m[1].match(/:/g) || []).length >= 2 && (m[1].includes("::") || m[1].split(":").length === 8)) out.push(m[1].toLowerCase());
+      return out;
+    }
+
+    // ---- what is found
+    const TITLES = {
+      admins: "Administrators", users: "VPN and local accounts and groups", rules: "Rules that let the internet in", forwards: "Port forwards",
+      pages: "Sign-in pages open to the internet", vpn: "VPN settings and tunnels", scripts: "Scripts and scheduled tasks", servers: "DNS and log servers",
+      logging: "Logging that is switched off", firmware: "Firmware version", other: "Other things to check",
+    };
+    // Ports through which a machine inside is very often broken into once it is reachable from anywhere.
+    const RISKY = { 23: "Telnet", 135: "Windows RPC", 139: "Windows file sharing", 445: "Windows file sharing", 3389: "Remote Desktop", 5900: "VNC" };
+    const RISKY_NAME = /^(?:rdp|remote desktop|ms-rdp|terminal services|smb|samba|cifs|microsoft-ds|telnet|vnc)(?:$|[\s(_-])/i;
+    const risky = (ports) => String(ports || "").split(/[\s,]+/).map((p) => { const m = /^(\d+)(?:[-:](\d+))?$/.exec(p); if (!m) return ""; const lo = +m[1], hi = +(m[2] || m[1]); return Object.keys(RISKY).map(Number).find((n) => n >= lo && n <= hi); }).find(Boolean);
+
+    function found() {
+      const lists = new Map(), events = new Map(), seen = new Map(), facts = new Map(), notes = [];
+      const F = {
+        what: "", records: 0, computers: [], year: 0, now: 0,
+        fact(label, value, from) { if (value && !facts.has(label)) facts.set(label, { label, value: scrub(value), from }); },
+        has: (label) => facts.has(label),
+        note(s) { if (!notes.includes(s) && notes.length < 30) notes.push(s); },
+        row(kind, text, note, from) {
+          let l = lists.get(kind);
+          if (!l) lists.set(kind, l = { title: TITLES[kind], who: "", from, t: 0, rows: [], n: 0, seen: new Set() });
+          const row = { text: scrub(text), note: note || "" };
+          if (l.seen.has(row.text + row.note)) return;
+          l.seen.add(row.text + row.note);
+          l.n++;
+          // Marked rows are never the ones left out.
+          if (l.rows.length < MOST.rows) l.rows.push(row);
+          else if (row.note) { const i = l.rows.findIndex((r) => !r.note); if (i >= 0) l.rows[i] = row; }
+        },
+        ip(address, note, t) {
+          let s = seen.get(address);
+          if (!s) { if (seen.size >= MOST.seen) return; seen.set(address, s = { ip: address, n: 0, first: 0, last: 0, note: note || "Named in the settings" }); } else if (note && s.note === "Named in the settings") s.note = note;
+          s.n++;
+          if (t) { s.first = s.first ? Math.min(s.first, t) : t; s.last = Math.max(s.last, t); }
+        },
+        ips(text, note, t) { for (const a of addresses(text)) F.ip(a, note, t); },
+        // One event for one matter: the same thing by the same account on the same day is counted.
+        event(t, kind, what, who, host, detail, level, from, sign) {
+          if (!t) return;
+          who = tidy(who, 100); host = tidy(host, 100);
+          const key = [kind, what, who, host, Math.floor(t / 86400)].join("|");
+          let e = events.get(key);
+          if (!e) {
+            if (events.size >= MOST.events) return F.note(`Only the first ${count(MOST.events)} events are kept.`);
+            events.set(key, e = { t, first: t, kind, what, who, host, detail: scrub(detail), count: 0, sign: sign || "", level, from });
+          }
+          e.count++;
+          if (t < e.first) e.first = t;
+          if (t > e.t) { e.t = t; e.detail = scrub(detail); }
+        },
+        result() {
+          const out = { what: F.what, records: F.records };
+          if (notes.length) out.notes = notes;
+          if (facts.size) out.machine = [...facts.values()];
+          if (events.size) {
+            out.events = [...events.values()].sort((a, b) => a.t - b.t);
+            out.from = Math.min(...out.events.map((e) => e.first));
+            out.to = out.events[out.events.length - 1].t;
+          }
+          if (lists.size) {
+            out.lists = Object.keys(TITLES).filter((k) => lists.has(k)).map((k) => {
+              const l = lists.get(k);
+              if (l.n > l.rows.length) F.note(`${l.title}: only ${MOST.rows} of the ${count(l.n)} are listed.`);
+              l.rows.sort((a, b) => !!b.note - !!a.note);
+              return { title: l.title, who: "", from: l.from, t: 0, rows: l.rows };
+            });
+            if (notes.length) out.notes = notes;
+          }
+          if (seen.size) out.seen = [...seen.values()];
+          if (F.computers.length) out.computers = F.computers;
+          return out;
+        },
+      };
+      return F;
+    }
+    function host(F, name, from) { if (name) { F.fact("Host name", name, from); if (!F.computers.length) F.computers.push(tidy(name, 100)); } }
+
+    // ---- versions that a vendor's advisory lists as open to a known attack
+    const parts = (v) => String(v).split(/[^0-9a-z]+/i).map((p) => { const m = /^(\d*)([a-z]*)$/i.exec(p); return m ? [+(m[1] || 0), m[2].toLowerCase()] : [0, p]; });
+    function older(a, b) {
+      const x = parts(a), y = parts(b);
+      for (let i = 0; i < Math.max(x.length, y.length); i++) {
+        const [n, s] = x[i] || [0, ""], [m, r] = y[i] || [0, ""];
+        if (n !== m) return n < m;
+        if (s !== r) return s < r;
+      }
+      return false;
+    }
+    const inside = (v, from, fixed) => !older(v, from) && older(v, fixed);
+    const listed = (what, cve, advisory) => `${what} is in the range that the vendor's advisory ${advisory} lists as open to ${cve}. Check whether it has been updated or fixed since, and look for what the advisory describes.`;
+
+    function fortiVersion(F, v, sso, from) {
+      if (!v) return;
+      const marks = [];
+      // https://fortiguard.fortinet.com/psirt/FG-IR-22-377
+      if (inside(v, "7.0.0", "7.0.7") || inside(v, "7.2.0", "7.2.2")) marks.push(listed("FortiOS " + v, "CVE-2022-40684", "FG-IR-22-377"));
+      // https://fortiguard.fortinet.com/psirt/FG-IR-24-535
+      if (inside(v, "7.0.0", "7.0.17")) marks.push(listed("FortiOS " + v, "CVE-2024-55591", "FG-IR-24-535"));
+      // https://fortiguard.fortinet.com/psirt/FG-IR-26-060 (only with FortiCloud single sign-on)
+      if (sso && (inside(v, "7.2.0", "7.2.13") || inside(v, "7.4.0", "7.4.11") || inside(v, "7.6.0", "7.6.6"))) marks.push(listed("FortiOS " + v + " with FortiCloud sign-in on", "CVE-2026-24858", "FG-IR-26-060"));
+      if (marks.length) for (const m of marks) F.row("firmware", "FortiOS " + v, m, from);
+      else F.row("firmware", "FortiOS " + v, "", from);
+    }
+
+    // ---- Fortinet FortiGate: a settings backup, or the settings shown inside a debug report
+    const WAN_NAME = /^(?:wan\d*|virtual-wan-link|sd-wan)$/i;
+    // Account names that Fortinet's advisories give and that no company is likely to choose.
+    // https://fortiguard.fortinet.com/psirt/FG-IR-22-377 https://fortiguard.fortinet.com/psirt/FG-IR-24-535 https://fortiguard.fortinet.com/psirt/FG-IR-26-060
+    const FORTI_NAMES = /^(?:fortigate-tech-support|fortinet-support|fortinet-tech-support|Local_Process_Access|watchTowr|cloud-noc@mail\.io|cloud-init@mail\.io|heltaylor\.12@tutamail\.com|support@openmail\.pro)$/i;
+    const randomLook = (n) => /^[A-Za-z0-9]{5,6}$/.test(n) && !/^(?:adm|net|sys|svc|sec|ops|fw|it|usr|user|test)/i.test(n) && /\d[A-Za-z]/.test(n) && /[A-Z]/.test(n) && /[a-z]/.test(n);
+    // A backup sent to a machine inside is ordinary. One sent to the internet is not.
+    const changes = (script) => /config\s+(?:system\s+(?:admin|accprofile)|user\s+(?:local|group))|fnsysctl|set\s+accprofile/i.test(script) || (/execute\s+backup/i.test(script) && addresses(script).length > 0);
+    function forti(F) {
+      const stack = [], objects = [], interfaces = new Map();
+      let quoted = "", n = 0, version = "", sso = false, lines = 0, admins = [];
+      const words = (s) => [...String(s || "").matchAll(/"((?:[^"\\]|\\.)*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace(/\\(.)/g, "$1") : m[2]));
+      const path = () => stack.map((f) => f.name).filter((x) => x !== "vdom" && x !== "global").join(" ");
+      function emit(f, p) {
+        if (!f || !Object.keys(f.set).length && f.edit === null) return;
+        F.records++;
+        const s = f.set, name = f.edit === null ? "" : words(f.edit)[0] || "", one = (k) => words(s[k])[0] || "";
+        const all = (k) => words(s[k]);
+        if (p === "system global") { host(F, one("hostname"), "config system global"); if (one("admin-forticloud-sso-login") === "enable") sso = true; }
+        else if (p === "system admin") admins.push({ name, profile: one("accprofile"), trust: Object.keys(s).filter((k) => /^(?:ip6-)?trusthost\d+$/.test(k)).map((k) => words(s[k]).join(" ")).filter((v) => !/^(?:0\.0\.0\.0 0\.0\.0\.0|::\/0)$/.test(v)), two: one("two-factor"), remote: one("remote-auth") === "enable" });
+        else if (p === "system interface") interfaces.set(name, { access: all("allowaccess"), role: one("role"), ip: all("ip")[0] || "" });
+        else if (p === "user local") F.row("users", `VPN or local user ${name}${one("status") === "disable" ? ", switched off" : ""}${one("two-factor") && one("two-factor") !== "disable" ? ", with a second factor" : ""}${one("type") && one("type") !== "password" ? ", checked by " + one("type") : ""}`, FORTI_NAMES.test(name) ? "An account name that a Fortinet advisory gives for intruders." : "", "config user local");
+        else if (p === "user group") F.row("users", `Group ${name}: ${all("member").join(", ") || "no members"}`, "", "config user group");
+        else if (p === "firewall vip") objects.push({ type: "vip", name, s: { extip: one("extip"), mapped: all("mappedip").join(" "), forward: one("portforward") === "enable", ext: one("extport"), port: one("mappedport"), protocol: one("protocol") || "tcp" } });
+        else if (p === "firewall policy") objects.push({ type: "policy", name, s: { label: one("name"), from: all("srcintf"), to: all("dstintf"), src: all("srcaddr"), dst: all("dstaddr"), service: all("service"), action: one("action") || "deny", off: one("status") === "disable", who: all("groups").concat(all("users")), log: one("logtraffic") } });
+        else if (p === "vpn ssl settings") objects.push({ type: "sslvpn", s: { from: all("source-interface"), port: one("port") || "443", off: one("status") === "disable", source: all("source-address") } });
+        else if (p === "vpn ipsec phase1-interface" || p === "vpn ipsec phase1") F.row("vpn", `IPsec tunnel ${name}${one("remote-gw") ? " to " + one("remote-gw") : ", open to callers from any address"}${one("interface") ? " on " + one("interface") : ""}`, "", "config " + p);
+        else if (p === "system automation-action") {
+          const script = String(s.script || ""), uri = one("uri");
+          const bad = changes(script + " " + uri);
+          F.row("scripts", `Automation action ${name}${one("action-type") ? " (" + one("action-type") + ")" : ""}${script ? ": " + script.replace(/^"|"$/g, "") : uri ? " to " + uri : ""}`, bad ? "It changes accounts or takes a copy of the settings by itself." : "", "config system automation-action");
+        } else if (p === "system auto-script") F.row("scripts", `Script ${name} that runs by itself: ${String(s.script || "").replace(/^"|"$/g, "")}`, changes(s.script || "") ? "It changes accounts or takes a copy of the settings by itself." : "", "config system auto-script");
+        else if (/^log syslogd\d? setting$/.test(p)) { if (one("status") === "enable") { F.row("servers", "Logs are sent to " + one("server"), "", "config " + p); F.ips(one("server"), "Log server"); } }
+        else if (/^log (?:fortianalyzer\d?|fortiguard) setting$/.test(p)) { if (one("status") === "enable") F.row("servers", `Logs are sent to ${p.split(" ")[1]} ${one("server")}`, "", "config " + p); }
+        else if (p === "system dns") F.row("servers", `DNS servers ${[one("primary"), one("secondary")].filter(Boolean).join(" and ")}`, "", "config system dns");
+        else if (p === "log eventfilter") { for (const k of ["event", "system", "user", "vpn"]) if (one(k) === "disable") F.row("logging", `The ${k === "event" ? "whole event log" : k + " event log"} is switched off`, "Sign-ins and changes are not written down.", "config log eventfilter"); }
+        else if (p === "log setting") { if (one("fwpolicy-implicit-log") === "disable") F.row("logging", "Traffic that no rule allows is not logged", "", "config log setting"); }
+        else if (/^log (?:memory|disk) setting$/.test(p)) { if (one("status") === "disable") F.row("logging", `Logging to the firewall's own ${p.split(" ")[1]} is off`, "", "config " + p); }
+        for (const [k, v] of Object.entries(s)) if (!SECRET_NAME.test(k) && !/version|serial|uuid|comment/.test(k)) F.ips(String(v), /trusthost/.test(k) ? "Address an administrator may sign in from" : /remote-gw/.test(k) ? "VPN peer" : /extip/.test(k) ? "Public address of the firewall" : p === "system dns" ? "DNS server" : "");
+      }
+      function line(raw) {
+        lines++;
+        if (lines <= 40) {
+          const h = /^#config-version=([A-Za-z0-9]+)-(\d+\.\d+(?:\.\d+)?)-FW-build(\d+)-\d+(?:.*?:user=([^:\s]+))?/.exec(raw);
+          if (h) { version = h[2]; F.fact("Model", h[1], "the first line"); F.fact("Version", `FortiOS ${h[2]}, build ${h[3]}`, "the first line"); F.fact("Backup taken by", h[4], "the first line"); }
+        }
+        if (!stack.length) {
+          let m;
+          if ((m = /^Version: (Forti[\w-]+) v(\d+\.\d+\.\d+),build(\d+)/.exec(raw))) { version = m[2]; F.fact("Model", m[1], "get system status"); F.fact("Version", `FortiOS ${m[2]}, build ${m[3]}`, "get system status"); return; }
+          if ((m = /^Serial-Number: (\S+)/.exec(raw))) return F.fact("Serial number", partly(m[1]), "get system status");
+          if ((m = /^Hostname: (\S+)/.exec(raw))) return host(F, m[1], "get system status");
+          if ((m = /^Uptime:\s+(\d+\s+days.*)$/i.exec(raw))) return F.fact("Uptime", m[1], "get system performance status");
+          // The crash log: "12: 2026-03-01 04:05:06 <00123> *** signal 11 (Segmentation fault) received ***"
+          if (raw.includes("signal ") && (m = /^\d+:\s+(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d).*?\*\*\* signal (\d+) \(([^)]*)\)/.exec(raw))) F.event(time(m[1], +m[2], m[3], m[4], m[5], m[6]), "device-crash", "A part of the firewall crashed", "", "", `Signal ${m[7]}, ${m[8]}. The time is the firewall's own.`, "low", "diagnose debug crashlog read");
+          // https://fortiguard.fortinet.com/psirt/FG-IR-22-377
+          if (raw.includes("Local_Process_Access") && (m = /date=(\d{4})-(\d\d)-(\d\d) time=(\d\d):(\d\d):(\d\d)/.exec(raw))) F.event(time(m[1], +m[2], m[3], m[4], m[5], m[6]), "device-bypass", "The log has the account Local_Process_Access", "Local_Process_Access", "", "Fortinet's advisory FG-IR-22-377 gives this as a sign of CVE-2022-40684.", "high", "the log lines in the report", "advisory");
+        }
+        if (quoted) {
+          quoted += "\n" + raw;
+          if ((raw.replace(/\\./g, "").split("\"").length - 1) % 2 === 0 && quoted.length < MOST.value) return;
+          raw = quoted; quoted = "";
+        }
+        const s = raw.trim();
+        if (s.startsWith("set ") && stack.length) {
+          if ((s.replace(/\\./g, "").split("\"").length - 1) % 2 === 1) { quoted = s; return; }
+          const m = /^set (\S+)\s+([\s\S]*)$/.exec(s), f = stack[stack.length - 1];
+          if (m && n++ < 2000000) f.set[m[1]] = SECRET_NAME.test(m[1]) && !/script/.test(m[1]) ? HID : m[2].slice(0, MOST.value);
+        } else if (s.startsWith("config ")) { if (stack.length < 30) stack.push({ name: s.slice(7).trim(), edit: null, set: {} }); }
+        else if (s.startsWith("edit ") && stack.length) { const f = stack[stack.length - 1]; f.edit = s.slice(5); f.set = {}; }
+        else if (s === "next" && stack.length) { const f = stack[stack.length - 1]; emit(f, path()); f.edit = null; f.set = {}; }
+        else if (s === "end" && stack.length) { const p = path(); emit(stack.pop(), p); }
+      }
+      function end() {
+        if (stack.length) F.note("The file ends in the middle of its settings, so some may be missing.");
+        const wan = new Set([...interfaces].filter(([name, i]) => i.role === "wan" || WAN_NAME.test(name)).map(([name]) => name));
+        for (const [, i] of interfaces) if (i.ip) F.ips(i.ip, "Public address of the firewall");
+        const isWan = (name) => wan.has(name) || WAN_NAME.test(name);
+        const open = admins.filter((a) => !a.trust.length).length;
+        for (const a of admins) {
+          let note = "";
+          if (FORTI_NAMES.test(a.name)) note = "An account name that a Fortinet advisory gives for intruders.";
+          else if (a.profile === "super_admin" && !a.trust.length && randomLook(a.name)) note = "A full administrator with a name that looks made up at random, which may sign in from anywhere. Fortinet's advisory FG-IR-24-535 describes such accounts.";
+          F.row("admins", `${a.name}: ${a.profile || "no profile"}, ${a.trust.length ? "may sign in from " + a.trust.join(", ") : "may sign in from any address"}, ${a.two && a.two !== "disable" ? "second factor by " + a.two : "no second factor"}${a.remote ? ", checked by another server" : ""}`, note, "config system admin");
+        }
+        for (const [name, i] of interfaces) {
+          const ways = i.access.filter((w) => /^(?:https|http|ssh|telnet)$/.test(w));
+          if (isWan(name) && ways.length) F.row("pages", `The firewall's own sign-in (${ways.join(", ")}) answers on ${name}`, open ? `Anyone on the internet can try to sign in, and ${plural(open, "administrator")} may sign in from any address.` : "", "config system interface");
+        }
+        const vips = new Map(objects.filter((o) => o.type === "vip").map((o) => [o.name, o.s]));
+        for (const [name, v] of vips) {
+          const port = v.forward ? risky(v.port || v.ext) : 0;
+          F.row("forwards", `${name}: ${v.extip}${v.forward ? ` port ${v.ext}` : ""} goes to ${v.mapped}${v.forward ? ` port ${v.port || v.ext}` : " on every port"}`, port ? `${RISKY[port]} on a machine inside can be reached through the firewall.` : "", "config firewall vip");
+        }
+        let unlogged = 0;
+        for (const o of objects) {
+          if (o.type === "sslvpn" && !o.s.off && o.s.from.length) F.row("pages", `SSL VPN sign-in on ${o.s.from.join(", ")}, port ${o.s.port}${o.s.source.length && !o.s.source.includes("all") ? ", from " + o.s.source.join(", ") : ""}`, "", "config vpn ssl settings");
+          if (o.type !== "policy") continue;
+          const p = o.s;
+          if (p.action !== "accept") continue;
+          if (p.log === "disable" && !p.off) unlogged++;
+          if (!p.from.some(isWan)) continue;
+          const any = p.src.includes("all"), everything = any && p.dst.includes("all") && p.service.includes("ALL") && !p.who.length;
+          const to = p.dst.map((d) => vips.get(d)).filter(Boolean);
+          const bad = p.service.find((x) => RISKY_NAME.test(x));
+          let note = "";
+          if (!p.off && everything) note = "It lets anything from anywhere on the internet through to any address and port.";
+          else if (!p.off && any && bad && !p.who.length) note = `It lets anyone on the internet use ${bad}.`;
+          else if (!p.off && any && !p.who.length && to.some((v) => !v.forward && p.service.includes("ALL"))) note = "It opens every port of a machine inside to anyone on the internet.";
+          F.row("rules", `Rule ${o.name}${p.label ? ` (${p.label})` : ""}${p.off ? ", switched off" : ""}: from ${p.from.join(", ")} (${p.src.join(", ")}) to ${p.to.join(", ")} (${p.dst.join(", ")}), ${p.service.join(", ")}${p.who.length ? ", only for " + p.who.join(", ") : ""}`, note, "config firewall policy");
+        }
+        if (unlogged) F.row("logging", `${plural(unlogged, "rule that allows", "rules that allow")} traffic without logging it`, "", "config firewall policy");
+        if (sso) F.row("pages", "Administrators can sign in with a FortiCloud account", "", "config system global");
+        fortiVersion(F, version, sso, "the version of the file");
+      }
+      return { line, end };
+    }
+
+    // ---- Cisco ASA, IOS and IOS XE
+    // https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-iosxe-webui-privesc-j22SaA4z
+    const CISCO_NAMES = /^(?:cisco_tac_admin|cisco_support)$/i;
+    const CISCO_NAMED = "An account name that Cisco's advisory for CVE-2023-20198 gives for intruders.";
+    function cisco(F, tech) {
+      let section = tech ? "" : "show running-config", head = "", block = [], asa = false, xe = false, version = "", http = "", httpClass = false, logNoYear = 0, model = "";
+      const acls = new Map(), groups = [], statics = [];
+      const user = (name, rest) => F.row("admins", `${name}${/privilege 15/.test(rest) ? ": full rights (privilege 15)" : /privilege (\d+)/.test(rest) ? ": privilege " + /privilege (\d+)/.exec(rest)[1] : ""}`, CISCO_NAMES.test(name) ? CISCO_NAMED : "", "username");
+      function finish() {
+        if (!head) return;
+        const b = block.map((x) => x.trim()), all = b.join("\n");
+        let m;
+        if ((m = /^interface (\S+)/.exec(head))) {
+          const ip = /^ip address (\S+)/m.exec(all), peer = /^tunnel destination (\S+)/m.exec(all);
+          if (ip) F.ips(ip[1], "Public address of the device");
+          if (peer) { F.row("vpn", `Tunnel ${m[1]} to ${peer[1]}`, "", head); F.ips(peer[1], "Tunnel peer"); }
+        } else if ((m = /^event manager applet (\S+)/.exec(head))) {
+          const acts = b.filter((x) => /^(?:event |action )/.test(x)).map((x) => x.replace(/^action \S+ /, ""));
+          const bad = /cli command ".*?(?:\busername\b|no logging|\baaa new|\bno aaa\b)/i.test(all) || (/cli command ".*?(?:\bcopy\b|\bmore\b.*\|)/i.test(all) && addresses(all).length > 0);
+          F.row("scripts", `Embedded script ${m[1]}: ${acts.join("; ")}`, bad ? "By itself it copies files away, makes accounts or changes logging." : "", head);
+        } else if ((m = /^webvpn$/.exec(head))) { for (const x of b) if (/^enable \S+/.test(x)) F.row("pages", `Web VPN sign-in on the interface ${x.split(" ")[1]}`, "", "webvpn"); }
+        else if ((m = /^tunnel-group (\S+)/.exec(head))) F.row("vpn", head.replace("tunnel-group", "VPN profile"), "", head);
+        head = ""; block = [];
+      }
+      function config(s, raw) {
+        let m;
+        if (raw[0] === " ") { if (block.length < 500) block.push(raw); if ((m = /^set peer (\S+)/.exec(s))) { F.row("vpn", `VPN to ${m[1]}`, "", head); F.ips(m[1], "VPN peer"); } return; }
+        finish();
+        head = s;
+        F.records++;
+        if ((m = /^ASA Version (\S+)/.exec(s))) { asa = true; version = version || m[1]; F.fact("Version", "Cisco ASA " + m[1], "the settings"); }
+        else if ((m = /^version (\d+\.\d+)$/.exec(s))) F.fact("Version line in the settings", m[1], "the settings");
+        else if ((m = /^hostname (\S+)/.exec(s))) host(F, m[1], "hostname");
+        else if ((m = /^username (\S+)\s*(.*)$/.exec(s))) { if (!/^attributes$/.test(m[2])) user(m[1], m[2]); }
+        else if (/^ip http (?:secure-)?server$/.test(s)) http = http ? http + " and " + s.slice(3) : s.slice(3);
+        else if (/^ip http access-class/.test(s)) httpClass = true;
+        else if ((m = /^(?:logging host(?: \S+)??|logging) (\d+\.\d+\.\d+\.\d+|[0-9a-f]*:[0-9a-f:]+)\b/i.exec(s))) { F.row("servers", "Logs are sent to " + m[1], "", "logging"); F.ips(m[1], "Log server"); }
+        else if (/^no logging (?:on|enable)$/.test(s)) F.row("logging", "Logging is switched off", "Sign-ins and changes are not written down.", s);
+        else if (/^no logging message /.test(s)) F.row("logging", `Message ${s.split(" ")[3]} is not logged`, "", s);
+        else if ((m = /^(?:ip )?name-server (.*)$/.exec(s))) { F.row("servers", "DNS servers " + m[1], "", "name-server"); F.ips(m[1], "DNS server"); }
+        else if ((m = /^(ssh|telnet|http) (\S+) (\S+) (\S+)$/.exec(s))) {
+          const open = /^0\.0\.0\.0$/.test(m[2]) && /^0\.0\.0\.0$/.test(m[3]) && /outside|wan|internet/i.test(m[4]);
+          F.row("pages", `${m[1] === "http" ? "ASDM web sign-in" : m[1]} from ${m[2]} ${m[3]} on ${m[4]}`, open ? "Anyone on the internet can try to sign in to the firewall itself." : "", s);
+          F.ips(m[2], "Address an administrator may sign in from");
+        } else if ((m = /^access-list (\S+) extended permit (.*)$/.exec(s))) { if (!acls.has(m[1])) acls.set(m[1], []); if (acls.get(m[1]).length < 2000) acls.get(m[1]).push(m[2]); F.ips(m[2]); }
+        else if ((m = /^access-group (\S+) in interface (\S+)/.exec(s))) groups.push([m[1], m[2]]);
+        else if ((m = /^ip nat inside source static (?:(tcp|udp) )?(\S+) (?:(\d+) )?(?:interface )?(\S+)(?: (\d+))?/.exec(s))) statics.push({ to: m[2], port: m[3] || "", at: m[4], from: m[5] || "" });
+        else if ((m = /^nat \(\S+\) static (\S+)(?: .*?service (tcp|udp) (\S+) (\S+))?/.exec(s))) statics.push({ to: "the object above", port: m[3] || "", at: m[1], from: m[4] || "" });
+        else if (/^object network /.test(s)) F.ips(s);
+        else if ((m = /^crypto isakmp key .* address (\S+)/.exec(s))) F.ips(m[1], "VPN peer");
+      }
+      // Lines of "show logging" and the messages inside it.
+      function logLine(raw) {
+        if (!raw.includes("%")) return;
+        const m = /%([A-Z0-9_]+)-(\d)-([A-Z0-9_]+): (.*)$/.exec(raw);
+        if (!m) return;
+        const at = ciscoTime(raw.slice(0, m.index), F.year, F.now);
+        if (!at) return;
+        if (!at.t) { logNoYear++; return; }
+        const code = m[1] + "-" + m[3], said = m[4], zone = zoneNote(at.zone);
+        let x, who = "", from = "", what = "", level = "low", kind = "";
+        if (code === "SYS-CONFIG_I" && (x = /by (\S+) on (\S+)(?: \(([^)]+)\))?/.exec(said))) { who = x[1]; from = x[3] || ""; what = "Settings were changed"; kind = "device-config"; }
+        else if (code === "SEC_LOGIN-WEBLOGIN_SUCCESS" && (x = /\[user: ([^\]]*)\] \[Source: ([^\]]*)\]/.exec(said))) { who = x[1]; from = x[2]; what = "Signed in to the web page of the device"; kind = "device-signin"; }
+        else if (code === "SEC_LOGIN-LOGIN_SUCCESS" && (x = /\[user: ([^\]]*)\] \[Source: ([^\]]*)\]/.exec(said))) { who = x[1]; from = x[2]; what = "Signed in to the device"; kind = "device-signin"; }
+        else if (code === "SYS-CONFIG_P" && (x = /process (\S+) from \S+ as (\S+)/.exec(said))) { who = x[2]; what = /webui/i.test(x[1]) ? "Settings were changed through the web page" : "Settings were changed by a program"; kind = "device-config"; }
+        else if (code === "WEBUI-INSTALL_OPERATION_INFO" && (x = /User: ([^,]+), Install Operation: (.*)/.exec(said))) { who = x[1]; what = "Software was added through the web page"; level = "medium"; kind = "device-install"; }
+        else if (/^ASA-605005|^ASA-611101/.test("ASA-" + m[3]) && (x = /from ([\d.a-f:]+)\S* to .*? for user "([^"]*)"|IP\/address: ([\d.a-f:]+)/.exec(said))) { from = x[1] || x[3] || ""; who = x[2] || (/Uname: (\S+)/.exec(said) || [])[1] || ""; what = "Signed in to the device"; kind = "device-signin"; }
+        else if (code === "SYS-RELOAD") { who = (/Reload requested by (\S+)/.exec(said) || [])[1] || ""; what = "A restart was asked for"; kind = "device-restart"; }
+        else return;
+        const named = CISCO_NAMES.test(who.replace(/\.$/, ""));
+        F.event(at.t, kind, what, who.replace(/\.$/, ""), from, [said, named ? CISCO_NAMED : "", zone].filter(Boolean).join(" "), named ? "high" : level, "show logging", named ? "advisory" : "");
+        if (from) F.ips(from, "Signed in from here", at.t);
+      }
+      function line(raw) {
+        const s = raw.trim();
+        let m;
+        if (tech && raw.startsWith("---") && (m = /^-{3,} ((?:show|dir)\b.{0,120}?) -{3,}$/.exec(s))) { finish(); section = m[1]; return; }
+        if (!s) return;
+        if (s[0] === "!" || s[0] === ":") {
+          if ((m = /^! (Last configuration change|NVRAM config last updated) at (.*?)(?: by (\S+))?$/.exec(s)) || (m = /^: (Written) by (\S+) at (.*)$/.exec(s) && [0, "Written", /at (.*)$/.exec(s)[1], /by (\S+)/.exec(s)[1]])) {
+            const at = ciscoTime(m[2], 0, 0), who = m[3] || "", named = CISCO_NAMES.test(who);
+            if (at && at.t) {
+              const what = m[1] === "Last configuration change" ? "Settings were last changed" : "Settings were last saved";
+              F.fact(what, new Date(at.t * 1000).toISOString().slice(0, 16).replace("T", " ") + (who ? " by " + who : ""), "the top of the settings");
+              F.event(at.t, "device-config", what, who, "", [named ? CISCO_NAMED : "", zoneNote(at.zone)].filter(Boolean).join(" "), named ? "high" : "low", "the top of the settings", named ? "advisory" : "");
+            }
+          }
+          return;
+        }
+        if (section === "show version") {
+          if ((m = /^Cisco IOS XE Software, Version (\S+)/.exec(s))) { xe = true; version = m[1].replace(/(^|\.)0+(?=\d)/g, "$1"); F.fact("Version", "Cisco IOS XE " + version, "show version"); }
+          else if ((m = /^Cisco Adaptive Security Appliance Software Version (\S+)/.exec(s))) { asa = true; version = m[1]; F.fact("Version", "Cisco ASA " + m[1], "show version"); }
+          else if ((m = /^Cisco IOS Software.*Version ([^,\s]+)/.exec(s)) && !F.has("Version")) F.fact("Version", "Cisco IOS " + m[1], "show version");
+          else if ((m = /^Hardware:\s+([^,]+)/.exec(s)) || (m = /^cisco (\S+) \(.*processor/i.exec(s))) { model = m[1]; F.fact("Model", m[1], "show version"); }
+          else if ((m = /^(?:Processor board ID|Serial Number:)\s*(\S+)/.exec(s))) F.fact("Serial number", partly(m[1]), "show version");
+          else if ((m = /^(\S+) (?:uptime is|up) (.+)$/.exec(s)) && /day|week|hour|min|year/.test(m[2])) F.fact("Uptime", m[2], "show version");
+        } else if (section === "show clock") { const at = ciscoTime(s, 0, 0); if (at && at.t) { F.now = at.t; F.year = new Date(at.t * 1000).getUTCFullYear(); } }
+        else if (section === "show logging" || section === "show log") logLine(raw);
+        else if (/^show (?:running|startup)-config/.test(section)) { if (raw.includes("%")) logLine(raw); else config(s, raw.replace(/\s+$/, "")); }
+        // https://sec.cloudapps.cisco.com/security/center/resources/detection_guide_for_continued_attacks
+        if (tech && raw.includes("firmware_update.log") && /^dir|^show (?:flash|disk)/.test(section)) F.row("other", "A file called firmware_update.log is on the device's disk", "Cisco's detection guide for the ArcaneDoor attacks says to take this file to Cisco for a look.", section);
+      }
+      function end() {
+        finish();
+        for (const [name, on] of groups) {
+          const out = /outside|wan|internet/i.test(on);
+          for (const rule of acls.get(name) || []) {
+            if (!out) continue;
+            const port = /^tcp any4? .*\beq (\S+)$/.exec(rule), named = port && { rdp: 3389, telnet: 23, "microsoft-ds": 445 }[port[1]], n = port && (named || risky(port[1]));
+            const every = /^ip any4? any4?(?: log.*)?$/.test(rule);
+            F.row("rules", `List ${name} on ${on}: permit ${rule}`, every ? "It lets anything from anywhere on the internet through to any address and port." : n ? `It lets anyone on the internet use ${RISKY[n]}.` : "", "access-list " + name);
+          }
+        }
+        for (const s of statics) {
+          const n = risky(s.port);
+          F.row("forwards", `${s.at}${s.from ? " port " + s.from : ""} goes to ${s.to}${s.port ? " port " + s.port : ""}`, n ? `${RISKY[n]} on a machine inside can be reached through the device.` : "", "nat");
+          F.ips(s.at, "Public address of the device");
+        }
+        // https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-iosxe-webui-privesc-j22SaA4z
+        const open = xe && http && [["17.9", "17.9.4a"], ["17.6", "17.6.6a"], ["17.3", "17.3.8a"], ["16.12", "16.12.10a"]].find(([train, fixed]) => version.startsWith(train + ".") && older(version, fixed) && (train !== "16.12" || /C(?:36|38)50/i.test(model)));
+        if (version && !asa) F.row("firmware", (xe ? "IOS XE " : "IOS ") + version, open ? listed("IOS XE " + version + " with its web page on", "CVE-2023-20198", "cisco-sa-iosxe-webui-privesc-j22SaA4z") + " Cisco also gave small fixes that leave the version number as it was." : "", "show version");
+        else if (version) F.row("firmware", "ASA " + version, "", "show version");
+        if (http) F.row("pages", `Web page of the device is on (${http})${httpClass ? ", limited by an access list" : ""}`, "", "ip http server");
+        if (logNoYear) F.note(`${plural(logNoYear, "log line")} had no year and no clock to take it from, so ${logNoYear === 1 ? "it was" : "they were"} left out of the time line.`);
+        if (asa) F.note("The ArcaneDoor attacks on ASA firewalls hide in memory and leave no mark in the settings. Cisco's detection guide has the checks to run on the device.");
+      }
+      return { line, end };
+    }
+
+    // ---- MikroTik: what /export writes
+    function mikrotik(F) {
+      let menu = "", held = "", version = "";
+      const pairs = (s) => { const o = {}; for (const m of s.matchAll(/([\w.-]+)=("(?:[^"\\]|\\.)*"|[^\s\]]*)/g)) o[m[1]] = m[2].replace(/^"([\s\S]*)"$/, "$1").replace(/\\r\\n/g, "; ").replace(/\\(["\\$])/g, "$1"); return o; };
+      // Updating a name service with "fetch" is ordinary. Fetching from a bare internet address, or running what came, is not.
+      const scripty = (s) => /\/user add|\/ip socks|\/ip proxy|\/ppp secret add/i.test(s) || (/\bfetch\b/i.test(s) && (addresses(s).length > 0 || /\/import\b/.test(s)));
+      function line(raw) {
+        if (held) raw = held + raw.replace(/^\s+/, "");
+        held = "";
+        if (/\\$/.test(raw) && raw.length < MOST.value) { held = raw.slice(0, -1); return; }
+        const s = raw.trim();
+        let m;
+        if (s[0] === "#") {
+          if ((m = /by RouterOS (\S+)/.exec(s))) { version = m[1]; F.fact("Version", "RouterOS " + m[1], "the first lines"); }
+          if ((m = /^# model = (.*)$/.exec(s))) F.fact("Model", m[1], "the first lines");
+          if ((m = /^# serial number = (.*)$/.exec(s))) F.fact("Serial number", partly(m[1]), "the first lines");
+          return;
+        }
+        let rest = s;
+        if (s[0] === "/") {
+          const at = s.search(/\s(?:add|set)\b/);
+          menu = at < 0 ? s : s.slice(0, at);
+          rest = at < 0 ? "" : s.slice(at + 1);
+        }
+        const verb = /^(add|set)\b\s*(.*)$/.exec(rest);
+        if (!verb) return;
+        F.records++;
+        const o = pairs(verb[2]), off = o.disabled === "yes", from = menu;
+        for (const [k, v] of Object.entries(o)) if (!SECRET_NAME.test(k) && !/^(?:comment|source|on-event|version)$/.test(k)) F.ips(v, /connect-to|endpoint-address|sa-dst/.test(k) ? "VPN peer" : /remote/.test(k) ? "Log server" : menu === "/ip dns" ? "DNS server" : "");
+        if (menu === "/system identity") host(F, o.name, from);
+        else if (menu === "/user" && verb[1] === "add") F.row("admins", `${o.name}: group ${o.group || "not said"}${o.address ? ", may sign in from " + o.address : ", may sign in from any address"}${off ? ", switched off" : ""}`, o.name === "ops" && o.group === "full" ? "CERT Polska names a full account called ops in attacks on RouterOS. Check who made it." : "", from);
+        else if (menu === "/ppp secret" && verb[1] === "add") F.row("users", `VPN account ${o.name}${o.service ? " for " + o.service : ""}${o.profile ? ", profile " + o.profile : ""}`, "", from);
+        else if (menu === "/ip socks" && o.enabled === "yes") F.row("other", `The SOCKS proxy is on${o.port ? ", port " + o.port : ""}`, "A SOCKS proxy lets others send their traffic through the router. MikroTik has warned that intruders switch it on.", from);
+        else if (menu === "/ip proxy" && o.enabled === "yes") F.row("other", `The web proxy is on${o.port ? ", port " + o.port : ""}`, "", from);
+        else if (/^\/interface (?:l2tp|pptp|sstp|ovpn)-client$/.test(menu) && verb[1] === "add") F.row("vpn", `The router calls out to ${o["connect-to"]} as ${o.name}`, o.name === "lvpn" ? "A tunnel called lvpn is a known mark of the Meris network of taken-over routers." : "", from);
+        else if (menu === "/system scheduler") F.row("scripts", `Scheduled task ${o.name}${o.interval ? " every " + o.interval : ""}: ${o["on-event"] || ""}`, scripty(o["on-event"] || "") ? "By itself it fetches from another computer, makes accounts or turns on a proxy." : "", from);
+        else if (menu === "/system script") F.row("scripts", `Script ${o.name}: ${o.source || ""}`, scripty(o.source || "") ? "It fetches from another computer, makes accounts or turns on a proxy." : "", from);
+        else if (menu === "/ip firewall nat" && o.action === "dst-nat") {
+          const n = risky(o["to-ports"] || o["dst-port"]);
+          F.row("forwards", `${o["dst-address"] || o["in-interface-list"] || o["in-interface"] || "any address"}${o["dst-port"] ? " port " + o["dst-port"] : ""} goes to ${o["to-addresses"] || "?"}${o["to-ports"] ? " port " + o["to-ports"] : ""}${off ? ", switched off" : ""}`, n && !off && !o["src-address"] && !o["src-address-list"] ? `${RISKY[n]} on a machine inside can be reached from the internet.` : "", from);
+        } else if (menu === "/ip firewall filter" && o.chain === "input" && o.action === "accept" && o["dst-port"]) {
+          const ports = o["dst-port"].split(","), ways = ports.filter((p) => /^(?:21|22|23|80|443|1080|5678|8291|8728|8729)$/.test(p));
+          const wide = !o["src-address"] && !o["src-address-list"] && /wan|ether1/i.test((o["in-interface-list"] || "") + (o["in-interface"] || "") || "wan");
+          if (ways.length) F.row("pages", `The router accepts port ${o["dst-port"]}${o["src-address"] ? " from " + o["src-address"] : ""}${off ? ", switched off" : ""}`, wide && !off && ports.some((p) => /^(?:23|80|1080|5678|8291)$/.test(p)) ? "A way of signing in to the router, or a proxy, is open to the internet." : "", from);
+        } else if (menu === "/ip dns" && o.servers) F.row("servers", "DNS servers " + o.servers, "", from);
+        else if (/^\/system logging action$/.test(menu) && o.remote) F.row("servers", "Logs are sent to " + o.remote, "", from);
+      }
+      function end() {
+        // https://blog.mikrotik.com/security/winbox-vulnerability.html (fixed in 6.40.8 and 6.42.1)
+        if (version) F.row("firmware", "RouterOS " + version, inside(version, "6.29", "6.40.8") || inside(version, "6.41", "6.42.1") ? listed("RouterOS " + version, "CVE-2018-14847", "on the Winbox vulnerability") : "", "the first lines");
+      }
+      return { line, end };
+    }
+
+    // ---- SonicWall: the Tech Support Report, of which only named facts are read
+    function tsr(F) {
+      let version = "";
+      function line(raw) {
+        const m = /^\s*(Model|Product Name|Serial Number|Firmware Version|ROM Version|System Name|Firewall Name|Up ?time|System Up ?Time)\s*[:=]\s*(.+?)\s*$/i.exec(raw);
+        F.records++;
+        if (!m) return;
+        const k = m[1].toLowerCase(), v = m[2];
+        if (/model|product/.test(k)) F.fact("Model", v, "the report");
+        else if (/serial/.test(k)) F.fact("Serial number", partly(v), "the report");
+        else if (k === "firmware version") { version = (/\d+\.\d+\.\d+(?:\.\d+)?(?:-\w+)?/.exec(v) || [""])[0]; F.fact("Version", v, "the report"); }
+        else if (/name/.test(k)) host(F, v, "the report");
+        else if (/up/.test(k)) F.fact("Uptime", v, "the report");
+      }
+      function end() {
+        sonicVersion(F, version);
+        F.note("Only the facts at the top of a SonicWall Tech Support Report are read, as its layout is not published. Open the file to look through it, or add the settings export (.exp).");
+      }
+      return { line, end };
+    }
+    // https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2024-0015
+    function sonicVersion(F, v) {
+      if (!v) return;
+      F.row("firmware", "SonicOS " + v, /^7\./.test(v) && older(v.replace(/[a-z]+$/i, ""), "7.0.1.5035") ? listed("SonicOS " + v, "CVE-2024-40766", "SNWLID-2024-0015") + " SonicWall also advises new passwords for local VPN users, above all those brought over from an older firewall." : "", "the version");
+    }
+
+    // ---- SonicWall settings export: base64 of name=value&name=value
+    const EXP_HEAD = /^(?:buildNum|shortProdName|serialNumber|addrObjId_\d+|svcObjId_\d+|policyAction_\d+|zoneObjId_\d+|iface_name_\d+|prefs\w+|userObjId_\d+)=/;
+    const B64 = /^[A-Za-z0-9+\/=\s&]+$/;
+    function expText(text) {
+      let s = text.replace(/^\uFEFF/, "").trim();
+      if (EXP_HEAD.test(s)) return s;
+      if (!B64.test(s.slice(0, 4096))) return "";
+      s = s.replace(/[\s&]+/g, "");
+      try {
+        const raw = atob(s.slice(0, s.length - (s.length % 4)));
+        return EXP_HEAD.test(raw) ? raw : "";
+      } catch (e) { return ""; }
+    }
+    function expPairs(text) {
+      const keys = new Map();
+      for (const part of text.split(/[&\r\n]+/)) {
+        const at = part.indexOf("=");
+        if (at < 1 || keys.size >= 300000) continue;
+        let v = part.slice(at + 1, at + 1 + MOST.line);
+        try { v = decodeURIComponent(v.replace(/\+/g, " ")); } catch (e) { /* as written */ }
+        keys.set(part.slice(0, at), v);
+      }
+      return keys;
+    }
+    // Only these settings' values are ever shown. The export holds passwords under many names.
+    const EXP_SHOWN = /^(?:buildNum|shortProdName|firewallName|userObjId|userObjComment|userObjTimeCreated|userObjTimeUpdated|userGroupObjId|userGroupObjComment|addrObjId|addrObjIp\d|addrObjZone|addrObjType|svcObjId|svcObjPort\d|zoneObjId|iface_name|iface_lan_ip|iface_static_ip|policyAction|policySrcZone|policyDstZone|policySrcNet|policyDstNet|policyDstSvc|policyEnabled|policyComment|policyName|natPolicyOrigSrc|natPolicyOrigDst|natPolicyOrigSvc|natPolicyTransDst|natPolicyTransSvc|natPolicyEnabled|syslogServerName|syslogServerPort|vpnPolicyName|vpnPolicyGwAddr|sslvpnSvcPort|sslvpnWebMgmt|sslvpnSshMgmt)(?:V6)?(?:_\d+)*$/;
+    const expShown = (k, v) => (k === "serialNumber" ? partly(v) : EXP_SHOWN.test(k) ? v : v === "" || /^\d{1,6}$/.test(v) || /^(?:on|off|true|false)$/i.test(v) ? v : HID);
+    function exp(F, text) {
+      const keys = expPairs(text), get = (k) => keys.get(k) || "";
+      F.records = keys.size;
+      F.fact("Model", get("shortProdName"), "shortProdName");
+      F.fact("Version", get("buildNum") && "SonicOS " + get("buildNum"), "buildNum");
+      F.fact("Serial number", partly(get("serialNumber")), "serialNumber");
+      host(F, get("firewallName"), "firewallName");
+      for (const [k, v] of keys) {
+        let m;
+        if ((m = /^userObjId_(\d+)$/.exec(k)) && v) {
+          const comment = get("userObjComment_" + m[1]), made = +get("userObjTimeCreated_" + m[1]), changed = +get("userObjTimeUpdated_" + m[1]);
+          F.row("users", `Local user ${v}${comment ? " (" + comment + ")" : ""}`, "", "userObj settings");
+          const good = (t) => (t > 631152000 && t < 4102444800 ? t : 0);
+          F.event(good(made), "device-account", "A local user account was made", v, "", "The time comes from the settings export.", "low", "userObjTimeCreated_" + m[1]);
+          if (good(changed) && changed - made > 86400) F.event(good(changed), "device-account-change", "A local user account was changed", v, "", "The time comes from the settings export.", "low", "userObjTimeUpdated_" + m[1]);
+        } else if ((m = /^userGroupObjId_(\d+)$/.exec(k)) && v) F.row("users", "Group " + v, "", "userGroupObj settings");
+        else if ((m = /^policyAction(V6)?_(\d+)$/.exec(k))) {
+          const g = (n) => get("policy" + n + (m[1] || "") + "_" + m[2]), src = g("SrcZone"), dst = g("DstZone"), off = g("Enabled") === "0";
+          if (v !== "2" || src !== "WAN" || dst === "WAN") continue;
+          const any = !g("SrcNet"), service = g("DstSvc");
+          let note = "";
+          if (!off && any && !g("DstNet") && !service) note = "It lets anything from anywhere on the internet through to any address and port.";
+          else if (!off && any && RISKY_NAME.test(service)) note = `It lets anyone on the internet use ${service}.`;
+          F.row("rules", `From ${src} (${g("SrcNet") || "any"}) to ${dst} (${g("DstNet") || "any"}), ${service || "any service"}${off ? ", switched off" : ""}${g("Comment") ? ", " + g("Comment") : ""}`, note, "policy settings");
+        } else if ((m = /^natPolicyOrigDst_(\d+)$/.exec(k))) {
+          const to = get("natPolicyTransDst_" + m[1]), service = get("natPolicyOrigSvc_" + m[1]);
+          if (to && to !== v && get("natPolicyEnabled_" + m[1]) !== "0") F.row("forwards", `${v || "any"}${service ? " for " + service : ""} goes to ${to}`, RISKY_NAME.test(service) && !get("natPolicyOrigSrc_" + m[1]) ? `${service} on a machine inside is forwarded from outside.` : "", "natPolicy settings");
+        } else if (/^syslogServerName(?:_\d+)?$/.test(k) && v) { F.row("servers", "Logs are sent to " + v, "", k); F.ips(v, "Log server"); }
+        else if (/^vpnPolicyName_\d+$/.test(k) && v) F.row("vpn", "VPN policy " + v, "", k);
+        else if (/^vpnPolicyGwAddr_\d+$/.test(k) && v) F.ips(v, "VPN peer");
+        if (/^(?:addrObjIp\d|iface_(?:lan|static)_ip)_\d+$/.test(k)) F.ips(v);
+      }
+      sonicVersion(F, get("buildNum"));
+      if (get("sslvpnSvcPort")) F.row("pages", "SSL VPN sign-in, port " + get("sslvpnSvcPort"), "", "sslvpnSvcPort");
+    }
+
+    // ---- a small XML reader, as a worker has none
+    const ENT = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
+    const unescape = (s) => (s.includes("&") ? s.replace(/&(amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-f]{1,6});/gi, (all, e) => { if (e[0] !== "#") return ENT[e.toLowerCase()]; const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : +e.slice(1); return n < 0x110000 ? String.fromCodePoint(n) : all; }) : s);
+    function xml(text) {
+      const top = { n: "", a: "", c: [], t: "" }, stack = [top];
+      let at = 0, made = 0, sound = true;
+      while (at < text.length && made < 3000000) {
+        let lt = text.indexOf("<", at);
+        if (lt < 0) lt = text.length;
+        if (lt > at) { const s = text.slice(at, lt).trim(); if (s) stack[stack.length - 1].t += unescape(s); }
+        if (lt >= text.length) break;
+        if (text.startsWith("<!--", lt)) { const end = text.indexOf("-->", lt + 4); at = end < 0 ? text.length : end + 3; continue; }
+        if (text.startsWith("<![CDATA[", lt)) { const end = text.indexOf("]]>", lt + 9); stack[stack.length - 1].t += text.slice(lt + 9, end < 0 ? text.length : end); at = end < 0 ? text.length : end + 3; continue; }
+        const gt = text.indexOf(">", lt + 1);
+        if (gt < 0) { sound = false; break; }
+        at = gt + 1;
+        const tag = text.slice(lt + 1, gt);
+        if (tag[0] === "?" || tag[0] === "!") continue;
+        if (tag[0] === "/") {
+          const name = tag.slice(1).trim();
+          let i = stack.length - 1;
+          while (i > 0 && stack[i].n !== name) i--;
+          if (i > 0) stack.length = i; else sound = false;
+          continue;
+        }
+        const m = /^([^\s\/]+)([\s\S]*?)(\/?)$/.exec(tag);
+        if (!m) { sound = false; continue; }
+        const node = { n: m[1], a: m[2].trim(), c: [], t: "" };
+        stack[stack.length - 1].c.push(node);
+        made++;
+        if (!m[3] && stack.length < 100) stack.push(node);
+      }
+      return { top, sound: sound && stack.length === 1 };
+    }
+    const kids = (node, path) => {
+      let list = node ? [node] : [];
+      for (const name of path.split("/")) { const next = []; for (const x of list) for (const c of x.c) if (c.n === name || name === "*") next.push(c); list = next; }
+      return list;
+    };
+    const kid = (node, path) => kids(node, path)[0];
+    const val = (node, path) => { const x = path ? kid(node, path) : node; return x ? x.t.trim() : ""; };
+    const attr = (node, name) => { const m = new RegExp("\\b" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')").exec(node ? node.a : ""); return m ? unescape(m[1] !== undefined ? m[1] : m[2]) : ""; };
+    const list = (node, path) => kids(node, path).map((x) => x.t.trim()).filter(Boolean);
+    const walk = (node, do1, under) => { for (const c of node.c) { do1(c, under); walk(c, do1, under ? under + "/" + c.n : c.n); } };
+
+    // The settings as XML again, with every secret's own element hidden.
+    function xmlShown(node, out, depth, secret) {
+      if (out.length > MOST.lines) return;
+      const hide = secret || SECRET_NAME.test(node.n), pad = "  ".repeat(Math.min(depth, 40));
+      const a = node.a.replace(/([\w:.-]+)(\s*=\s*)("[^"]*"|'[^']*')/g, (all, k, eq, v) => (SECRET_NAME.test(k) || hide ? k + eq + "\"" + HID + "\"" : all));
+      const open = "<" + node.n + (a ? " " + a : "");
+      const text = node.t.trim() ? (hide ? HID : hideLine(node.t.trim().replace(/-----BEGIN[\s\S]*/, HID))) : "";
+      if (!node.c.length) return out.push(pad + (text ? open + ">" + cut(text, MOST.line) + "</" + node.n + ">" : open + "/>"));
+      out.push(pad + open + ">");
+      if (text) out.push(pad + "  " + cut(text, MOST.line));
+      for (const c of node.c) xmlShown(c, out, depth + 1, hide);
+      out.push(pad + "</" + node.n + ">");
+    }
+
+    function xmlSeen(F, doc) {
+      walk(doc, (node, under) => {
+        if (!node.t || SECRET_NAME.test(node.n) || /version|serial|descr|comment|uuid|oid|revision/i.test(node.n) || /(?:^|\/)revision(?:\/|$)/.test(under)) return;
+        F.ips(node.t, /syslog|log-settings|remoteserver|ServerAddress/i.test(under + "/" + node.n) ? "Log server" : /dns/i.test(under + "/" + node.n) ? "DNS server" : /gateway|peer|ipsec/i.test(under + "/" + node.n) ? "VPN peer" : "");
+      }, "");
+    }
+
+    // ---- pfSense and OPNsense: config.xml
+    function pfsense(F, cfg) {
+      const sys = kid(cfg, "system"), brand = cfg.n === "opnsense" ? "OPNsense" : "pfSense", BAD = /\/tmp\/|\b(?:curl|fetch|wget)\b.*https?:|\bnc\b\s|\bsh -c\b|base64|\b(?:python|perl|php) -[cre]\b/i;
+      host(F, val(sys, "hostname"), "system, hostname");
+      F.fact("Model", brand, "config.xml");
+      F.fact("Settings format version", val(cfg, "version"), "config.xml");
+      if (val(cfg, "version")) F.row("firmware", `${brand}, settings format ${val(cfg, "version")}`, "", "config.xml");
+      const web = val(sys, "webgui/port") || (val(sys, "webgui/protocol") === "http" ? "80" : "443");
+      const t = Math.floor(+val(cfg, "revision/time")) || 0, by = val(cfg, "revision/username").replace(/\s*\(.*$/, ""), at = by.indexOf("@");
+      const who = at > 0 ? by.slice(0, at) : by, from = at > 0 ? by.slice(at + 1) : "";
+      if (t > 631152000 && t < 4102444800) {
+        F.fact("Settings were last changed", new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + (by ? " by " + by : ""), "revision");
+        F.event(t, "device-config", "Settings were last changed", who, from, val(cfg, "revision/description"), "low", "config.xml, revision");
+        F.ips(from, "Signed in from here", t);
+      }
+      const admins = new Set();
+      for (const g of kids(sys, "group")) if (val(g, "name") === "admins") for (const m of list(g, "member")) for (const x of m.split(",")) admins.add(x);
+      for (const u of kids(sys, "user")) {
+        const name = val(u, "name"), full = admins.has(val(u, "uid")) || val(u, "groupname") === "admins" || list(u, "priv").includes("page-all"), off = !!kid(u, "disabled") && val(u, "disabled") !== "0";
+        const two = val(u, "otp_seed") ? ", with a one time password" : "", key = kid(u, "authorizedkeys") && val(u, "authorizedkeys") ? ", may sign in with a key" : "";
+        F.row(full ? "admins" : "users", `${name}${full ? ": full rights" : ""}${val(u, "descr") ? " (" + val(u, "descr") + ")" : ""}${two}${key}${off ? ", switched off" : ""}`, "", "system, user");
+      }
+      for (const r of kids(cfg, "nat/rule")) {
+        const port = val(r, "local-port"), n = risky(port), off = !!kid(r, "disabled");
+        F.row("forwards", `${val(r, "interface")} port ${val(r, "destination/port") || "any"} goes to ${val(r, "target")} port ${port || "the same"}${val(r, "descr") ? " (" + val(r, "descr") + ")" : ""}${off ? ", switched off" : ""}`, n && !off && kid(r, "source/any") ? `${RISKY[n]} on a machine inside can be reached from the internet.` : "", "nat, rule");
+        F.ips(val(r, "target"));
+      }
+      for (const r of kids(cfg, "filter/rule")) {
+        if (val(r, "type") !== "pass" && val(r, "type") !== "") continue;
+        const on = val(r, "interface"), off = !!kid(r, "disabled") && val(r, "disabled") !== "0";
+        if (!/(?:^|,)wan(?:,|$)/.test(on)) continue;
+        const any = !!kid(r, "source/any") || val(r, "source/network") === "any", port = val(r, "destination/port"), self = /^(?:\(self\)|wanip)$/.test(val(r, "destination/network"));
+        const all = !!kid(r, "destination/any") || val(r, "destination/network") === "any";
+        const to = val(r, "destination/address") || val(r, "destination/network") || "any";
+        let note = "";
+        // Other services of the firewall, such as a VPN, may listen on 443 when its own sign-in was moved.
+        if (!off && any && self && (!port || port === web || /^(?:22|ssh)$/i.test(port) || (port === "https" && web === "443") || (port === "http" && web === "80"))) note = "A way of signing in to the firewall itself is open to anyone on the internet.";
+        else if (!off && any && all && !port) note = "It lets anything from anywhere on the internet through to any address and port.";
+        else if (!off && any && risky(port) && !val(r, "associated-rule-id")) note = `It lets anyone on the internet use ${RISKY[risky(port)]}.`;
+        F.row(self ? "pages" : "rules", `WAN rule from ${any ? "any address" : val(r, "source/address") || val(r, "source/network")} to ${to}${port ? " port " + port : ""}${val(r, "descr") ? " (" + val(r, "descr") + ")" : ""}${off ? ", switched off" : ""}`, note, "filter, rule");
+      }
+      for (const c of kids(cfg, "cron/item")) { const cmd = val(c, "command"); if (cmd) F.row("scripts", "Scheduled command: " + cmd, BAD.test(cmd) ? "It runs a file from a temporary folder or fetches from another computer." : "", "cron"); }
+      for (const c of kids(cfg, "installedpackages/shellcmdsettings/config")) F.row("scripts", "Command run at start: " + val(c, "cmd"), BAD.test(val(c, "cmd")) ? "It runs a file from a temporary folder or fetches from another computer." : "", "installedpackages, shellcmdsettings");
+      for (const c of kids(sys, "shellcmd")) F.row("scripts", "Command run at start: " + c.t, BAD.test(c.t) ? "It runs a file from a temporary folder or fetches from another computer." : "", "system, shellcmd");
+      for (const s of kids(cfg, "openvpn/openvpn-server")) F.row("vpn", `OpenVPN server, port ${val(s, "local_port")}${val(s, "description") ? " (" + val(s, "description") + ")" : ""}`, "", "openvpn");
+      for (const p of kids(cfg, "ipsec/phase1")) F.row("vpn", `IPsec tunnel to ${val(p, "remote-gateway")}${val(p, "descr") ? " (" + val(p, "descr") + ")" : ""}`, "", "ipsec");
+      for (const d of list(sys, "dnsserver")) F.row("servers", "DNS server " + d, "", "system, dnsserver");
+      for (const k of ["remoteserver", "remoteserver2", "remoteserver3"]) if (val(cfg, "syslog/" + k)) F.row("servers", "Logs are sent to " + val(cfg, "syslog/" + k), "", "syslog");
+      if (kid(cfg, "syslog/disablelocallogging")) F.row("logging", "Logging on the firewall itself is switched off", "Sign-ins and changes are not kept on the firewall.", "syslog");
+    }
+
+    // ---- Palo Alto: running-config.xml
+    const OUT_ZONE = /untrust|outside|internet|^wan/i;
+    function paloalto(F, cfg) {
+      F.fact("Model", "Palo Alto Networks firewall", "the settings");
+      F.fact("Version in the settings", attr(cfg, "detail-version") || attr(cfg, "version"), "the first element");
+      for (const u of kids(cfg, "mgt-config/users/entry")) {
+        const role = kid(u, "permissions/role-based"), what = role && role.c.length ? role.c[0].n : "no role";
+        F.row("admins", `${attr(u, "name")}: ${what}${kid(u, "public-key") ? ", may sign in with a key" : ""}`, "", "mgt-config, users");
+      }
+      for (const u of kids(cfg, "shared/local-user-database/user/entry").concat(kids(cfg, "devices/entry/vsys/entry/local-user-database/user/entry"))) F.row("users", `Local user ${attr(u, "name")}${val(u, "disabled") === "yes" ? ", switched off" : ""}`, "", "local-user-database");
+      let gp = false;
+      for (const device of kids(cfg, "devices/entry")) {
+        host(F, val(device, "deviceconfig/system/hostname"), "deviceconfig, system");
+        const permitted = kids(device, "deviceconfig/system/permitted-ip/entry").map((x) => attr(x, "name"));
+        F.row("pages", `Management port: ${permitted.length ? "only from " + permitted.join(", ") : "from any address that reaches it"}`, "", "deviceconfig, system, permitted-ip");
+        for (const k of ["primary", "secondary"]) { const d = val(device, "deviceconfig/system/dns-setting/servers/" + k); if (d) F.row("servers", "DNS server " + d, "", "deviceconfig"); }
+        for (const p of kids(device, "network/profiles/interface-management-profile/entry")) {
+          const ways = ["https", "http", "ssh", "telnet"].filter((w) => val(p, w) === "yes");
+          if (ways.length) F.row("pages", `Management profile ${attr(p, "name")} allows ${ways.join(", ")}`, "", "interface-management-profile");
+        }
+        for (const vsys of kids(device, "vsys/entry")) {
+          if (kids(vsys, "global-protect/global-protect-gateway/entry").length || kids(vsys, "global-protect/global-protect-portal/entry").length) gp = true;
+          for (const r of kids(vsys, "rulebase/security/rules/entry")) {
+            const from = list(r, "from/member"), to = list(r, "to/member"), src = list(r, "source/member"), dst = list(r, "destination/member"), service = list(r, "service/member"), app = list(r, "application/member");
+            if (val(r, "action") !== "allow" || !from.some((z) => OUT_ZONE.test(z))) continue;
+            const off = val(r, "disabled") === "yes", any = src.includes("any"), bad = app.concat(service).find((x) => /^(?:ms-rdp|telnet|vnc|ms-ds-smb|smb)/i.test(x));
+            let note = "";
+            if (!off && any && dst.includes("any") && app.includes("any") && service.includes("any")) note = "It lets anything from anywhere on the internet through to any address and port.";
+            else if (!off && any && bad) note = `It lets anyone on the internet use ${bad}.`;
+            F.row("rules", `${attr(r, "name")}${off ? ", switched off" : ""}: from ${from.join(", ")} (${src.join(", ")}) to ${to.join(", ")} (${dst.join(", ")}), ${app.join(", ")} on ${service.join(", ")}`, note, "rulebase, security");
+          }
+          for (const r of kids(vsys, "rulebase/nat/rules/entry")) {
+            const t = kid(r, "destination-translation") || kid(r, "dynamic-destination-translation");
+            if (!t) continue;
+            const port = val(t, "translated-port"), n = risky(port);
+            F.row("forwards", `${attr(r, "name")}: ${list(r, "destination/member").join(", ")} goes to ${val(t, "translated-address")}${port ? " port " + port : ""}`, n && list(r, "source/member").includes("any") ? `${RISKY[n]} on a machine inside is forwarded from outside.` : "", "rulebase, nat");
+          }
+        }
+      }
+      for (const e of kids(cfg, "shared/log-settings/syslog/entry/server/entry")) F.row("servers", "Logs are sent to " + val(e, "server"), "", "log-settings, syslog");
+      if (gp) F.row("pages", "GlobalProtect VPN sign-in is set up", "", "global-protect");
+    }
+    // The gpsvc.log and sslvpn_ngx_error.log of a tech support file.
+    // https://security.paloaltonetworks.com/CVE-2024-3400 https://unit42.paloaltonetworks.com/cve-2024-3400/
+    function panLog(F, where) {
+      let sw = "";
+      function line(raw) {
+        F.records++;
+        let m;
+        const stamp = () => { const t = /(\d{4})[-\/](\d\d)[-\/](\d\d)[T ](\d\d):(\d\d):(\d\d)/.exec(raw); return t ? time(t[1], +t[2], t[3], t[4], t[5], t[6]) : 0; };
+        if (raw.includes("failed to unmarshal session(") && (m = /failed to unmarshal session\((.*\.\/.*)\)/.exec(raw))) {
+          const t = stamp();
+          if (t) F.event(t, "device-exploit", "The VPN log has a session name that reaches into folders", "", "", `${tidy(m[1], 200)}. Palo Alto's advisory for CVE-2024-3400 says to look into this. It can be a try that failed.`, "high", where.name, "advisory");
+          F.ips(raw, "Tried the VPN", t);
+        } else if (raw.includes("img[") && /img\[[A-Za-z0-9+\/=]{16,}\]/.test(raw)) {
+          const t = stamp();
+          F.event(t, "device-exploit", "The VPN web log has a coded command in it", "", "", "Researchers at Unit 42 describe a back door after CVE-2024-3400 that takes its commands this way.", "high", where.name, "advisory");
+          F.row("other", "A coded command in " + where.name, "Unit 42 describes a back door that reads its commands from this log.", where.name);
+        } else if ((m = /^sw-version:\s*(\S+)/.exec(raw))) { sw = m[1]; F.fact("Version", "PAN-OS " + m[1], "show system info"); }
+        else if ((m = /^hostname:\s*(\S+)/.exec(raw))) host(F, m[1], "show system info");
+        else if ((m = /^model:\s*(\S+)/.exec(raw))) F.fact("Model", m[1], "show system info");
+        else if ((m = /^serial:\s*(\S+)/.exec(raw))) F.fact("Serial number", partly(m[1]), "show system info");
+        else if ((m = /^uptime:\s*(.+)$/.exec(raw))) F.fact("Uptime", m[1], "show system info");
+      }
+      return { line, end() { panVersion(F, sw); } };
+    }
+    // https://security.paloaltonetworks.com/CVE-2024-3400 lists a fixed hotfix for each maintenance release.
+    const PAN_FIXED = { "10.2": [3, 2, 5, 13, 16, 6, 3, 8, 3, 1], "11.0": [3, 4, 4, 10, 1], "11.1": [3, 1, 3] };
+    function panVersion(F, v) {
+      const m = /^(\d+\.\d+)\.(\d+)(?:-h(\d+))?$/.exec(v || "");
+      if (!m) return;
+      const fixed = PAN_FIXED[m[1]], open = fixed && +m[2] < fixed.length && +(m[3] || 0) < fixed[+m[2]];
+      F.row("firmware", "PAN-OS " + v, open ? listed("PAN-OS " + v, "CVE-2024-3400", "of that name") + " It matters only where the GlobalProtect VPN is set up." : "", "show system info");
+    }
+
+    // ---- Sophos Firewall: Entities.xml
+    function sophos(F, cfg) {
+      F.fact("Model", "Sophos Firewall", "Entities.xml");
+      F.fact("Settings format version", attr(cfg, "APIVersion"), "the first element");
+      for (const u of kids(cfg, "User")) {
+        const admin = val(u, "UserType") === "Administrator", name = val(u, "Username") || val(u, "Name");
+        F.row(admin ? "admins" : "users", `${name}${admin ? ": " + (val(u, "Profile") || "no profile") : ""}${val(u, "Group") ? ", group " + val(u, "Group") : ""}${val(u, "LoginRestrictionForAppliance") ? ", sign-in limited to " + val(u, "LoginRestrictionForAppliance") : ""}${val(u, "Status") && !/^(?:active|1)$/i.test(val(u, "Status")) ? ", " + val(u, "Status") : ""}`, "", "User");
+      }
+      for (const g of kids(cfg, "UserGroup")) F.row("users", "Group " + val(g, "Name"), "", "UserGroup");
+      for (const r of kids(cfg, "FirewallRule")) {
+        const p = kid(r, "NetworkPolicy");
+        if (!p || !/^accept$/i.test(val(p, "Action"))) continue;
+        const from = list(p, "SourceZones/Zone"), to = list(p, "DestinationZones/Zone"), src = list(p, "SourceNetworks/Network"), dst = list(p, "DestinationNetworks/Network"), service = list(p, "Services/Service");
+        if (!from.includes("WAN")) continue;
+        const off = /disable/i.test(val(r, "Status")), any = !src.length || src.every((x) => /^any$/i.test(x)), bad = service.find((x) => RISKY_NAME.test(x));
+        let note = "";
+        if (!off && any && !dst.length && !service.length && !kid(p, "Identity")) note = "It lets anything from anywhere on the internet through to any address and port.";
+        else if (!off && any && bad) note = `It lets anyone on the internet use ${bad}.`;
+        F.row("rules", `${val(r, "Name")}${off ? ", switched off" : ""}: from ${from.join(", ")} (${src.join(", ") || "any"}) to ${to.join(", ") || "any"} (${dst.join(", ") || "any"}), ${service.join(", ") || "any service"}`, note, "FirewallRule");
+      }
+      for (const r of kids(cfg, "NATRule")) if (val(r, "TranslatedDestination") && !/^original$/i.test(val(r, "TranslatedDestination"))) F.row("forwards", `${val(r, "Name")}: ${list(r, "OriginalDestinationNetworks/Network").join(", ") || "any"} goes to ${val(r, "TranslatedDestination")}`, "", "NATRule");
+      for (const s of kids(cfg, "SyslogServers")) { F.row("servers", "Logs are sent to " + val(s, "ServerAddress"), "", "SyslogServers"); F.ips(val(s, "ServerAddress"), "Log server"); }
+      for (const v of kids(cfg, "DNS")) for (const k of ["DNS1", "DNS2", "DNS3"]) { const d = val(v, "IPv4Settings/DNSIPList/" + k); if (d) F.row("servers", "DNS server " + d, "", "DNS"); }
+      for (const v of kids(cfg, "VPNIPSecConnection/Configuration")) F.row("vpn", `IPsec connection ${val(v, "Name")}${val(v, "RemoteHost") ? " to " + val(v, "RemoteHost") : ""}`, "", "VPNIPSecConnection");
+    }
+
+    // ---- WatchGuard: the XML file Policy Manager saves
+    function watchguard(F, cfg) {
+      F.fact("Model", "WatchGuard Firebox", "the settings");
+      F.fact("Version the settings are for", val(cfg, "for-version"), "for-version");
+      if (val(cfg, "for-version")) F.row("firmware", "Fireware " + val(cfg, "for-version"), "", "for-version");
+      host(F, val(cfg, "system-parameters/device-conf/system-name"), "system-parameters");
+      const aliases = new Map(kids(cfg, "alias-list/alias").map((a) => [val(a, "name"), a]));
+      const concrete = new Map(kids(cfg, "policy-list/policy").map((p) => [val(p, "name"), p]));
+      const abstract = kids(cfg, "abs-policy-list/abs-policy");
+      for (const p of abstract.length ? abstract : [...concrete.values()]) {
+        const name = val(p, "name"), from = list(p, "from-alias-list/alias"), to = list(p, "to-alias-list/alias"), service = val(p, "service");
+        const inner = concrete.get(val(p, "policy-list/policy")), action = (val(p, "firewall") || val(inner, "firewall")).toLowerCase(), on = (val(p, "enabled") || val(p, "enable")).toLowerCase();
+        const allow = /^(?:allow|allowed|proxy|1|4)$/.test(action), off = /^(?:false|0)$/.test(on);
+        if (!from.some((x) => /^(?:any|any-external|external)(?:\.|$)/i.test(x))) continue;
+        const snat = to.filter((x) => /\.snat$/i.test(x) || [...kids(aliases.get(x), "alias-member-list/alias-member")].some((m) => /\.snat$/i.test(val(m, "alias-name"))));
+        const self = to.every((x) => /^firebox$/i.test(x));
+        let note = "";
+        if (allow && !off && !self && /^any$/i.test(service)) note = "It lets anyone on the internet use every port it leads to.";
+        else if (allow && !off && !self && RISKY_NAME.test(service)) note = `It lets anyone on the internet use ${service}.`;
+        else if (allow && !off && self && /web-?ui|fireware-xtm|ssh|telnet|wg-mgmt/i.test(service + " " + name) && !/sslvpn|ssl-vpn|certificate|quarantine|auth/i.test(service + " " + name)) note = "A way of managing the Firebox is open to anyone on the internet.";
+        const line = `${name}${off ? ", switched off" : ""}: ${allow ? "allows" : "does not allow"} ${service || "?"} from ${from.join(", ")} to ${to.join(", ")}`;
+        if (snat.length) F.row("forwards", line, note, "abs-policy-list");
+        if (allow) F.row(self ? "pages" : "rules", line, note, "abs-policy-list");
+      }
+      for (const n of kids(cfg, "nat-list/nat")) if (val(n, "name")) F.ips(val(n, "name"));
+    }
+
+    // ---- which kind a file is
+    const XML_ROOTS = [
+      ["pfsense", /^<pfsense[\s>]/, "pfSense settings"], ["opnsense", /^<opnsense[\s>]/, "OPNsense settings"],
+      ["paloalto", /^<config\s[^>]*(?:urldb="paloaltonetworks"|detail-version=)|^<config[\s>][\s\S]{0,3000}<mgt-config>/, "Palo Alto settings"],
+      ["sophos", /^<Configuration\s[^>]*APIVersion=/, "Sophos Firewall settings"],
+      ["watchguard", /^<profile[\s>][\s\S]{0,60000}?<(?:for-version|system-parameters|abs-policy-list|policy-list|alias-list|service-list)\b/, "WatchGuard Firebox settings"],
+    ];
+    const NAMES = { fortios: "FortiGate settings", tac: "FortiGate debug report", ciscocfg: "Cisco settings", ciscotech: "Cisco show tech-support", tsr: "SonicWall Tech Support Report", exp: "SonicWall settings export", routeros: "MikroTik settings export", panlog: "Palo Alto tech support log" };
+    function kindOf(head, name) {
+      const s = head.replace(/^\uFEFF/, "").replace(/^(?:\s|<\?[^>]*\?>|<!--[\s\S]{0,2000}?-->)+/, "");
+      if (s[0] === "<") { const x = XML_ROOTS.find(([, rx]) => rx.test(s)); return x ? x[0] : ""; }
+      if (/^#config-version=F[A-Z0-9]+-\d/.test(s) || (/^config system global\s*$/m.test(s) && /^\s*set (?:hostname|admin-sport|timezone|alias)\b/m.test(s))) return "fortios";
+      if (/^Version: Forti[\w-]+ v\d+\.\d+\.\d+,build/m.test(s) && /^Serial-Number: F/m.test(s)) return "tac";
+      if (/^-{3,} show (?:version|clock|running-config) -{3,}\s*$/m.test(s) && /Cisco|^!|ASA/m.test(s)) return "ciscotech";
+      if (/^(?:: Saved\s*[\r\n]+)?(?::[^\n]*[\r\n]+){0,8}ASA Version \d/m.test(s) || (/^version \d+\.\d+\s*$/m.test(s) && /^(?:service timestamps|service password-encryption|no service pad|hostname \S+)/m.test(s) && /^!\s*$/m.test(s))) return "ciscocfg";
+      if (/^# .*by RouterOS \d/m.test(s.slice(0, 600))) return "routeros";
+      if (/SonicWall|SonicOS/i.test(s) && /Tech(?:nical)? ?Support ?Report/i.test(s.slice(0, 8000))) return "tsr";
+      if (EXP_HEAD.test(s) && s.includes("&")) return "exp";
+      if (s.length > 80 && B64.test(s.slice(0, 4096)) && expText(s.slice(0, 4096).replace(/[\s&]+/g, ""))) return "exp";
+      if (/^(?:gpsvc|sslvpn_ngx_error)\.log(?:\.\d+)?$/i.test(name || "") || s.includes("failed to unmarshal session(")) return "panlog";
+      if (/^(?:hostname|model|sw-version):/m.test(s) && /^sw-version:\s*\d+\.\d+\.\d+/m.test(s) && /^serial:/m.test(s)) return "panlog";
+      return "";
+    }
+    const utf16 = (b) => (b[0] === 0xff && b[1] === 0xfe ? "utf-16le" : b[0] === 0xfe && b[1] === 0xff ? "utf-16be" : "utf-8");
+    const headText = (b) => new TextDecoder(utf16(b)).decode(b.subarray(0, 65536));
+    const place = (w) => ({ name: String((w && w.name) || ""), folder: String((w && w.folder) || "") });
+
+    // Takes the file in pieces. Line by line formats are read as they come; XML and the .exp export are held whole.
+    function open(given) {
+      const where = place(given), F = found();
+      let decoder = null, start = [], startSize = 0, kind = "", parser = null, rest = "", whole = null, size = 0, dropped = false, decided = false, skip = false;
+      const WHOLE = /^(?:pfsense|opnsense|paloalto|sophos|watchguard|exp)$/;
+      function text(s) {
+        if (whole) { if (size < MOST.whole) { whole.push(s); size += s.length; } else dropped = true; return; }
+        rest += s;
+        let at = 0;
+        for (;;) {
+          const end = rest.indexOf("\n", at);
+          if (end < 0) break;
+          let line = rest.slice(at, end);
+          at = end + 1;
+          if (skip) { skip = false; continue; }
+          if (line.charCodeAt(line.length - 1) === 13) line = line.slice(0, -1);
+          parser.line(line.length > MOST.value ? line.slice(0, MOST.value) : line);
+        }
+        rest = rest.slice(at);
+        // A line too long to be real is taken as far as it goes and the rest of it is passed over.
+        if (rest.length > 1000000) { if (!skip) parser.line(rest.slice(0, MOST.value)); rest = ""; skip = true; }
+      }
+      function decide() {
+        decided = true;
+        const b = new Uint8Array(startSize);
+        let at = 0;
+        for (const part of start) { b.set(part, at); at += part.length; }
+        start = [];
+        kind = kindOf(headText(b), where.name);
+        if (!kind) return;
+        decoder = new TextDecoder(utf16(b));
+        if (WHOLE.test(kind)) whole = [];
+        else parser = kind === "fortios" || kind === "tac" ? forti(F) : kind === "ciscocfg" ? cisco(F, false) : kind === "ciscotech" ? cisco(F, true) : kind === "routeros" ? mikrotik(F) : kind === "tsr" ? tsr(F) : panLog(F, where);
+        text(decoder.decode(b, { stream: true }));
+      }
+      return {
+        push(bytes) {
+          if (!decided) {
+            start.push(bytes.slice()); startSize += bytes.length;
+            if (startSize >= 65536) decide();
+          } else if (kind) for (let at = 0; at < bytes.length; at += 1048576) text(decoder.decode(bytes.subarray(at, at + 1048576), { stream: true }));
+        },
+        end() {
+          if (!decided && startSize) decide();
+          if (!kind) return null;
+          F.what = NAMES[kind] || XML_ROOTS.find((x) => x[0] === kind)[2];
+          if (whole) {
+            const all = whole.join("");
+            whole = [];
+            if (dropped) F.note("The file is very large, so only the first part of it was read.");
+            if (kind === "exp") {
+              const plain = expText(all);
+              if (!plain) throw new Error("This SonicWall settings export could not be decoded. Newer firmware can encrypt it, and it may be cut short.");
+              exp(F, plain);
+            } else {
+              const doc = xml(all), cfg = doc.top.c[0];
+              if (!cfg || !cfg.c.length) throw new Error("This looks like a firewall's settings in XML, but nothing in it could be read.");
+              if (!doc.sound) F.note("The file is damaged or cut short, so some settings may be missing.");
+              F.records = 0;
+              walk(cfg, () => F.records++, "");
+              ({ pfsense, opnsense: pfsense, paloalto, sophos, watchguard })[kind](F, cfg);
+              xmlSeen(F, cfg);
+            }
+          } else {
+            text(decoder.decode());
+            if (rest && !skip) parser.line(rest.replace(/\r$/, ""));
+            parser.end();
+          }
+          if (kind === "tac") F.what = NAMES.tac;
+          return F.result();
+        },
+      };
+    }
+    function read(bytes, where) {
+      if (!bytes || !bytes.length) return null;
+      const one = open(where);
+      for (let at = 0; at < bytes.length; at += 4194304) one.push(bytes.subarray(at, at + 4194304));
+      return one.end();
+    }
+
+    // ---- one file opened in the Toolkit
+    function look(bytes, given) {
+      if (!bytes || !bytes.length) return null;
+      const where = place(given), kind = kindOf(headText(bytes), where.name);
+      if (!kind) return null;
+      const title = NAMES[kind] || XML_ROOTS.find((x) => x[0] === kind)[2], notes = ["Passwords, keys and certificates are hidden."];
+      const most = Math.min(bytes.length, MOST.whole);
+      if (most < bytes.length) notes.push("The file is very large, so only the first part of it is shown.");
+      const all = new TextDecoder(utf16(bytes)).decode(bytes.subarray(0, most));
+      let rows = null, columns;
+      if (kind === "exp") {
+        const plain = expText(all);
+        if (!plain) return null;
+        columns = [{ id: "name", label: "Setting", type: "text" }, { id: "value", label: "Value", type: "text" }];
+        rows = [...expPairs(plain)].slice(0, MOST.lines).map(([k, v]) => [k, cut(hideLine(expShown(k, v)), 300)]);
+        notes.push("A SonicWall export keeps passwords under many names, so only settings known to be safe show their value.");
+      } else {
+        let out = [];
+        if (/^(?:pfsense|opnsense|paloalto|sophos|watchguard)$/.test(kind)) for (const node of xml(all).top.c) xmlShown(node, out, 0, false);
+        else {
+          const one = scrubber();
+          for (let at = 0; at < all.length && out.length < MOST.lines;) {
+            let end = all.indexOf("\n", at);
+            if (end < 0) end = all.length;
+            out.push(one(all.slice(at, Math.min(end, at + MOST.line + 1)).replace(/\r$/, "")));
+            at = end + 1;
+          }
+        }
+        if (out.length >= MOST.lines) notes.push(`Only the first ${count(MOST.lines)} lines are shown.`);
+        columns = [{ id: "n", label: "Line", type: "number" }, { id: "line", label: "Text", type: "code" }];
+        rows = out.map((line, i) => [i + 1, line]);
+      }
+      return {
+        view(ask) {
+          const q = String((ask && ask.q) || "").toLowerCase(), offset = Math.max(0, (ask && ask.offset) || 0), limit = Math.min(1000, (ask && ask.limit) || 200);
+          let hit = q ? rows.filter((r) => String(r[0]).toLowerCase().includes(q) || String(r[1]).toLowerCase().includes(q)) : rows;
+          if (ask && ask.sort) { const i = columns.findIndex((c) => c.id === ask.sort), d = ask.desc ? -1 : 1; if (i >= 0) hit = [...hit].sort((a, b) => (a[i] > b[i] ? d : a[i] < b[i] ? -d : 0)); }
+          const base = { title, at: "", crumbs: [], branches: [], filters: [], notes };
+          // A short settings file reads best as one text.
+          if (!q && kind !== "exp" && rows.length <= 3000) {
+            const text = rows.map((r) => r[1]).join("\n");
+            if (text.length <= MOST.text) return { ...base, columns: [], rows: [], total: 0, text };
+          }
+          return { ...base, columns, total: hit.length, text: "", rows: hit.slice(offset, offset + limit).map((r) => ({ cells: [r[0], cut(String(r[1]), 300)], more: String(r[1]).length > 300 ? [{ label: "Whole line", value: String(r[1]) }] : [] })) };
+        },
+      };
+    }
+
+    // ---- what the worker asks about
+    // Names only these files have, from a folder and name in lower case with backslashes.
+    const knows = (at) => /(?:^|\\)running-config\.xml$|(?:^|\\)var\\log\\pan\\(?:gpsvc|sslvpn_ngx_error)\.log(?:\.\d+)?$|(?:^|\\)techsupport_[\w.-]*\.txt$/.test(at);
+    const mine = (head) => !!head && head.length > 0 && !!kindOf(headText(head), "");
+    function bundle(names) {
+      const has = (rx) => names.some((n) => rx.test(String(n).replace(/\\/g, "/")));
+      const sophos = [/(?:^|\/)access_server\.log$/, /(?:^|\/)csc\.log$/, /(?:^|\/)applog\.log$/, /(?:^|\/)sslvpn\.log$/].filter(has).length;
+      if (sophos >= 2 && has(/(?:^|\/)csc\.log$/)) return "Sophos troubleshooting report (CTR)";
+      if (has(/(?:^|\/)var\/log\/pan\//) || (has(/running-config\.xml$/) && has(/(?:^|\/)gpsvc\.log$/))) return "Palo Alto tech support file";
+      return "";
+    }
+
+    return { read, open, look, knows, mine, bundle, hide: hideLine };
+  }
+  (root.TRAWL_READERS || (root.TRAWL_READERS = {})).device = reader;
+})(typeof window !== "undefined" ? window : globalThis);
