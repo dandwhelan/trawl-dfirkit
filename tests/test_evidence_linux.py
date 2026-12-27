@@ -356,6 +356,87 @@ class LinuxDamage(unittest.TestCase):
         self.assertLess(out["worst"][0], 1000, out["worst"][1])  # every pattern on 30,000 characters
 
 
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class OneCommandIsOneFinding(unittest.TestCase):
+    """A command writes a line for each group it puts an account in. A later command is a finding of its own."""
+
+    def accounts(self, *lines):
+        """The account findings of an auth.log: when, what, who, what it says and how many times."""
+        text = "".join(f"2026-03-13T{at}.000000+00:00 web01 {said}\n" for at, said in lines)
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "auth.log"
+            log.write_text(text, encoding="utf-8", newline="\n")
+            got = node("open", f"{log}=var/log/auth.log")
+        return [(f["when"][11:], f["event"]["what"], f["event"]["who"], f["event"]["detail"], f["event"]["n"]) for f in sorted(got["findings"], key=lambda f: (f["when"], f["key"])) if f["rule"] == "ev-account"], got
+
+    def test_an_account_and_what_it_was_made_with(self):
+        rows, got = self.accounts(
+            ("10:00:00", "useradd[900]: new user: name=sam, UID=1000, GID=1000, home=/home/sam, shell=/bin/bash, from=none"),
+            *[("10:00:00", f"useradd[900]: add 'sam' to group '{g}'") for g in ("adm", "audio", "sudo", "video")],
+            ("10:00:01", "chpasswd[904]: pam_unix(chpasswd:chauthtok): password changed for sam"))
+        self.assertEqual([("10:00:00", "Account made, with extra rights", "sam", "Number 1000, home /home/sam, shell /bin/bash. As it was made it was put in adm and sudo, "
+                           "which give extra rights, and in audio and video. Its password was set within a minute", 1)], rows)
+        # Its key is what it was before the lines were put together, so a mark somebody set still fits.
+        alone = self.accounts(("10:00:00", "useradd[900]: new user: name=sam, UID=1000, GID=1000, home=/home/sam, shell=/bin/bash, from=none"))[1]
+        key = lambda out: [f["key"] for f in out["findings"] if f["rule"] == "ev-account"]
+        self.assertEqual(key(alone), key(got))
+
+    def test_a_later_command_stays_a_finding(self):
+        rows, _ = self.accounts(
+            ("10:00:00", "useradd[900]: new user: name=sam, UID=1000, GID=1000, home=/home/sam, shell=/bin/bash, from=none"),
+            ("10:00:00", "useradd[900]: add 'sam' to group 'a$&b'"),
+            ("10:00:05", "usermod[907]: add 'sam' to group 'sudo'"),
+            ("10:20:00", "passwd[950]: pam_unix(passwd:chauthtok): password changed for sam"),
+            ("10:20:09", "chpasswd[951]: pam_unix(chpasswd:chauthtok): password changed for mail"))
+        self.assertEqual([("10:00:00", "Account made", "sam"), ("10:00:05", "Put in sudo, a group with extra rights", "sam"), ("10:20:00", "Password changed", "sam"), ("10:20:09", "Password changed", "mail")], [r[:3] for r in rows])
+        self.assertEqual("Number 1000, home /home/sam, shell /bin/bash. As it was made it was put in a$&b", rows[0][3])
+
+    def test_several_groups_at_once_are_named_after_the_one_with_rights(self):
+        rows, _ = self.accounts(*[("10:00:00", f"usermod[907]: add 'www-data' to group '{g}'") for g in ("backup", "docker", "video")],
+                                ("10:00:00", "usermod[908]: add 'mail' to group 'sudo'"),
+                                ("15:00:00", "usermod[907]: add 'www-data' to group 'sudo'"))  # the number used again, hours later
+        self.assertEqual([("10:00:00", "Put in docker, a group with extra rights", "www-data", "By usermod. The same command put it in backup and video", 1),
+                          ("10:00:00", "Put in sudo, a group with extra rights", "mail", "By usermod", 1),
+                          ("15:00:00", "Put in sudo, a group with extra rights", "www-data", "By usermod", 1)], sorted(rows, key=lambda r: (r[0], r[1])))
+
+    def test_an_account_made_again_never_hides_the_rights_it_had(self):
+        made = "new user: name=sam, UID=1000, GID=1000, home=/home/sam, shell=/bin/bash, from=none"
+        rows, _ = self.accounts(("10:00:00", "useradd[900]: " + made), ("10:00:00", "useradd[900]: add 'sam' to group 'sudo'"), ("11:00:00", "useradd[960]: " + made), ("11:00:00", "useradd[960]: add 'sam' to group 'users'"))
+        self.assertEqual([("11:00:00", "Account made, with extra rights", "sam", "Number 1000, home /home/sam, shell /bin/bash. As it was made it was put in sudo, which gives extra rights, and in users", 2)], rows)
+
+    def test_it_is_the_same_once_the_time_zone_is_known(self):
+        """Local times are turned into UTC first, and what the keys are made from is kept apart."""
+        text = "".join(f"Mar 13 10:00:0{s} web01 {said}\n" for s, said in ((0, "useradd[900]: new user: name=sam, UID=1000, GID=1000, home=/home/sam, shell=/bin/bash"), (0, "useradd[900]: add 'sam' to group 'sudo'"),
+                                                                          (0, "useradd[900]: add 'sam' to group 'video'"), (1, "chpasswd[904]: pam_unix(chpasswd:chauthtok): password changed for sam"), (9, "usermod[911]: add 'sam' to group 'docker'")))
+        got = []
+        with tempfile.TemporaryDirectory() as folder:
+            log, zone = Path(folder) / "auth.log", Path(folder) / "timezone"
+            log.write_text(text, encoding="utf-8", newline="\n")
+            zone.write_text("Asia/Tokyo\n", encoding="utf-8", newline="\n")
+            for files in ([f"{log}=var/log/auth.log"], [f"{log}=var/log/auth.log", f"{zone}=etc/timezone"]):
+                got.append([f for f in node("open", *files)["findings"] if f["rule"] == "ev-account"])
+        for found in got:
+            self.assertEqual([("Account made, with extra rights", 1), ("Put in docker, a group with extra rights", 1)], sorted((f["event"]["what"], f["event"]["n"]) for f in found))
+        self.assertEqual(*[sorted(f["key"] for f in found) for found in got])
+        self.assertEqual([["10:00:00", "10:00:09"], ["01:00:00", "01:00:09"]], [sorted(f["when"][11:] for f in found) for found in got])
+
+    def test_the_audit_log_says_the_same(self):
+        line = "type={} msg=audit(1773396000.123:{}): pid={} uid=0 auid=1000 ses=4 msg='op={} acct=\"sam\" {}exe=\"/usr/sbin/useradd\" hostname=? addr=? terminal=pts/0 res=success'\n"
+        text = (line.format("ADD_USER", 1, 900, "add-user", "") + line.format("USER_MGMT", 2, 900, "add-user-to-group", 'grp="wheel" ') + line.format("USER_MGMT", 3, 900, "add-user-to-group", 'grp="video" ')
+                + line.format("USER_MGMT", 4, 907, "add-user-to-group", 'grp="docker" '))
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "audit.log"
+            log.write_text(text, encoding="utf-8", newline="\n")
+            got = [f["event"] for f in node("open", f"{log}=var/log/audit/audit.log")["findings"] if f["rule"] == "ev-account"]
+        self.assertEqual([("Account made, with extra rights", 1), ("Put in docker, a group with extra rights", 1)], sorted((e["what"], e["n"]) for e in got))
+        self.assertIn("As it was made it was put in wheel, which gives extra rights, and in video", next(e["detail"] for e in got if e["what"].startswith("Account")))
+
+    def test_a_service_put_in_a_group_with_rights_is_still_told(self):
+        rows, _ = self.accounts(("10:00:00", "useradd[900]: new user: name=svc, UID=998, GID=998, home=/srv, shell=/usr/sbin/nologin, from=none"), ("10:00:00", "useradd[900]: add 'svc' to group 'docker'"))
+        self.assertEqual([("Put in docker, a group with extra rights", "svc")], [r[1:3] for r in rows])
+
+
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class LinuxCollections(unittest.TestCase):
     """A UAC collection of a Linux server and the loose logs of an ESXi host, the whole way through the worker."""

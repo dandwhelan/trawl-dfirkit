@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "52fc4ae9031a2a0dccebb7031ac838bfe389a9e9eb8b0269a44537f64b05cc11";
+const VERSION = "693f720e32ba4d410689c31ef88103be372b92081437b11d828f590f57641da8";
 const FILES = [
   ["index.html", "970f2d01d0d4ca5f279ac0646566e856239d910d0c3bd0560a9775975eca730e"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -23,11 +23,11 @@ const FILES = [
   ["install.css", "e59927ad556f00bd778f961d2a4d5a6f7db15a6d95b50dad724b5918d1b71050"],
   ["analyst.css", "aa3a44c1c58855d3f8a9168e47df36d110ba8581489e3611dc48352be1b3f2dd"],
   ["look.js", "51f454cbeae0d56da593404251abd991d9b01d6f8a5c9dc3427358df0e897185"],
-  ["patterns.js", "1d518202fcd35e2b4353153311c1220dc47436a8ffcf5a328d3759a5b99325cc"],
-  ["worker.js", "64a6b79ff6a98bbe1efc4eb091d51a9c83d7b899c871902b1f5f52c725ae9380"],
+  ["patterns.js", "fe1ecfa2f57ce1ab7c5a99b0bf078d4ec956882d83384ea39fe9dc0a97b280a7"],
+  ["worker.js", "697314a335d6975adecccd13fdebb77f050115e288c43f03fb2e650ef891a577"],
   ["sigma.js", "3b9243bf05c06b72cea90fbb4b3fe5f1da7be49a41294447f6af8b700ac44a4f"],
   ["packs.js", "1c54a8aea2afd6f14a518d0f7066a5a9297bb8bc70460d9aa7282e0097808283"],
-  ["unpack.js", "4a774bb55c5819394508eb6f12f3438a55dd86236d6ae1fca157bc64b509ed80"],
+  ["unpack.js", "000ddf85403fe7a203085e7e56fcdd0739abdf8fe32c25c0cdbff3f4873c71a4"],
   ["visuals.js", "6a8c1dc360f284080fe2c2f563b198cf197228311e9e41faaa82e2846bc49444"],
   ["targets.js", "363f67828877fac90bf0e119ee068436655f7aabf045ec4dc8cf0a6ba6a1e4ab"],
   ["toolkit.js", "465fa37e3ef3326f42e06cc99f9c11188316a76a01541ed803befe931a92a144"],
@@ -49,23 +49,23 @@ const FILES = [
   ["evidence/browser.make.js", "fa6a07199a93754ad5c77474978e8f5aae5d6421cc41b9a78510272ddbe63476"],
   ["evidence/text.js", "a19b950d33b446b46813f8f77fa8f610eebb03b569235571d7e72350a1243040"],
   ["evidence/text.make.js", "2df3cc9d6a72c9da22b488729bea2878aed850408a13258b68bd7ead7bc7821d"],
-  ["evidence/weblog.js", "2a70f6eaff93c251b7aa1aeed8a78c8fa4a7d374b1f996743eb745cd7343c992"],
+  ["evidence/weblog.js", "e6790e07a9a31615c5b4989354cc51bb4477fb826d9df74cc08e2f2adff7acae"],
   ["evidence/weblog.make.js", "edc2004ecc7b30d1e19397970588dbda412700ab011c3341302ea202d909a5f4"],
   ["evidence/defender.js", "5c139ed91d3c50dc11ede9c59d26226bdfb3741479cc44cbcb059e7dbc46e482"],
   ["evidence/defender.make.js", "93260f90c1d49cbec305e24be6885fff5884e505b15839fa0a2567e6bba5425d"],
   ["evidence/wmi.js", "3444d02e58ab1cdedd99db5a259c7fcd5ee17eaa9e0bb800c7333e6e8a6a0b65"],
   ["evidence/wmi.make.js", "a94a3b5a765eca4b4c3c23559d40fedf3853446e98b3bac2805b1e70f355dd82"],
-  ["evidence/linux.js", "60b26cf32d697ff85ccc75d5cdc21b8b4a7dbdd79fe13aa5118b5af469c30cde"],
+  ["evidence/linux.js", "dc5b4b4e004c9c441ba987697413d43ccc76da8c9360941ebba627ac8e1587a3"],
   ["evidence/linux.make.js", "1788aa5309cb880536db583dd9b184bf8ff6e8670847605b03a2a0c9bfc85376"],
   ["sample.js", "2e2fe0d44728e7eaaff16b3e93f96e857725b67d46bde631a1a117133171f7d1"],
   ["remember.js", "283b9e1218e4e5234c6e9542795ee5fa41a370b246655eb6159d9b37d99ed705"],
   ["preview.js", "cbbfc891f1ecbc0aeb8ebaf3cdeb957d672ac83b4ff473cc6e4d09479d8b7088"],
   ["install.js", "372feb13ca0811e777ae4de96ed6e4394a117e22b96405a159c91eb472115e0d"],
-  ["news.js", "f9e5c4a642a632bffc51206fc0d0a6998d96ef554fcedbcc8077a5cf78f82f6c"],
+  ["news.js", "966a30ed8b8c56e87b4bcae73640ab68b26abec96b42a94aa92646aad9b52ccf"],
   ["analyst.js", "bf767f5d683d6aa3ff823b7d24e0bbc32270a9f7f9d6b69533ec7eb3c8560bf4"],
   ["app.js", "b80d0ff70af71d243e53426fdc4bde26f4562a57abd2ad9024fa875ef4071801"],
   ["privacy.html", "30eea7cfd29c54e7545ad03cf1300b712d20afdcd64dba06ef3b65f5109a548f"],
-  ["offline.js", "d0545091719b3cfd8084d13e5398281662b8036c7b4cbcd6b1ab8ba8dc7523ce"],
+  ["offline.js", "984580a1c4af5d5f371b6bcd8105ed8b8a879e08e4e8e0419b3fb944035f0be8"],
   ["icons/icon-192.png", "998de2ce64fc87af470764f2e4b129766f45f3d02871ba5a28739098671945b3"],
   ["icons/icon-512.png", "19736dc3fe4ef9ff5f4ba3fca6b6f141470d82ec0d98e3bcf72d27a7b0a10a80"],
   ["licences/apache-2.0.txt", "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"]

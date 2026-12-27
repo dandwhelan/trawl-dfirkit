@@ -246,7 +246,7 @@ def import_listing(
             if fname:
                 # Investigate looks at deleted records too, listed or not.
                 spotter.see(folder, fname, size, modified, entry.created, entry.changed, entry.born,
-                            entry.gone, entry.zero, entry.accessed, entry.runs)
+                            entry.gone, entry.zero, entry.accessed, entry.runs, entry.link)
             if entry.gone and not include_deleted:
                 continue
             # kit]

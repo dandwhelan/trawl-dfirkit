@@ -445,7 +445,8 @@
     // ---- known attacks. `path` is tried on a page's address and `query` on what follows the ?, both turned into plain
     // letters first; `raw` on the page as it was written. `sure`: an ordinary visitor has no reason to send it.
     const EXT = "(?:aspx?|ashx|asmx|asa|cer|cshtml|php\\d?|phtml|phar|jspx?|jspf|cfm|cfc)";
-    const RUN = "(?:whoami\\b|ipconfig\\b|ifconfig\\b|systeminfo\\b|tasklist\\b|nltest\\b|quser\\b|query\\s+user|net1?(?:\\.exe)?\\s+(?:user|group|localgroup|view|share|use)\\b|netstat\\s+-|wmic\\s+\\w|cmd(?:\\.exe)?\\s+\\/c|powershell(?:\\.exe)?\\s+-|certutil(?:\\.exe)?\\s+-|bitsadmin\\s+\\/|rundll32\\s|vssadmin\\s|ntdsutil\\b|procdump|uname\\s+-|cat\\s+\\/|(?:wget|curl)\\s+(?:-\\S+\\s+){0,5}https?:|nc\\s+-|bash\\s+-[ci]|\\/bin\\/(?:ba)?sh|reg(?:\\.exe)?\\s+(?:add|query|save)\\s+hk|chmod\\s+[0-7+]|rm\\s+-rf|(?:type|dir)\\s+c:\\\\)";
+    // A word right before "=" is what a page calls something of its own, such as a list of tasks, and no command.
+    const RUN = "(?:(?:whoami|ipconfig|ifconfig|systeminfo|tasklist|nltest|quser)\\b(?!=)|query\\s+user|net1?(?:\\.exe)?\\s+(?:user|group|localgroup|view|share|use)\\b|netstat\\s+-|wmic\\s+\\w|cmd(?:\\.exe)?\\s+\\/c|powershell(?:\\.exe)?\\s+-|certutil(?:\\.exe)?\\s+-|bitsadmin\\s+\\/|rundll32\\s|vssadmin\\s|ntdsutil\\b(?!=)|procdump|uname\\s+-|cat\\s+\\/|(?:wget|curl)\\s+(?:-\\S+\\s+){0,5}https?:|nc\\s+-|bash\\s+-[ci]|\\/bin\\/(?:ba)?sh|reg(?:\\.exe)?\\s+(?:add|query|save)\\s+hk|chmod\\s+[0-7+]|rm\\s+-rf|(?:type|dir)\\s+c:\\\\)";
     const SIGNS = [null,
       { id: "log4shell", sure: true, words: "Log4Shell (CVE-2021-44228)", why: "a string that makes a Java program with an old Log4j fetch and run code", path: /\$\{[^}]{0,80}(?:jndi|\$\{|lower:|upper:|::-|env:)/i, query: /\$\{[^}]{0,80}(?:jndi|\$\{|lower:|upper:|::-|env:)/i },
       { id: "shellshock", sure: true, words: "Shellshock (CVE-2014-6271)", why: "a command for the server hidden in the name of the visitor's program" },
@@ -506,6 +507,8 @@
 
     // ---- pages
     const SCRIPT = new RegExp("\\." + EXT + "(?:$|[/;])", "i"), LAST = /\.([a-z0-9]{1,8})$/i;
+    // The ending of the file itself that a request asks to save, and not of a script before it: /remote.php/dav/a.docx.
+    const SAVED = new RegExp("\\." + EXT + "(?:;[^/]*)?/*$", "i");
     const LOOKS = /^(?:css|js|mjs|map|png|jpe?g|gif|svg|ico|webp|avif|bmp|woff2?|ttf|eot|otf|mp4|webm|mp3)$/i;
     const FILES = /^(?:zip|7z|rar|gz|tgz|tar|bz2|xz|cab|bak|sql|bacpac|mdf|ldf|mdb|accdb|sqlite|db|dmp|pst|iso|vhdx?|exe|msi|pdf|docx?|xlsx?|pptx?|csv|txt|log|xml|json|rtf)$/i;
     const ARCHIVE = /\.(?:zip|7z|rar|gz|tgz|tar|bz2|xz|cab|bak|sql|bacpac|mdf|ldf|mdb|accdb|dmp|pst|iso|vhdx?)$/i;
@@ -550,9 +553,10 @@
         const low = path.toLowerCase(), same = layoutOf().sort !== "ncsa" && low !== path ? pages.get(low) : null;
         if (same) { if (pages.size < MOST.pages) pages.set(own(path), same); return same; }
         if (pages.size >= MOST.pages) prunedPages += prune(pages, MOST.pages, (v) => !v.ok);
-        const open = plain(path).toLowerCase(), script = SCRIPT.test(open), end = LAST.exec(open), signIn = SIGN_IN.test(open);
-        const place = !script ? null : NEVER.exec(open) || SELDOM.exec(open), page = { id: ++pageId, path: own(path), n: 0, script, kind: signIn ? KIND.signIn : script ? KIND.script : end && LOOKS.test(end[1]) ? KIND.look : end && FILES.test(end[1]) ? KIND.file : KIND.other,
-          signIn, sign: signOf("path", open) || (ANY.raw.test(path) ? SIGN.traversal : 0), place: !place ? 0 : NEVER.test(open) ? 3 : 2, folder: place ? place[1] : "", makers: script && !place && MAKERS.test(open), pretends: script && PRETENDS.test(open), special: 0,
+        const open = plain(path).toLowerCase(), asked = SCRIPT.exec(open), script = !!asked, end = LAST.exec(open), signIn = SIGN_IN.test(open);
+        // What follows a script's name in an address is told to the script and is no folder: /index.php/apps/files/list.
+        const itself = asked ? open.slice(0, asked.index + asked[0].length) : "", never = NEVER.exec(itself), place = never || SELDOM.exec(itself), page = { id: ++pageId, path: own(path), n: 0, script, kind: signIn ? KIND.signIn : script ? KIND.script : end && LOOKS.test(end[1]) ? KIND.look : end && FILES.test(end[1]) ? KIND.file : KIND.other,
+          signIn, sign: signOf("path", open) || (ANY.raw.test(path) ? SIGN.traversal : 0), place: never ? 3 : place ? 2 : 0, saved: script && SAVED.test(open), folder: place ? place[1] : "", makers: script && !place && MAKERS.test(open), pretends: script && PRETENDS.test(open), special: 0,
           ok: 0, okT: 0, okLine: 0, okBefore: 0, okIp: null, missed: 0, uses: null, many: false };
         if (/autodiscover\.json/.test(open)) page.special = SIGN.proxyshell;
         else if (/\/toolpane\.aspx/.test(open)) page.special = SIGN.toolshell;
@@ -666,7 +670,7 @@
         let sign = page.sign || (r.query ? querySign(r.query) : 0) || agent.sign || (page.special ? together(page, r, agent) : 0);
         if (!sign && (strange(r.ref) || strange(r.user) || strange(r.said))) sign = SIGN.log4shell;
         if (r.forged) sign = SIGN.proxylogon;
-        if (page.script && (r.method === "PUT" || r.method === "MOVE")) sign = SIGN.upload;
+        if (page.saved && (r.method === "PUT" || r.method === "MOVE")) sign = SIGN.upload;
         const command = sign === SIGN.command, name = sign === SIGN["shell-names"];
         let kept = false;
         if (page.script && good && r.method !== "HEAD" && r.method !== "OPTIONS" && sign !== SIGN.upload) kept = used(page, ip, r, line, agent, command);
