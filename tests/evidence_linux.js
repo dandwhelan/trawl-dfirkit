@@ -7,6 +7,7 @@
 //        node evidence_linux.js <repo> large     long logs, and long commands made to be slow
 //        node evidence_linux.js <repo> small     a few lines for each thing that can go wrong
 //        node evidence_linux.js <repo> records   wtmp and btmp, whole, cut and scrambled
+//        node evidence_linux.js <repo> live      what UAC saw running
 //        node evidence_linux.js <repo> journal <folder>   writes one made-up day as auth.log and as a journal
 //        node evidence_linux.js <repo> make <folder>   writes the two made-up machines below, for the next one
 //        node evidence_linux.js <repo> open <file on disk>=<path it was dropped with> ...   the whole way through the worker
@@ -251,9 +252,21 @@ if (what === "read") {
     const cut = R.read(w.subarray(0, w.length - 100), W);
     out.same = out.same && brief(cut).length === brief(whole).length - 1;
   }
+  // As a desktop, screen and mosh write them.
+  out.desktop = brief(R.read(M.records({ entries: [{ t: T, in: "sam", ip: "login screen", line: "seat0" }, { t: T + 1, in: "sam", ip: "tty2", line: "tty2" }, { t: T + 2, in: "ada", ip: ":0", line: ":0" }, { t: T + 3, in: "bob", ip: OUT + ":S.0", line: "pts/5" },
+    { t: T + 4, in: "bob", ip: OUT + " via mosh [712]", line: "pts/6" }, { t: T + 5, in: "bob", ip: "2001:db8::7", line: "pts/7" }, { t: T + 6, in: "root", line: "hvc0" }, { t: T + 7, in: "root", line: "console" }] }), W)).map((e) => e.slice(1, 5));
   out.btmp = brief(R.read(M.records({ entries: btmp }), B));
   out.long = R.read(M.records({ entries: Array.from({ length: 3000 }, (_, i) => ({ t: T + i, wrong: "root", ip: OUT })) }), B).events.length;
-  for (const [name, n, last] of [["one", 1, 1], ["three", 3, 1], ["many", 40, 1], ["end", 2, 0], ["none", 0, 1]]) out.gaps[name] = brief(R.read(M.records({ entries: [...wtmp, ...(n ? [{ nothing: n }] : []), ...(last ? [{ t: T + 900, start: true }] : [])] }), W)).filter((e) => e[6]);
+  for (const [name, n, last] of [["one", 1, 1], ["three", 3, 1], ["many", 40, 1], ["end", 2, 0], ["none", 0, 1]]) out.gaps[name] = brief(R.read(M.records({ entries: [...wtmp, ...(n ? [{ nothing: n }] : []), ...(last ? [{ t: T + 900, in: "ada", ip: "10.0.0.9" }] : [])] }), W)).filter((e) => e[6]);
+  // A start with nothing in it, and a machine with no clock, which starts in 1970. Then a crash: empty records before a start.
+  for (const wide of [false, true]) {
+    const late = M.records({ entries: [{ nothing: 700 }, ...wtmp], wide }), whole = R.read(late, W);
+    out.same = out.same && JSON.stringify(brief(whole).map((e) => e.slice(0, 5))) === JSON.stringify(out.wtmp.map((e) => e.slice(0, 5))) && [100, 9600, 5000].every((size) => JSON.stringify(pieces(late, W, size)) === JSON.stringify(whole));
+    out.late = whole.events[0].from;
+  }
+  out.noClock = brief(R.read(M.records({ entries: [{ t: 5, start: true }, { t: 6, start: true }, { t: 7, start: true }, ...wtmp] }), W)).length;
+  const crash = R.read(M.records({ entries: [...wtmp, { nothing: 2 }, { t: T + 900, start: true }] }), W);
+  out.crash = [brief(crash).filter((e) => e[6]).length, crash.notes];
   let seed = 7;
   const noise = Uint8Array.from({ length: 4000 }, () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 16 & 255);
   for (const bytes of [noise, new Uint8Array(3840), lines("Mar 13 23:41:00 web01 sshd[1]: text"), new Uint8Array(10)]) out.junk.push(R.read(bytes, W), R.look(bytes, W));
@@ -282,6 +295,22 @@ if (what === "read") {
   out.journal.junk = [R.read(noise, J), R.look(noise, J), R.read(lines("text"), J), R.read(new Uint8Array(5000), J)];
   out.knowsJournal = ["var\\log\\journal\\0123456789abcdef0123456789abcdef\\system.journal", "[root]\\var\\log\\journal\\0123\\user-1000@0006-ab.journal~", "run\\log\\journal\\0123\\system@ab-01-02.journal", "system.journal", "opt\\app\\my.journal"].map((at) => R.knows(at));
   out.knows = ["var\\log\\wtmp", "var\\log\\wtmp.1", "[root]\\var\\log\\btmp-20260301.gz", "wtmp", "home\\sam\\wtmp", "var\\log\\wtmp.txt"].map((at) => R.knows(at));
+  print(out);
+} else if (what === "live") {
+  const at = "live_response\\process", EXE = place("running_processes_full_paths.txt", at), PS = place("ps_-eo_user_pid_ppid_pcpu_pmem_tty_stat_lstart_args.txt", at), link = (pid, to, who = "root") => `lrwxrwxrwx 1 ${who} ${who} 0 Mar 13 23:50 /proc/${pid}/exe -> ${to}`;
+  const ps = (who, pid, parent, args, stat = "S") => `${who.padEnd(8)} ${String(pid).padStart(7)} ${String(parent).padStart(7)}  0.0  0.1 ?        ${stat.padEnd(4)} Fri Mar 13 23:41:${String(pid % 60).padStart(2, "0")} 2026 ${args}`;
+  const exe = lines("ls: cannot read symbolic link '/proc/9/exe': No such file or directory", link(1, "/usr/lib/systemd/systemd"), link(700, "/usr/sbin/sshd (deleted)"), link(701, "/opt/app name/bin/app", "app"), link(702, "/home/sam/.local/bin/syncthing", "sam"), link(703, "/usr/bin/python3.11"),
+    link(800, "/tmp/.x/helper (deleted)", "www-data"), link(801, "/dev/shm/helper"), link(802, "/memfd:a (deleted)"), link(803, "/usr/lib/.cfg/helper"));
+  const head = "USER         PID    PPID %CPU %MEM TT       STAT                  STARTED COMMAND", list = lines(head, ps("root", 1, 0, "/sbin/init splash", "Ss"), ps("root", 2, 0, "[kthreadd]"), ps("root", 15, 2, "[kworker/0:1-events]", "I"), ps("root", 16, 2, "[rcu_sched]", "I"),
+    ps("app", 40, 1, "[celeryd: celery@web01:MainProcess]"), ps("app", 39, 1, "migration run"), ps("sam", 41, 1, "(sd-pam)"), ps("root", 42, 1, "[kworker/1:0] <defunct>", "Z"), ps("sam", 43, 1, "/usr/bin/mysql --password=" + S),
+    ps("root", 50, 1, "/bin/sh /tmp/uac-3.1.0/uac -p ir_triage /mnt"), ps("root", 51, 50, "sh -c ps -eo user,pid,ppid,pcpu,pmem,tty,stat,lstart,args"), ps("root", 52, 51, "ps -eo user,pid,ppid,pcpu,pmem,tty,stat,lstart,args", "R"),
+    ps("www-data", 55, 1, "[kworker/0:2]"), ps("www-data", 56, 1, "/tmp/.x/helper -d"), ps("sam", 57, 1, "/bin/sh /tmp/uac-3.1.0/other"));
+  const brief = (got) => ({ what: got.what, records: got.records, notes: got.notes || [], events: (got.events || []).map((e) => [e.t - T, e.who, e.path, e.detail, !!e.local]), rows: got.lists[0].rows.map((r) => [r.text, r.note]) });
+  const out = { exe: brief(R.read(exe, EXE)), ps: brief(R.read(list, PS)), undated: brief(R.read(exe, { ...EXE, modified: 0 })), none: [R.read(lines("nothing here"), EXE), R.read(lines(head), PS)], look: R.look(list, PS).view({}).total };
+  out.many = brief(R.read(lines(head, ...Array.from({ length: 900 }, (_, i) => ps("root", 100 + i, 1, "/usr/sbin/worker " + i)), ps("root", 5000, 1, "/tmp/late")), PS));
+  out.many.rows = out.many.rows.slice(0, 1);
+  out.knows = ["live_response\\process\\running_processes_full_paths.txt", "uac-web01-linux-1\\live_response\\process\\running_processes_full_paths.txt", "ps_-eo_user_pid_ppid_pcpu_pmem_tty_stat_lstart_args.txt", "live_response\\process\\ps_-ef.txt", "home\\sam\\running_processes_full_paths.txt"].map((p) => R.knows(p));
+  out.leak = JSON.stringify(out).includes(S) || JSON.stringify(R.look(list, PS).view({})).includes(S);
   print(out);
 } else if (what === "journal") {
   const entries = [{ t: T, wrong: "root", ip: OUT, times: 30, every: 1 }, { t: T + 60, in: "sam", ip: OUT, key: true }, { t: T + 70, sudo: "/usr/bin/systemctl stop auditd", who: "sam" }];

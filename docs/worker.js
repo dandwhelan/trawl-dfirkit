@@ -1491,7 +1491,7 @@ window.JEB_WORKER = function jebWorker() {
     "client32.ini", "client32u.ini", "ngrok.yml", "ngrok.yaml", "serviceconfig.xml"]);
   // The same, for names that say nothing without their folder, and for logs that leave the year out.
   const ownTime = (folder, low) => OWN_TIME.has(low) || (low.endsWith(".msh") || (low.endsWith(".toml") && low.startsWith("rustdesk")) || /^(?:splog|ftclog)[^\\]*\.(?:txt|log)$/.test(low)
-    || /_history$|^(?:auth|secure|audit|shell|hostd|vobd)(?:[.-][\w.-]{0,40})?$/.test(low) // Linux and ESXi logs, and shell histories
+    || /_history$|^(?:auth|secure|audit|shell|hostd|vobd)(?:[.-][\w.-]{0,40})?$|^running_processes_full_paths\.txt$/.test(low) // Linux and ESXi logs, shell histories, and what UAC saw running
     || /(?:^|\\)(?:etc|etc\\(?:cron\.d|crontabs|rc\.d|rc\.local\.d|systemd\\system(?:\\[^\\]+)?)|var\\spool\\cron(?:\\(?:crontabs|tabs))?|\.config\\systemd\\user)$/i.test(folder) // what a Linux machine is set to start
     || (low.endsWith(".config") && /(?:^|\\)screenconnect client[^\\]*(?:\\|$)/i.test(folder)) || (/^config\.ya?ml$/.test(low) && /cloudflared$/i.test(folder)));
   const LATER = [
@@ -2153,9 +2153,10 @@ window.JEB_WORKER = function jebWorker() {
       if (audit(e) && inAuth(e)) { e.again = true; continue; }
       // The audit log, wtmp and the journal all go by UTC. A sign-in that only those have is still one.
       if (audit(e)) {
-        const at = e.kind + "|" + (e.host || e.who), last = again.get(at);
-        if (last && e.t - last.t <= 5 && second(last) !== second(e)) { e.again = true; continue; }
-        again.set(at, e);
+        // Some of them have the number of an account and not its name.
+        const at = e.kind + "|" + (e.host || e.who), last = (again.get(at) || []).filter((x) => e.t - x.t <= 5).slice(-50);
+        if (last.some((x) => second(x) !== second(e) && (x.who === e.who || /^\d*$/.test(x.who) || /^\d*$/.test(e.who)))) { e.again = true; continue; }
+        again.set(at, [...last, e]);
       }
       if (!e.host) continue;
       let by = tries.get(e.host);
@@ -2877,10 +2878,15 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What the file was. Installers and people testing a script do this too.",
       next: "Look for the file in the file list. If it is gone, the audit log or the web server's log may show where it came from.",
       pick: did("tmp-run") },
+    { id: "ev-nix-live", question: "ran", weight: 3, needs: "linux", learn: "nixlogs", title: "A program that does not look right was running on Linux",
+      shows: "UAC writes down every program that was running when it collected. These ran from a hidden folder or one that anyone can write to, were in memory with no file on the disk, had a name only the kernel uses, or were started with a command that intruders use.",
+      cannot: "That it is harmful. Programs that come as one file (AppImage) and some installers run from /tmp, and Docker and its like run from memory for a moment. Some programs people install for themselves live in a hidden folder.",
+      next: "Collect the program: UAC keeps a copy of those whose file was deleted, under live_response/process/proc. Look at what started it and at its connections, in live_response/network.",
+      pick: did("live") },
     { id: "ev-nix-blanked", question: "traces", weight: 2, needs: "linux", learn: "nixlogs", title: "Sign-ins were blanked out of Linux's own record of them",
       shows: "wtmp has one record after another for each sign-in and each start of the machine. Here a few whole ones between two others hold nothing but zeros, which is what tools leave that take one person's sign-ins out.",
       cannot: "Whose they were. A machine that lost its power can leave a gap too, though seldom one that begins and ends exactly with a record.",
-      next: "Look in auth.log, the audit log and the firewall for who signed in between the times on both sides of the gap.",
+      next: "Look in auth.log, the journal, the audit log and the firewall for who signed in between the times on both sides of the gap.",
       pick: did("blanked") },
     { id: "ev-nix-logs", question: "traces", weight: 3, needs: "linux", learn: "shellhistory", title: "A Linux or ESXi log was emptied, changed or deleted",
       shows: "A command deleted, emptied or edited one of the system's logs. There is hardly ever an honest reason to do that to the log that is in use.",
@@ -3752,9 +3758,9 @@ window.JEB_WORKER = function jebWorker() {
     shows: "A shell history with no times in it has commands that download and run something, hide what was done, switch a protection off, reach for passwords or stop virtual machines. Beside each is why it is marked.",
     cannot: "When each was typed. The file has only their order, and only its own last change is known. Administrators type some of these too.",
     next: "Read the whole list in the Toolkit, newest first. Then look in auth.log for who was signed in to that account, and when.",
-    of: (l) => (l.kind === "linux" && l.title !== SET_TO_START ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
+    of: (l) => (l.kind === "linux" && l.title !== SET_TO_START && l.title !== RUNNING ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
   // The same as ev-nix-set, for a file that came without its times.
-  const SET_TO_START = "Set to start by itself";
+  const SET_TO_START = "Set to start by itself", RUNNING = "Running when it was collected"; // as the Linux reader calls its lists
   const SET_RULE = { id: "ev-nix-set-undated", question: "persist", weight: 3, needs: "linux", learn: "nixlogs", title: "Something that does not look right is set to start by itself on Linux (no date)",
     shows: SET_SHOWS, cannot: "When it was added, because the file came without the time of its last change.", next: SET_NEXT,
     of: (l) => (l.kind === "linux" && l.title === SET_TO_START && !l.t ? l.rows.filter((row) => row.note) : []) };
@@ -4226,7 +4232,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // What the collection held, for the Evidence page.
   // Whether this is a Linux or ESXi machine: it has their logs, and none of the records only Windows keeps.
-  const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history"];
+  const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history", "defender", "wmi"];
   const onNix = () => !!E && !!E.kinds.get("linux") && E.kinds.get("linux").read > 0 && !WINDOWS_KEEPS.some((k) => E.kinds.has(k) && E.kinds.get(k).files);
   // The "?" cards about Windows' own records, and the one that says the same of Linux.
   const NIX_LEARN = { accounts: "nixlogs", logon: "nixlogs", mft: "bodyfile" };

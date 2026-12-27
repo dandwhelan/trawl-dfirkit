@@ -174,7 +174,7 @@ class LinuxSigns(unittest.TestCase):
         reader = (ROOT / "docs" / "evidence" / "linux.js").read_text(encoding="utf-8")
         signs = {line.split('"')[1] for line in reader[reader.index("const SIGNS = ["):reader.index("function uncoded")].splitlines() if line.startswith('      ["')}
         asked = {part.split('"')[1] for part in worker.split("pick: did")[1:]}
-        self.assertEqual(signs | {"set", "blanked"}, asked, "those two are what a file gives, and no typed command's")
+        self.assertEqual(signs | {"set", "blanked", "live"}, asked, "those three are what a file gives, and no typed command's")
         self.assertEqual(signs, set(node("signs")["signs"]))
 
     def test_who_signed_in_by_wtmp_and_btmp(self):
@@ -188,6 +188,11 @@ class LinuxSigns(unittest.TestCase):
             [200, "logon", "ada", "10.0.0.9", "From 10.0.0.9 (desk.example.test), on pts/3", "wtmp, record 7", ""],
             [300, "logon", "bob", "2001:db8::5", "From 2001:db8::5, on pts/4", "wtmp, record 8", ""],
         ], got["wtmp"], "another window of somebody who is signed in is no sign-in")
+        self.assertEqual([
+            ["logon", "sam", "", "On seat0"], ["logon", "sam", "", "On tty2"], ["logon", "ada", "", "On :0"],
+            ["logon", "bob", OUT, f"From {OUT}, on pts/6"], ["logon", "bob", "2001:db8::7", "From 2001:db8::7, on pts/7"],
+            ["logon", "root", "", "On hvc0"], ["logon", "root", "", "On console"],
+        ], got["desktop"], "a desktop is no sign-in over the network, and a window of screen is none at all")
         self.assertEqual([["root", OUT], ["root", OUT], ["sam", ""]], [e[2:4] for e in got["btmp"]])
         self.assertEqual({"logon-failed"}, {e[1] for e in got["btmp"]})
         self.assertEqual(3000, got["long"])
@@ -195,7 +200,35 @@ class LinuxSigns(unittest.TestCase):
         self.assertIn("3 records between this time and 2026-03-13 23:56:00 UTC", got["gaps"]["three"][0][4])
         self.assertEqual([10, "Nothing", "Machine started"], [got["look"][0], got["look"][1][8][2], got["look"][1][0][2]])
         self.assertEqual(1, got["found"][0])
+        self.assertEqual("wtmp, record 702", got["late"])
+        self.assertEqual(4, got["noClock"])
+        self.assertEqual(0, got["crash"][0], "a machine that lost its power leaves the same")
+        self.assertIn("just before the machine started again", got["crash"][1][0])
         self.assertEqual([True] * 4 + [False] * 2, got["knows"])
+
+    def test_what_was_running(self):
+        got, tmp = node("live"), "Runs from a folder anyone can write to"
+        self.assertEqual([
+            ("www-data", "/tmp/.x/helper", tmp + ", and that file was deleted. Process 800. The time is when it was collected"),
+            ("root", "/dev/shm/helper", tmp + ". Process 801. The time is when it was collected"),
+            ("root", "", "Its program was never a file on the disk, only in memory. Process 802. The time is when it was collected"),
+            ("root", "/usr/lib/.cfg/helper", "Runs from a hidden folder. Process 803. The time is when it was collected"),
+        ], [tuple(e[1:4]) for e in got["exe"]["events"]], "a program that was updated while it ran is deleted too, and is ordinary")
+        self.assertEqual({86400}, {e[0] for e in got["exe"]["events"]})
+        self.assertEqual([
+            ("www-data", "", "Has the name of a part of the kernel, and was not started by the kernel. Process 55, started by 1"),
+            ("www-data", "/tmp/.x/helper", tmp + ". Process 56, started by 1"),
+            ("sam", "/bin/sh", tmp + ". Process 57, started by 1"),
+        ], [tuple(e[1:4]) for e in got["ps"]["events"]], "UAC is known by what it started, not by its folder's name")
+        self.assertEqual({True}, {e[4] for e in got["ps"]["events"]}, "ps goes by the machine's own clock")
+        self.assertEqual((9, 15), (got["exe"]["records"], got["ps"]["records"]))
+        self.assertEqual(([], 4), (got["undated"]["events"], sum(bool(note) for _, note in got["undated"]["rows"])))
+        self.assertIn("not known", got["undated"]["notes"][0])
+        self.assertEqual("Runs from a folder anyone can write to", got["many"]["rows"][0][1], "those worth a look come first")
+        self.assertIn("200 of 901", got["many"]["notes"][0])
+        self.assertEqual([None, None], got["none"])
+        self.assertEqual([True, True, True, False, False], got["knows"])
+        self.assertFalse(got["leak"], "a password in a command is hidden")
 
     def test_systemds_journal(self):
         got = node("records")
@@ -522,6 +555,16 @@ class LinuxLogsTogether(unittest.TestCase):
         for some in (files, files[::-1], files[:2], files[:1], files[::2]):
             self.assertEqual([("ev-ssh-outside", "sam", 2)], self.found(self.opened(*some)), [at for at, _ in some])
 
+    def test_a_running_program_in_a_whole_collection(self):
+        exe = ("uac/live_response/process/running_processes_full_paths.txt", ["lrwxrwxrwx 1 www-data www-data 0 Mar 13 23:50 /proc/800/exe -> /tmp/.x/helper (deleted)", "lrwxrwxrwx 1 root root 0 Mar 13 23:50 /proc/1/exe -> /usr/lib/systemd/systemd"])
+        ps = ("uac/live_response/process/ps_-eo_user_pid_ppid_pcpu_pmem_tty_stat_lstart_args.txt", ["www-data     800       1  0.0  0.1 ?        S    Fri Mar 13 23:41:00 2026 /tmp/.x/helper -d"])
+        got = self.opened(exe, ps)
+        live = [f for f in got["findings"] if f["rule"] == "ev-nix-live"]
+        self.assertEqual(["www-data"], sorted({f["event"]["who"] for f in live}))
+        self.assertEqual({"ev-nix-live"}, {f["rule"] for f in got["findings"]}, "what ran is not something typed into a shell")
+        self.assertTrue(got["nix"])
+        self.assertEqual(["Running programs (/proc)", 2], got["opened"][exe[0]])
+
     def test_the_journal_beside_other_logs(self):
         with tempfile.TemporaryDirectory() as folder:
             node("journal", folder)
@@ -534,6 +577,12 @@ class LinuxLogsTogether(unittest.TestCase):
         self.assertEqual(alone, self.found(self.opened((at, journal), ("x/var/log/auth.log", auth), wtmp)), "nothing counts twice")
         local = self.found(self.opened((at, journal), ("x/var/log/auth.log", old)))
         self.assertEqual([("ev-ssh-guessed", "sam", 1)], [f for f in local if f[0].startswith("ev-ssh")], "nor when auth.log is in local time")
+
+    def test_two_accounts_from_one_address(self):
+        """Two that signed in within seconds are two, whichever log has them."""
+        wtmp = self.record(7, T + 2, "ada", OUT, ip=OUT) + self.record(7, T + 3, "sam", OUT, ip=OUT)
+        got = self.found(self.opened(("x/var/log/wtmp", wtmp), ("x/var/log/audit/audit.log", [self.audit(T + 2, 1)])))
+        self.assertEqual([("ev-ssh-outside", "ada", 1), ("ev-ssh-outside", "sam", 1)], sorted(got))
 
     def test_sign_ins_that_were_blanked_out(self):
         one = lambda t: self.record(7, t, "ada", "10.0.0.9", ip="10.0.0.9")

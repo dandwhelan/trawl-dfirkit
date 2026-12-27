@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-fpZ6iXFcN+BQVe5Sg2KxXZHRV1bXdj/AYbCNmF5lFBc=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-SnGZjlCqLG8FdXTIdqEEmkYW7dPzHv+T33fQe9o5OhM=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-3lIVO82dA0wSenUtVk5ZNw/esD8bb0qaIxBQhaG5ThA='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-viLh6FViw2fqHZHPyRj3drQ2Vn3UDduhEgVOkWpC/s4=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-1oNKa9iu5/RVQJ/Cl8bQJ3NdsMdfIetEK4SIv/ZTFn0=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-3lIVO82dA0wSenUtVk5ZNw/esD8bb0qaIxBQhaG5ThA='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -3933,7 +3933,7 @@ window.Explorer = (() => {
       ["history", "Commands that were typed", "PowerShell history", "ConsoleHost_history.txt, in each profile", "The commands each account typed into PowerShell."],
       ["browser", "What was downloaded and searched for", "Browser history", "the History file in each Chrome or Edge profile, places.sqlite for Firefox, WebCacheV01.dat in each profile, and Secure Preferences for the extensions", "What was downloaded and from where, the pages visited and what was searched for. WebCacheV01.dat also has the files opened in File Explorer, and Secure Preferences the extensions and where they came from."],
       ["weblog", "Who asked this website for what", "Web server logs", "C:\\inetpub\\logs\\LogFiles for IIS, and the logs folder of Apache, nginx or Tomcat", "Every page asked for, from which address and when. Break-ins through a website, web shells and password guessing show here."],
-      ["linux", "Who signed in to Linux or ESXi, and what they typed", "Linux and ESXi logs", "/var/log (auth.log or secure, wtmp, btmp, journal and audit), .bash_history and .zsh_history in each home folder, and shell.log, auth.log, hostd.log and vobd.log on an ESXi host. Also /etc/crontab, /etc/cron.d, /var/spool/cron, /etc/systemd/system, /etc/rc.local and /etc/ld.so.preload", "Sign-ins over SSH, commands run as root, commands typed into a shell, new accounts, virtual machines being switched off, and what the machine is set to start by itself."],
+      ["linux", "Who signed in to Linux or ESXi, and what they typed", "Linux and ESXi logs", "/var/log (auth.log or secure, wtmp, btmp, journal and audit), .bash_history and .zsh_history in each home folder, and shell.log, auth.log, hostd.log and vobd.log on an ESXi host. Also /etc/crontab, /etc/cron.d, /var/spool/cron, /etc/systemd/system, /etc/rc.local and /etc/ld.so.preload, and live_response/process in a UAC collection", "Sign-ins over SSH, commands run as root, commands typed into a shell, new accounts, virtual machines being switched off, and what the machine is set to start by itself."],
       ["live", "What was running when it was collected", "The machine as it was", "the Live folder, which Trawl's own collector writes", "Programs, connections, services and signed-in accounts at the moment of collection."],
       ["tools", "Remote control sessions, and where copies went", "Remote tool logs and settings", "AnyDesk and TeamViewer logs, rclone.conf, setupapi.dev.log, saved .rdp files and SSH keys", "Remote control sessions, where a copying tool was set up to send to, and USB drives being set up."],
     ];
@@ -4005,7 +4005,7 @@ window.Explorer = (() => {
           tool && hasKit && depth !== "simple" ? el("button", { type: "button", className: "link", onclick: () => openTool({ tool }) }, "Open") : ""));
       // Why a kind is not here, when that can be told: this Windows does not keep it, the collector looked and found
       // none, or the drive's own file list has none. Otherwise, how many the drive has that were not collected.
-      const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history"], NIX_ONLY = data.nix;
+      const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history", "defender", "wmi"], NIX_ONLY = data.nix;
       const whyNot = (k) => {
         if (!data.ready) return null;
         const windows = data.windows || "", own = data.collector, looked = own ? own.looked.filter((x) => (LOOKED[k] || []).includes(x.id)) : [], there = data.drive && data.drive[k];
@@ -6154,7 +6154,7 @@ window.JEB_WORKER = function jebWorker() {
     "client32.ini", "client32u.ini", "ngrok.yml", "ngrok.yaml", "serviceconfig.xml"]);
   // The same, for names that say nothing without their folder, and for logs that leave the year out.
   const ownTime = (folder, low) => OWN_TIME.has(low) || (low.endsWith(".msh") || (low.endsWith(".toml") && low.startsWith("rustdesk")) || /^(?:splog|ftclog)[^\\]*\.(?:txt|log)$/.test(low)
-    || /_history$|^(?:auth|secure|audit|shell|hostd|vobd)(?:[.-][\w.-]{0,40})?$/.test(low) // Linux and ESXi logs, and shell histories
+    || /_history$|^(?:auth|secure|audit|shell|hostd|vobd)(?:[.-][\w.-]{0,40})?$|^running_processes_full_paths\.txt$/.test(low) // Linux and ESXi logs, shell histories, and what UAC saw running
     || /(?:^|\\)(?:etc|etc\\(?:cron\.d|crontabs|rc\.d|rc\.local\.d|systemd\\system(?:\\[^\\]+)?)|var\\spool\\cron(?:\\(?:crontabs|tabs))?|\.config\\systemd\\user)$/i.test(folder) // what a Linux machine is set to start
     || (low.endsWith(".config") && /(?:^|\\)screenconnect client[^\\]*(?:\\|$)/i.test(folder)) || (/^config\.ya?ml$/.test(low) && /cloudflared$/i.test(folder)));
   const LATER = [
@@ -6816,9 +6816,10 @@ window.JEB_WORKER = function jebWorker() {
       if (audit(e) && inAuth(e)) { e.again = true; continue; }
       // The audit log, wtmp and the journal all go by UTC. A sign-in that only those have is still one.
       if (audit(e)) {
-        const at = e.kind + "|" + (e.host || e.who), last = again.get(at);
-        if (last && e.t - last.t <= 5 && second(last) !== second(e)) { e.again = true; continue; }
-        again.set(at, e);
+        // Some of them have the number of an account and not its name.
+        const at = e.kind + "|" + (e.host || e.who), last = (again.get(at) || []).filter((x) => e.t - x.t <= 5).slice(-50);
+        if (last.some((x) => second(x) !== second(e) && (x.who === e.who || /^\d*$/.test(x.who) || /^\d*$/.test(e.who)))) { e.again = true; continue; }
+        again.set(at, [...last, e]);
       }
       if (!e.host) continue;
       let by = tries.get(e.host);
@@ -7540,10 +7541,15 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What the file was. Installers and people testing a script do this too.",
       next: "Look for the file in the file list. If it is gone, the audit log or the web server's log may show where it came from.",
       pick: did("tmp-run") },
+    { id: "ev-nix-live", question: "ran", weight: 3, needs: "linux", learn: "nixlogs", title: "A program that does not look right was running on Linux",
+      shows: "UAC writes down every program that was running when it collected. These ran from a hidden folder or one that anyone can write to, were in memory with no file on the disk, had a name only the kernel uses, or were started with a command that intruders use.",
+      cannot: "That it is harmful. Programs that come as one file (AppImage) and some installers run from /tmp, and Docker and its like run from memory for a moment. Some programs people install for themselves live in a hidden folder.",
+      next: "Collect the program: UAC keeps a copy of those whose file was deleted, under live_response/process/proc. Look at what started it and at its connections, in live_response/network.",
+      pick: did("live") },
     { id: "ev-nix-blanked", question: "traces", weight: 2, needs: "linux", learn: "nixlogs", title: "Sign-ins were blanked out of Linux's own record of them",
       shows: "wtmp has one record after another for each sign-in and each start of the machine. Here a few whole ones between two others hold nothing but zeros, which is what tools leave that take one person's sign-ins out.",
       cannot: "Whose they were. A machine that lost its power can leave a gap too, though seldom one that begins and ends exactly with a record.",
-      next: "Look in auth.log, the audit log and the firewall for who signed in between the times on both sides of the gap.",
+      next: "Look in auth.log, the journal, the audit log and the firewall for who signed in between the times on both sides of the gap.",
       pick: did("blanked") },
     { id: "ev-nix-logs", question: "traces", weight: 3, needs: "linux", learn: "shellhistory", title: "A Linux or ESXi log was emptied, changed or deleted",
       shows: "A command deleted, emptied or edited one of the system's logs. There is hardly ever an honest reason to do that to the log that is in use.",
@@ -8415,9 +8421,9 @@ window.JEB_WORKER = function jebWorker() {
     shows: "A shell history with no times in it has commands that download and run something, hide what was done, switch a protection off, reach for passwords or stop virtual machines. Beside each is why it is marked.",
     cannot: "When each was typed. The file has only their order, and only its own last change is known. Administrators type some of these too.",
     next: "Read the whole list in the Toolkit, newest first. Then look in auth.log for who was signed in to that account, and when.",
-    of: (l) => (l.kind === "linux" && l.title !== SET_TO_START ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
+    of: (l) => (l.kind === "linux" && l.title !== SET_TO_START && l.title !== RUNNING ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
   // The same as ev-nix-set, for a file that came without its times.
-  const SET_TO_START = "Set to start by itself";
+  const SET_TO_START = "Set to start by itself", RUNNING = "Running when it was collected"; // as the Linux reader calls its lists
   const SET_RULE = { id: "ev-nix-set-undated", question: "persist", weight: 3, needs: "linux", learn: "nixlogs", title: "Something that does not look right is set to start by itself on Linux (no date)",
     shows: SET_SHOWS, cannot: "When it was added, because the file came without the time of its last change.", next: SET_NEXT,
     of: (l) => (l.kind === "linux" && l.title === SET_TO_START && !l.t ? l.rows.filter((row) => row.note) : []) };
@@ -8889,7 +8895,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // What the collection held, for the Evidence page.
   // Whether this is a Linux or ESXi machine: it has their logs, and none of the records only Windows keeps.
-  const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history"];
+  const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history", "defender", "wmi"];
   const onNix = () => !!E && !!E.kinds.get("linux") && E.kinds.get("linux").read > 0 && !WINDOWS_KEEPS.some((k) => E.kinds.has(k) && E.kinds.get(k).files);
   // The "?" cards about Windows' own records, and the one that says the same of Linux.
   const NIX_LEARN = { accounts: "nixlogs", logon: "nixlogs", mft: "bodyfile" };

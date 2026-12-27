@@ -509,6 +509,56 @@
     }
     const SET_TO_START = "Set to start by itself";
 
+    // ---- what was running when UAC collected, from its live_response/process: ls -l of /proc/*/exe, and ps with start times
+    // Everything is listed. An event is a program that runs from where none belongs, has no file, poses as a part of the kernel, or was
+    // started with a command that is one of the signs above.
+    const RUNNING = "Running when it was collected", TMP_PATH = /^(?:\/tmp|\/var\/tmp|\/dev\/shm|\/run\/shm)\/[^\s/]/;
+    // Names only the kernel's own threads have. ps shows those in brackets, and their parent is number 2.
+    const KERNEL = /^(?:\[(?:jbd2|migration|cpuhp|rcu_(?:sched|bh|preempt|tasks\w*|par_gp|gp)|xfsaild|ext4-rsv-conver|ata_sff|scsi_eh_\d{1,4}|writeback|oom_reaper)(?![\w.-])[^\]]{0,60}\]|\[?(?:kworker|kthreadd|ksoftirqd|kswapd\d{0,3}|kdevtmpfs|khugepaged|kintegrityd|kblockd|kdmflush|kcompactd\d{0,3}|kauditd|khungtaskd|kthrotld)(?![\w.-])[^\]]{0,60}\]?)$/;
+    const OWN_PS = /^ps -eo user,pid,ppid,pcpu,pmem,tty,stat,lstart,args\s*$/;
+    function running(where, way) {
+      const events = keeper(), all = [], t0 = sane(where.modified) ? where.modified : 0;
+      let n = 0, undated = 0;
+      const place = (path) => (TMP_PATH.test(path) ? "Runs from a folder anyone can write to" : FROM_HIDDEN.test(path) ? "Runs from a hidden folder" : "");
+      return {
+        line(line) {
+          n++;
+          if (way === "exe") {
+            const m = /\/proc\/(\d{1,10})\/exe -> (\/.{0,2000}?)( \(deleted\))?\s*$/.exec(line), who = (/^l\S{9,11}\s+\d{1,6}\s+(\S{1,64})\s/.exec(line) || [])[1] || "";
+            if (!m) return;
+            const none = /^\/memfd:/.test(m[2]), odd = none ? "Its program was never a file on the disk, only in memory" : place(m[2]);
+            all.push({ n, t: t0, who, path: none ? "" : tidy(m[2], 500), text: `${m[1]}  ${tidy(m[2], 500)}${m[3] ? "  (its file was deleted or replaced)" : ""}`, note: odd + (odd && m[3] && !none ? ", and that file was deleted" : ""), said: `Process ${m[1]}. The time is when it was collected` });
+            return;
+          }
+          const m = /^\s*(\S{1,64})\s+(\d{1,10})\s+(\d{1,10})\s+[\d.,]{1,8}\s+[\d.,]{1,8}\s+\S{1,20}\s+(\S{1,10})\s+[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d\d):(\d\d):(\d\d)\s+(\d{4})\s+(.+)$/.exec(line);
+          if (!m) return;
+          const [, who, pid, parent, stat, mon, d, h, mi, s, y, raw] = m, mo = MONTHS[mon.toLowerCase()], t = mo ? time(y, mo, d, h, mi, s) : 0;
+          if (!t) undated++;
+          all.push({ n, t, who, pid, parent, raw: raw.trim(), gone: stat[0] === "Z" });
+        },
+        end() {
+          if (!all.length) return null;
+          if (way === "ps") {
+            // UAC itself often runs from a temporary folder. It is known by the ps that wrote this very file, and what started that.
+            const by = new Map(all.map((p) => [p.pid, p])), own = new Set();
+            for (let p = all.find((x) => OWN_PS.test(x.raw)); p && !own.has(p); p = by.get(p.parent)) own.add(p);
+            for (const p of all) {
+              const c = told(p.raw), odd = own.has(p) ? "" : FROM_TMP.test(p.raw) ? "Runs from a folder anyone can write to" : FROM_HIDDEN.test(p.raw) ? "Runs from a hidden folder" : "", tells = c.sign === "tmp-run" ? (own.has(p) ? "" : odd || c.note) : TELLS_HERE.test(c.sign) ? c.note : "";
+              const poses = !p.gone && KERNEL.test(p.raw) && p.pid !== "2" && p.parent !== "2" && p.parent !== "0" ? "Has the name of a part of the kernel, and was not started by the kernel" : "";
+              Object.assign(p, { command: c.command, decoded: c.decoded, path: programOf(c.command, ""), text: `${p.pid}  ${p.who}  ${c.command}`, note: [poses, tells, odd && !/anyone can write to/.test(tells) ? odd : ""].filter(Boolean).join("; "), said: `Process ${p.pid}, started by ${p.parent}` });
+            }
+          }
+          for (const p of all) if (p.note && p.t) events.add({ t: p.t, kind: "process", what: way === "ps" ? "Started, and still running when it was collected" : RUNNING, who: tidy(p.who, 64), path: p.path, command: p.command || "", decoded: p.decoded || "", sign: "live", detail: `${p.note}. ${p.said}`, from: `${where.name}, line ${p.n}`, ...(way === "ps" ? { local: true } : {}) });
+          const out = finish({ what: way === "ps" ? "Running programs (ps)" : "Running programs (/proc)", records: all.length, notes: [] }, events.done(() => true)), rows = [...all.filter((p) => p.note), ...all.filter((p) => !p.note)].slice(0, MOST.rows);
+          if (rows.length < all.length) out.notes.push(`The list has ${count(rows.length)} of ${count(all.length)} programs, those worth a look first.`);
+          if (way === "exe" ? !t0 && all.some((p) => p.note) : undated) out.notes.push("When these were running is not known, so not all of it is on the time line.");
+          if (way === "ps" && out.events) out.notes.push(LOCAL);
+          out.lists = [{ title: RUNNING, who: "", from: source(where), t: t0, rows: rows.map((p) => ({ text: cut(p.text, 499), note: p.note })) }];
+          return out;
+        },
+      };
+    }
+
     // ---- syslog lines: auth.log, secure, and ESXi's auth.log, shell.log, hostd.log and vobd.log
     const LOCAL = "These times are the machine's own local time, so they can be hours away from UTC.";
     const RIGHTS = /^(?:root|sudo|wheel|admin|adm|docker|lxd|shadow|disk)$/;
@@ -792,14 +842,16 @@
     const letters = (b, at, most) => { let end = at; while (end < at + most && b[end]) end++; return tidy(new TextDecoder().decode(b.subarray(at, end)), most); };
     const empty = (b, at, size) => { for (let i = at; i < at + size; i++) if (b[i]) return false; return true; };
     function timeAt(v, at, f) { const t = v.getInt32(at + f.sec, true); return f.wide && v.getInt32(at + f.sec + 4, true) ? 0 : t; }
-    // Which of the two it is: the one in which nearly every record is of a kind there is and has a time that can be.
+    // Which of the two it is: the one in which nearly every record that is not empty is of a kind there is and has a time that can be.
+    // A machine with no clock of its own starts in 1970, so the kinds about starts and clocks may have any time.
     function formOf(b) {
       const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
       for (const f of FORMS) {
         let n = 0, good = 0, dated = 0;
         for (let at = 0; at + f.size <= b.length && n < 200; at += f.size, n++) {
-          const kind = v.getInt16(at, true), nothing = empty(b, at, f.size), right = kind >= 0 && kind <= 9 && !b[at + 2] && !b[at + 3] && sane(timeAt(v, at, f));
-          if (nothing || right) good++;
+          if (empty(b, at, f.size)) { n--; continue; }
+          const kind = v.getInt16(at, true), known = kind >= 0 && kind <= 9 && !b[at + 2] && !b[at + 3], right = known && sane(timeAt(v, at, f));
+          if (right || (known && kind >= 1 && kind <= 4 && b[at + 8] === 126)) good++; // "~" is its terminal
           if (right) dated++;
         }
         if (dated && good >= n * 0.9) return f;
@@ -808,20 +860,22 @@
     }
     function recordAt(b, at, f) {
       const v = new DataView(b.buffer, b.byteOffset, b.byteLength), addr = b.subarray(at + f.addr, at + f.addr + 16), kind = v.getInt16(at, true);
-      let host = letters(b, at + 76, 256), name = "";
+      let host = letters(b, at + 76, 256).replace(/ via mosh\b.*$/, ""), name = "";
       // The address, where there is one: the other logs have that, and a computer's name is only what it said or was looked up.
       if ((kind === 6 || kind === 7) && (!host || elsewhere(host)) && !empty(b, at + f.addr, 4)) { name = host; host = empty(b, at + f.addr + 4, 12) ? addr.slice(0, 4).join(".") : [0, 2, 4, 6, 8, 10, 12, 14].map((i) => ((addr[i] << 8) | addr[i + 1]).toString(16)).join(":").replace(/(?:(?:^|:)0){2,}(?::|$)/, "::"); }
       return { kind, t: timeAt(v, at, f), line: letters(b, at + 8, 32), who: letters(b, at + 44, 32), host, name: name === host ? "" : name };
     }
-    // Another window or screen of somebody who is already signed in is no sign-in: ":0", "tmux(712).%1", ":pts/0:S.0", "localhost:10.0".
-    const elsewhere = (host) => !!host && !/^(?::|tmux\(|mosh\b|localhost\b|login$|127\.|::1$)/i.test(host);
+    // Another window or screen of somebody who is already signed in is no sign-in: ":0", "tmux(712).%1", ":pts/0:S.0", "10.0.0.5:S.0",
+    // "localhost:10.0". A desktop writes "tty2" or "login screen" where the address would be.
+    const elsewhere = (host) => !!host && !/^(?::(?!:)|tmux\(|mosh\b|localhost\b|login\b|tty\w|seat\d|127\.|::1$)|:S\.\d{1,4}$/i.test(host);
     function signIns(where, failed) {
       const events = keeper(), out = { what: failed ? "Failed sign-ins (btmp)" : "Sign-in records (wtmp)", records: 0, notes: [] };
-      let rest = new Uint8Array(0), f = null, n = 0, blank = 0, before = 0, bad = false;
+      let rest = new Uint8Array(0), f = null, n = 0, blank = 0, before = 0, bad = false, zeros = 0, crashed = 0;
       const one = (b, at) => {
         n++;
         if (empty(b, at, f.size)) { blank++; return; }
-        const r = recordAt(b, at, f), from = `${where.name}, record ${n}`, gap = blank;
+        const r = recordAt(b, at, f), from = `${where.name}, record ${n}`, gap = r.kind === 2 ? 0 : blank;
+        if (r.kind === 2 && blank && before) crashed++; // a machine that lost its power leaves this, and then it starts
         blank = 0;
         if (!sane(r.t)) return;
         out.records++;
@@ -831,7 +885,7 @@
         if (failed) { if (r.who || r.host) events.add({ t: r.t, kind: "logon-failed", what: /^ssh/.test(r.line) || r.host ? "SSH sign-in failed" : "Sign-in at the machine failed", who: r.who, host: elsewhere(r.host) ? r.host : "", detail: elsewhere(r.host) ? `From ${r.host}` : `On ${r.line}`, from }); return; }
         if (r.kind !== 7 || !r.who) return;
         if (elsewhere(r.host)) events.add({ t: r.t, kind: "logon", what: "Signed in over the network", who: r.who, host: r.host, detail: `From ${r.host}${r.name ? " (" + r.name + ")" : ""}, on ${r.line}`, from });
-        else if (/^(?:tty\w|:\d)/.test(r.line)) events.add({ t: r.t, kind: "logon", what: "Signed in at the machine", who: r.who, host: "", detail: `On ${r.line}`, from });
+        else if (/^(?:tty\w|:\d|seat\d|[hx]vc\d|console$)/.test(r.line)) events.add({ t: r.t, kind: "logon", what: "Signed in at the machine", who: r.who, host: "", detail: `On ${r.line}`, from });
       };
       return {
         bytes(more) {
@@ -839,16 +893,23 @@
           let b = more;
           if (rest.length) { b = new Uint8Array(rest.length + more.length); b.set(rest); b.set(more, rest.length); }
           if (!f) {
-            if (b.length < FORMS[1].size * 8) { rest = b.slice(); return; } // enough to tell which of the two it is
+            // A file can begin with nothing. 9,600 is a whole number of records in both forms.
+            let first = 0;
+            while (first < b.length && !b[first]) first++;
+            const none = Math.floor(first / 9600) * 9600;
+            if (none) { zeros += none; b = b.subarray(none); first -= none; }
+            if (b.length < first + FORMS[1].size * 8) { rest = b.slice(); return; } // enough to tell which of the two it is
             f = formOf(b);
             if (!f) { bad = true; return; }
+            n = zeros / f.size;
           }
           let at = 0;
           for (; at + f.size <= b.length; at += f.size) one(b, at);
           rest = b.slice(at);
         },
         end() {
-          if (!f && !bad && rest.length) { const b = rest; f = formOf(b); if (f) for (let at = 0; at + f.size <= b.length; at += f.size) one(b, at); }
+          if (!f && !bad && rest.length) { const b = rest; f = formOf(b); if (f) n = zeros / f.size; if (f) for (let at = 0; at + f.size <= b.length; at += f.size) one(b, at); }
+          if (crashed) out.notes.push(`${crashed === 1 ? "Once" : count(crashed) + " times"} there are empty records just before the machine started again. Losing its power leaves those, and so can somebody who empties records.`);
           return f ? finish(out, events.done(() => true)) : null;
         },
       };
@@ -945,6 +1006,8 @@
       [new RegExp(NIX + "(?:etc\\\\systemd\\\\system\\\\(?:[^\\\\]+\\.service\\.d\\\\[^\\\\]+\\.conf|[^\\\\]+\\.service)|(?:home\\\\[^\\\\]+|root)\\\\\\.config\\\\systemd\\\\user\\\\[^\\\\]+\\.service)$"), (w) => starts(w, "unit"), "systemd service"],
       [new RegExp(NIX + "etc\\\\(?:rc\\.d\\\\)?rc\\.local$|" + NIX + "etc\\\\rc\\.local\\.d\\\\local\\.sh$"), (w) => starts(w, "rc"), "Start-up script"],
       [new RegExp(NIX + "etc\\\\ld\\.so\\.preload$"), (w) => starts(w, "preload"), "Libraries every program loads"],
+      [/(?:^|\\live_response\\process\\|^live_response\\process\\)running_processes_full_paths\.txt$/, (w) => running(w, "exe"), "Running programs (/proc)"],
+      [/(?:^|\\live_response\\process\\|^live_response\\process\\)ps_-eo_user_pid_ppid_pcpu_pmem_tty_stat_lstart_args\.txt$/, (w) => running(w, "ps"), "Running programs (ps)"],
       [new RegExp("(?:^|\\\\)\\.?(bash|zsh|ash|ksh|sh|fish)_history$"), (w, m) => history(w, m[1]), "Shell history"],
       [new RegExp("(?:" + IN_LOG + ")auth(?:\\.log|\\.\\d{1,3})" + OLDER + "$"), (w) => syslog(w, "Sign-in log (auth.log)"), "Sign-in log (auth.log)"],
       [new RegExp("(?:" + IN_LOG + ")secure" + OLDER + "$"), (w) => syslog(w, "Sign-in log (secure)"), "Sign-in log (secure)"],
