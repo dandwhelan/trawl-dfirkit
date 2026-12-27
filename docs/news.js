@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-27", items: [
+    { kind: "new", name: "Eight more themes", words: "The arrow beside the light and dark button now also has Ocean, Indigo, Wine and Cocoa, and four light ones: Paper, Sage, Lilac and High contrast." },
     { kind: "new", name: "Internet Explorer and opened files", words: "Trawl now reads the history Windows keeps for Internet Explorer and File Explorer: pages, searches, downloads and the files an account opened, also on USB drives and shares." },
     { kind: "new", name: "Browser extensions", words: "Trawl now lists the extensions of Chrome, Edge, Brave and Firefox with what each may do, and one that did not come from a store is a finding." },
     { kind: "new", name: "Quick Assist sessions", words: "A session of Quick Assist, which fake help desk callers have people open, is now a finding with the times it began and ended." },
