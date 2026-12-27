@@ -162,6 +162,76 @@ class BesideACollection(Case):
         self.assertNotIn(FAR, json.dumps(text["text"] if "text" in text else text))
 
 
+def server(*machines: str, ip: str = FAR) -> bytes:
+    """What a log server keeps of several machines, all in one file. The same address tries each and gets in to the last."""
+    rows = []
+    for i in range(20):
+        for m in machines:
+            rows.append(f"Mar 11 01:{i:02d}:12 {m} sshd[{900 + i}]: Failed password for root from {ip} port {5000 + i} ssh2")
+            rows.append(f"Mar 11 01:{i:02d}:13 {m} CRON[{700 + i}]: (root) CMD (test -x /usr/sbin/anacron)")
+    rows.append(f"Mar 11 01:30:12 {machines[-1]} sshd[950]: Accepted password for root from {ip} port 5100 ssh2")
+    rows.append(f"Mar 11 01:31:12 {machines[-1]} useradd[990]: new user: name=helper, UID=0, GID=0, home=/home/helper, shell=/bin/bash")
+    return ("\n".join(rows) + "\n").encode()
+
+
+class LogServers(Case):
+    def found(self, files: dict[str, bytes], *more, **how):
+        summary, (evidence, found, *rest) = self.open(files, [["evidence"], ["findings"], *more], **how)
+        return evidence, {f["rule"]: f for f in found["findings"]}, rest
+
+    def test_a_file_with_the_lines_of_many_machines(self):
+        evidence, by, _ = self.found({"case.zip": zipped({"logs/all.log": server("web1", "db2"), "logs/other.md": b"x"})})
+        self.assertEqual(self.kinds(evidence), {"linux": 1})
+        guessed = by["ev-ssh-guessed"]["event"]
+        self.assertTrue(guessed["detail"].startswith("On db2. From 203.0.113.50"), guessed["detail"])
+        self.assertIn("after 20 failed tries", guessed["detail"])
+        self.assertIn("On db2", by["ev-account"]["event"]["detail"])
+
+    def test_tries_at_one_machine_do_not_count_for_another(self):
+        one = b"".join(f"Mar 11 01:{i:02d}:12 web1 sshd[{900 + i}]: Failed password for root from {FAR} port {5000 + i} ssh2\n".encode() for i in range(20))
+        two = f"Mar 11 01:30:12 db2 sshd[950]: Accepted password for root from {FAR} port 5100 ssh2\n".encode()
+        _, by, _ = self.found({"all.txt": one + two})
+        self.assertNotIn("ev-ssh-guessed", by)
+        self.assertIn("ev-ssh-outside", by)
+
+    def test_a_folder_for_each_machine(self):
+        files = {f"server/log/{m}/{p}.log": server(m) for m in ("web1", "db2") for p in ("sshd",)}
+        evidence, _, (tool,) = self.found({"case.zip": zipped(files)}, ["tool", {"tool": "signins", "q": "On db2"}])
+        self.assertEqual(self.kinds(evidence), {"linux": 2})
+        self.assertGreater(tool["total"], 0)
+
+    def test_what_the_log_server_has_of_this_machine_is_told_once(self):
+        files = {"var/log/auth.log": server("web1"), "from-the-server/all.log": server("web1", "db2")}
+        _, _, (tool,) = self.found(files, ["tool", {"tool": "signins", "q": "Signed in over SSH"}])
+        self.assertEqual(sorted(("On db2" in json.dumps(r)) for r in tool["rows"]), [False, True])
+
+    def test_the_newer_way_to_write_a_line(self):
+        lines = "".join([f"<38>1 2026-03-11T01:{i:02d}:12.003Z web1.example sshd {900 + i} - - Failed password for root from {FAR} port 5000 ssh2\n" for i in range(12)]
+                        + [f"<38>1 2026-03-11T01:30:12Z web1.example sshd 950 ID47 [x@1 a=\"b]c\"] Accepted publickey for root from {FAR} port 5100 ssh2\n"]).encode()
+        _, by, _ = self.found({"all.txt": lines})
+        self.assertIn("On web1.example. From", by["ev-ssh-guessed"]["event"]["detail"])
+
+    def test_one_file_with_a_firewall_and_a_linux_machine_in_it(self):
+        both = b"".join(a + b"\n" + b + b"\n" for a, b in zip(firewall(41).splitlines(), server("web1", "db2").splitlines()))
+        evidence, by, _ = self.found({"everything.txt": both})
+        self.assertEqual(self.kinds(evidence), {"firewall": 1, "linux": 1})
+        self.assertTrue({"ev-ssh-guessed", "ev-fw-in"} <= set(by), sorted(by))
+
+    def test_the_names_of_the_machines_are_hidden_from_an_ai(self):
+        _, (text,) = self.open({"all.txt": server("backuphost", "salesbox")}, [["aiExport", {"name": "x", "hide": True}]])
+        for name in ("backuphost", "salesbox"):
+            self.assertNotIn(name, json.dumps(text["text"] if "text" in text else text))
+
+    def test_telnet_and_ftp(self):
+        lines = (f"Mar 11 01:00:12 old in.telnetd[680]: connect from {FAR}\nMar 11 01:00:20 old login: LOGIN ON 2 BY fred FROM far.example\n"
+                 f"Mar 11 01:02:12 old ftpd[720]: FTP LOGIN FROM far.example [{FAR}], fred\nMar 11 01:03:12 old ftpd[721]: ANONYMOUS FTP LOGIN FROM far.example [{FAR}], secret@example\n").encode()
+        _, (found, tool) = self.open({"var/log/secure": lines}, [["findings"], ["tool", {"tool": "signins"}]])
+        by = {f["rule"] for f in found["findings"]}
+        self.assertTrue({"ev-nix-plain", "ev-ssh-outside"} <= by, by)
+        self.assertNotIn("secret@example", json.dumps([found, tool]))
+        self.assertIn(f"From {FAR}, on 2", json.dumps(tool))
+
+
 class AskedFor(Case):
     """Files that were not read, one read as a log, and an archive looked into."""
 

@@ -1102,9 +1102,14 @@ class LinuxLogsTogether(unittest.TestCase):
         self.assertEqual(["srv/log/audit/audit.log", "srv/log/httpd/access_log", "srv/log/secure"], seen(("srv/log/secure", sign_in), ("srv/log/audit/audit.log", [self.audit(T, 1)]), ("srv/log/httpd/access_log", page), ("srv/log/notes.txt", ["a"])))
         self.assertEqual(["srv/logs/auth.log"], seen(("srv/logs/auth.log", sign_in), ("srv/etc/hosts", ["a"])))
         self.assertEqual(["evidence of today/secure"], seen(("evidence of today/secure", sign_in), ("evidence of today/yum.log", ["a"])), "with nothing else that Trawl knows, the names have to do")
-        # Beside its real place, the other one is a copy of somebody's, and one folder further down is another machine.
-        self.assertEqual(["srv/var/log/secure"], seen(("srv/log/secure", sign_in), ("srv/var/log/secure", sign_in)))
-        self.assertEqual(["srv/log/secure"], seen(("srv/log/secure", sign_in), ("srv/log/web02/secure", sign_in)))
+        # Beside its real place, the other one is a copy of somebody's, and one folder further down is another machine. Both are read by
+        # what is in them, and what is not this machine's says whose it is.
+        self.assertEqual(["srv/log/secure", "srv/var/log/secure"], seen(("srv/log/secure", sign_in), ("srv/var/log/secure", sign_in)))
+        told = lambda *files: [f["event"]["detail"] for f in self.opened(*files)["findings"] if f["rule"] == "ev-ssh-outside"]
+        mine, other = ("srv/var/log/secure", sign_in), [line.replace(" web01 ", " db02 ") for line in sign_in]
+        self.assertNotEqual(sign_in, other)
+        self.assertEqual(told(mine), told(mine, ("srv/log/secure", sign_in)), "the same lines twice are told once")
+        self.assertEqual([False, True], sorted("On db02. " in d for d in told(mine, ("srv/log/db02/secure", other))))
         same = lambda at: [(f["rule"], f["when"], f["key"]) for f in self.opened((at, sign_in))["findings"] if f["event"]]
         self.assertEqual(same("srv/var/log/secure"), same("srv/log/secure"))
 

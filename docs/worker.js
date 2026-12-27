@@ -1681,7 +1681,7 @@ window.JEB_WORKER = function jebWorker() {
   // A firewall, a storage box and a cloud service give their files names nobody can be sure of. So each reader is shown the start
   // of every file that has no kind yet, and says whether it is one of its own. Any other log is read when somebody dropped it by
   // itself, or asked for it. The Toolkit lists what is left.
-  const BY_CONTENT = ["cloud", "device", "firewall", "nas"], HEAD = 65536, MOST_SNIFFED = 600, MOST_LOOSE = 60;
+  const BY_CONTENT = ["cloud", "device", "firewall", "nas", "sensor", "weblog", "linux"], HEAD = 65536, MOST_SNIFFED = 3000, MOST_LOOSE = 60;
   const MAY_BE_LOG = /\.(?:log|txt|csv|tsv|jsonl?|ndjson|xml|conf|cfg|config|exp|wri|out|syslog|dat|old|bak|report|\d{1,8})(?:\.(?:gz|bz2|xz))?$|^[^.]+(?:\.(?:gz|bz2|xz))?$/i;
   const NOT_ONE = /^(?:readme|licen[cs]e|collection\.json|hashes?\.(?:txt|csv))/i;
   async function headOf(s) {
@@ -1702,8 +1702,10 @@ window.JEB_WORKER = function jebWorker() {
     for (const s of sources) {
       s.mark = asked.as.size ? markOf(s.path) : 0;
       const as = asked.as.get(s.mark);
-      if (as && READERS[as] && !SECRET.test(s.name) && !OF_PROGRAM.test(s.path) && !/^(?:index|journal|registry|srum|ual)$/.test(s.kind)) { s.kind = as; s.chosen = true; }
+      if (as && READERS[as] && !SECRET.test(s.name) && !OF_PROGRAM.test(s.path) && !/^(?:index|journal|registry|srum|ual)$/.test(s.kind)) { s.kind = as; s.chosen = true; s.central = as === "linux" && !READERS.linux.knows((s.folder ? s.folder + "\\" : "") + s.name); }
       else if (s.kind === "other" && s.size > 0 && !s.still && (s.zip || s.file) && MAY_BE_LOG.test(s.name) && !NOT_ONE.test(s.name) && !SECRET.test(s.name)) unknown.push(s);
+      // A log server names a file after the program that wrote to it. OpenSSH for Windows calls its own log the same.
+      else if (s.kind === "tools" && s.size > 0 && /^sshd\.log/i.test(s.name) && !/(?:programdata|windows)(?:\\|$)/i.test(s.folder)) unknown.push(s);
     }
     if (!unknown.length || (!readers.length && !any)) return;
     // Files of Windows itself come last: there can be thousands, and none is another machine's.
@@ -1714,7 +1716,8 @@ window.JEB_WORKER = function jebWorker() {
       let head;
       try { head = await headOf(s); } catch (e) { if (e instanceof RangeError) throw e; continue; } // it is said when somebody opens it
       const mine = readers.find((k) => READERS[k].mine(head));
-      if (mine) { s.kind = mine; continue; }
+      if (s.kind === "tools") { if (mine === "linux") { s.kind = mine; s.central = true; } continue; }
+      if (mine) { s.kind = mine; s.central = mine === "linux"; continue; }
       s.guess = any ? any.mine(head) : "";
       s.listing = isListing(head, s.guess);
     }
@@ -2197,7 +2200,7 @@ window.JEB_WORKER = function jebWorker() {
         detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), ref: text(e.ref, 60), ...(e.hidden === true ? { hidden: true } : {}), began: e.first > 0 ? Math.floor(e.first) : 0,
         ...(e.apart >= 0 ? { apart: e.apart } : {}),
         ...((s.kind === "links" || s.kind === "browser") && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
-        ...(s.kind === "weblog" || FROM_AFAR.has(s.kind) ? { path: s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0 } : s.kind === "linux" ? { path: s.path, sign: text(e.sign, 30), ...(e.page ? { page: text(e.page, 300) } : {}) } : {}) });
+        ...(s.kind === "weblog" || FROM_AFAR.has(s.kind) ? { path: s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0 } : s.kind === "linux" ? { path: s.path, ...(e.machine ? { machine: text(e.machine, 100) } : {}), sign: text(e.sign, 30), ...(e.page ? { page: text(e.page, 300) } : {}) } : {}) });
     }
     // Each address a log has, so that every other record can be held against it.
     for (const a of got.seen || []) {
@@ -2379,15 +2382,18 @@ window.JEB_WORKER = function jebWorker() {
     const X = E.more, seen = new Map(), twice = new Set(), told = new Map(), tries = new Map(), second = (e) => (/^(audit)\.log|^[wb](tmp)|\.(journal)\b/i.exec(e.from) || []).slice(1).join(""), audit = (e) => !!second(e), again = new Map(), signIn = (e) => e.kind === "logon" || e.kind === "logon-failed";
     const mine = X.events.filter((e) => e.src === "linux");
     if (!mine.length) return;
+    // What a log server has of the machine this collection is from is that machine's own.
+    const bare = (name) => String(name || "").toLowerCase().split(".")[0], own = new Set(X.machine.filter((m) => m.label === "Computer name").map((m) => bare(m.value)));
+    for (const e of mine) if (e.machine && !/^[\d.]+$/.test(e.machine) && own.has(bare(e.machine))) delete e.machine;
     // A library that a log names is told once, by the file that names it where that was collected.
     const forced = new Set(mine.filter((e) => e.sign === "set" && e.ref !== "ld.so").map((e) => e.folder + "\\" + e.name));
     for (const e of mine) if (e.ref === "ld.so") { const at = e.folder + "\\" + e.name; if (forced.has(at)) twice.add(e); forced.add(at); }
     for (const e of mine) {
       // A switch of account that auth.log has in local time and the journal in UTC is one, now that both are in UTC.
       const detail = e.kind === "explicit-logon" ? e.detail.replace(/(?:^|\. )(?:This is the machine's|Written in the machine's) .*$/, "") : e.detail;
-      const key = [e.t, e.kind, e.what, e.who, e.host, e.command, detail].join("|"), first = seen.get(key);
+      const key = [e.t, e.kind, e.what, e.who, e.host, e.command, detail, e.machine || ""].join("|"), first = seen.get(key);
       if (first === undefined) seen.set(key, e.path); else if (first !== e.path) twice.add(e);
-      if (signIn(e) && !audit(e)) { const at = e.kind + "|" + (e.host || e.who), by = told.get(at); if (by) by.push(e.t); else told.set(at, [e.t]); }
+      if (signIn(e) && !audit(e)) { const at = e.kind + "|" + (e.host || e.who) + (e.machine ? "|" + e.machine : ""), by = told.get(at); if (by) by.push(e.t); else told.set(at, [e.t]); }
     }
     for (const [at, times] of told) { const by = new Map(); for (const t of times) { const part = t % 900, l = by.get(part); if (l) l.push(t); else by.set(part, [t]); } told.set(at, { times, by }); }
     // Whether auth.log has it too. That log can be in local time, so many quarters of an hour out. A sign-in it does not have
@@ -2411,8 +2417,9 @@ window.JEB_WORKER = function jebWorker() {
         again.set(at, [...last, e]);
       }
       if (!e.host) continue;
-      let by = tries.get(e.host);
-      if (!by) tries.set(e.host, by = { at: [], failed: [], won: false });
+      const from = e.machine ? e.host + "|" + e.machine : e.host;
+      let by = tries.get(from);
+      if (!by) tries.set(from, by = { at: [], failed: [], won: false });
       if (e.kind === "logon-failed") { by.at.push(e.t); by.failed.push(e); continue; }
       by.won = true;
       let lo = 0, hi = by.at.length;
@@ -2421,6 +2428,7 @@ window.JEB_WORKER = function jebWorker() {
       if (e.tried) e.detail = e.detail.replace(/(?=\. (?:This is the machine's|Written in the machine's)|$)/, `, after ${e.tried.toLocaleString("en-GB")} failed ${e.tried === 1 ? "try" : "tries"} from there in the day before`);
     }
     for (const by of tries.values()) if (by.won) for (const e of by.failed) e.won = true; // this address got in, before or after
+    for (const e of mine) if (e.machine) { const on = `On ${e.machine}`; e.detail = e.detail ? `${on}. ${e.detail}` : on; }
   }
 
   // The first event at or after a time.
@@ -2630,7 +2638,7 @@ window.JEB_WORKER = function jebWorker() {
     }
     for (const e of made.size ? events : []) {
       if (e.src !== "linux" || e.what !== "Password changed" || !e.ref) continue;
-      const first = (made.get(e.who) || []).find((m) => e.t >= m.t && e.t - m.t <= 60);
+      const first = (made.get(e.who) || []).find((m) => e.t >= m.t && e.t - m.t <= 60 && m.machine === e.machine);
       if (first) of.set(e, first);
     }
     return of;
@@ -3169,7 +3177,7 @@ window.JEB_WORKER = function jebWorker() {
       next: "Ask the account's owner about that minute. Then read what the account ran after it, in the Toolkit under Commands and PowerShell.",
       pick: (e) => nixIn(e) && e.tried >= GUESSES && ("from " + e.host + " " + e.who) },
     { id: "ev-ssh-outside", question: "remote", weight: 2, needs: "linux", learn: "nixlogs", title: "Someone signed in to this Linux machine or ESXi host from an internet address",
-      shows: "A sign-in that worked came from an address on the internet: over SSH, or to the ESXi host's own page. The first and last time and how many are given for each account and address.",
+      shows: "A sign-in that worked came from an address on the internet: over SSH, Telnet or FTP, or to the ESXi host's own page. The first and last time and how many are given for each account and address.",
       cannot: "Who it was. Rented servers are looked after this way every day, and somebody with a stolen key looks the same as its owner. A name in place of an address is not judged here.",
       next: "Ask whether the address is one your people use. An account that never came from there before comes first. An ESXi host should not be reachable from the internet at all.",
       pick: (e) => nixIn(e) && !(e.tried >= GUESSES) && outsideHost(e) && ("from " + e.host + " " + e.who) },
@@ -3183,6 +3191,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That nobody got in. A log that was turned over, edited or not collected can hold the one that worked.",
       next: "Nothing, unless the count jumps on a day that matters. Closing SSH to the internet, or allowing keys only, ends it.",
       pick: (e) => guesses(e) && "outside", names: true, many: "failed sign-ins from the internet", calm: () => "Any machine that can be reached over SSH from the internet is tried like this all day, every day." },
+    { id: "ev-nix-plain", question: "remote", weight: 1, needs: "linux", learn: "nixlogs", title: "Telnet, FTP or rsh was used to reach this Linux machine",
+      shows: "Somebody connected over a service that sends everything as it is typed, passwords too. Anybody on the way could read them. The addresses are listed.",
+      cannot: "That anybody got in: this is the connection, and the sign-in is a line of its own where the machine wrote one.",
+      next: "Look for a sign-in in the minutes after it, and for new accounts and programs after that. These services were how older machines were broken into. Switch them off.",
+      pick: (e) => e.src === "linux" && e.kind === "reached" && (outsideHost(e) ? "from outside" : "from inside"), many: "connections over Telnet, FTP or rsh", each: (e) => `${stampOf(e.t)}  ${e.host}  ${e.what}` },
     { id: "ev-vpn-in", question: "remote", weight: 1, needs: "vpnlog", learn: "nixlogs", title: "Sign-ins to the VPN",
       shows: "OpenVPN wrote down who signed in and from which address. They are counted together, and the account and address that appeared last are named.",
       cannot: "Who sat at the other end. Somebody with a stolen certificate or password looks the same as its owner.",
@@ -4210,11 +4223,21 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Why. Tidying up does this too.",
       next: "Check the recycle bin and Recoverable Items while they still hold it.",
       pick: (e) => CLOUD(e, "deletions", "hm") },
+    { id: "ev-cloud-alert", question: "traces", weight: 3, needs: "cloud", learn: "cloud", title: "A security service raised an alert",
+      shows: "Microsoft Defender, AWS GuardDuty, Duo, Okta, Slack, Box or another service marked something itself, or somebody reported a sign-in as not theirs.",
+      cannot: "Whether the service is right. Its mark is its own guess, apart from a report by the person.",
+      next: "Open the alert in that service, then read what the same account and address did around that time.",
+      pick: (e) => CLOUD(e, "alert", "hm") },
+    { id: "ev-cloud-command", question: "ran", weight: 2, needs: "cloud", learn: "cloud", title: "Something was run or wiped on a machine from the cloud",
+      shows: "A command was run on a virtual machine or a managed device from a cloud console, or a device was told to erase itself.",
+      cannot: "What the command did. Read that on the machine.",
+      next: "Ask the account named. Look at the machine's own records for that time.",
+      pick: (e) => CLOUD(e, "command", "hm") },
     { id: "ev-cloud-changes", question: "persist", weight: 1, needs: "cloud", learn: "cloud", title: "Changes to accounts, rules and protections",
       shows: "Ordinary looking changes: mailbox rules, new accounts and guests, roles, sign-in methods, applications and policies. Most of these are daily work.",
       cannot: "Which of them nobody meant to make.",
       next: "Read them beside the time of anything Trawl warns about.",
-      pick: (e) => CLOUD(e, "mail-rule forwarding mfa consent app app-credential role account mailbox-access device policy search aws-key audit-off", "l") },
+      pick: (e) => CLOUD(e, "mail-rule forwarding mfa consent app app-credential role account mailbox-access device policy search aws-key audit-off command link alert", "l") },
     // ---- firewalls and routers
     { id: "ev-fw-in", question: "remote", weight: 3, needs: "firewall", learn: "firewall", title: "The firewall let the internet in to remote control or a database",
       shows: "An address on the internet was let through to Remote Desktop, file sharing, VNC, telnet, Windows remote management or a database. These are not meant to be open to everybody.",
@@ -4550,8 +4573,9 @@ window.JEB_WORKER = function jebWorker() {
       const groups = new Map();
       for (const e of r.byHash ? X.known : X.events) {
         if (e.src === "linux" && (!nix || e.again)) continue;
-        const key = r.pick(e.was ? { ...e, ...e.was, self: e } : e); // self: for a rule that asks which event this is
+        let key = r.pick(e.was ? { ...e, ...e.was, self: e } : e); // self: for a rule that asks which event this is
         if (!key) continue;
+        if (e.machine) key += " | on " + e.machine; // of a log server, which has many machines
         let g = groups.get(key);
         if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, apart: 0, e, head: null, who: new Set() });
         g.n++; g.sent += e.sent; g.received += e.received; g.apart += e.apart === undefined ? e.sent : e.apart;
@@ -4687,6 +4711,7 @@ window.JEB_WORKER = function jebWorker() {
     // Storage boxes keep some logs in the kind of database browsers use.
     if (s.kind === "nas" && READERS.browser && READERS.browser.tables) where.sqlite = sqlTables;
     if (s.as) where.as = s.as;
+    if (s.central) where.central = true;
     if (s.kind === "linux" && OF_PROGRAM.test(s.path)) await programsOf(s, where);
     if (s.kind === "linux" && READERS.linux.beside) for (const name of READERS.linux.beside(s.name)) {
       const up = name.startsWith("..\\"), folder = up ? s.folder.slice(0, Math.max(0, s.folder.lastIndexOf("\\"))) : s.folder, low = (up ? name.slice(3) : name).toLowerCase(), it = E.byPlace.get(((folder ? folder + "\\" : "") + low).toLowerCase());
@@ -4856,21 +4881,14 @@ window.JEB_WORKER = function jebWorker() {
     // By the time in their names, the newest first. All but the first few are left.
     const aside = new Set(sources.filter((s) => s.kind === "logs" && s.size && PUT_ASIDE.test(s.name.toLowerCase()) && LOGS_READ.test(logName(s.name)))
       .map((s) => [s.name.slice(-28), s]).sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0)).slice(MOST_PUT_ASIDE).map(([, s]) => s));
-    // Linux machines that are a firewall write what they let through and refused among everything else.
-    const also = [], FILTERED = /^(?:messages|syslog|kern(?:el)?(?:\.log)?|ufw\.log|debug)(?:[.-][\w.-]{0,40})?$/i;
+    // A log can hold more than one kind of thing: a Linux machine that is a firewall writes what it let through and refused among
+    // everything else, and a log server gets the lines of firewalls, sensors and Linux machines in one file. While a file is read
+    // by one reader, these words say which others have to read it as well.
+    const also = [], HOLDS = [["firewall", / PROTO=(?:TCP|UDP|ICMP|\d)/], ["sensor", /\b(?:snort|suricata)(?:\[\d+\])?: \[\d+:\d+:\d+\]/], ["linux", /\bsshd(?:\[\d+\])?: (?:Accepted|Failed) |\bsudo(?:\[\d+\])?: .{0,200}COMMAND=|\b(?:useradd|usermod)\[\d+\]: /]];
+    const FILTERED = /^(?:messages|syslog|kern(?:el)?(?:\.log)?|ufw\.log|debug)(?:[.-][\w.-]{0,40})?$/i;
     for (const kind of READ_ORDER) {
       const reader = READERS[READER_OF[kind]];
       if (!reader) continue;
-      if (kind === "firewall") for (const s of also) {
-        try {
-          const twin = { ...s, kind }, where = await whereOf(twin), next = await unpacked(await openSource(s, () => {}, Infinity)), into = reader.open(where);
-          for (let chunk; (chunk = await next());) into.push(chunk);
-          const got = into.end();
-          if (!got) continue;
-          take(twin, got, where);
-          count(kind).files++; count(kind).read++;
-        } catch (e) { if (e instanceof RangeError) throw e; failed(s, e); }
-      }
       for (const s of sources) {
         if (s.kind !== kind || !s.size) continue;
         if (kind === "logs" && !LOGS_READ.test(logName(s.name))) continue;
@@ -4884,11 +4902,14 @@ window.JEB_WORKER = function jebWorker() {
           const where = await whereOf(s, onRead);
           let got;
           if (kind === "linux" || (reader.open && MAY_BE_PACKED.has(kind) && (FROM_AFAR.has(kind) || /\.(?:gz|bz2|xz)$/i.test(s.name)))) {
-            const next = await unpacked(await openSource(s, onRead, Infinity)), into = reader.open(where), wall = kind === "linux" && FILTERED.test(s.name) && READERS.firewall && new TextDecoder("latin1");
-            let walls = false;
-            for (let chunk; (chunk = await next());) { if (wall && !walls && wall.decode(chunk).includes(" PROTO=")) walls = true; into.push(chunk); }
+            const next = await unpacked(await openSource(s, onRead, Infinity)), into = reader.open(where);
+            let held = (kind === "linux" ? s.central || FILTERED.test(s.name) : /^(?:firewall|sensor|anylog)$/.test(kind)) ? HOLDS.filter(([k]) => k !== kind && READERS[k] && (k !== "sensor" || s.central || kind !== "linux")) : [];
+            const words = held.length ? new TextDecoder("latin1") : null;
+            for (let chunk; (chunk = await next());) {
+              if (held.length) { const text = words.decode(chunk); held = held.filter(([k, rx]) => { if (!rx.test(text)) return true; also.push([s, k]); return false; }); }
+              into.push(chunk);
+            }
             got = into.end();
-            if (walls) also.push(s);
           } else if (FROM_AFAR.has(kind)) {
             const next = await unpacked(await openSource(s, onRead, Infinity)), parts = [];
             let have = 0;
@@ -4910,6 +4931,17 @@ window.JEB_WORKER = function jebWorker() {
           failed(s, e instanceof RangeError ? new ListingError("Not read: the browser ran out of memory for it.") : e instanceof ListingError ? e : new ListingError(String(e && e.message || "It could not be read.").slice(0, 200)));
         }
       }
+    }
+    for (const [s, kind] of also) {
+      say("Reading " + READING[kind]);
+      try {
+        const twin = { ...s, kind, central: kind === "linux" }, where = await whereOf(twin), next = await unpacked(await openSource(s, () => {}, Infinity)), into = READERS[kind].open(where);
+        for (let chunk; (chunk = await next());) into.push(chunk);
+        const got = into.end();
+        if (!got || (kind === "linux" && !(got.events || []).length)) continue;
+        take(twin, got, where);
+        count(kind).files++; count(kind).read++;
+      } catch (e) { failed(s, e instanceof RangeError ? new ListingError("Not read a second time: the browser ran out of memory for it.") : e); }
     }
     orderMore();
   }

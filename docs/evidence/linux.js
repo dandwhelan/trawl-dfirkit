@@ -21,7 +21,7 @@
 (function (root) {
   "use strict";
   function reader() {
-    const MOST = { events: 200000, rows: 200, line: 8000, command: 4000, whole: 256 * 1024 ** 2, shown: 200000 };
+    const MOST = { events: 200000, rows: 200, line: 8000, command: 4000, whole: 256 * 1024 ** 2, shown: 200000, machines: 300 };
     const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
     const cut = (s, most) => (s.length > most ? s.slice(0, most) + "…" : s);
     const tidy = (s, most) => cut(String(s === undefined || s === null ? "" : s).replace(/[\u0000-\u001f\u007f]+/g, " ").trim(), most || 200);
@@ -764,7 +764,9 @@
     const RIGHTS = /^(?:root|sudo|wheel|admin|adm|docker|lxd|shadow|disk)$/;
     const how = (s) => (s === "publickey" ? "a key" : /^keyboard/.test(s) ? "a typed answer" : s === "password" ? "a password" : tidy(s, 40));
     const OPENS = { login: "at the machine's screen", gdm: "at the desktop", "gdm-password": "at the desktop", lightdm: "at the desktop", sddm: "at the desktop", cockpit: "by the Cockpit web page", "xrdp-sesman": "by Remote Desktop (xrdp)", vsftpd: "by FTP", proftpd: "by FTP", dovecot: "to the mail server" };
-    function syslog(where, label) {
+    const NO_SIGN_INS = "The log has no sign-in, command or change to an account that Trawl can read.";
+    // ``one`` says that the lines are one machine's out of a log of many: { machine }. Each line then comes with its own number.
+    function syslog(where, label, one) {
       const events = keeper(), hosts = new Map(), failed = new Set(), switched = new Set(), said = new Map(), byPam = new Map(), pasted = pastes();
       const years = noYear();
       let n = 0, records = 0, bareNow = null, yearless = 0, zoned = 0, local = 0;
@@ -772,7 +774,9 @@
         const at = { ...e, from: `${where.name}, line ${n}` };
         if (s.t) at.t = s.t; else { at.t = 1; at.bare = bareNow; }
         if (!s.zoned) at.local = true;
+        if (one && one.machine) { at.machine = one.machine; if (at.ref) at.ref = one.machine + " " + at.ref; }
         events.add(at);
+        return at;
       };
       // The same thing written twice, as vobd does, is one event.
       const twice = (s, key) => { const t = s.t || s.mo * 2678400 + s.d * 86400 + s.h * 3600 + s.mi * 60 + s.s, old = said.get(key); said.set(key, t); if (said.size > 5000) said.clear(); return old !== undefined && Math.abs(t - old) <= 5; };
@@ -903,10 +907,54 @@
         forced.add(g[1]);
         put(s, { ref: "ld.so", kind: "setting", what: "A library every program has to load", who: "", path: g[1], command: "", decoded: "", sign: "set", detail: `Every program on this machine was told to load this library (/etc/ld.so.preload), and one could not${g[2] ? ": " + tidy(g[2], 100) : ""}. The time is when this log first says so` });
       }
+      // Telnet, FTP and the r-commands. Everything goes over the wire as it is typed, the password too. Newer machines have no such
+      // services, so whoever finds one in use wants to know. The line about the connection has the address, and the one about the sign-in the account.
+      let atLogin = null;
+      const callers = new Map(), SERVICE = { telnet: "Telnet", telnetd: "Telnet", ftp: "FTP", ftpd: "FTP", rsh: "rsh", rshd: "rsh", shell: "rsh", rlogin: "rlogin", rlogind: "rlogin", login: "rlogin", rexecd: "rexec", exec: "rexec" };
+      function older(s, prog, pid, msg) {
+        let g;
+        const name = prog.toLowerCase().replace(/^in\./, "");
+        if ((g = /^connect from (\S{2,100})/.exec(msg)) || (name === "xinetd" && (g = /^START: ([\w-]{1,20}) (?=.{0,80}\bfrom=(\S{2,100}))/.exec(msg)))) {
+          const how = SERVICE[(g[2] ? g[1] : name).toLowerCase()], host = address(g[2] || g[1]) || tidy((g[2] || g[1]).replace(/^.{0,40}@/, ""), 60);
+          if (!how) return false;
+          callers.set(how, { host, day: s.t ? s.t / 86400 : s.day });
+          if (!twice(s, `${how} ${host}`)) put(s, { kind: "reached", what: `Reached over ${how}`, who: "", host, detail: `From ${host}. ${how} sends everything as it is typed, passwords too`, sign: "plain" });
+          return true;
+        }
+        // login names the machine it was called from by its name, and often cuts that short. The address is in the line before.
+        if (name === "login" && (g = /^(?:ROOT )?LOGIN ON (\S{1,20})(?: BY (\S{1,60}))?(?: FROM (\S{1,100}))?\s*$/.exec(msg))) {
+          const last = callers.get("Telnet"), near = g[3] && last && Math.abs((s.t ? s.t / 86400 : s.day) - last.day) < 1 / 288, host = g[3] ? address(g[3]) || (near ? last.host : tidy(g[3], 60)) : "";
+          // PAM wrote this sign-in a moment ago, without where it was from.
+          if (atLogin && atLogin.pid === pid) { if (host) Object.assign(atLogin.e, { what: "Signed in over Telnet", host, detail: `From ${host}, on ${tidy(g[1], 20)}` }); atLogin = null; return true; }
+          put(s, { kind: "logon", what: host ? "Signed in over Telnet" : "Signed in at the machine's screen", who: tidy(g[2] || "root", 100), host, detail: host ? `From ${host}, on ${tidy(g[1], 20)}` : "" });
+          return true;
+        }
+        if (name === "login" && (g = /^FAILED LOGIN \S{1,5} FROM (\S{1,100}) FOR (\S{0,60}?),/.exec(msg))) {
+          const host = address(g[1]) || (g[1] === "(null)" ? "" : tidy(g[1], 60));
+          put(s, { kind: "logon-failed", what: host ? "Telnet sign-in failed" : "Sign-in at the screen failed", who: tidy(g[2], 100), host, detail: host ? `From ${host}, wrong password` : "" });
+          return true;
+        }
+        const ftp = (failed, who, host, more) => { host = address(host) || tidy(host, 60); put(s, { kind: failed ? "logon-failed" : "logon", what: failed ? "FTP sign-in failed" : "Signed in by FTP", who: tidy(who, 100), host, detail: `From ${host}${more || ""}` }); return true; };
+        if (/ftpd$/.test(name)) {
+          // What an anonymous visitor gave as a password is in the line, so nothing after the address is taken.
+          if ((g = /^(ANONYMOUS )?FTP LOGIN FROM \S{1,200} \[([^\]\s]{2,60})\](?:, (\S{1,60}))?/.exec(msg))) return ftp(false, g[1] ? "anonymous" : g[3], g[2]);
+          if ((g = /^(?:FTP LOGIN REFUSED|failed login) .{0,40}?from \S{1,200} \[([^\]\s]{2,60})\](?:, (\S{1,60}))?/i.exec(msg))) return ftp(true, g[2], g[1]);
+          if (name === "proftpd" && (g = /\(\S{0,200}\[([^\]\s]{2,60})\]\)(?: -|:) (?:USER|ANON) (\S{1,60}?)(?:: | \()?(Login successful|Login failed|no such user)/.exec(msg))) return ftp(g[3] !== "Login successful", g[2], g[1], g[3] === "no such user" ? ", and no such account" : "");
+          if (name === "vsftpd" && (g = /^\[([^\]]{1,60})\] (OK|FAIL) LOGIN: Client "([^"]{2,60})"/.exec(msg))) return ftp(g[2] === "FAIL", g[1], g[3]);
+          if (name === "pure-ftpd" && (g = /^\(\S{0,60}@([^)\s]{2,60})\) \[(?:INFO|NOTICE)\] (?:(\S{1,60}) is now logged in|Authentication failed for user \[([^\]]{0,60})\])/.exec(msg))) return ftp(!g[2], g[2] || g[3], g[1]);
+          return false;
+        }
+        // How PAM wrote it until 2005: the service is in front of the words, or in the name of the program.
+        if (name === "pam_unix" && (g = /^\((\w{1,20})\) session opened for user (\S{1,100}?) by (\S{0,60}?)\(uid=(\d{1,10})\)/.exec(msg))) {
+          if (g[1] === "su" && g[4] !== "0") put(s, { kind: "explicit-logon", what: `Switched to ${tidy(g[2], 60)} (su)`, who: tidy(g[3], 100), host: "", detail: "" });
+          return true; // login and sshd write their own line, with where it was from
+        }
+        return false;
+      }
       const NEW_TUNNEL = /^(?:Installed|Upgraded): (?:\d{1,3}:)?((?:iodine|dns2tcp|dnscat2?)\b\S{0,80})/;
       return {
-        line(line) {
-          n++;
+        line(line, number) {
+          n = number || n + 1;
           const s = stamp(line);
           if (!s) return;
           records++;
@@ -918,7 +966,7 @@
           const [, host, whole, pid = "", msg] = m, prog = whole.slice(whole.lastIndexOf("/") + 1);
           if (host && !/^(?:info|warning|error|verbose|panic|trivia|No|Db|In|Wa|Er)$/.test(host)) { if (hosts.has(host) || hosts.size < 200) hosts.set(host, (hosts.get(host) || 0) + 1); }
           let g;
-          if (label !== SYSTEM) rising(s, prog, msg); // it needs every line that can make somebody root, and those are in auth.log
+          if (label !== SYSTEM && !one) rising(s, prog, msg); // it needs every line that can make somebody root, and those are in auth.log
           if (/^sshd(?:-session|-auth)?$/i.test(prog)) ssh(s, pid, msg);
           else if (prog === "sudo") sudo(s, msg);
           else if (prog === "su") su(s, pid, msg);
@@ -926,7 +974,8 @@
           else if (prog === "dropbear" && (g = /^(?:(?:Password|Pubkey|PAM password) auth succeeded|(Bad (?:PAM )?password attempt|Login attempt for nonexistent user)) (?:for )?'?([^']{0,100}?)'? ?(?:with .{0,120} )?from ([^\s]{2,60}):\d{1,5}\s*$/.exec(msg))) {
             const host = address(g[3]) || tidy(g[3], 60);
             put(s, { kind: g[1] ? "logon-failed" : "logon", what: g[1] ? "SSH sign-in failed" : "Signed in over SSH", who: tidy(g[2], 100), host, detail: `From ${host}${g[1] ? "" : ", with " + (/^Pubkey/.test(msg) ? "a key" : "a password")}` });
-          } else if ((g = /^pam_unix\(([\w-]{1,40}):session\): session opened for user (\S{1,100}?)(?:\(uid=\d{1,10}\))? by /.exec(msg))) { if (OPENS[g[1]]) put(s, { kind: "logon", what: "Signed in " + OPENS[g[1]], who: tidy(g[2], 100), host: "", detail: "" }); }
+          } else if (/^(?:in\.)?(?:telnetd|ftpd|rshd|rlogind|rexecd)$|^(?:login|wu-ftpd|proftpd|vsftpd|pure-ftpd|xinetd|PAM_unix|sshd\(pam_unix\))$/i.test(prog) && older(s, prog, pid, msg)) return;
+          else if ((g = /^pam_unix\(([\w-]{1,40}):session\): session opened for user (\S{1,100}?)(?:\(uid=\d{1,10}\))? by /.exec(msg))) { if (OPENS[g[1]]) { const e = put(s, { kind: "logon", what: "Signed in " + OPENS[g[1]], who: tidy(g[2], 100), host: "", detail: "" }); if (g[1] === "login") atLogin = { pid, e }; } }
           else if (prog === "iodined") iodine(s, msg);
           else if (/^(?:yum|dnf)$/.test(prog) && (g = NEW_TUNNEL.exec(msg))) put(s, { kind: "dns-tunnel", ref: "iodine", what: "A program for tunnels through DNS was installed", who: "", host: "", command: "", sign: "dns-tunnel", detail: tidy(g[1], 100) });
           else if (label !== JOURNAL && label !== SYSTEM) esxi(s, prog, msg);
@@ -952,7 +1001,7 @@
           if (shown.length) { out.lists = [{ title: "Log lines with no year", who: "", from: source(where), t: 0, rows: shown }]; out.notes.push("Its lines leave the year out, and it is not known when the file was last changed, so they have no dates. They are in a list instead."); }
           if (yearless && now) out.notes.push("Its lines leave the year out. It was worked out from the day the file was last changed.");
           if (local && events2.length) out.notes.push(LOCAL);
-          if (!done.events.length) out.notes.push(label === SYSTEM ? NOTHING_IN_IT : "The log has no sign-in, command or change to an account that Trawl can read.");
+          if (!done.events.length) out.notes.push(label === SYSTEM ? NOTHING_IN_IT : NO_SIGN_INS);
           const name = [...hosts].sort((a, b) => b[1] - a[1])[0];
           if (name && name[1] > records / 2 && !/^localhost$/i.test(name[0])) out.machine = [{ label: "Computer name", value: name[0], from: source(where) }];
           return out;
@@ -1492,6 +1541,76 @@
     // Sign-ins are in auth.log, so most of this is services that come and go. It is read for what has no other place: a tunnel through DNS, a
     // library forced into every program, sign-ins on a system that writes them here, and what a name server without a log of its own was asked.
     const SYSTEM = "System log", NOTHING_IN_IT = "Nothing in it is about a sign-in, an account, a tunnel through DNS or a library forced into every program. The rest of a system log is not listed.";
+    // ---- a log that many machines wrote to
+    // A log server puts the lines of every machine in one file, or a file for each program in a folder for each machine. What the
+    // words mean is the same, but only one machine's lines belong together, so each has its own reader here. Which machine it
+    // was goes with every event. How somebody became root is not judged: a log server may miss a line.
+    const CENTRAL = "System log from a log server";
+    const TELLS = /\b(?:sshd|sudo|su|login|dropbear|telnetd|r?ftpd|vsftpd|proftpd|wu-ftpd|pure-ftpd|xinetd|rshd|rlogind|useradd|usermod|userdel|adduser|gpasswd|passwd|chpasswd|iodined|vobd|hostd|pam_unix|ld\.so)\b|esx\.audit|\bshell(?:\[|:)|\bshell\.log\b/i;
+    // <34>1 2026-03-11T01:09:12Z web1 sshd 950 - - Accepted password for ...: the newer way to write such a line (RFC 5424).
+    const NEWER = /^(<\d{1,3}>)?1 (\d{4}-\d\d-\d\dT\S{8,30}) (\S{1,255}) (\S{1,48}) (\S{1,128}) \S{1,32} (?:-|(?:\[(?:[^\]\\"]|\\.|"(?:[^"\\]|\\.)*")*\])+)(?: \ufeff?(.*))?$/;
+    const plainly = (line) => { const m = NEWER.exec(line); return m ? `${m[2]} ${m[3]} ${m[4]}${m[5] === "-" ? "" : "[" + m[5].replace(/\D/g, "") + "]"}: ${m[6] || ""}`.replace("[]", "") : line; };
+    const HOST = /^(?:\w{1,8}\(\d{1,4}\)\s)?([\w.:-]{1,100})\s{1,3}(?=[\w.\/-]{1,60}(?:\([\w:-]{1,40}\))?(?:\[\d{1,10}\])?:(?:\s|$))/;
+    function central(where) {
+      const by = new Map(), asked = questions(where);
+      let n = 0, records = 0, from = 0, to = 0, over = false;
+      return {
+        line(line) {
+          n++;
+          if (!line) return;
+          records++;
+          if (/\b(?:named|dnsmasq|unbound|pihole)\b/.test(line)) asked.line(line);
+          if (!TELLS.test(line)) return;
+          line = plainly(line);
+          const s = stamp(line), m = s && HOST.exec(line.slice(s.end));
+          if (!s) return;
+          const machine = m && !/^(?:info|warning|error|verbose|panic|trivia|last|message)$/i.test(m[1]) ? tidy(m[1], 100) : "", key = machine.toLowerCase();
+          let one = by.get(key);
+          if (!one) { if (by.size >= MOST.machines) { over = true; return; } by.set(key, one = syslog(where, CENTRAL, { machine })); }
+          one.line(line, n);
+        },
+        end() {
+          const out = { what: CENTRAL, records, notes: [], computers: [] }, lists = [], events = [], left = [];
+          for (const [, one] of by) {
+            const got = one.end();
+            if (!got) continue;
+            for (const e of got.events || []) events.push(e);
+            for (const l of got.lists || []) if (lists.length < 20) lists.push(l);
+            for (const c of got.machine || []) out.computers.push(c.value);
+            for (const note of got.notes || []) if (note !== NO_SIGN_INS && !out.notes.includes(note)) out.notes.push(note);
+          }
+          const dns = asked.end();
+          if (dns && dns.what === ASKED) { for (const e of dns.events || []) events.push(e); for (const l of dns.lists || []) lists.push(l); for (const note of dns.notes || []) if (!out.notes.includes(note)) out.notes.push(note); }
+          if (!records) return null;
+          events.sort((a, b) => a.t - b.t);
+          for (const e of events) if (e.machine && !out.computers.includes(e.machine) && out.computers.length < MOST.machines) out.computers.push(e.machine);
+          if (events.length) Object.assign(out, { events, from: events[0].t, to: events[events.length - 1].t });
+          if (lists.length) out.lists = lists;
+          if (out.computers.length > 1) out.notes.unshift(`It has the lines of ${out.computers.length} machines. Each finding says which one it is about.`);
+          if (over) out.notes.push(`It has more than ${MOST.machines} machines. The rest were left out.`);
+          if (!events.length) out.notes.push(NO_SIGN_INS);
+          return out;
+        },
+      };
+    }
+    // Whether the first part of a file is such a log: nearly all lines begin with a time, and one at least is by a program that
+    // says who signed in or what was run. The name of the file does not count.
+    function mine(head) {
+      if (!head || !head.length || notText(head)) return "";
+      const lines = new TextDecoder().decode(head.subarray(0, 65536)).split("\n").slice(0, 400), whole = head.length < 65536 ? lines : lines.slice(0, -1);
+      let all = 0, timed = 0, tells = 0;
+      for (const raw of whole) {
+        const line = plainly(raw.replace(/\r$/, ""));
+        if (!line.trim()) continue;
+        all++;
+        const s = stamp(line), m = s && HOST.exec(line.slice(s.end));
+        if (!m) continue;
+        timed++;
+        if (/^(?:sshd(?:-session|-auth)?|sudo|su|login|dropbear|(?:in\.)?(?:telnetd|r?ftpd|rshd|rlogind)|vsftpd|proftpd|wu-ftpd|pure-ftpd|useradd|usermod|userdel|gpasswd|passwd|chpasswd|iodined|vobd|Hostd|PAM_unix)(?=[([:])/i.test(line.slice(s.end + m[0].length))) tells++;
+      }
+      return tells && timed >= all * 0.7 ? "syslog" : "";
+    }
+
     function onLinux(where) {
       const lines = syslog(where, SYSTEM), asked = questions(where);
       return {
@@ -1572,7 +1691,9 @@
       [new RegExp("(?:" + IN_LOG + ")vobd(?:\\.log|\\.\\d{1,3})" + OLDER + "$"), (w) => syslog(w, "ESXi events log (vobd)"), "ESXi events log (vobd)"],
     ];
     function placed(given) {
-      const g = given || {}, where = { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, ""), user: String(g.user || ""), modified: Math.floor(+g.modified) || 0, beside: g.beside || {},
+      const g = given || {};
+      if (g.central) { const at = { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\"), user: "", modified: Math.floor(+g.modified) || 0, beside: {}, programs: null, started: "" }; return { where: at, title: CENTRAL, bytes: false, start: () => central(at) }; }
+      const where = { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, ""), user: String(g.user || ""), modified: Math.floor(+g.modified) || 0, beside: g.beside || {},
         programs: Array.isArray(g.programs) ? g.programs : null, started: String(g.started || "") };
       // ``as``: what a file from a folder that lost its place would be called on the machine, when the worker knows.
       const at = (g.as || (where.folder ? where.folder + "\\" : "") + where.name).toLowerCase();
@@ -1713,7 +1834,7 @@
       };
     }
 
-    return { read, open, look, knows, beside, judge, safe };
+    return { read, open, look, knows, mine, beside, judge, safe };
   }
   (root.TRAWL_READERS || (root.TRAWL_READERS = {})).linux = reader;
 })(typeof window !== "undefined" ? window : globalThis);
