@@ -22,6 +22,7 @@ const KINDS = {
   fortigate: ["fortigate", "FW_backup.conf"], tac: ["tacReport", "tac_report.txt"], cisco: ["ciscoConfig", "router.cfg"], asa: ["asaConfig", "asa.txt"],
   showtech: ["showTech", "show-tech.txt"], sonicexp: ["sonicExp", "sonicwall.exp"], tsr: ["sonicTsr", "techsupport.wri"], sophos: ["sophos", "Entities.xml"],
   watchguard: ["watchguard", "firebox.xml"], paloalto: ["paloalto", "running-config.xml"], panlog: ["panLog", "gpsvc.log"], pfsense: ["pfsense", "config.xml"], routeros: ["routeros", "export.rsc"],
+  junos: ["junos", "srx.conf"], edgeos: ["edgeos", "config.boot"], unifi: ["unifiJson", "config.gateway.json"], gaia: ["gaia", "clish.txt"], zyxel: ["zyxel", "startup-config.conf"], panset: ["panSet", "pa.txt"],
 };
 const make = (kind, bad) => enc(M[KINDS[kind][0]]({ bad, secret: SECRET }));
 const read = (bytes, name) => R.read(bytes, where(name));
