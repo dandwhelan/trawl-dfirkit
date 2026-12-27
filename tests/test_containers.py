@@ -34,17 +34,23 @@ def _attribute(kind: int, content: bytes) -> bytes:
     return struct.pack("<IIBBHHHIHH", kind, size, 0, 0, 24, 0, 0, len(content), 24, 0) + content.ljust(size - 24, b"\0")
 
 
-def record(number: int, parent: int, name: str, *, folder=False, gone=False, size=0, changed="2024-05-06 07:08:09", opened="2024-06-07 08:09:10", short="") -> bytes:
+def record(number: int, parent: int, name: str, *, folder=False, gone=False, size=0, changed="2024-05-06 07:08:09", opened="2024-06-07 08:09:10", short="", note="", base=0) -> bytes:
     """One record of an $MFT, as NTFS lays it out, with its two protected sector ends."""
     times = struct.pack("<QQQQ", filetime("2020-01-01 00:00:00"), filetime(changed), filetime(changed), filetime(opened))
     link = lambda text, space: _attribute(0x30, struct.pack("<IHH", parent, 0, 1) + times + bytes(24) + bytes([len(text), space]) + text.encode("utf-16le"))
-    body = _attribute(0x10, times + bytes(16)) + (link(short, 2) if short else b"") + link(name, 1)
-    if not folder:
+    body = b"" if base else _attribute(0x10, times + bytes(16)) + (link(short, 2) if short else b"") + link(name, 1)
+    if note:  # the note Windows puts beside a download, in a stream with a name
+        said, text = "Zone.Identifier".encode("utf-16le"), note.encode()
+        size = (24 + 32 + len(text) + 7) & ~7
+        body += (struct.pack("<IIBBHHHIHH", 0x80, size, 0, 15, 24, 0, 0, len(text), 56, 0) + said.ljust(32, b"\0") + text).ljust(size, b"\0")
+    if not folder and not base:
         # A file kept elsewhere on the drive: its true size is in the first extent.
         body += struct.pack("<IIBBHHHQQHHIQQQ", 0x80, 72, 1, 0, 64, 0, 0, 0, 0, 64, 0, 0, size, size, size) + bytes(8)
     body += struct.pack("<I", 0xFFFFFFFF)
     out = bytearray(1024)
     struct.pack_into("<4sHHQHHHHII", out, 0, b"FILE", 48, 3, 0, 1, 1, 56, (0 if gone else 1) | (2 if folder else 0), 56 + len(body), 1024)
+    if base:  # what did not fit in a file's own record goes into another, which names it
+        struct.pack_into("<IHH", out, 32, base, 0, 1)
     out[56:56 + len(body)] = body
     out[48:50] = b"\x07\x00"
     for i in (1, 2):  # the last two bytes of each sector are swapped for a check number

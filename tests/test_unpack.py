@@ -93,6 +93,13 @@ class UnpackTests(unittest.TestCase):
         got = self.node("untar", tar({"big": b"x" * 5000, "small": b"y"}), 100)
         self.assertEqual([(f["name"], f["size"], f["sha"]) for f in got["files"]], [("big", 5000, None), ("small", 1, sha(b"y"))])
 
+    def test_where_localtime_leads_is_kept(self):
+        zone, other = tarfile.TarInfo("[root]/etc/localtime"), tarfile.TarInfo("[root]/etc/other")
+        zone.type = other.type = tarfile.SYMTYPE
+        zone.linkname, other.linkname = "/usr/share/zoneinfo/Europe/Brussels", "/etc/passwd"
+        got = self.node("untar", tar({"a": b"one"}, extra=[zone, other]), 100)
+        self.assertEqual([("a", sha(b"one")), ("[root]/etc/localtime", sha(b"/usr/share/zoneinfo/Europe/Brussels"))], [(f["name"], f["sha"]) for f in got["files"]])
+
     def test_tar_links_folders_and_a_name_written_twice(self):
         folder, link, hard = tarfile.TarInfo("etc"), tarfile.TarInfo("etc/link"), tarfile.TarInfo("etc/second name")
         folder.type, link.type, hard.type = tarfile.DIRTYPE, tarfile.SYMTYPE, tarfile.LNKTYPE

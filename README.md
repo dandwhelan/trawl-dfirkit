@@ -45,10 +45,14 @@ inside the tab, beside the file list:
 | Shortcuts and jump lists | `Recent` in each profile | Files, folders and drives that were opened, including ones on USB drives and network shares |
 | Scheduled tasks | `C:\Windows\System32\Tasks` | What is set to run by itself, its command, and who set it up |
 | PowerShell history | `ConsoleHost_history.txt` in each profile | The commands each account typed |
-| Browser history | `History` in any Chromium browser's profile (Chrome, Edge, Brave, Opera, Vivaldi and others), `places.sqlite` for Firefox and Tor | Downloads and where they came from, pages visited, searches |
+| Browser history | `History` in any Chromium browser's profile (Chrome, Edge, Brave, Opera, Vivaldi and others), `places.sqlite` for Firefox and Tor, `WebCacheV01.dat` for Internet Explorer and the old Edge | Downloads and where they came from, pages visited, searches. `WebCacheV01.dat` also has files opened in File Explorer and what programs fetched through Windows |
+| Browser extensions | `Secure Preferences` and `Preferences` in a Chromium browser's profile, `extensions.json` for Firefox. Only what they say of extensions is read | Each extension, when it was added, where it came from and what it may do |
+| WMI store | `C:\Windows\System32\wbem\Repository\OBJECTS.DATA` | Subscriptions: a command or script that WMI runs whenever something set happens. Whether one was deleted later is not in this file |
+| Defender's detection records | `C:\ProgramData\Microsoft\Windows Defender\Scans\History\Service\DetectionHistory` | Each threat Defender named, the file and often its hash, the account, and what was done about it |
 | Web server logs | IIS and HTTPERR, Apache, nginx, Tomcat and Exchange, wherever each is installed | Web shells, attacks and whether they were answered, passwords guessed, and large amounts sent out through the site |
-| Linux and ESXi logs | `auth.log` or `secure`, `audit.log` and shell histories on Linux; `shell.log`, `auth.log`, `hostd.log` and `vobd.log` on VMware ESXi; older copies too, also as `.gz` | Who signed in over SSH and how many wrong tries came first, the commands each account typed, new accounts, logs and protection switched off, virtual machines stopped or encrypted |
+| Linux and ESXi logs | `auth.log` or `secure`, `wtmp` and `btmp`, systemd's journal, `audit.log` and shell histories on Linux; `shell.log`, `auth.log`, `syslog.log`, `hostd.log` and `vobd.log` on VMware ESXi; older copies too, also as `.gz`; and what the machine is set to start: `crontab`, `cron.d`, services in `/etc/systemd/system`, `rc.local` and `ld.so.preload`. Also `.viminfo`, OpenVPN's server log, the questions dnsmasq, Pi-hole or BIND wrote down, and the time zone. From a UAC collection also the programs that were running, which of them a web request started, and the network connections that were open. The `log` folder by itself is enough: it need not be in `/var` | Who signed in over SSH and how many wrong tries came first, the commands each account typed, new accounts, logs and protection switched off, virtual machines stopped or encrypted, jobs, services and running programs in a hidden or temporary folder, files opened in vim, sign-ins to the VPN, data sent out in DNS questions, tunnels through DNS, connections with no program behind them, and what a rootkit hides |
 | Remote tool logs | AnyDesk, TeamViewer, Splashtop, Supremo, UltraViewer, Remote Utilities, Ammyy, LogMeIn, Action1, Level, Atera, RustDesk, RealVNC, TightVNC, UltraVNC, OpenSSH, ngrok, Cloudflare Tunnel, Tailscale | Who connected and when, files sent, commands run from the tool's console, tunnels opened |
+| SQL Server's log | `ERRORLOG` and the older `ERRORLOG.1` to `ERRORLOG.6` in the server's `Log` folder | Failed sign-ins with their address, and `xp_cmdshell` and the like being switched on, for as long as the last seven starts of the server |
 | Settings files | `rclone.conf`, ScreenConnect, SimpleHelp, MeshAgent, NetSupport and RustDesk settings, `.rdp` files, SSH `known_hosts` and `authorized_keys`, FileZilla and WinSCP, `hosts` | Where a tool was set up to send to or who controls it, and saved connections |
 | Windows' own text logs | `setupapi.dev.log`, the PCA lists in `C:\Windows\appcompat\pca`, Defender's `MPLog`, `pfirewall.log`, crash reports, PowerShell transcripts | USB drives being set up, programs started from the desktop, what Defender checked and found, crashes of programs from odd folders |
 
@@ -193,7 +197,9 @@ would share one time line.
 
 For a UAC collection of a Linux machine the file list is its bodyfile, so it is
 every file on the machine. Trawl also reads its sign-in logs, audit log and shell
-histories, and an ESXi host's own logs. It leaves UAC's other output alone. Files over
+histories, an ESXi host's own logs, UAC's lists of the programs that were
+running, and what a web server put in the environment of those it started. Nothing
+else in an environment is shown, because passwords are kept there. It leaves UAC's other output alone. Files over
 8 MB that it does not read are listed but cannot be opened from a `.tar.gz`:
 unpack it and drop the folder to open those. A `.tar.gz` that was cut short opens
 with what came before the cut, and says so.
@@ -211,6 +217,7 @@ library behind it. How far each has been checked:
 | User Access Logging | Windows' own database engine: every row the same, on databases it built with the tables the public write-ups describe | A database from a real server, so the real column types and layout are unconfirmed |
 | Shortcuts, jump lists, tasks | Made-up files in the real formats | Files from a live machine |
 | Browser history | Python's `sqlite3`: the same rows, on made-up files and two real profiles | Firefox and the less common browsers on a real machine |
+| Internet Explorer and opened files (`WebCacheV01.dat`) | Windows' own database engine on a made-up file, and ten files from five public training images. On NIST's, all 13 searches and the six files opened from the share and the CD have the times its answers give | What later versions of Windows write there |
 | Web server logs | Made-up logs in each format | A log from a real server; Exchange's layouts are from its documentation and may differ |
 | Remote tool logs and other text logs | Made-up logs in each format; every text file in one real collection opened | A real log from any remote tool. Several layouts come from partial descriptions, so a line may be missed. Logs of ScreenConnect, SimpleHelp, MeshAgent, Tactical RMM, NetSupport, GoTo and Radmin are named and can be opened, but not put on the time line |
 
@@ -278,7 +285,11 @@ HijackLibs and the Ransomware Tool Matrix in December 2026. It now also finds:
 - **Bad drivers by their hash**: 2,246 that LOLDrivers lists, found in Amcache and in
   Sysmon's log even when somebody renamed them
 - **Linux servers and ESXi hosts**: commands that hand out a shell, clear a log, mine
-  cryptocurrency, or stop and encrypt virtual machines
+  cryptocurrency, or stop and encrypt virtual machines; a web server's own account
+  that becomes somebody else; somebody who was root when nothing says how; data
+  sent out in the names a computer asked for; and tunnels through DNS
+- **What a Linux rootkit hides**: programs that `ps` leaves out, a library forced into
+  every program, and ports and connections that no program is named for
 - **Protection and records switched off**: by a command or a setting, by a driver
   Windows objected to, and what Defender stopped by behaviour
 
@@ -331,9 +342,11 @@ yourself" asks a few questions. It is also in Help and on the start page.
 
 There are rules for Linux, NAS and ESXi too: guessed SSH passwords, commands that
 download and run something, miners, rootkits, cron jobs and services, SSH keys, and
-virtual machines switched off or encrypted. They were only tested on made-up logs.
-Many Linux logs give the machine's own local time, so their findings can be hours
-away from the others, and each one says so.
+virtual machines switched off or encrypted. The ESXi ones were only tested on
+made-up logs and one public set. The Linux ones were tried on public sets of
+attacked servers as well. Many Linux logs give the machine's own local time. With `/etc/localtime` or
+`/etc/timezone` in the collection Trawl turns it into UTC. Without, their findings
+can be hours away from the others, and each one says so.
 
 Findings are drawn on a time line with one row for each question, or as one
 cluster for each question. The time line zooms from years down to a single
@@ -1230,3 +1243,4 @@ what was taken from the threat lists and how to go through them again.
 | [LOLBAS](https://github.com/LOLBAS-Project/LOLBAS) and [HijackLibs](https://github.com/wietze/HijackLibs) | GPL-3.0: read, not copied | Which parts of Windows are misused |
 | [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) | MIT | A second source for names |
 | [CISA advisories](https://www.cisa.gov/news-events/cybersecurity-advisories) and [The DFIR Report](https://thedfirreport.com) | Read, not copied | Which tools were seen in real cases |
+| Incident reports by [Huntress](https://www.huntress.com/blog), Cisco Talos, Google, Rapid7, Microsoft, Group-IB, Unit 42 and Arctic Wolf | Read, not copied | Which commands intruders used. [THREAT-DATA.md](THREAT-DATA.md) has the list |

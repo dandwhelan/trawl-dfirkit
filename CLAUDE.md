@@ -290,6 +290,14 @@ Frontend (`frontend/src/`):
   to do next. `Spotter.see` is mirrored by `spot` in `docs/worker.js`, and
   `listings.findings` by the worker's `findings`, so change both;
   `tests/test_artefacts.py` runs the worker in Node and compares the two.
+- A file rule with `check="runs"` is only about files that may be run. Only a bodyfile says so (`Entry.runs`, `more.runs`), so any
+  other list gives nothing there. `RUNNABLE` in `tests/test_artefacts.py` has its examples.
+- A file rule's `like` is a regular expression that the whole path, in lower case, has to match as well. It is looked
+  at in `rulesFor` in the worker, so it holds for a name from the journal or another record too. `check` does not.
+- "When to look first" on Investigate is `firstLook` in `web/explorer.js`: stretches of time, from the findings alone.
+  `timesFrom` gives it what stands, and the report gets the same times as `first`. It is a place to start and no verdict,
+  so the page and the report say so. `tests/test_first_look.py` has the made-up cases it must point at, and those with
+  nothing to point at: try it on all of them after any change.
 - A listing's findings are worked out at import and stored
   (`listing_findings`, `listing_forensics`), so a listing from before needs
   importing again. A deleted record is shown to the `Spotter` but only listed as
@@ -402,6 +410,14 @@ Frontend (`frontend/src/`):
   inside it, in `OWN_TIME`. A reader marks an event `local: true` when its
   time is local time; `orderMore` moves it by the time zone the registry gave
   (`E.more.zone`) and says so. Readers never show a password or key.
+- `WebCacheV01.dat` (Internet Explorer, the old Edge, and files opened in File Explorer) is read by the `browser` reader
+  (`webcache`) with the `srum` reader's `database`, handed over as `where.ese`. It has cookies in the clear: those tables
+  are never opened or shown, and the collector only takes the file with `-tool-settings`. A `file:///` line is an `opened`
+  event, a program in the `Content` cache that no download explains is `ev-web-cached`. The rules that can stand on this
+  file alone need the kind `webcache`. `python tools/evidence/make_srum.py --just WEBCACHE` makes its empty one again.
+- Extensions are read from the browsers' settings (`installed` in the browser reader), which hold a person's own settings too: only
+  the extensions may be read or shown. "not from a store" in an event's detail is what `ev-extension` goes by. A settings file
+  counts as the kind `extensions` for the rules and not as `browser`, because it says nothing of the pages somebody was on.
 - User Access Logging (`LogFiles\Sum\*.mdb`, Windows Server) is its own kind,
   `ual`, read by the `srum` reader because it is the same database format. It
   gives `server-access` events with the address in `host` and the first time
@@ -506,6 +522,13 @@ Frontend (`frontend/src/`):
   (`PROXIES`) and `ev-blind-command` (`BLINDS`) take only what `fresh(e)` lets
   through: a command an older rule already has stays with it, so its `key` does not
   move. `COMMANDS` in `tests/worker_signs.js` has each with its ordinary use beside it.
+- `SIGNS` in the worker is what published incident reports have intruders type: each is a test and what the command does.
+  They only see what `unclaimed(e)` lets through, a command no older rule has, so no older finding moves. A new one needs a
+  telling line and an ordinary one in `tests/report_commands.json`. Never put such a line in a shell command: Defender reads it.
+  `ev-mapped` is the one that needs several (`LOOKING`, `mapped`): kinds of question to the domain, by one account, in an hour.
+- Where a file came from is the note Windows puts beside a download (`Zone.Identifier`): `webMark` reads it from a raw `$MFT`
+  or MFTECmd's `ZoneIdContents`, only for files a rule is about, and `sayMark` puts it on the finding as a record of its own.
+  What follows a "?" in an address is left out. The server does not read it.
 - `ev-server-command` asks what started a program and which account it had: `servedBy(e)` gives the server, which is
   also the finding's key. A site being compiled (`csc`, `vbc`) and what a server's own add-ons start stay out: `SERVED`
   in `tests/worker_signs.js` has both. On Linux it is `ev-served-linux`: `servedNix(e)` goes by the account
@@ -605,6 +628,11 @@ Frontend (`frontend/src/`):
   `ROUTES`, and tells the worker with `knows(folder\name)`: a new remote tool's
   log needs an entry there and nothing in `LATER`. A log with no year or a
   settings file with no time needs its name in `ownTime`.
+- Defender's detection records are the kind `defender` (one small file for each detection, `ref` is its number) and WMI's
+  `OBJECTS.DATA` the kind `wmi`. `joinTwice` in the worker keeps what the event logs say as well to one: the log's event
+  stays, so that no key moves, and only takes over the file's hash. The WMI file cannot say whether a subscription was
+  deleted, so nothing may say that one is still in place. `tests/test_evidence_defender_wmi.py`. SQL Server's `ERRORLOG`
+  (the text reader) has the Application log's lines too, in the evtx reader's words: change those in both.
 - Web server logs are the kind `weblog` (`docs/evidence/weblog.js`). Events
   have `page` (a web address, so it is never run through the file rules),
   `level` and `sign`; the rules are `ev-web-*`. Ordinary scanning is one calm
@@ -613,11 +641,49 @@ Frontend (`frontend/src/`):
   says what a command is a sign of, and each sign has one `ev-nix-*` or `ev-esxi-*`
   rule (tested). A new sign needs telling and ordinary commands in
   `tests/evidence_linux.js`. A log with no year gets it from the file's last change.
+  `wtmp` and `btmp` are records of one size (`signIns`, `FORMS`: 384 bytes, or 400 on ARM), always in UTC, so their route says `"bytes"`.
+  What was running (`running`) is from two files of UAC's `live_response/process`. UAC itself is known by the `ps` that wrote the file and
+  what started it, never by the name of its folder. An older UAC's `ps` has no parents: those are in `ps_-ef.txt` beside it.
+  What a web request started (`webStarted`) is from every `proc/<number>/environ.txt`, read as one (`programsOf` in the worker). An
+  environment can hold passwords: only the names a web server puts there and the folder are taken, and `opens` lets nobody open one.
+  `syslog` is a name both have: `system` goes by the lines, and gives ESXi's to `syslog` and Linux's to `onLinux`.
+  systemd's journal (`journalLines`) is turned into the lines `auth.log` would have and goes through `syslog`: only what signs somebody in, `sudo`, `su`
+  and accounts count there, and its packed long lines are counted and said, not opened.
+  Some of UAC's files only say something beside another: `BESIDE` names them and `whereOf` hands them over as `where.beside`. A program is hidden
+  (`leftOut`) only when it is in /proc, `ps` lacks it, its number is lower than that very `ps`'s, and UAC's own list has it: that list alone also has
+  programs that had just ended. A connection with no program named (`sockets`) counts only when UAC ran as root and both of its lists say so, never on a
+  port the kernel holds (`KERNEL_PORT`). `ld.so.preload` read past the system and missing from the bodyfile is `hiddenFile` in the worker.
+  Logs that lost their place (`log/secure`) are `placeLogs` there: only without a `/var/log` and with nothing of Windows, one folder deep, because
+  `log/<host>/secure` is another machine. Where a file really was is still what is shown; `where.as` is only for telling what it is.
   `joinLinux` in the worker drops an event two logs both have and counts failed tries
   before a sign-in. `onNix` says that a collection is Linux or ESXi (`nix` in what
   `findings` and `evidence` give), so that no advice sends anybody to a Windows record.
+  What the machine starts by itself (`crontab`, `cron.d`, `.service`, `rc.local`, `ld.so.preload`) is read by `starts` there:
+  every line is in a list, and only one with a sign (`TELLS_HERE`, `FROM_TMP`, `FROM_HIDDEN`) is an event, `sign: "set"`, whose
+  time is the file's last change. A backup, a certificate or a tunnel is an ordinary job, so those signs do not count there.
+  The machine's time zone is from `/etc/localtime` (a link, which `untar` keeps as its words, or a zone file), `timedatectl`, `/etc/timezone` or
+  `/etc/sysconfig/clock` (`clock` in the reader, `nixClock` and `X.clock` in the worker, `rank` says which counts). `orderMore` turns `local` events
+  into UTC with it and keeps the words from before in `was.detail`, so that no key moves. A name server's questions (`questions`) and OpenVPN's
+  sign-ins (`vpn`) have rules that need `dnslog` and `vpnlog`. The same questions can be in the system log (`system`: `messages`, `syslog`, `daemon.log`),
+  which is read for what has no other place, and never for `rising`. A tunnel is known by what only it asks (`HELLO`, `CAT2`, `ONLY_TUNNELS`) or by iodine's own lines. A rule's `and` is a second kind of record it cannot do without: `ev-web-far-in`
+  joins the web server's log to the sign-ins by address (`wentFurther`), only for an account that had never come from there before.
   A time nobody could turn into UTC is marked `loose`, and nothing may call it UTC. The hiding patterns are the text reader's (tested), with
   `MORE_HIDE` for Linux.
+- A program is known by what it is told, not by its name: `ANY_NAME` with `WITH_SHELL` in `docs/evidence/linux.js` is netcat called anything.
+  `rising` there says when somebody was root and the log has nothing that made them so. It only speaks when the start of the machine is
+  in the same file, and anything that could have made somebody root silences it until the next start: keep it that careful.
+  `rootStarts` in the worker holds what root starts (`asRoot`) beside whose each file is in the bodyfile (`E.theirs`, `owner` and `open`
+  from `bodyRow`). Files under `/home` are left out.
+- An attack that got the home page back (`level: "home"` in the web log reader) is `ev-web-home`, and only for a kind that shows when it
+  works (`shows` in `SIGNS`), with an answer as large as ordinary visits got. Its `keyed` keeps the key it had as `ev-web-attack`: use that
+  when a finding moves to another rule. The server's own shell reached by path traversal is one `web-ran` event for each log.
+- What one command on Linux did to an account is one finding: `byOneCommand` in the worker goes by `ref` (the program and its
+  number, which the reader gives each account event), and a password set within a minute of the account being made belongs to
+  it. The finding keeps the key of the line it is named after. A later command always stays a finding of its own, and the
+  Toolkit still lists every line. `OneCommandIsOneFinding` in `tests/test_evidence_linux.py`.
+- A web address can go on after a script's name (`/index.php/apps/files/a.pdf`): that part is told to the script and is no
+  folder, so only what stands before it says where the script is, and only the last name says what a PUT saves.
+- `Entry.link` (`more.link`) says a bodyfile's row is a symbolic link. Nothing in a link can be encrypted.
 - Refresh and Back: every place is a browser history entry (`{key, pos}`), and
   `Explorer.open` takes `resume` (a snapshot) and `changed` (told when there is
   a new one). `docs/remember.js` keeps the snapshot in this tab's
@@ -822,5 +888,5 @@ on GitHub's machine and must never be uploaded.
 - Bulk import from .zip or drag-and-drop multi-file.
 - Local auth (password gate + session cookie) for shared LAN use.
 - "Explain this score" — per-import breakdown of score contributions.
-- Evidence still to read: `.7z` collections, what UAC writes besides its
-  bodyfile, Linux's journal and `wtmp`, and the server version reading evidence at all.
+- Evidence still to read: `.7z` collections, what UAC writes of the running machine
+  besides its programs, and the server version reading evidence at all.

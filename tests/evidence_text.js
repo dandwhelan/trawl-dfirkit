@@ -77,6 +77,12 @@ const FILES = {
   logmein: [place("LogMeIn.log", "ProgramData\\LogMeIn"), M.logmein([{ t: T, user: "s.sample", ip: "203.0.113.7" }])],
   action1: [place("action1_log_1.log", "Windows\\Action1"), M.action1([{ t: T, says: "[REMOTE_SESSION_CONNECT]" }, { t: T + 60, says: "Loaded instance Deploy App: Example Tool" }])],
   level: [place("level.log", "Program Files\\Level"), M.level([{ t: T, says: '{"Action":"terminal/start"}' }, { t: T + 60, says: "Capturing whole desktop" }])],
+  // Five hours behind UTC and saying so; one that does not say; and ordinary lines beside each.
+  sqlServer: [place("ERRORLOG.1", "Program Files\\Microsoft SQL Server\\MSSQL16.MSSQLSERVER\\MSSQL\\Log"), M.sqlServer([{ t: T, failed: "sa", ip: "203.0.113.7" }, { t: T + 5, failed: "x'. [CLIENT: 10.0.0.9]", ip: "203.0.113.8" }, { t: T + 10, failed: "svc_app" },
+    { t: T + 20, says: "SQL Server blocked access to procedure 'sys.xp_cmdshell' of component 'xp_cmdshell' because this component is turned off as part of the security configuration for this server." },
+    { t: T + 30, option: "show advanced options", from: 0, to: 1 }, { t: T + 31, option: "xp_cmdshell", from: 0, to: 1 }, { t: T + 32, option: "xp_cmdshell", from: 1, to: 1 }, { t: T + 60, option: "xp_cmdshell", from: 1, to: 0 },
+    { t: T + 70, says: "Login succeeded for user 'app'. Connection made using SQL Server authentication. [CLIENT: 10.0.0.31]" }], -300)],
+  sqlBare: [place("ERRORLOG", "Program Files\\Microsoft SQL Server\\MSSQL16.MSSQLSERVER\\MSSQL\\Log"), M.sqlServer([{ t: T, failed: "sa", ip: "203.0.113.7" }])],
   tightvnc: [place("tvnserver.log", "ProgramData\\TightVNC\\Server\\Logs"), M.tightvnc([{ t: T, ip: "203.0.113.7" }])],
   ultravnc: [place("mslogon.log", "Program Files\\uvnc bvba\\UltraVNC"), M.ultravnc([{ t: T, ip: "203.0.113.7" }, { t: T + 60, ip: "203.0.113.8", bad: true }])],
   realvnc: [place("vncserver.log", "ProgramData\\RealVNC-Service"), M.realvnc([{ t: T, ip: "203.0.113.7", port: 50123, user: "admin" }, { t: T + 60, ip: "203.0.113.8", port: 50124, bad: true }])],

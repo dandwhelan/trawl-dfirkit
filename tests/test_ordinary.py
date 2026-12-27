@@ -46,7 +46,8 @@ class OrdinaryTests(unittest.TestCase):
                           ("Program Files", "npx.ps1", False)])
 
     def test_tasks(self):
-        self.assertEqual(self.by_name("tasks"), [("Updater9.0.1{A1}", True), ("Updater9.0.2{A2}", False), ("build", False), ("intel", False),
+        self.assertEqual(self.by_name("tasks"), [("Updater9.0.1{A1}", True), ("Updater9.0.2{A2}", False), ("build", False),
+                                                 ("in a folder somebody made there", False), ("in a part of Windows", True), ("intel", False),
                                                  ("root", False), ("ssh", False), ("sync.evtx", False), ("updater", True)])
         self.assertEqual({n for n, _ in self.by_name("ev-task")}, {"MSBuild.exe", "backdoor.exe", "ssh.exe", "svc.exe", "sync.exe", "wake.exe"})
 

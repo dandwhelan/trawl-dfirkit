@@ -41,6 +41,12 @@ files too large to hold whole also gives `open(where)`, which returns
   created: 0, modified: 0 }               // the file's own times from the file list, Unix seconds, 0 when not known
 ```
 
+Some also get `beside`, the text of files that lie next to it, by name in lower case.
+A reader asks for them with `beside(name)`, which gives the names it wants for a file
+of that name; only `linux.js` does, for what UAC wrote. And `as` is what a log would be
+called on the machine when only its folder was copied (`log/secure`): it is for telling
+what the file is, and never for showing.
+
 A damaged file must never hang or crash the tab: check every offset and length
 against the bytes there are, guard every loop, and throw `new Error("plain
 sentence")` only when nothing can be read. Use `DataView`, typed arrays and
@@ -73,6 +79,8 @@ Every part but `what` may be left out.
   file or program it is about, exactly as recorded (the worker tidies drive
   letters, quotes and `%SystemRoot%`); for a command line give the whole
   command in `command` as well. `detail` is one short line of the rest.
+  `ref` is a number the record itself gives several events of one matter, such as
+  Defender's number for one detection, so that they can be told as one.
 - **program**, what a record says about one program:
   `{ path, by, who, first, last, count, facts: [{ label, value }], from }`.
   `by` is the record's id (`userassist`, `bam`, `amcache`, `srum`). `first` and
@@ -95,6 +103,10 @@ can go and look for themselves.
 
 Keep at most 200,000 events from one file. When there are more, keep the newest
 and say how many were left out in `notes`.
+
+`WebCacheV01.dat` is a database like SRUM's, so the `browser` reader is given the `srum` reader's `database` as
+`where.ese` and reads no ESE of its own. Its cookies tables hold cookies in the clear: they are never opened.
+The same reader takes a browser's settings (`Secure Preferences`, `Preferences`, Firefox's `extensions.json`), and only what they say of extensions.
 
 ## Opening one file: `look`
 

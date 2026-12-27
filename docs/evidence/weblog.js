@@ -9,13 +9,14 @@
 // A busy log has millions of requests, so a request is counted and never an event of its own. An event is one address
 // and one sign: `t` is the last time, `first` the first, `count` how many requests, `host` the address, `page` the page
 // as the log has it (`path` stays empty: it is not a file on the disk), `sign` which sign and `level` how much it
-// matters: "low", "medium" or "high". For `web-new-page`, `t` and `first` are both when the page first answered.
+// matters: "low", "medium" or "high", or "home" for an attack that only got the home page back. For `web-new-page`, `t` and `first` are both when the page first answered.
 //   web-shell      a script page that looks like a way in left on the server (web shell)
 //   web-attack     requests that are known attacks. An address whose every try was refused has one low event for them all
 //   web-scan       an address that asked for very many pages that are not there, or named itself as a scanner
 //   web-login      passwords guessed on a sign-in page
 //   web-big        far more sent to one address than to others, or an archive only one address fetched
 //   web-new-page   a script page that first answered part way through the log, for almost nobody
+//   web-ran        the server's own shell asked for by way of path traversal, and answered: one for each log
 // Values that carry a password, key, token or session are never returned, from a request or a damaged line.
 (function (root) {
   "use strict";
@@ -444,11 +445,14 @@
 
     // ---- known attacks. `path` is tried on a page's address and `query` on what follows the ?, both turned into plain
     // letters first; `raw` on the page as it was written. `sure`: an ordinary visitor has no reason to send it.
+    // `shows`: when it works, the answer is something else than the page ("answer"), or it can only work on a page that
+    // is a program and no plain file ("file"). Most others can work and still give the usual page, so they have none.
     const EXT = "(?:aspx?|ashx|asmx|asa|cer|cshtml|php\\d?|phtml|phar|jspx?|jspf|cfm|cfc)";
-    const RUN = "(?:whoami\\b|ipconfig\\b|ifconfig\\b|systeminfo\\b|tasklist\\b|nltest\\b|quser\\b|query\\s+user|net1?(?:\\.exe)?\\s+(?:user|group|localgroup|view|share|use)\\b|netstat\\s+-|wmic\\s+\\w|cmd(?:\\.exe)?\\s+\\/c|powershell(?:\\.exe)?\\s+-|certutil(?:\\.exe)?\\s+-|bitsadmin\\s+\\/|rundll32\\s|vssadmin\\s|ntdsutil\\b|procdump|uname\\s+-|cat\\s+\\/|(?:wget|curl)\\s+(?:-\\S+\\s+){0,5}https?:|nc\\s+-|bash\\s+-[ci]|\\/bin\\/(?:ba)?sh|reg(?:\\.exe)?\\s+(?:add|query|save)\\s+hk|chmod\\s+[0-7+]|rm\\s+-rf|(?:type|dir)\\s+c:\\\\)";
+    // A word right before "=" is what a page calls something of its own, such as a list of tasks, and no command.
+    const RUN = "(?:(?:whoami|ipconfig|ifconfig|systeminfo|tasklist|nltest|quser)\\b(?!=)|query\\s+user|net1?(?:\\.exe)?\\s+(?:user|group|localgroup|view|share|use)\\b|netstat\\s+-|wmic\\s+\\w|cmd(?:\\.exe)?\\s+\\/c|powershell(?:\\.exe)?\\s+-|certutil(?:\\.exe)?\\s+-|bitsadmin\\s+\\/|rundll32\\s|vssadmin\\s|ntdsutil\\b(?!=)|procdump|uname\\s+-|cat\\s+\\/|(?:wget|curl)\\s+(?:-\\S+\\s+){0,5}https?:|nc\\s+-|bash\\s+-[ci]|\\/bin\\/(?:ba)?sh|reg(?:\\.exe)?\\s+(?:add|query|save)\\s+hk|chmod\\s+[0-7+]|rm\\s+-rf|(?:type|dir)\\s+c:\\\\)";
     const SIGNS = [null,
       { id: "log4shell", sure: true, words: "Log4Shell (CVE-2021-44228)", why: "a string that makes a Java program with an old Log4j fetch and run code", path: /\$\{[^}]{0,80}(?:jndi|\$\{|lower:|upper:|::-|env:)/i, query: /\$\{[^}]{0,80}(?:jndi|\$\{|lower:|upper:|::-|env:)/i },
-      { id: "shellshock", sure: true, words: "Shellshock (CVE-2014-6271)", why: "a command for the server hidden in the name of the visitor's program" },
+      { id: "shellshock", sure: true, shows: "file", words: "Shellshock (CVE-2014-6271)", why: "a command for the server hidden in the name of the visitor's program" },
       { id: "proxyshell", sure: true, words: "ProxyShell on Exchange", why: "Exchange is asked for its own inner pages by way of autodiscover.json", path: /^\/owa\/[^/]*@[^/]*\/powershell/i, query: /x-rps-cat=|email=autodiscover\/autodiscover\.json/i },
       { id: "proxylogon", sure: true, words: "ProxyLogon on Exchange (CVE-2021-26855)", why: "a request made to look like one of the Exchange server's own" },
       { id: "toolshell", sure: true, words: "ToolShell on SharePoint (CVE-2025-53770)", why: "ToolPane.aspx, or a page ToolShell leaves behind, asked for without a sign-in", path: /\/spinstall\d{0,2}\.aspx|\/debug_dev\.js$/i },
@@ -457,9 +461,11 @@
       { id: "php-cgi", sure: true, words: "PHP settings changed from the address (CVE-2024-4577)", why: "PHP on Windows is told to run what the request carries", query: /^\s*(?:\xad|-)\s*[ds]\b.{0,300}(?:allow_url_include|auto_prepend_file|cgi\.force_redirect)|^\xad[a-z]\b|allow_url_include.{0,60}auto_prepend_file/i, path: /\/php-cgi(?:\.exe)?$/i },
       { id: "upload", sure: true, words: "a script page put straight on the server", why: "the request asks the web server to save a script page (PUT or MOVE)" },
       { id: "struts", sure: true, words: "Struts and other Java holes", why: "code for a Java program in the address", path: /%?\$?\{\s*\(?#|\$\{\s*\(|@java\.lang/i, query: /%\{\s*\(?#|\$\{\s*[#(]|@java\.lang|redirect:\s*\$\{|class\.module\.classloader|java\.lang\.runtime/i },
-      { id: "php-app", sure: true, words: "a known hole in a PHP program", why: "PHPUnit, ThinkPHP, Laravel, Drupal, Joomla or vBulletin asked to run code or give up its settings", path: /\/eval-stdin\.php$|\/_ignition\/execute-solution|\/widget_tabbedcontainer_tab_panel|\/api\/index\.php\/v1\/config\/application/i, query: /invokefunction|think\\app|call_user_func_array|element_parents=.{0,60}#value/i },
+      { id: "php-app", sure: true, shows: "answer", words: "a known hole in a PHP program", why: "PHPUnit, ThinkPHP, Laravel, Drupal, Joomla or vBulletin asked to run code or give up its settings", path: /\/eval-stdin\.php$|\/_ignition\/execute-solution|\/widget_tabbedcontainer_tab_panel|\/api\/index\.php\/v1\/config\/application/i, query: /invokefunction|think\\app|call_user_func_array|element_parents=.{0,60}#value|\[["']?#(?:post_render|pre_render|lazy_builder|access_callback|markup)["']?\]|(?:^|&)q=file\/ajax\/.{1,60}\/#value\//i },
       { id: "edge", sure: true, words: "a known hole in a gateway or a server program", why: "an address used against Citrix, F5, Fortinet, Pulse, MOVEit, ScreenConnect, Confluence, WebLogic, SAP or Jenkins",
         path: /\/vpns\/|\/gwtest\/formssso|\/tmui\/login\.jsp\/|\/remote\/fgt_lang|\/dana-na\/\.\.|\/dana\/html5acc\/|\/human2\.aspx|\/setupwizard\.aspx\/.|\/setup\/setupadministrator\.action|\/wls-wsat\/|\/_async\/asyncresponseservice|\/images\/.{0,20}console\.portal|\/developmentserver\/metadatauploader|\/descriptorbyname\/.{1,80}checkscript/i, query: /bootstrapstatusprovider|^action=m2$/i },
+      { id: "file-server", sure: true, words: "a known hole in a file sharing or transfer server", why: "an address used against Triofox, CentreStack or GoAnywhere: the pages that set the server up, or its settings asked for by their secret name",
+        path: /\/management\/(?:commitpage|admindatabase|adminaccount|installcomplete)\.aspx$|\/goanywhere\/(?:lic\/accept|license\/unlicensed\.xhtml\/)/i, query: /(?:^|&)t=vghpi7etozudizddprsubl3mtz2/i },
       { id: "router", words: "attacks on routers and cameras", why: "an address meant for a router or a camera, sent to every web server on the internet", path: /\/boaform\/|\/hnap1\b|\/gponform\/|\/cgi-bin\/luci\/;stok=|\/goform\/|\/cgi-bin\/(?:nas_sharing|supervisor\/|mainfunction)/i, query: /next_file=netgear\.cfg|(?:^|[;=])\s{0,8}cd\s+\/tmp/i },
       { id: "traversal", words: "path traversal, to reach files outside the web site", why: "../ climbs out of the web site's folder, or one of the server's own files is named", raw: /%2e%2e|%252e|\.%2e|%2e\.|%c0%af|%c1%9c|%uff0e|\.\.(?:%2f|%5c|%252f)|%%32/i,
         path: /(?:\.\.[/\\;]+){2,}|\.\.;\/|\/etc\/(?:passwd|shadow)\b|\/proc\/self\/|[/\\]win\.ini$|\/web-inf\//i, query: /(?:\.\.[/\\]+){3,}|\/etc\/(?:passwd|shadow|hosts)\b|\/proc\/self\/|[/\\]win\.ini\b|boot\.ini\b|web-inf\/|php:\/\/(?:filter|input)|(?:file|expect|phar):\/\/\/?|c:\\windows\\|=[^\u0001]{0,100}\.\.[/\\]web\.config/i },
@@ -504,6 +510,8 @@
 
     // ---- pages
     const SCRIPT = new RegExp("\\." + EXT + "(?:$|[/;])", "i"), LAST = /\.([a-z0-9]{1,8})$/i;
+    // The ending of the file itself that a request asks to save, and not of a script before it: /remote.php/dav/a.docx.
+    const SAVED = new RegExp("\\." + EXT + "(?:;[^/]*)?/*$", "i");
     const LOOKS = /^(?:css|js|mjs|map|png|jpe?g|gif|svg|ico|webp|avif|bmp|woff2?|ttf|eot|otf|mp4|webm|mp3)$/i;
     const FILES = /^(?:zip|7z|rar|gz|tgz|tar|bz2|xz|cab|bak|sql|bacpac|mdf|ldf|mdb|accdb|sqlite|db|dmp|pst|iso|vhdx?|exe|msi|pdf|docx?|xlsx?|pptx?|csv|txt|log|xml|json|rtf)$/i;
     const ARCHIVE = /\.(?:zip|7z|rar|gz|tgz|tar|bz2|xz|cab|bak|sql|bacpac|mdf|ldf|mdb|accdb|dmp|pst|iso|vhdx?)$/i;
@@ -522,6 +530,8 @@
     // says it is one is treated like any other.
     const CRAWLER = /^(?:66\.249\.(?:6[4-9]|[78]\d|9[0-5])|40\.77\.167|157\.55\.39|207\.46\.13)\.\d{1,3}$/;
     const HOOK = /hook|callback|notif|ipn\b|\bapi|\/api|rpc|soap|service|webdav|sync|feed|import|export|cron|heartbeat|agent|gateway|push/i;
+    // The first page of a site, and a shell of the server itself at the end of an address that climbs out of the site.
+    const HOME = /^\/(?:index\.\w{2,5})?$/, OWN_SHELL = /\/bin\/(?:ba|da|z|k|a)?sh$/;
     const KIND = { other: 0, script: 1, look: 2, file: 3, signIn: 4 };
     const KINDS = ["Other pages", "Script pages (.aspx, .php, .jsp)", "Pictures, styles and scripts for the browser", "Documents and archives", "Sign-in pages"];
 
@@ -529,6 +539,7 @@
     function analysis(layoutOf) {
       const ips = new Map(), pages = new Map(), agents = new Map(), large = new Map(), answers = new Map();
       const now = { ip: null, page: null, sign: 0, signIn: false, gone: false }; // what was worked out about the last request
+      const ran = { n: 0, home: 0, ips: new Set(), sizes: new Map(), first: 0, last: 0, line: 0, page: "", ip: null };
       let n = 0, from = 0, to = 0, ipId = 0, pageId = 0, agentCount = 0, refs = 0, prunedIps = 0, prunedPages = 0;
 
       // When there are too many of something, the ones seen least and with nothing against them go first.
@@ -548,10 +559,13 @@
         const low = path.toLowerCase(), same = layoutOf().sort !== "ncsa" && low !== path ? pages.get(low) : null;
         if (same) { if (pages.size < MOST.pages) pages.set(own(path), same); return same; }
         if (pages.size >= MOST.pages) prunedPages += prune(pages, MOST.pages, (v) => !v.ok);
-        const open = plain(path).toLowerCase(), script = SCRIPT.test(open), end = LAST.exec(open), signIn = SIGN_IN.test(open);
-        const place = !script ? null : NEVER.exec(open) || SELDOM.exec(open), page = { id: ++pageId, path: own(path), n: 0, script, kind: signIn ? KIND.signIn : script ? KIND.script : end && LOOKS.test(end[1]) ? KIND.look : end && FILES.test(end[1]) ? KIND.file : KIND.other,
-          signIn, sign: signOf("path", open) || (ANY.raw.test(path) ? SIGN.traversal : 0), place: !place ? 0 : NEVER.test(open) ? 3 : 2, folder: place ? place[1] : "", makers: script && !place && MAKERS.test(open), pretends: script && PRETENDS.test(open), special: 0,
-          ok: 0, okT: 0, okLine: 0, okBefore: 0, okIp: null, missed: 0, uses: null, many: false };
+        const open = plain(path).toLowerCase(), asked = SCRIPT.exec(open), script = !!asked, end = LAST.exec(open), signIn = SIGN_IN.test(open);
+        // What follows a script's name in an address is told to the script and is no folder: /index.php/apps/files/list.
+        const itself = asked ? open.slice(0, asked.index + asked[0].length) : "", never = NEVER.exec(itself), place = never || SELDOM.exec(itself), page = { id: ++pageId, path: own(path), n: 0, script, kind: signIn ? KIND.signIn : script ? KIND.script : end && LOOKS.test(end[1]) ? KIND.look : end && FILES.test(end[1]) ? KIND.file : KIND.other,
+          signIn, sign: signOf("path", open) || (ANY.raw.test(path) ? SIGN.traversal : 0), place: never ? 3 : place ? 2 : 0, saved: script && SAVED.test(open), folder: place ? place[1] : "", makers: script && !place && MAKERS.test(open), pretends: script && PRETENDS.test(open), special: 0,
+          ok: 0, okT: 0, okLine: 0, okBefore: 0, okIp: null, missed: 0, uses: null, many: false,
+          home: HOME.test(open), usual: null, still: false, shell: false };
+        page.shell = page.sign === SIGN.traversal && OWN_SHELL.test(open);
         if (/autodiscover\.json/.test(open)) page.special = SIGN.proxyshell;
         else if (/\/toolpane\.aspx/.test(open)) page.special = SIGN.toolshell;
         else if (/^\/owa\/auth\/current\/themes\/resources\/|^\/ecp\/[\w-]{1,30}\.(?:js|css|flt|png|gif|jpg)$/.test(open)) page.special = SIGN.proxylogon;
@@ -571,12 +585,27 @@
       }
       const strange = (s) => s.length > 5 && (s.indexOf("${") >= 0 || s.indexOf("%24%7") >= 0) && SIGNS[SIGN.log4shell].path.test(plain(s));
 
-      function attacked(ip, sign, r, line, times) {
+      // What the home page answers an ordinary visit with, by size. An attack that gets the very same back did nothing
+      // that shows. Five visits from three addresses make a size usual; a page that is never the same twice has none.
+      function visited(page, r) {
+        if (r.status === 304) { page.still = true; return; }
+        if (r.status !== 200 || r.method !== "GET" || !(r.sent > 0)) return;
+        const all = page.usual || (page.usual = new Map());
+        let u = all.get(r.sent);
+        if (!u) { if (all.size >= 8) return; all.set(r.sent, (u = { n: 0, ips: new Set() })); }
+        u.n++;
+        if (u.ips.size < 3) u.ips.add(r.host);
+      }
+      const usual = (page, size) => { const u = page.usual && page.usual.get(size); return !!u && u.n >= 5 && u.ips.size >= 3; };
+      const homes = () => [...pages.values()].filter((p) => p.home && p.usual);
+
+      function attacked(ip, sign, r, line, times, page) {
         const all = ip.attacks || (ip.attacks = new Map()), good = r.status >= 200 && r.status < 300, broke = r.status >= 500;
         let a = all.get(sign);
-        if (!a) all.set(sign, (a = { n: 0, ok: 0, broke: 0, moved: 0, unknown: 0, first: r.t, last: r.t, line, page: "", query: "", score: -1, user: "" }));
+        if (!a) all.set(sign, (a = { homes: [], other: 0, n: 0, ok: 0, broke: 0, moved: 0, unknown: 0, first: r.t, last: r.t, line, page: "", query: "", score: -1, user: "" }));
         const k = times || 1;
         a.n += k;
+        if (good) { if (SIGNS[sign].shows && page && page.home && r.sent > 0 && a.homes.length < 50) a.homes.push([page, r.sent]); else a.other += k; }
         if (good) a.ok += k; else if (broke) a.broke += k; else if (r.status >= 300 && r.status < 400) a.moved += k; else if (!r.status) a.unknown += k;
         if (r.t && (r.t < a.first || !a.first)) a.first = r.t;
         if (r.t > a.last) a.last = r.t;
@@ -664,11 +693,19 @@
         let sign = page.sign || (r.query ? querySign(r.query) : 0) || agent.sign || (page.special ? together(page, r, agent) : 0);
         if (!sign && (strange(r.ref) || strange(r.user) || strange(r.said))) sign = SIGN.log4shell;
         if (r.forged) sign = SIGN.proxylogon;
-        if (page.script && (r.method === "PUT" || r.method === "MOVE")) sign = SIGN.upload;
+        if (page.saved && (r.method === "PUT" || r.method === "MOVE")) sign = SIGN.upload;
         const command = sign === SIGN.command, name = sign === SIGN["shell-names"];
         let kept = false;
         if (page.script && good && r.method !== "HEAD" && r.method !== "OPTIONS" && sign !== SIGN.upload) kept = used(page, ip, r, line, agent, command);
-        if (sign && !((command || name) && kept)) attacked(ip, sign, r, line);
+        if (sign && !((command || name) && kept)) attacked(ip, sign, r, line, 1, page);
+        if (page.home && !sign && !r.query) visited(page, r);
+        if (page.shell && good) {
+          if (!ran.n++) { ran.first = t; ran.line = line; ran.page = page.path; ran.ip = ip; }
+          if (t && t < ran.first) ran.first = t;
+          if (t > ran.last) ran.last = t;
+          if (ran.ips.size < 100000) ran.ips.add(ip.id);
+          if (ran.sizes.size < 1000 || ran.sizes.has(r.sent)) ran.sizes.set(r.sent, (ran.sizes.get(r.sent) || 0) + 1);
+        }
         const signIn = page.signIn && r.method === "POST";
         if (signIn) signedIn(ip, page, r, line);
         else if (page.signIn && ip.login && /(?:^|&)reason=2(?:&|$)/.test(r.query)) ip.login.wrong++;   // Outlook on the web says so this way
@@ -789,10 +826,20 @@
         for (const { ip, i, a } of few(tried, MOST.attacks, "kinds of attack from one address")) {
           const s = SIGNS[i], rest = a.n - a.ok - a.broke - a.unknown - a.moved, page = a.page.startsWith("/") || a.query ? maskUrl(a.page, a.query) : maskText(a.page);
           const told = [a.ok ? `${count(a.ok)} answered OK (2xx)` : "", a.broke ? `${count(a.broke)} met a server error (5xx)` : "", a.moved ? `${count(a.moved)} sent to another page` : "", rest > 0 ? `${count(rest)} refused` : "", a.unknown ? `${count(a.unknown)} with no answer in this log` : ""].filter(Boolean).join(", ");
+          // Every answer was the home page, as large as anybody gets it. A server that ran something would have sent its answer.
+          const back = a.ok > 0 && !a.other && !a.broke && a.homes.every(([p, size]) => usual(p, size) && (s.shows === "answer" || p.still));
           const ev = add({ ip, t: a.last, first: a.first, line: a.line, kind: "web-attack", what: "Web attack: " + s.words, who: a.user, page: cut(maskPath(a.page), 300),
-            detail: `${s.why[0].toUpperCase() + s.why.slice(1)}. ${plural(a.n, "request")} from ${side(ip)}: ${told}. ` + (a.ok ? "OK means a page came back, not that the attack worked. " : a.broke ? "An error can mean that it reached the program. " : "") + `For example ${tidy(page, 140)}`,
-            count: a.n, ok: a.ok, errors: a.broke, sign: s.id, level: a.ok ? (s.sure ? "high" : ip.inside ? "low" : "medium") : s.sure && layout.says && layout.sort === "exchange" ? "high" : a.broke && s.sure ? "medium" : "low" });
+            detail: `${s.why[0].toUpperCase() + s.why.slice(1)}. ${plural(a.n, "request")} from ${side(ip)}: ${told}. ` + (back ? `What came back was the home page, just as large as for everybody else (${size(a.homes[0][1])}). ` : a.ok ? "OK means a page came back, not that the attack worked. " : a.broke ? "An error can mean that it reached the program. " : "") + `For example ${tidy(page, 140)}`,
+            count: a.n, ok: a.ok, errors: a.broke, sign: s.id, level: back ? "home" : a.ok ? (s.sure ? "high" : ip.inside ? "low" : "medium") : s.sure && layout.says && layout.sort === "exchange" ? "high" : a.broke && s.sure ? "medium" : "low" });
           if (ev) mark(ip).signs.set(i, ev);
+        }
+        // The server's own shell, reached from outside. When it is a program to the server, 200 is only sent for a shell that
+        // ran and answered in the right form. A site that gives everybody its home page, whatever is asked, is left out.
+        if (ran.n) {
+          const home = homes(), same = [...ran.sizes].reduce((k, [bytes, m]) => k + (home.some((p) => usual(p, bytes)) ? m : 0), 0), inside = ran.ips.size === 1 && ran.ip.inside;
+          if (same < ran.n) add({ ip: ran.ip, host: ran.ips.size === 1 ? ran.ip.name : "", t: ran.last, first: ran.first, line: ran.line, kind: "web-ran", what: "The server's own shell was asked for from outside the site, and answered", page: cut(maskPath(ran.page), 300),
+            detail: `${plural(ran.n, "request")} from ${ran.ips.size === 1 ? side(ran.ip) : count(ran.ips.size) + " addresses"} answered OK (2xx)` + (ran.sizes.size > 1 ? `, with answers of ${count(ran.sizes.size)}${ran.sizes.size >= 1000 ? " or more" : ""} different sizes` : "") + `. The first was at ${stamp(ran.first)}. For example ${tidy(maskPath(cut(ran.page, 140)), 140)}`,
+            count: ran.n, ok: ran.n, sign: "own-shell", level: inside ? "medium" : "high" });
         }
         dull.sort((x, y) => y.n - x.n || x.ip.id - y.ip.id);
         if (dull.length > MOST.refused) notes.push(`${count(dull.length - MOST.refused)} more addresses sent attack requests that were all refused. Every web server on the internet gets these, so they are counted and not listed.`);

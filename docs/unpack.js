@@ -319,6 +319,14 @@
             if (!(await skip(size + padding(size)))) return;
             continue;
           }
+          // Which time zone a Linux machine is in is most often said by where /etc/localtime leads, so that is kept as its words.
+          if (type === "2" && link && /(?:^|\/)etc\/localtime$/.test(name) && files.size < MOST_FILES) {
+            const words = new TextEncoder().encode(link);
+            files.set(name, { name, size: words.length, when, at: held, from: passed });
+            held += words.length;
+            yield words;
+            continue;
+          }
           // Links, devices and the like have no contents, whatever the size says.
           if (!"07".includes(type)) { if (type > "7" && !(await skip(size + padding(size)))) return; continue; }
           if (name.endsWith("/")) continue;
@@ -371,7 +379,7 @@
     // ---------------------------------------------------------------- bodyfiles
     // hash|name|inode|mode|user|group|size|opened|modified|changed|created, the times in Unix seconds. A name can hold
     // the separator, so the fields after it are counted from the end.
-    const BODY = /^[0-9A-Fa-f]*\|(.+)\|[^|]*\|([^|]*)\|[0-9]*\|[0-9]*\|([0-9]+)\|(-?[0-9]+)(?:\.[0-9]+)?\|(-?[0-9]+)(?:\.[0-9]+)?\|(-?[0-9]+)(?:\.[0-9]+)?\|(-?[0-9]+)(?:\.[0-9]+)?$/;
+    const BODY = /^[0-9A-Fa-f]*\|(.+)\|[^|]*\|([^|]*)\|([0-9]*)\|[0-9]*\|([0-9]+)\|(-?[0-9]+)(?:\.[0-9]+)?\|(-?[0-9]+)(?:\.[0-9]+)?\|(-?[0-9]+)(?:\.[0-9]+)?\|(-?[0-9]+)(?:\.[0-9]+)?$/;
     const unixTime = (s) => { const n = Number(s); return n > 0 && n < 253402300800 ? new Date(n * 1000).toISOString().slice(0, 19).replace("T", " ") : ""; };
     function bodyRow(line) {
       const m = BODY.exec(line);
@@ -383,8 +391,10 @@
       if (mode.startsWith("l")) path = path.split(path.includes("' -> ") ? "' -> " : " -> ")[0];
       // On Linux a backslash is part of a name, not a separator, so it is written %5C.
       if (path.startsWith("/")) path = path.replace(/\\(['"\\])/g, "$1").replaceAll("\\", "%5C");
-      return { path, again, gone, folder: mode.startsWith("d"), size: Number(m[3]),
-        accessed: unixTime(m[4]), modified: unixTime(m[5]), changed: unixTime(m[6]), created: unixTime(m[7]) };
+      // Whether somebody may run it: "-rwxr-xr-x" as UAC writes it, "r/rrwxr-xr-x" as fls does.
+      return { path, again, gone, folder: mode.startsWith("d"), link: mode.startsWith("l"), runs: /^(?:-|[r-]\/r)(?=.*[xst])[-rwxsStT]{9}$/.test(mode), size: Number(m[4]),
+        owner: Number(m[3]), open: /^(?:-|[r-]\/r).*w.$/.test(mode), // whose it is, by number, and whether every account may change it
+        accessed: unixTime(m[5]), modified: unixTime(m[6]), changed: unixTime(m[7]), created: unixTime(m[8]) };
     }
 
     return { inflate64, isTar, untar, toBlob, cannotOpen, bodyRow };

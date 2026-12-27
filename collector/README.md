@@ -382,8 +382,9 @@ Which sites were visited, and what was downloaded?
 | --- | --- | --- |
 | History of Chrome, Edge and their relatives | `C:\Users\*\AppData\Local\*\User Data\*\History`<br>`C:\Users\*\AppData\Local\*\*\User Data\*\History`<br>`C:\Users\*\AppData\Local\*\*\*\User Data\*\History`<br>and 4 more | Sites and downloads from Chrome, Edge, Brave, Opera, Vivaldi, Arc, Comet and any other browser built the same way. |
 | History of Firefox and its relatives | `C:\Users\*\AppData\Roaming\*\Profiles\*\places.sqlite`<br>`C:\Users\*\AppData\Roaming\*\Profiles\*\places.sqlite-wal`<br>`C:\Users\*\AppData\Roaming\*\*\Profiles\*\places.sqlite`<br>and 7 more | Sites, bookmarks and downloads from Firefox, LibreWolf, Waterfox, Zen, Pale Moon and Tor Browser. |
+| History of Internet Explorer and File Explorer **only with `-tool-settings` or `-IncludeToolSettings`** | `C:\Users\*\AppData\Local\Microsoft\Windows\WebCache\WebCacheV01.dat` | Lists files opened in File Explorer and what programs fetched, but also holds cookies that can still sign in. |
 | Bookmarks | `C:\Users\*\AppData\Local\*\User Data\*\Bookmarks`<br>`C:\Users\*\AppData\Local\*\*\User Data\*\Bookmarks`<br>`C:\Users\*\AppData\Local\*\*\*\User Data\*\Bookmarks`<br>and 4 more | Sites a person saved, which can include a file sharing or web mail account. |
-| Browser extensions | `C:\Users\*\AppData\Local\*\User Data\*\Extensions\*\*\manifest.json`<br>`C:\Users\*\AppData\Local\*\*\User Data\*\Extensions\*\*\manifest.json`<br>`C:\Users\*\AppData\Local\*\*\*\User Data\*\Extensions\*\*\manifest.json`<br>and 7 more | Says what each browser add-on is and what it is allowed to do, because a bad one can read every page. |
+| Browser extensions | `C:\Users\*\AppData\Local\*\User Data\*\Extensions\*\*\manifest.json`<br>`C:\Users\*\AppData\Local\*\*\User Data\*\Extensions\*\*\manifest.json`<br>`C:\Users\*\AppData\Local\*\*\*\User Data\*\Extensions\*\*\manifest.json`<br>and 13 more | Says what each browser add-on is and what it is allowed to do, because a bad one can read every page. |
 
 ### Remote access tools
 
@@ -633,6 +634,11 @@ File times inside the zip are UTC. The zip format cannot hold a date before
 - From browsers, only the history, the bookmarks and what each add-on says about
   itself. Never `Cookies`, `Login Data`, `Web Data`, `Local State`, `key4.db`,
   `logins.json` or the cache, whatever switches you use.
+- `WebCacheV01.dat` only with `-tool-settings` or `-IncludeToolSettings`. It is the
+  one record of files opened in File Explorer and of what programs fetched from the
+  web, but the same database holds the cookies of Internet Explorer, the first Edge
+  and Windows' own programs, and some of those can still sign in. Trawl never opens
+  that part.
 - No SSH private keys as files.
 - Nothing from the Recycle Bin as files except the `$I` records. The deleted
   files themselves (`$R`) are never copied.

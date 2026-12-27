@@ -325,7 +325,7 @@
       const place = threatPlace(d);
       const by = has(d["Process Name"]) ? String(d["Process Name"]).trim() : "";
       const byText = by && !/^unknown$/i.test(by) && (!place.path || by.toLowerCase() !== place.path.toLowerCase()) ? "by " + by : "";
-      return { what, who: has(d["Detection User"]) ? d["Detection User"] : "", path: place.path || "", command: place.command || "",
+      return { what, who: has(d["Detection User"]) ? d["Detection User"] : "", path: place.path || "", command: place.command || "", ref: has(d["Detection ID"]) ? String(d["Detection ID"]) : "",
         detail: list(d["Threat Name"], d["Severity Name"], d["Category Name"], has(d["Action Name"]) && "action: " + d["Action Name"], place.inside, place.web, byText) };
     };
     const EXCLUDED = { paths: "folder or file", extensions: "file ending", processes: "program", ipaddresses: "address" };
@@ -1025,6 +1025,7 @@
       const origin = (id) => origins.get(id) || origins.set(id, fileName + ", event " + id).get(id);
       function add(t, kind, made, id) {
         const e = { t, kind, what: made.what, who: String(made.who || "").slice(0, 300), path: String(made.path || "").slice(0, 2000), detail: flat(hide(made.detail)).slice(0, 300), from: origin(id) };
+        if (made.ref) e.ref = String(made.ref).slice(0, 60);
         if (made.command) {
           const said = plainly(made.command);
           e.command = said.text.slice(0, 4000);

@@ -59,9 +59,9 @@ FOUND = {
     "ev-directory": 1, "ev-gpo": 1, "ev-computer-account": 1, "ev-lockout": 1, "ev-wmi": 1, "ev-task-deleted": 1, "ev-port-forward": 1,
     "ev-remote-shell-in": 1, "ev-remote-shell-out": 1, "ev-gateway-outside": 1, "ev-admin-share": 1, "ev-control-pipe": 1, "ev-recovery": 3, "ev-defender-off": 0,
     "ev-cover-command": 1, "ev-audit-policy": 1, "ev-clock": 1, "ev-firewall": 1, "ev-backdated-log": 1, "ev-injected": 1, "ev-sql-shell": 1,
-    "ev-mail-command": 1, "ev-dns-plugin": 1, "ev-com": 1, "ev-macros": 1, "ev-linux-inside": 1, "ev-sysinternals": 1, "ev-remote-ran": 1,
+    "ev-mail-command": 1, "ev-dns-plugin": 1, "ev-com": 1, "ev-uac-handler": 1, "ev-macros": 1, "ev-linux-inside": 1, "ev-sysinternals": 1, "ev-remote-ran": 1,
     "ev-attack-service": 2, "ev-attack-pipe": 1, "ev-defender-rule": 2, "ev-driver": 2, "ev-load-point": 10, "ev-print-monitor": 1,
-    "ev-hidden-account": 1, "ev-plain-passwords": 1, "ev-weakened": 3, "ev-records-off": 2, "ev-service": 0, "ev-service-usual": 1,
+    "ev-hidden-account": 1, "ev-plain-passwords": 1, "ev-weakened": 5, "ev-ransom-message": 1, "ev-safe-remote": 1, "ev-records-off": 2, "ev-service": 0, "ev-service-usual": 1,
 }
 
 
@@ -103,16 +103,24 @@ class SignTests(unittest.TestCase):
             ("wsl", "C:\\Users\\j.example\\AppData\\Local\\wsl\\{a0000001}"),
             ("tool-used", "PsExec"), ("tool-used", "ZoomIt"),
             ("com-server", "C:\\Users\\j.example\\AppData\\Roaming\\a.dll"),
+            ("uac-handler", "%TEMP%\\r.bat"),
             ("load-point", "mimilib"), ("load-point", "C:\\ProgramData\\filter"), ("load-point", "C:\\ProgramData\\cert.dll"),
             ("load-point", "C:\\ProgramData\\mon.dll"), ("print-monitor", "exmon.dll"), ("load-point", "C:\\Windows\\System32\\clock.dll"),
             ("load-point", "%SystemRoot%\\System32\\spy.dll"), ("load-point", "C:\\ProgramData\\init.dll"),
             ("load-point", "C:\\Users\\Public\\setup.exe"), ("load-point", "C:\\ProgramData\\netsh.dll"),
             ("load-point", "C:\\ProgramData\\logon.bat"),
             ("weakened", "Network Level Authentication is off (UserAuthentication is 0)"), ("weakened", "DisableRestrictedAdmin is 0"), ("weakened", "LocalAccountTokenFilterPolicy is 1"),
+            ("weakened", "EveryoneIncludesAnonymous is 1"), ("weakened", "NullSessionShares has Everything"), ("ransom-message", "Read this: All of your files have been encrypted"),
+            ("safe-remote", "On the list of what starts in Safe Mode with networking"),
             ("plain-passwords", "WDigest's UseLogonCredential is 1"),
             ("hidden-account", "SpecialAccounts\\UserList has it as 0"),
             ("records-off", "The key MiniNt is there"), ("records-off", "AmsiEnable is 0"),
+            ("cannot-start", "guard"), ("cannot-start", "backup"), ("installed", "AnyDesk"), ("installed", "TeamViewer Host"), ("installed", "Example Runtime"), ("installed", "ZeroTier One"),
+            ("extension", "Kept up to date from updates"),  # and not the one from the browser's own store
         }, said)
+        found = [rule for rule, *_ in self.got["found"]]
+        # Only the remote control program is told as hidden, not the runtime a bigger installer brought or a tunnel whose own installer does this.
+        self.assertEqual([2, 1, 1], [found.count(rule) for rule in ("ev-cannot-start", "ev-hidden-remote", "ev-extension")])
 
     def test_what_every_windows_has_gives_nothing(self):
         self.assertEqual([], self.got["quiet"])
@@ -128,9 +136,12 @@ class SignTests(unittest.TestCase):
         """A shell started by a web server or a database is told, one finding for each server. Pages being compiled, and what
         such servers start in ordinary life, are not."""
         served = self.got["served"]
-        self.assertEqual(["2 commands started by a server program"] * 2 + ["3 commands started by a server program"], sorted(what for what, _ in served["told"]))
+        self.assertEqual(["2 commands started by a server program"] * 2 + ["3 commands started by a server program"] + ["Program started"] * 3, sorted(what for what, _ in served["told"]))
         self.assertEqual(sorted(served["want"]), sorted(line for _, lines in served["told"] for line in lines))
         self.assertGreater(len(served["not"]), 6)
+
+    def test_sql_server_says_a_thing_in_two_logs_and_it_counts_once(self):
+        self.assertEqual([["ev-logon-failed", 25, "tools"], ["ev-sql-shell", 1, "logs"]], sorted(self.got["base"]))
 
     def test_the_collector_and_the_reader_know_the_same_password_packages(self):
         reader = (ROOT / "docs" / "evidence" / "registry.js").read_text(encoding="utf-8")

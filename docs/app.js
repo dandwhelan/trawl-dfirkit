@@ -1084,7 +1084,7 @@
     box.showModal();
     make();
   }
-  const caseReport = async (name) => ask("report", { name, learn: window.TRAWL_LEARN || {}, scope: await live.explorer.scope(), ai: window.TrawlAnalyst?.inReport() || null });
+  const caseReport = async (name) => ask("report", { name, learn: window.TRAWL_LEARN || {}, scope: await live.explorer.scope(), first: await live.explorer.first(), ai: window.TrawlAnalyst?.inReport() || null });
   async function report(name) {
     say("");
     try { saveAs(await caseReport(name), "trawl-case-report.html"); }

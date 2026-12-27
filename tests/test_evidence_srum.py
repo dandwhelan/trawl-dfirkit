@@ -753,7 +753,8 @@ class SrumTests(unittest.TestCase):
             got = node("make", self.work / "no.json", self.work / "no.dat")
             self.assertEqual((got["said"], got["size"]), (said, 0))
             self.assertFalse((self.work / "no.dat").exists())
-        self.assertEqual(got["room"], dict(names=160, usage=4000, apps=2000, connections=400, ual=dict(clients=400, dns=120, roles=24), identity=dict(roles=40, system=4, years=8)))
+        self.assertEqual(got["room"], dict(names=160, usage=4000, apps=2000, connections=400, ual=dict(clients=400, dns=120, roles=24), identity=dict(roles=40, system=4, years=8),
+                                            webcache=dict(history=100, day=40, saved=8, cached=8, edge=40, cookies=2)))
 
     def test_the_maker_can_leave_it_open(self):
         got = node("read", self.make(dict(spec(), dirty=True), "made-open"))

@@ -480,10 +480,12 @@ class EvtxTests(unittest.TestCase):
 
     def test_both_readers_hide_the_same(self):
         blocks = []
-        for name in ("evtx.js", "links.js"):
+        for name in ("evtx.js", "links.js", "defender.js"):
             text = (ROOT / "docs" / "evidence" / name).read_text(encoding="utf-8")
             blocks.append(text[text.index("    // ---- what must not be shown"):text.index("    // ---- to here")])
-        self.assertEqual(*blocks)
+        self.assertEqual(blocks[1:], blocks[:1] * 2)
+        wmi = (ROOT / "docs" / "evidence" / "wmi.js").read_text(encoding="utf-8")  # has commands and no Base64 of its own, so only the first part
+        self.assertIn(wmi[wmi.index("    const HID ="):wmi.index("    // ---- the classes")].strip(), blocks[0])
 
     # ---- opening one log
 

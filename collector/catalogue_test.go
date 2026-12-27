@@ -181,7 +181,7 @@ func TestCatalogueKinds(t *testing.T) {
 	}
 	examples := func(w string) []string {
 		var out []string
-		for _, last := range []string{"a1", "a1.lnk", "abc123", "a1.log", "access.log"} {
+		for _, last := range []string{"a1", "a1.lnk", "abc123", "a1.log", "access.log", "00000000-0000-4000-8000-000000000001"} {
 			s := strings.ReplaceAll(w, "**", `x\`+last)
 			if i := strings.LastIndexByte(s, '*'); i > strings.LastIndexByte(s, '\\') {
 				s = s[:i] + last + s[i+1:]

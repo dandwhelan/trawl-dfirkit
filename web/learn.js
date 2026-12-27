@@ -252,7 +252,7 @@
       what: "Microsoft Defender, the antivirus built into Windows, logs what it detects and changes to its settings.",
       why: "It shows threats found, protection being turned off and folders excluded from scanning.",
       cannot: "A detection does not mean the threat was stopped, and silence does not mean the machine is clean. Other antivirus products keep their own records.",
-      where: "The Microsoft-Windows-Windows Defender Operational log",
+      where: "The Microsoft-Windows-Windows Defender Operational log, and one file for each detection in C:\\ProgramData\\Microsoft\\Windows Defender\\Scans\\History\\Service\\DetectionHistory",
       look: "Open the log in Event Viewer. First check 1116 (detected), 1117 (action taken), 5001 (real-time protection off) and 5007 (setting changed).",
       more: [["Defender event numbers, by Microsoft", "https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-microsoft-defender-antivirus"]]
     },
@@ -294,12 +294,20 @@
     },
     browser: {
       name: "Browser history",
-      what: "Chrome, Edge, Firefox and the browsers built on them (Brave, Opera, Vivaldi, Tor and others) each keep a small database of the pages a person visited and the files they downloaded.",
-      why: "It shows where a tool came from: the download, the site it was on and the minute it arrived. It also shows visits to file sharing and paste sites.",
+      what: "Chrome, Edge, Firefox and the browsers built on them (Brave, Opera, Vivaldi, Tor and others) each keep a small database of the pages a person visited and the files they downloaded. Windows keeps one too, WebCacheV01.dat: the history of Internet Explorer and the first Edge, and every file opened in File Explorer. The browser's settings file, Secure Preferences, says which extensions it has and where each came from.",
+      why: "It shows where a tool came from: the download, the site it was on and the minute it arrived. It also shows visits to file sharing and paste sites. Windows' own one can name a document that was opened from a drive that is long gone.",
       cannot: "A private window leaves nothing here, and history can be cleared. A visit does not show what was typed or uploaded on the page.",
-      where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\History (Edge is alike; Firefox keeps places.sqlite)",
-      look: "Copy the History file and open it with Eric Zimmerman's SQLECmd, or any SQLite viewer. First read the downloads table, then the visits just before each download.",
-      more: [["SQLECmd", "https://github.com/EricZimmerman/SQLECmd"]]
+      where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\History (Edge is alike; Firefox keeps places.sqlite), and C:\\Users\\<name>\\AppData\\Local\\Microsoft\\Windows\\WebCache\\WebCacheV01.dat",
+      look: "Copy the History file and open it with Eric Zimmerman's SQLECmd, or any SQLite viewer. First read the downloads table, then the visits just before each download. NirSoft's BrowsingHistoryView and ESEDatabaseView open WebCacheV01.dat.",
+      more: [["SQLECmd", "https://github.com/EricZimmerman/SQLECmd"], ["ESEDatabaseView", "https://www.nirsoft.net/utils/ese_database_view.html"]]
+    },
+    extensions: {
+      name: "Browser extensions",
+      what: "A browser keeps a list of its extensions in its settings file: when each was added, where it came from and what it is allowed to do.",
+      why: "An extension starts with the browser and can read the pages, passwords and cookies of whoever is signed in. One that did not come from the browser's store was put there by hand, by a program or by a policy.",
+      cannot: "What it has done, or what is in its code. That is in the extension's own folder.",
+      where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Secure Preferences (Edge and Brave are alike; Firefox keeps extensions.json in its profile)",
+      look: "Open a copy of Secure Preferences in a text editor and look for the extension's ID under extensions, settings. On the running machine, chrome://extensions or edge://extensions shows the same list, and Load unpacked beside the ones loaded from a folder."
     },
     weblog: {
       name: "Web server logs",
@@ -400,7 +408,7 @@
       what: "WMI can be told to run something each time a set thing happens, such as at start-up. Such an order is called a subscription.",
       why: "It starts again after a restart and is in none of the usual start-up lists, so intruders use it to stay.",
       cannot: "That it is harmful: some makers' management tools use one too.",
-      where: "Microsoft-Windows-WMI-Activity/Operational event 5861, Sysmon 19 to 21, and System32\\wbem\\Repository",
+      where: "Microsoft-Windows-WMI-Activity/Operational event 5861, Sysmon 19 to 21, and System32\\wbem\\Repository\\OBJECTS.DATA",
       look: "Read the command or script in it. SCM Event Log Consumer is Windows' own."
     },
     "load-points": {
@@ -478,6 +486,14 @@
       where: "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall.evtx",
       look: "Check the program and the account behind each rule, and take out any that nobody can explain."
     },
+    hosts: {
+      name: "The hosts file",
+      what: "A short list that says which computer a web address leads to. Windows reads it before it asks anybody else.",
+      why: "One line can send a well-known address to an intruder's server, or keep a virus scanner from its updates.",
+      cannot: "Who wrote a line. The only time is when the file last changed.",
+      where: "C:\\Windows\\System32\\drivers\\etc\\hosts",
+      look: "Open it in Notepad. Lines that start with # do nothing. Check every other line, and whether the address belongs to whoever owns the name."
+    },
     clickfix: {
       name: "Commands pasted by a trick",
       what: "A web page says there is a problem and tells the person to paste a command into the Run box or a terminal to fix it. The page has already put the command on the clipboard.",
@@ -528,11 +544,11 @@
     },
     nixlogs: {
       name: "Linux sign-in and audit logs",
-      what: "Linux writes each sign-in, each use of sudo and each new account to auth.log (secure on Red Hat and its relatives). Where the audit log is on, it also has the programs that were started.",
+      what: "Linux writes each sign-in, each use of sudo and each new account to auth.log (secure on Red Hat and its relatives). wtmp has the sign-ins that worked and btmp the ones that failed, in a form only a program can read. Newer systems may have no auth.log at all and keep the same lines in systemd's journal. Where the audit log is on, it also has the programs that were started. What runs by itself is in small files beside them: crontab for jobs, .service files for services. An OpenVPN server writes down who signed in, and a name server (dnsmasq, Pi-hole, BIND) can write down every name it was asked for. A collection made with UAC also has what was running and which connections were open. It asks for some of that in two ways, and when the answers differ, something on the machine hides it.",
       why: "They show who came in over SSH, from which address, how many tries it took, and what was then run as root.",
-      cannot: "Whoever is root can edit or delete them. Older lines leave out the year and use the machine's own clock, so they can be hours away from other records. What the audit log has depends on its rules.",
-      where: "/var/log/auth.log or /var/log/secure, /var/log/audit/audit.log, and older copies ending in .1 or .gz",
-      look: "Look for the words Accepted, Failed and COMMAND= in auth.log with grep. For the audit log, ausearch -i turns the coded parts into words.",
+      cannot: "Whoever is root can edit or delete them. Older lines leave out the year and use the machine's own clock. With /etc/localtime or /etc/timezone in the collection Trawl turns them into UTC; without, they can be hours away from other records. What the audit log has depends on its rules. What UAC saw is only that one moment, and a rootkit can keep things from it.",
+      where: "/var/log/auth.log or /var/log/secure, /var/log/wtmp and btmp, /var/log/journal, /var/log/audit/audit.log, and older copies ending in .1 or .gz. Jobs are in /etc/crontab, /etc/cron.d and /var/spool/cron, services in /etc/systemd/system. The VPN and the name server write to /var/log/openvpn.log, /var/log/dnsmasq.log and /var/log/pihole, and BIND also to /var/named/data/named.run. What UAC saw is in live_response/process and live_response/network",
+      look: "Look for the words Accepted, Failed and COMMAND= in auth.log with grep. last -f and lastb -f show what is in wtmp and btmp, and journalctl --file what is in a journal. For the audit log, ausearch -i turns the coded parts into words. For a hidden program, compare running_processes_full_paths.txt with ps_auxwww.txt in live_response/process.",
       more: [["ausearch", "https://man7.org/linux/man-pages/man8/ausearch.8.html"]]
     },
     shellhistory: {

@@ -56,12 +56,20 @@ class TextEvidence(unittest.TestCase):
     def test_other_files_are_left_alone(self):
         self.assertEqual([None] * 7, self.out["other"])
 
+    def test_sql_servers_own_log(self):
+        refused = "Password did not match that for the login provided"
+        self.assertEqual([(0, "Failed to sign in (SQL Server)", refused + ", from 203.0.113.7", "203.0.113.7", False), (5, "Failed to sign in (SQL Server)", refused + ", from 203.0.113.8", "203.0.113.8", False),
+                          (10, "Failed to sign in (SQL Server)", refused, "", False), (20, "SQL Server blocked xp_cmdshell", "xp_cmdshell blocked because it is turned off", "", False),
+                          (31, "SQL Server allowed to run other programs", "xp_cmdshell turned on", "", False)], self.told("sqlServer"))
+        # With no line that says how far its clock is from UTC, the times are the machine's own.
+        self.assertEqual([(0, True)], [(x[0], x[4]) for x in self.told("sqlBare")])
+
     def test_an_unknown_file_time_makes_no_event(self):
         self.assertEqual([1, 1], self.out["noTime"])
 
-    NAMES = {"tvLog": "TeamViewer15_Logfile.log, line ", "tvLogBare": "TeamViewer15_Logfile_OLD.log, line ", "splashtop": "SPLog.txt, line ", "splashtopFiles": "FTCLog.txt, line ", "supremoIn": "Supremo.00.Incoming.log, line ",
+    NAMES = {"hosts": "hosts", "tvLog": "TeamViewer15_Logfile.log, line ", "tvLogBare": "TeamViewer15_Logfile_OLD.log, line ", "splashtop": "SPLog.txt, line ", "splashtopFiles": "FTCLog.txt, line ", "supremoIn": "Supremo.00.Incoming.log, line ",
              "supremoOut": "Supremo.00.Client.log, line ", "supremoFiles": "Supremo.00.FileTransfer.log, line ", "ultraIn": "Connection_IN_Log.txt, line ", "ultraLog": "ConnectionLog.Log, line ", "rut": "rut_log_2026-03.html, row ",
-             "ammyy": "access.log, line ", "rustdesk": "RustDesk_rCURRENT.log, line ", "atera": "log.txt, line ", "logmein": "LogMeIn.log, line ", "action1": "action1_log_1.log, line ", "level": "level.log, line ", "tightvnc": "tvnserver.log, line ",
+             "ammyy": "access.log, line ", "rustdesk": "RustDesk_rCURRENT.log, line ", "atera": "log.txt, line ", "logmein": "LogMeIn.log, line ", "action1": "action1_log_1.log, line ", "level": "level.log, line ", "tightvnc": "tvnserver.log, line ", "sqlServer": "ERRORLOG.1, line ", "sqlBare": "ERRORLOG, line ",
              "ultravnc": "mslogon.log, line ", "realvnc": "vncserver.log, line ", "ngrok": "ngrok.log, line ", "cloudflared": "cloudflared.log, line ", "tailscale": "tailscale-service-", "sshd": "sshd.log, line ", "mplog": "MPLog-", "crash": "Report.wer, in AppCrash_", "transcript": "PowerShell_transcript."}
 
     def test_every_event_says_where_it_was_read(self):
