@@ -1218,7 +1218,9 @@ RULES = [
           clock="created", system="linux",
           names=("chisel", "chisel_linux_amd64", "chisel_linux_arm64", "frpc", "frps", "frpc.ini", "frpc.toml", "frps.ini",
                  "frps.toml", "ngrok", "ngrok.yml", "gost", "gost-linux-amd64", "iox", "revsocks", "rathole", "ligolo-agent",
-                 "ligolo-ng", "localtonet", "wstunnel", "stowaway", "linux_x64_agent"),
+                 "ligolo-ng", "localtonet", "wstunnel", "stowaway", "linux_x64_agent",
+                 # a connection inside questions to a name server
+                 "iodine", "iodined", "dnscat2", "dnscat2.rb", "dns2tcpc", "dns2tcpd", "dnstt-client", "dnstt-server"),
           outside=("under/usr/share",)),
     _rule("nix-miner", "ran", "Program that mines cryptocurrency, by name",
           "A miner, or a file of a family of malware that brings one, is on this drive. Intruders install them on servers "

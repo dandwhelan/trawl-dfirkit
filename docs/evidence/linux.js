@@ -4,7 +4,8 @@
 //   off), and ESXi's shell.log, auth.log, hostd.log and vobd.log. Older copies (auth.log.1) are read the same way;
 //   the worker unpacks the ones that end in .gz.
 // And: the time zone the machine's clock is in, what vim remembers of the files it opened, who signed in to OpenVPN, and
-//   the questions dnsmasq, Pi-hole or BIND were asked, for data that was sent out in them.
+//   the questions dnsmasq, Pi-hole or BIND were asked, for data that was sent out in them and for tunnels through DNS.
+// And from UAC: what was running, the open ports and connections, and what a rootkit keeps from the other lists.
 // Each command is held against SIGNS below, a table of what is worth a look and why. The rules in docs/worker.js
 // (EV_RULES, ev-nix-* and ev-esxi-*) only ask for a sign by its name, so a command is judged in one place.
 // docs/evidence/README.md has the contract.
@@ -116,7 +117,7 @@
     // after it, and "-*p" can also stand behind other letters (useradd -mp x).
     const OPTIONS = [["useradd|usermod|adduser", "--password -*p"], ["(?:docker|podman|nerdctl|buildah|skopeo|oc|az|vault|helm\\s{1,5}registry|crane\\s{1,5}auth)\\s{1,5}login", "--password -p+"], ["mongo\\w{0,12}|rdesktop|ncftp\\w{0,3}", "--password -p+"], ["sshpass", "-*p"], ["(?:mariadb|mysql)[\\w-]{0,20}", "-p(?=\\S)"], ["7z\\w{0,2}|(?:un)?rar", "-h?p(?=\\S)"],
       ["hydra|medusa|ncrack|smbmap|enum4linux\\S{0,4}|ldapdomaindump|bloodhound(?:-python|\\.py)|certipy\\S{0,3}|crackmapexec|nxc|netexec|evil-winrm|cqlsh|cypher-shell|beeline|influx|elasticsearch-\\w{1,20}|rabbitmqadmin|twine|mega\\w{1,12}|steghide|veracrypt|truecrypt|aescrypt|racadm|az\\s{1,5}vm\\s{1,5}user", "--password --pass -password -p"], ["crackmapexec|nxc|netexec|evil-winrm", "-H"], ["sqlcmd|bcp", "-P+"],
-      ["zip|unzip", "-*P"], ["ssh-keygen", "-N+ -P+"], ["ldap\\w{1,12}|ipa-\\S{1,20}|kadmin\\S{0,6}", "-*w -pw"], ["ldappasswd|slappasswd", "-s -a"], ["redis-cli", "--pass -a+"], ["esxcli\\s.{0,60}\\baccount", "--password-confirmation --password -p+ -c+"], ["openssl", "-k -K -hmac [\"']?pass:"], ["snmp\\w{2,12}", "-c+ -A+ -X+"], ["ipmitool", "-P+"], ["knife", "-P"], ["pk12util", "-W -K"], ["cc(?:rypt|encrypt|decrypt)|mcrypt", "-K -k"],
+      ["zip|unzip", "-*P"], ["ssh-keygen", "-N+ -P+"], ["ldap\\w{1,12}|ipa-\\S{1,20}|kadmin\\S{0,6}", "-*w -pw"], ["ldappasswd|slappasswd", "-s -a"], ["redis-cli", "--pass -a+"], ["esxcli\\s.{0,60}\\baccount", "--password-confirmation --password -p+ -c+"], ["openssl", "-k -K -hmac [\"']?pass:"], ["snmp\\w{2,12}", "-c+ -A+ -X+"], ["ipmitool", "-P+"], ["iodined?", "-P+"], ["knife", "-P"], ["pk12util", "-W -K"], ["cc(?:rypt|encrypt|decrypt)|mcrypt", "-K -k"],
       ["swaks", "-ap"], ["sendemail", "-xp"], ["doctl", "-t"], ["dir-cli", "--new"], ["curl", "--oauth2-bearer"], ["aws\\s{1,5}secretsmanager", "--secret-string"], ["aws\\s{1,5}ssm(?=[^\\n]{0,400}securestring)|az\\s{1,5}keyvault\\s{1,5}secret", "--value"], ["netbird", "--setup-key"], ["subscription-manager|rhnreg_ks", "--activationkey"]]
       .map(([names, flags]) => {
         const one = (f) => { const m = /^-(\*?)(\w)(\+?)$/.exec(f); return m ? "-" + (m[1] ? "\\w{0,6}" : "") + m[2] + (m[1] || m[3] ? "[\\s=]{0,9}" : "[\\s=]{1,9}") : /[=:)]$/.test(f) ? f : f + "[\\s=]{1,9}"; };
@@ -288,6 +289,8 @@
       // ---- moving on, and out
       ["sent", "Sends files to another place", any(at("curl") + "\\s(?:.{0,300}\\s)?(?:-d|--data(?:-\\w{1,10})?|--form)[\\s=]{0,3}[\"']?(?:\\w{1,40}=)?@(?:/etc/|/root/|\\S{0,80}/\\.(?:ssh|aws|kube|gnupg|bash_history))", at("rclone") + "\\s.{0,60}\\b(?:copy|sync|move|copyto)\\s", at("curl") + "(?:\\s.{0,300})?(?:\\s-T\\s|\\s--upload-file\\b|\\s-F\\s{0,3}[\"']?\\w{1,40}=@|--data-binary\\s{1,3}[\"']?@)", "\\b(?:transfer\\.sh|gofile\\.io|0x0\\.st|temp\\.sh|bashupload\\.com|oshi\\.at|anonfiles\\.com|catbox\\.moe)\\b", at("mega-?put|mega-sync|megacopy"), "\\baws\\s{1,9}s3\\s{1,9}(?:cp|sync|mv)\\s{1,9}(?!s3://)\\S{1,300}\\s{1,9}s3://", at("scp|rsync") + "\\s.{0,300}@(?!10\\.|127\\.|192\\.168\\.|172\\.(?:1[6-9]|2\\d|3[01])\\.)(?:\\d{1,3}\\.){3}\\d{1,3}:", at("wget") + "\\s.{0,100}--post-file\\b")],
       ["tunnel", "Opens a tunnel to or through another machine", any(at("ssh") + "\\s(?:.{0,300}\\s)?-\\w{0,6}[RD]\\s{0,3}(?:[\\w.*-]{1,60}:)?\\d{2,5}\\b", at("chisel\\S{0,20}") + "\\s{1,9}(?:client|server)\\b", at("frp[cs]") + "\\s{1,9}-c\\b", at("ngrok|localtonet|bore|cloudflared") + "\\s{1,9}(?:tcp|http|tunnel|local)\\b", at("socat") + "\\s.{0,80}tcp\\d?-listen:.{0,200}\\b(?:tcp|udp)\\d?:", at("(?:ligolo\\S{0,12}|revsocks|gost|rathole|wstunnel)") + "\\s{1,9}-", at("iox") + "\\s{1,9}(?:fwd|proxy)\\b"), LEAVES],
+      ["tunnel", "Hides a connection in questions to a name server (DNS)", any(FIRST + "(?:[~.]?/(?:\\S{0,60}/)?)?(?:iodined?|dnscat2?|dns2tcp[cd]|dnstt-(?:client|server))(?=\\s|$)", "(?:^|[\\s/])dnscat2?\\.(?:rb|py|ps1)\\b"), LEAVES],
+      ["tunnel", "Installs a program that hides a connection in questions to a name server (DNS)", any(at("apt|apt-get|yum|dnf|zypper|apk|pacman") + "\\s(?:.{0,60}\\s)?(?:install|add|-S\\w{0,3})\\s(?:.{0,200}\\s)?(?:iodine(?:-server|-client)?|dns2tcp|dnscat2?)" + SHUT)],
       ["esxi-open", "Switches on SSH or the shell of the ESXi host", any(at("vim-cmd") + ".{0,60}hostsvc/(?:enable|start)_(?:ssh|esx_shell)\\b", "/etc/init\\.d/SSH\\s{1,9}start\\b")],
       ["tmp-run", "Runs something from a folder anyone can write to, or makes it ready to", any("\\bLD_PRELOAD=[\"']?(?:/tmp|/var/tmp|/dev/shm)/", at("cp") + "\\s{1,9}(?:-\\S{1,9}\\s{1,9}){0,2}(?:/usr)?/bin/(?:ba|da)?sh\\s{1,9}(?:/tmp|/var/tmp|/dev/shm)/", at("chmod") + "\\s{1,9}(?:-\\S{1,9}\\s{1,9}){0,2}(?:[ugoa]{0,3}\\+[rwx]{0,3}x|0?[75][0-7]{2})\\s{1,9}(?:\\S{1,200}\\s{1,9}){0,2}" + TMP + "/\\S", FIRST + "(?:" + SH + "\\s{1,9}(?:-\\w{1,5}\\s{1,9})?|python[\\d.]{0,5}\\s{1,9}|perl\\s{1,9}|\\.\\s{1,9})?" + TMP + "/\\S", "(?:^|[;&|]\\s{0,9})cd\\s{1,9}" + TMP + "[^\\s;&|]{0,100}\\s{0,9}(?:;|&&)(?:.{0,300}(?:;|&&))?\\s{0,9}(?:(?:sudo|nohup)\\s{1,9}){0,2}\\./\\S")],
       ["esxi-list", "Lists the virtual machines on the host", any(at("esxcli") + ".{0,60}\\bvm\\s{1,9}process\\s{1,9}list\\b", at("vim-cmd") + ".{0,60}vmsvc/getallvms\\b")],
@@ -508,7 +511,7 @@
         const note = way === "preload" ? (PI_LIBRARY.test(raw) ? "" : "Every program on this machine loads this library") : [tells, odd && !/anyone can write to/.test(tells) ? odd : ""].filter(Boolean).join("; ");
         if (rows.length < MOST.rows) rows.push({ text: cut(`${when ? when + "  " : ""}${who && way !== "preload" ? who + "  " : ""}${c.command}`, 499), note });
         if (note && t) events.add({ t, kind: "setting", what, who, path: way === "preload" ? raw : programOf(c.command, who === "root" ? "/root" : who ? "/home/" + who : ""), command: way === "preload" ? "" : c.command, decoded: c.decoded, sign: "set",
-          detail: `${note}. ${when ? "It runs " + (when === "@reboot" ? "at every start" : "at " + when) + ". " : ""}The time is when the file last changed`, from: `${where.name}, line ${at}` });
+          detail: `${note}. ${when ? "It runs " + (when === "@reboot" ? "at every start" : "at " + when) + ". " : ""}The time is when ${where.collected ? "it was collected" : "the file last changed"}`, from: `${where.name}, line ${at}` });
       };
       const flush = () => { for (const [raw, at] of later) put(raw, user, "", "A service starts this", at); later = []; };
       return {
@@ -543,6 +546,14 @@
       };
     }
     const SET_TO_START = "Set to start by itself";
+    // UAC also reads ld.so.preload straight from the disk, past the system, because a rootkit hides that file from everybody who asks
+    // for it. ``beneath`` tells the worker, which knows whether the list of every file has it too.
+    const text = (where, name) => ((where.beside || {})[name] || "");
+    function beneath(where) {
+      const g = /\|\/etc\/ld\.so\.preload\|(?:[^|\n]*\|){6}(\d{9,11})\|/.exec(text(where, "stat_etc_ld_so_preload.txt")), t = g && sane(+g[1]) ? +g[1] : 0;
+      const into = starts({ ...where, modified: t || where.modified, collected: !t }, "preload");
+      return { line: into.line, end() { const out = into.end(); if (out.records) out.beneath = { path: "/etc/ld.so.preload", t: sane(where.modified) ? where.modified : 0, from: `${where.name}, line 1` }; return out; } };
+    }
 
     // ---- what was running when UAC collected, from its live_response/process: ls -l of /proc/*/exe, and ps with start times
     // Everything is listed. An event is a program that runs from where none belongs, has no file, poses as a part of the kernel, or was
@@ -551,18 +562,36 @@
     // Names only the kernel's own threads have. ps shows those in brackets, and their parent is number 2.
     const KERNEL = /^(?:\[(?:jbd2|migration|cpuhp|rcu_(?:sched|bh|preempt|tasks\w*|par_gp|gp)|xfsaild|ext4-rsv-conver|ata_sff|scsi_eh_\d{1,4}|writeback|oom_reaper)(?![\w.-])[^\]]{0,60}\]|\[?(?:kworker|kthreadd|ksoftirqd|kswapd\d{0,3}|kdevtmpfs|khugepaged|kintegrityd|kblockd|kdmflush|kcompactd\d{0,3}|kauditd|khungtaskd|kthrotld)(?![\w.-])[^\]]{0,60}\]?)$/;
     const OWN_PS = /^ps -eo user,pid,ppid,pcpu,pmem,tty,stat,lstart,args\s*$/;
+    const EXE = /\/proc\/(\d{1,10})\/exe -> (\/.{0,2000}?)( \(deleted\))?\s*$/;
+    // The programs that UAC found in /proc and that ps does not show. ps was asked just before, so a program that is in /proc and has a
+    // lower number than that very ps was there when it was asked. UAC asks again for each of them, and writes down those that ps
+    // still leaves out: that list also has programs that only ended in between, so by itself it says nothing.
+    function leftOut(where) {
+      const again = new Set(text(where, "hidden_pids_for_ps_command.txt").split(/\s+/)), listed = new Set();
+      let own = 0;
+      if (again.size < 2 && !again.has("")) return () => false;
+      for (const line of (text(where, "ps_auxwww.txt") || text(where, "ps_-ef.txt")).split("\n")) {
+        const m = /^\s*\S{1,64}\s+(\d{1,10})\s/.exec(line);
+        if (!m) continue;
+        listed.add(m[1]);
+        if (/\sps\s+(?:auxwww|-ef)\s*$/.test(line)) own = +m[1];
+      }
+      return (pid) => own > 0 && listed.size > 5 && +pid < own && !listed.has(pid) && again.has(pid);
+    }
+    const place = (path) => (TMP_PATH.test(path) ? "Runs from a folder anyone can write to" : FROM_HIDDEN.test(path) ? "Runs from a hidden folder" : "");
     function running(where, way) {
       const events = keeper(), all = [], t0 = sane(where.modified) ? where.modified : 0;
       let n = 0, undated = 0;
-      const place = (path) => (TMP_PATH.test(path) ? "Runs from a folder anyone can write to" : FROM_HIDDEN.test(path) ? "Runs from a hidden folder" : "");
+      const hides = way === "exe" ? leftOut(where) : null;
       return {
         line(line) {
           n++;
           if (way === "exe") {
-            const m = /\/proc\/(\d{1,10})\/exe -> (\/.{0,2000}?)( \(deleted\))?\s*$/.exec(line), who = (/^l\S{9,11}\s+\d{1,6}\s+(\S{1,64})\s/.exec(line) || [])[1] || "";
+            const m = EXE.exec(line), [, who = "", group = ""] = /^l\S{9,11}\s+\d{1,6}\s+(\S{1,64})\s+(\S{1,64})\s/.exec(line) || [];
             if (!m) return;
-            const none = /^\/memfd:/.test(m[2]), odd = none ? "Its program was never a file on the disk, only in memory" : place(m[2]);
-            all.push({ n, t: t0, who, path: none ? "" : tidy(m[2], 500), text: `${m[1]}  ${tidy(m[2], 500)}${m[3] ? "  (its file was deleted or replaced)" : ""}`, note: odd + (odd && m[3] && !none ? ", and that file was deleted" : ""), said: `Process ${m[1]}. The time is when it was collected` });
+            const none = /^\/memfd:/.test(m[2]), odd = none ? "Its program was never a file on the disk, only in memory" : place(m[2]), hidden = hides(m[1]);
+            all.push({ n, t: t0, who, path: none ? "" : tidy(m[2], 500), text: `${m[1]}  ${tidy(m[2], 500)}${m[3] ? "  (its file was deleted or replaced)" : ""}`, note: odd + (odd && m[3] && !none ? ", and that file was deleted" : ""), said: `Process ${m[1]}. The time is when it was collected`,
+              ...(hidden ? { hidden: { pid: m[1], group: /^[1-9]\d{0,9}$/.test(group) ? group : "", none } } : {}) });
             return;
           }
           const m = /^\s*(\S{1,64})\s+(\d{1,10})\s+(\d{1,10})\s+[\d.,]{1,8}\s+[\d.,]{1,8}\s+\S{1,20}\s+(\S{1,10})\s+[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d\d):(\d\d):(\d\d)\s+(\d{4})\s+(.+)$/.exec(line);
@@ -584,6 +613,15 @@
             }
           }
           for (const p of all) if (p.note && p.t) events.add({ t: p.t, kind: "process", what: way === "ps" ? "Started, and still running when it was collected" : RUNNING, who: tidy(p.who, 64), path: p.path, command: p.command || "", decoded: p.decoded || "", sign: "live", detail: `${p.note}. ${p.said}`, from: `${where.name}, line ${p.n}`, ...(way === "ps" ? { local: true } : {}) });
+          // A rootkit often knows its own programs by a group with a number of its own, so that number is said.
+          const cwd = new Map(), missing = all.filter((p) => p.hidden);
+          if (missing.length) for (const m of text(where, "ls_-l_proc_pid_cwd.txt").matchAll(/\/proc\/(\d{1,10})\/cwd -> (\/[^\n]{0,300})/g)) cwd.set(m[1], tidy(m[2], 200));
+          for (const p of missing) {
+            const { pid, group, none } = p.hidden, folder = cwd.get(pid);
+            p.note = ["Hidden from the list of programs (ps)", p.note].filter(Boolean).join("; ");
+            if (p.t) events.add({ t: p.t, kind: "process", what: "Running, but left out of the list of programs (ps)", who: tidy(p.who, 64), path: p.path, command: "", decoded: "", sign: "hidden",
+              detail: `Process ${pid} was in /proc before and after ps was asked, and ps did not show it${none ? ". Its program was only in memory" : ""}${folder ? `. It worked in ${folder}` : ""}${group ? `. Its group is number ${group}, which has no name here` : ""}. The time is when it was collected`, from: `${where.name}, line ${p.n}` });
+          }
           const out = finish({ what: way === "ps" ? "Running programs (ps)" : "Running programs (/proc)", records: all.length, notes: [] }, events.done(() => true)), rows = [...all.filter((p) => p.note), ...all.filter((p) => !p.note)].slice(0, MOST.rows);
           if (rows.length < all.length) out.notes.push(`The list has ${count(rows.length)} of ${count(all.length)} programs, those worth a look first.`);
           if (way === "exe" ? !t0 && all.some((p) => p.note) : undated) out.notes.push("When these were running is not known, so not all of it is on the time line.");
@@ -593,6 +631,75 @@
         },
       };
     }
+
+    // ---- the network when UAC collected: every open TCP port and connection, and the program behind each (ss, or netstat where there is no ss)
+    // Everything is listed. An event is one that no program is named for although the others have a name, or one that belongs to a shell,
+    // to netcat, to a program from where none belongs, or to the SSH server itself.
+    const NET_NOW = "Open ports and connections when it was collected";
+    const SHELL = /^(?:(?:ba|da|z|k|tc|c|a|fi)?sh|busybox)$/, CAT = /^(?:nc|ncat|netcat|nc\.(?:openbsd|traditional)|gs-netcat)$/, SSHD = /^(?:sshd|dropbear)$/;
+    // The kernel holds these connections itself, so nothing is named for them: network drives (NFS, SMB, iSCSI, Ceph, NVMe, Lustre), DRBD and clusters.
+    const KERNEL_PORT = /^(?:139|445|988|2049|3260|3300|4420|6789|680\d|7777|77[89]\d|20049|21064)$/;
+    const HERE_ONLY = /^\[?(?:127\.|::1\]?(?:%\w+)?$|::ffff:127\.)/;
+    function socketAt(line) {
+      let m = /^(?:tcp\s+)?(LISTEN|ESTAB)\s+\d+\s+\d+\s+(\S+):(\d{1,5}|\*)\s+(\S+):(\d{1,5}|\*)\s*(?:users:\(\((.*)\)\))?\s*$/.exec(line), by = [];
+      if (m) by = [...(m[6] || "").matchAll(/"([^"]{1,64})",pid=(\d{1,10})/g)].map((g) => ({ name: g[1], pid: g[2] }));
+      else if ((m = /^tcp6?\s+\d+\s+\d+\s+(\S+):(\d{1,5}|\*)\s+(\S+):(\d{1,5}|\*)\s+(LISTEN|ESTABLISHED)\s+(?:\S+\s+\d+\s+)?(?:-|(\d{1,10})\/(.{0,100}?))\s*$/.exec(line))) {
+        if (m[6]) by = [{ name: m[7].replace(/^-/, "").split(/[:\s]/)[0], pid: m[6] }];
+        m = [m[0], m[5] === "LISTEN" ? "LISTEN" : "ESTAB", m[1], m[2], m[3], m[4]];
+      }
+      return m && { open: m[1] === "LISTEN", here: m[2], port: m[3], there: m[4], to: m[5], by };
+    }
+    function sockets(where, way) {
+      const events = keeper(), all = [], t = sane(where.modified) ? where.modified : 0, bare = (host) => host.replace(/^\[|\]$/g, "").replace(/%.*$/, "").replace(/^::ffff:/i, "");
+      let n = 0;
+      return {
+        line(line) { n++; const x = socketAt(line); if (x && all.length < 200000) all.push({ ...x, n }); },
+        end() {
+          if (!all.length) return n > 1 ? { what: NETWORK, records: 0, notes: ["It has no open port and no connection."] } : null;
+          const out = { what: NETWORK, records: all.length, notes: [] };
+          if (way === "netstat" && text(where, "ss_-tanp.txt")) { out.notes.push("ss was asked the same, and Trawl goes by that list."); return out; }
+          const programs = new Map(), id = (x) => [x.open, x.here, x.port, x.there, x.to].join(" "), exe = text(where, "running_processes_full_paths.txt");
+          for (const line of exe.split("\n")) { const m = EXE.exec(line); if (m) programs.set(m[1], { path: tidy(m[2], 500), gone: !!m[3], who: (/^l\S{9,11}\s+\d{1,6}\s+(\S{1,64})\s/.exec(line) || [])[1] || "" }); }
+          // Only root is told whose every connection is, and only root can see what process 1 is.
+          const root = programs.has("1"), second = new Map();
+          for (const line of text(where, way === "ss" ? "ss_-anp.txt" : "netstat_-lpeanut.txt").split("\n")) { const x = socketAt(line); if (x) second.set(id(x), x); }
+          // A connection can begin or end while ss looks, so what is said of one has to be in the list UAC made just before as well.
+          const twice = (x, ok) => { const y = second.get(id(x)); return y ? ok(y) : x.open && !second.size; };
+          const nfs = all.some((x) => x.port === "2049" || x.to === "2049"), named = new Map();
+          for (const x of all) if (x.open && x.by.length) named.set(x.port, new Set([...(named.get(x.port) || []), ...x.by.map((b) => b.pid)]));
+          const inside = (x) => !x.open && HERE_ONLY.test(x.here) && HERE_ONLY.test(x.there), only = (x, rx) => x.by.length > 0 && x.by.every((b) => rx.test(b.name));
+          // A connection that waits to be taken by a program that is slow has no name yet either, and nor does what helps NFS.
+          const nobody = (x) => root && !x.by.length && !KERNEL_PORT.test(x.port) && !KERNEL_PORT.test(x.to) && !(x.open && nfs && !HERE_ONLY.test(x.here)) && !(!x.open && named.has(x.port)) && twice(x, (y) => !y.by.length);
+          const told = new Set();
+          for (const x of all) {
+            const side = x.open ? `Port ${x.port}${HERE_ONLY.test(x.here) ? ", which only this machine itself can reach" : ""}` : named.has(x.port) ? `From ${bare(x.there)}, port ${x.to}, to port ${x.port} here` : `From port ${x.port} here to ${bare(x.there)}, port ${x.to}`;
+            const p = x.by.map((b) => programs.get(b.pid)).find((q) => q && place(q.path)) || null, first = x.by.length ? programs.get(x.by[0].pid) : null, by = x.by.length ? `${x.by[0].name} (process ${x.by[0].pid})` : "";
+            let what = "", why = "", note = "";
+            if (nobody(x)) { what = x.open ? "A port was open, and no program was named for it" : "A connection that no program was named for"; why = "The list names the program behind the others, so this one may be hidden"; note = "No program is named for it"; }
+            else if (x.by.length && twice(x, (y) => y.by.length > 0) && !inside(x)) {
+              if (only(x, SHELL)) { what = x.open ? "A shell was waiting on a port" : "A shell held a connection"; why = `By ${by}`; note = "Held by a shell"; }
+              else if (only(x, CAT)) { what = x.open ? "Netcat was waiting on a port" : "Netcat held a connection"; why = `By ${by}`; note = "Held by netcat"; }
+              else if (p) { what = x.open ? "A program that does not look right was waiting on a port" : "A program that does not look right was connected"; why = `${place(p.path)}${p.gone ? ", and that file was deleted" : ""}. By ${by}`; note = place(p.path); }
+              else if (!x.open && only(x, SSHD) && x.by.every((b) => named.has(x.port) && named.get(x.port).has(b.pid)) && twice(x, (y) => y.by.every((b) => named.get(x.port).has(b.pid)))) { what = "The SSH server itself held a connection, and no sign-in did"; why = `By ${by}. The server gives each visitor to a process of its own, so one it keeps never went through a sign-in`; note = "Held by the SSH server itself"; }
+            }
+            x.note = note && inside(x) ? "" : note;
+            x.text = `${x.open ? `Waiting on ${x.here}:${x.port}` : `${x.here}:${x.port}  and  ${x.there}:${x.to}`}${by ? "  " + by : ""}`;
+            const ref = x.open ? "open " + x.port : named.has(x.port) ? "in " + x.port + " " + bare(x.there) : "out " + bare(x.there) + " " + x.to;
+            if (!x.note || !t || told.has(what + ref)) continue; // the same port is there once for IPv4 and once for IPv6
+            told.add(what + ref);
+            const q = p || first;
+            events.add({ t, kind: "connection", what, who: q ? tidy(q.who, 64) : "", host: x.open ? "" : address(bare(x.there)) || tidy(bare(x.there), 60), path: q ? q.path : "", command: "", decoded: "", sign: "net", ref, detail: `${side}. ${why}. The time is when it was collected`, from: `${where.name}, line ${x.n}` });
+          }
+          finish(out, events.done(() => true));
+          const rows = [...all.filter((x) => x.note), ...all.filter((x) => !x.note)].slice(0, MOST.rows);
+          if (rows.length < all.length) out.notes.push(`The list has ${count(rows.length)} of ${count(all.length)}, those worth a look first.`);
+          if (!root) out.notes.push("Trawl cannot see that UAC ran as root, so a port or connection with no program named says nothing here.");
+          out.lists = [{ title: NET_NOW, who: "", from: source(where), t, rows: rows.map((x) => ({ text: cut(x.text, 499), note: x.note })) }];
+          return out;
+        },
+      };
+    }
+    const NETWORK = "Network connections (UAC)";
 
     // ---- syslog lines: auth.log, secure, and ESXi's auth.log, shell.log, hostd.log and vobd.log
     const LOCAL = "These times are the machine's own local time, so they can be hours away from UTC.";
@@ -716,6 +823,29 @@
           else put(s, { kind: "setting", what: g[1] === "ssh.enabled" ? "SSH was switched on" : g[1] === "shell.enabled" ? "The ESXi shell was switched on" : g[1] === "net.firewall.disabled" ? "The host's firewall was switched off" : "Lockdown mode was switched off", who: "", detail: tidy(g[2], 200), sign: open ? "esxi-open" : "esxi-guard" });
         }
       }
+      // iodine carries a whole connection inside questions to a name server. Its server says for which name, and who came through.
+      const visitors = new Map();
+      let under = "";
+      function iodine(s, msg) {
+        let g;
+        const all = { kind: "dns-tunnel", ref: "iodine", who: "", command: "", sign: "dns-tunnel" };
+        if ((g = /^Listening to dns for domain (\S{1,200})/.exec(msg))) under = tidy(g[1], 200);
+        else if ((g = /^started, listening on port (\d{1,5})/.exec(msg))) { put(s, { ...all, what: "A tunnel through DNS was started (iodine)", host: "", page: under, detail: `${under ? `For names under ${under}, on` : "On"} port ${g[1]}` }); under = ""; }
+        else if ((g = /^accepted version for user #(\d{1,4}) from (\S{2,60})/.exec(msg))) visitors.set(g[1], address(g[2]) || tidy(g[2], 60));
+        else if ((g = /^accepted password from user #(\d{1,4}), given IP (\S{2,60})/.exec(msg))) {
+          const host = visitors.get(g[1]) || "";
+          put(s, { ...all, what: "Somebody came in through a tunnel in DNS (iodine)", host, detail: `${host ? "From " + host + ", given" : "Given"} the address ${tidy(g[2], 60)} inside the tunnel` });
+        }
+      }
+      // A library in /etc/ld.so.preload that a program could not load: the line is there even where a rootkit hides the file itself.
+      const forced = new Set();
+      function preload(s, line) {
+        const g = /\bld\.so: object '([^']{1,300})' from \/etc\/ld\.so\.preload cannot be preloaded(?: \(([^)]{1,100})\))?/.exec(line);
+        if (!g || forced.has(g[1]) || forced.size > 50 || PI_LIBRARY.test(g[1])) return;
+        forced.add(g[1]);
+        put(s, { ref: "ld.so", kind: "setting", what: "A library every program has to load", who: "", path: g[1], command: "", decoded: "", sign: "set", detail: `Every program on this machine was told to load this library (/etc/ld.so.preload), and one could not${g[2] ? ": " + tidy(g[2], 100) : ""}. The time is when this log first says so` });
+      }
+      const NEW_TUNNEL = /^(?:Installed|Upgraded): (?:\d{1,3}:)?((?:iodine|dns2tcp|dnscat2?)\b\S{0,80})/;
       return {
         line(line) {
           n++;
@@ -725,11 +855,12 @@
           if (!s.t) { bareNow = years.of(s); yearless++; }
           if (s.zoned) zoned++; else local++;
           const rest = line.slice(s.end), m = /^(?:\w{1,8}\(\d{1,4}\)\s)?(?:([\w.:-]{1,100})\s{1,3})?([\w.\/-]{1,60}?)(?:\([\w:-]{1,40}\))?(?:\[(\d{1,10})\])?:\s?(.*)$/.exec(rest);
-          if (!m) { if (label !== JOURNAL) esxi(s, "", rest); return; }
+          if (rest.includes("/etc/ld.so.preload")) preload(s, rest);
+          if (!m) { if (label !== JOURNAL && label !== SYSTEM) esxi(s, "", rest); return; }
           const [, host, whole, pid = "", msg] = m, prog = whole.slice(whole.lastIndexOf("/") + 1);
           if (host && !/^(?:info|warning|error|verbose|panic|trivia|No|Db|In|Wa|Er)$/.test(host)) { if (hosts.has(host) || hosts.size < 200) hosts.set(host, (hosts.get(host) || 0) + 1); }
           let g;
-          rising(s, prog, msg);
+          if (label !== SYSTEM) rising(s, prog, msg); // it needs every line that can make somebody root, and those are in auth.log
           if (/^sshd(?:-session|-auth)?$/i.test(prog)) ssh(s, pid, msg);
           else if (prog === "sudo") sudo(s, msg);
           else if (prog === "su") su(s, pid, msg);
@@ -738,7 +869,9 @@
             const host = address(g[3]) || tidy(g[3], 60);
             put(s, { kind: g[1] ? "logon-failed" : "logon", what: g[1] ? "SSH sign-in failed" : "Signed in over SSH", who: tidy(g[2], 100), host, detail: `From ${host}${g[1] ? "" : ", with " + (/^Pubkey/.test(msg) ? "a key" : "a password")}` });
           } else if ((g = /^pam_unix\(([\w-]{1,40}):session\): session opened for user (\S{1,100}?)(?:\(uid=\d{1,10}\))? by /.exec(msg))) { if (OPENS[g[1]]) put(s, { kind: "logon", what: "Signed in " + OPENS[g[1]], who: tidy(g[2], 100), host: "", detail: "" }); }
-          else if (label !== JOURNAL) esxi(s, prog, msg);
+          else if (prog === "iodined") iodine(s, msg);
+          else if (/^(?:yum|dnf)$/.test(prog) && (g = NEW_TUNNEL.exec(msg))) put(s, { kind: "dns-tunnel", ref: "iodine", what: "A program for tunnels through DNS was installed", who: "", host: "", command: "", sign: "dns-tunnel", detail: tidy(g[1], 100) });
+          else if (label !== JOURNAL && label !== SYSTEM) esxi(s, prog, msg);
         },
         end() {
           if (!records) return null;
@@ -761,7 +894,7 @@
           if (shown.length) { out.lists = [{ title: "Log lines with no year", who: "", from: source(where), t: 0, rows: shown }]; out.notes.push("Its lines leave the year out, and it is not known when the file was last changed, so they have no dates. They are in a list instead."); }
           if (yearless && now) out.notes.push("Its lines leave the year out. It was worked out from the day the file was last changed.");
           if (local && events2.length) out.notes.push(LOCAL);
-          if (!done.events.length) out.notes.push("The log has no sign-in, command or change to an account that Trawl can read.");
+          if (!done.events.length) out.notes.push(label === SYSTEM ? NOTHING_IN_IT : "The log has no sign-in, command or change to an account that Trawl can read.");
           const name = [...hosts].sort((a, b) => b[1] - a[1])[0];
           if (name && name[1] > records / 2 && !/^localhost$/i.test(name[0])) out.machine = [{ label: "Computer name", value: name[0], from: source(where) }];
           return out;
@@ -1199,9 +1332,32 @@
     // These look something up by its hash or its address in the same way. Their names belong to them, so nobody else is sent the questions.
     const ASKS_LIKE_IT = /^(?:sophosxl\.net|sophosxl\.com|mcafee\.com|e5\.sk|trendmicro\.com|barracudabrts\.com|barracudacentral\.org|mailshell\.net|senderbase\.org|spamhaus\.(?:org|net))$/;
     const NAMED_DATE = /^(\d{1,2})-([A-Z][a-z]{2})-(\d{4}) (\d\d):(\d\d):(\d\d)(?:\.\d{1,6})? /;
+    // How tunnels give themselves away. iodine says hello with "v", its version and a number of its own, and asks for the types NULL or 65399,
+    // which nothing else does. dnscat2, when it is given no name to ask under, puts "dnscat." in front.
+    const HELLO = /^vaaaa[a-p][a-z0-5]{5}\.(.+)$/, CAT2 = /^dnscat\.[0-9a-f]{14,}(?:\.[0-9a-f]{2,})*(?:\.(.+))?$/, ONLY_TUNNELS = /^(?:NULL|PRIVATE|TYPE65399)$/;
+    // One name asked for by the ten thousand, by the type that brings the longest answer, is a name server used to flood somebody else.
+    const FLOOD = 10000, STAND_OUT = "Questions to the name server that stand out", ASKED = "Name server log (questions asked)";
     function questions(where) {
-      const ends = new Map(), years = noYear();
+      const ends = new Map(), years = noYear(), tunnels = new Map(), floods = new Map();
       let n = 0, asked = 0, records = 0, bare = false, local = false, kept = 0;
+      const timeOf = (line) => {
+        let s = null;
+        const d = NAMED_DATE.exec(line);
+        if (d) { const mo = MONTHS[d[2].toLowerCase()], t = mo ? time(d[3], mo, d[1], d[4], d[5], d[6]) : 0; if (t) s = { t, zoned: false }; } else s = stamp(line);
+        if (s && !s.t) bare = true;
+        if (s && !s.zoned) local = true;
+        return !s ? 0 : s.t || years.of(s);
+      };
+      const seen = (map, key, by, line) => {
+        let x = map.get(key);
+        if (!x) map.set(key, x = { n: 0, sure: 0, by: new Map(), first: null, last: null, line: 0, sample: "" });
+        x.n++;
+        if (by && (x.by.has(by) || x.by.size < 1000)) x.by.set(by, (x.by.get(by) || 0) + 1);
+        const when = timeOf(line);
+        if (when) { if (!x.first) x.first = when; x.last = when; }
+        x.line = n;
+        return x;
+      };
       const hash = (text) => { let a = 0x811c9dc5, b = 0x1b873593; for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13); } return (a >>> 0) * 0x200000 + ((b >>> 0) & 0x1fffff); };
       return {
         line(line) {
@@ -1210,23 +1366,26 @@
           records++;
           const at = line.indexOf("query");
           if (at < 0) return;
-          const m = /^query\[[\w=]{1,20}\] (\S{1,1000}) from (\S{2,60})/.exec(line.slice(at, at + 1100)) || /^query: (\S{1,1000}) IN \w/.exec(line.slice(at, at + 1100));
-          if (!m) return;
+          const part = line.slice(at, at + 1100);
+          let m = /^query\[([\w=]{1,20})\] (\S{1,1000}) from (\S{2,60})/.exec(part), type = "";
+          if (m) { type = m[1]; m = [m[0], m[2], m[3]]; } else if ((m = /^query: (\S{1,1000}) IN (\w{1,20})/.exec(part))) { type = m[2]; m = [m[0], m[1]]; } else return;
           const by = m[2] || (/\bclient (?:@\S{1,20} )?([0-9a-fA-F.:]{3,60})#\d/.exec(line.slice(0, at)) || [])[1] || "";
           asked++;
-          const name = m[1].toLowerCase().replace(/\.$/, ""), parts = name.split("."), two = parts.length > 2 && /^[a-z]{2}$/.test(parts[parts.length - 1]) && /^(?:com?|net|org|gov|edu|ac|ne|or|go)$/.test(parts[parts.length - 2]) ? 3 : 2;
+          const name = m[1].toLowerCase().replace(/\.$/, "");
+          type = type.toUpperCase();
+          if (type === "ANY") { if (floods.has(name) || floods.size < 20000) seen(floods, name, by, line); }
+          else if (ONLY_TUNNELS.test(type) || name.startsWith("vaaaa") || name.startsWith("dnscat.")) {
+            const hello = HELLO.exec(name), cat = !hello && CAT2.exec(name), end = hello ? hello[1] : cat ? cat[1] || "" : ONLY_TUNNELS.test(type) ? name.split(".").slice(-2).join(".") : null, tool = cat ? "dnscat2" : "iodine";
+            if (end !== null && tunnels.size < 5000) { const x = seen(tunnels, tool + "|" + end, by, line); x.tool = tool; x.end = end; if (hello || cat) { x.sure++; if (!x.sample) x.sample = m[1]; } }
+          }
+          const parts = name.split("."), two = parts.length > 2 && /^[a-z]{2}$/.test(parts[parts.length - 1]) && /^(?:com?|net|org|gov|edu|ac|ne|or|go)$/.test(parts[parts.length - 2]) ? 3 : 2;
           if (parts.length <= two || parts[parts.length - 1] === "arpa") return;
           const end = parts.slice(-two).join("."), start = name.length - end.length - 1;
           let one = ends.get(end);
           if (!one) { if (ends.size >= DNS.ends) return; ends.set(end, one = { end, n: 0, long: 0, chars: 0, names: null, by: new Map(), first: null, last: null, line: 0, sample: "" }); }
           one.n++;
           if (start < DNS.long) return;
-          let s = null;
-          const d = NAMED_DATE.exec(line);
-          if (d) { const mo = MONTHS[d[2].toLowerCase()], t = mo ? time(d[3], mo, d[1], d[4], d[5], d[6]) : 0; if (t) s = { t, zoned: false }; } else s = stamp(line);
-          const when = !s ? 0 : s.t || years.of(s);
-          if (s && !s.t) bare = true;
-          if (s && !s.zoned) local = true;
+          const when = timeOf(line);
           one.long++;
           if (!one.names) one.names = new Set();
           const id = hash(name);
@@ -1247,14 +1406,60 @@
             events.add({ t, first: at(one.first), kind: "dns-out", what: "Data was sent out in the names that were asked for (DNS)", who: "", host: who[0] || "", page: one.end, sent: size, sign: "dns", command: "",
               detail: `${words}. They can hold about ${size >= 1e6 ? (size / 1e6).toFixed(1) + " MB" : size >= 1000 ? Math.round(size / 1000) + " KB" : size + " bytes"}. For example ${cut(one.sample, 150)}`, from: `${where.name}, line ${one.line}`, ...(local ? { local: true } : {}) });
           }
-          const out = finish({ what: "Name server log (questions asked)", records: asked, notes: [] }, events.done(() => true));
-          if (rows.length) out.lists = [{ title: "Long names asked for by the hundred", who: "", from: source(where), t: now, rows }];
-          else out.notes.push(`${count(asked)} questions for names under ${count(ends.size)} others. None of them looks like data being sent out in the names. Ordinary questions are not listed.`);
+          const odd = [], clock = local ? { local: true } : {};
+          const callers = (x) => { const who = [...x.by].sort((a, b) => b[1] - a[1]).map(([host]) => host); return [who[0] || "", who.slice(0, 3).join(", ") + (who.length > 3 ? ` and ${who.length >= 1000 ? "a thousand or" : who.length - 3} more` : "")]; };
+          // One hello is enough. A type that nothing else asks has to come more than a few times: somebody can be trying it out.
+          for (const x of [...tunnels.values()].filter((x) => x.sure || x.n >= 10).sort((a, b) => b.n - a.n).slice(0, 20)) {
+            const [host, who] = callers(x), t = at(x.last), words = `${count(x.n)} ${x.n === 1 ? "question" : "questions"} of a kind that only a tunnel through DNS asks (${x.tool})${x.end ? `, for names under ${x.end}` : ""}${who ? `, by ${who}` : ""}${x.sample ? `. For example ${cut(x.sample, 100)}` : ""}`;
+            odd.push({ text: cut(words, 499), note: "A tunnel through DNS" });
+            if (t) events.add({ t, first: at(x.first), kind: "dns-tunnel", ref: x.tool, what: `Questions of a tunnel through DNS (${x.tool})`, who: "", host, page: x.end, sign: "dns-tunnel", command: "", detail: words, from: `${where.name}, line ${x.line}`, ...clock });
+          }
+          for (const [name, x] of [...floods].filter(([, x]) => x.n >= FLOOD).sort((a, b) => b[1].n - a[1].n).slice(0, 20)) {
+            const [host, who] = callers(x), t = at(x.last), words = `${count(x.n)} of the ${count(asked)} questions in this log were for everything about ${tidy(name, 100) || "the very top of DNS (\".\")"} (type ANY)${who ? `, in the name of ${who}` : ""}`;
+            odd.push({ text: cut(words, 499), note: "A name server used to flood somebody else" });
+            if (t) events.add({ t, first: at(x.first), kind: "dns-flood", what: "One name was asked for over and over (DNS amplification)", who: "", host, page: tidy(name, 200) || ".", sign: "dns-flood", command: "", detail: words, from: `${where.name}, line ${x.line}`, ...clock });
+          }
+          const out = finish({ what: ASKED, records: asked, notes: [] }, events.done(() => true));
+          if (odd.length || rows.length) out.lists = [];
+          if (odd.length) out.lists.push({ title: STAND_OUT, who: "", from: source(where), t: now, rows: odd });
+          if (rows.length) out.lists.push({ title: "Long names asked for by the hundred", who: "", from: source(where), t: now, rows });
+          else out.notes.push(`${count(asked)} questions for names under ${count(ends.size)} others. ${odd.length ? "Those that stand out are listed." : "None of them looks like data being sent out in the names."} Ordinary questions are not listed.`);
           if (out.events && local) out.notes.push(LOCAL);
           return out;
         },
       };
     }
+
+    // ---- the log that every other program writes in: syslog (Debian), messages (Red Hat) and daemon.log
+    // Sign-ins are in auth.log, so most of this is services that come and go. It is read for what has no other place: a tunnel through DNS, a
+    // library forced into every program, sign-ins on a system that writes them here, and what a name server without a log of its own was asked.
+    const SYSTEM = "System log", NOTHING_IN_IT = "Nothing in it is about a sign-in, an account, a tunnel through DNS or a library forced into every program. The rest of a system log is not listed.";
+    function system(where) {
+      const lines = syslog(where, SYSTEM), asked = questions(where);
+      return {
+        line(line) { lines.line(line); asked.line(line); },
+        end() {
+          const out = lines.end(), dns = asked.end();
+          if (!out || !dns || dns.what !== ASKED) return out;
+          const events = [...(out.events || []), ...(dns.events || [])].sort((a, b) => a.t - b.t);
+          out.what = "System log, with what a name server was asked";
+          if (events.length) Object.assign(out, { events, from: events[0].t, to: events[events.length - 1].t });
+          if (dns.lists) out.lists = [...(out.lists || []), ...dns.lists];
+          out.notes = [...new Set([...out.notes.filter((note) => note !== NOTHING_IN_IT || !events.length), ...(dns.notes || [])])];
+          return out;
+        },
+      };
+    }
+
+    // Some files that UAC writes only say something beside another of them. The worker reads those as well and hands them over as
+    // ``where.beside``, by name. A name can begin with "..\\", for the folder next to it.
+    const BESIDE = [
+      [/(?:^|\\)running_processes_full_paths\.txt$/, ["hidden_pids_for_ps_command.txt", "..\\modifiers\\hidden_pids_for_ps_command.txt", "ps_auxwww.txt", "ps_-ef.txt", "ls_-l_proc_pid_cwd.txt"]],
+      [/(?:^|\\)ss_-tanp\.txt$/, ["ss_-anp.txt", "..\\process\\running_processes_full_paths.txt"]],
+      [/(?:^|\\)netstat_-anp\.txt$/, ["ss_-tanp.txt", "netstat_-lpeanut.txt", "..\\process\\running_processes_full_paths.txt"]],
+      [/(?:^|\\)etc_ld_so_preload\.txt$/, ["stat_etc_ld_so_preload.txt"]],
+    ];
+    const beside = (at) => (BESIDE.find(([rx]) => rx.test(String(at).toLowerCase())) || [null, []])[1];
 
     // The folder is written with backslashes and no drive. A file by itself is known by its name.
     const OLDER = "(?:[.-]\\d{1,8})?(?:\\.gz)?", IN_LOG = "(?:^|\\\\)(?:var\\\\(?:run\\\\)?log|scratch\\\\log|vmfs\\\\volumes\\\\[^\\\\]+\\\\log|var\\\\log\\\\audit)\\\\|^";
@@ -1271,7 +1476,12 @@
       [/(?:^|\\)timedatectl(?:_status)?\.txt$/, (w) => clock(w, "ctl"), CLOCK],
       [/(?:^|\\)\.viminfo$/, (w) => vim(w), "What vim remembers (.viminfo)"],
       [new RegExp("(?:" + IN_LOG + ")(?:openvpn\\\\(?!.*status)[^\\\\]*\\.log|(?:openvpn|ovpn)(?!.*status)[\\w-]{0,40}\\.log)" + OLDER + "$"), (w) => vpn(w), "OpenVPN server log"],
-      [new RegExp("(?:" + IN_LOG + ")(?:pihole\\\\)?(?:dnsmasq|pihole)(?:\\.log)?" + OLDER + "$|(?:" + IN_LOG + ")(?:named|bind9?)\\\\[^\\\\]*quer[^\\\\]*$|^(?:query|queries|querylog|named-quer\\w{1,3})(?:\\.log)?" + OLDER + "$"), (w) => questions(w), "Name server log"],
+      [new RegExp("(?:" + IN_LOG + ")(?:syslog|messages|daemon)(?:\\.log)?" + OLDER + "$"), (w) => system(w), SYSTEM],
+      [/(?:^|\\)(?:var\\)?named\\(?:[^\\]{1,60}\\){0,3}(?:[^\\]*quer[^\\]*|named\.run[^\\]*)$/, (w) => questions(w), "Name server log"],
+      [new RegExp("(?:" + IN_LOG + ")(?:pihole\\\\)?(?:dnsmasq|pihole)(?:\\.log)?" + OLDER + "$|(?:" + IN_LOG + ")(?:named|bind9?)\\\\[^\\\\]*quer[^\\\\]*$|(?:" + IN_LOG + ")(?:query|queries|querylog|named-quer\\w{1,3})(?:\\.log)?" + OLDER + "$"), (w) => questions(w), "Name server log"],
+      [/(?:^|\\live_response\\network\\|^live_response\\network\\)ss_-tanp\.txt$/, (w) => sockets(w, "ss"), NETWORK],
+      [/(?:^|\\live_response\\network\\|^live_response\\network\\)netstat_-anp\.txt$/, (w) => sockets(w, "netstat"), NETWORK],
+      [/(?:^|\\)chkrootkit\\etc_ld_so_preload\.txt$|^etc_ld_so_preload\.txt$/, (w) => beneath(w), "Libraries every program loads"],
       [/(?:^|\\live_response\\process\\|^live_response\\process\\)running_processes_full_paths\.txt$/, (w) => running(w, "exe"), "Running programs (/proc)"],
       [/(?:^|\\live_response\\process\\|^live_response\\process\\)ps_-eo_user_pid_ppid_pcpu_pmem_tty_stat_lstart_args\.txt$/, (w) => running(w, "ps"), "Running programs (ps)"],
       [new RegExp("(?:^|\\\\)\\.?(bash|zsh|ash|ksh|sh|fish)_history$"), (w, m) => history(w, m[1]), "Shell history"],
@@ -1285,8 +1495,9 @@
       [new RegExp("(?:" + IN_LOG + ")vobd(?:\\.log|\\.\\d{1,3})" + OLDER + "$"), (w) => syslog(w, "ESXi events log (vobd)"), "ESXi events log (vobd)"],
     ];
     function placed(given) {
-      const g = given || {}, where = { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, ""), user: String(g.user || ""), modified: Math.floor(+g.modified) || 0 };
-      const at = ((where.folder ? where.folder + "\\" : "") + where.name).toLowerCase();
+      const g = given || {}, where = { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, ""), user: String(g.user || ""), modified: Math.floor(+g.modified) || 0, beside: g.beside || {} };
+      // ``as``: what a file from a folder that lost its place would be called on the machine, when the worker knows.
+      const at = (g.as || (where.folder ? where.folder + "\\" : "") + where.name).toLowerCase();
       for (const [rx, make, title, how] of ROUTES) { const m = rx.exec(at); if (m) return { where, title, bytes: how === "bytes", start: () => make(where, m) }; }
       return null;
     }
@@ -1424,7 +1635,7 @@
       };
     }
 
-    return { read, open, look, knows, judge, safe };
+    return { read, open, look, knows, beside, judge, safe };
   }
   (root.TRAWL_READERS || (root.TRAWL_READERS = {})).linux = reader;
 })(typeof window !== "undefined" ? window : globalThis);

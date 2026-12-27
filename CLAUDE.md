@@ -646,6 +646,12 @@ Frontend (`frontend/src/`):
   what started it, never by the name of its folder.
   systemd's journal (`journalLines`) is turned into the lines `auth.log` would have and goes through `syslog`: only what signs somebody in, `sudo`, `su`
   and accounts count there, and its packed long lines are counted and said, not opened.
+  Some of UAC's files only say something beside another: `BESIDE` names them and `whereOf` hands them over as `where.beside`. A program is hidden
+  (`leftOut`) only when it is in /proc, `ps` lacks it, its number is lower than that very `ps`'s, and UAC's own list has it: that list alone also has
+  programs that had just ended. A connection with no program named (`sockets`) counts only when UAC ran as root and both of its lists say so, never on a
+  port the kernel holds (`KERNEL_PORT`). `ld.so.preload` read past the system and missing from the bodyfile is `hiddenFile` in the worker.
+  Logs that lost their place (`log/secure`) are `placeLogs` there: only without a `/var/log` and with nothing of Windows, one folder deep, because
+  `log/<host>/secure` is another machine. Where a file really was is still what is shown; `where.as` is only for telling what it is.
   `joinLinux` in the worker drops an event two logs both have and counts failed tries
   before a sign-in. `onNix` says that a collection is Linux or ESXi (`nix` in what
   `findings` and `evidence` give), so that no advice sends anybody to a Windows record.
@@ -655,7 +661,8 @@ Frontend (`frontend/src/`):
   The machine's time zone is from `/etc/localtime` (a link, which `untar` keeps as its words, or a zone file), `timedatectl`, `/etc/timezone` or
   `/etc/sysconfig/clock` (`clock` in the reader, `nixClock` and `X.clock` in the worker, `rank` says which counts). `orderMore` turns `local` events
   into UTC with it and keeps the words from before in `was.detail`, so that no key moves. A name server's questions (`questions`) and OpenVPN's
-  sign-ins (`vpn`) have rules that need `dnslog` and `vpnlog`. A rule's `and` is a second kind of record it cannot do without: `ev-web-far-in`
+  sign-ins (`vpn`) have rules that need `dnslog` and `vpnlog`. The same questions can be in the system log (`system`: `messages`, `syslog`, `daemon.log`),
+  which is read for what has no other place, and never for `rising`. A tunnel is known by what only it asks (`HELLO`, `CAT2`, `ONLY_TUNNELS`) or by iodine's own lines. A rule's `and` is a second kind of record it cannot do without: `ev-web-far-in`
   joins the web server's log to the sign-ins by address (`wentFurther`), only for an account that had never come from there before.
   A time nobody could turn into UTC is marked `loose`, and nothing may call it UTC. The hiding patterns are the text reader's (tested), with
   `MORE_HIDE` for Linux.

@@ -41,6 +41,12 @@ files too large to hold whole also gives `open(where)`, which returns
   created: 0, modified: 0 }               // the file's own times from the file list, Unix seconds, 0 when not known
 ```
 
+Some also get `beside`, the text of files that lie next to it, by name in lower case.
+A reader asks for them with `beside(name)`, which gives the names it wants for a file
+of that name; only `linux.js` does, for what UAC wrote. And `as` is what a log would be
+called on the machine when only its folder was copied (`log/secure`): it is for telling
+what the file is, and never for showing.
+
 A damaged file must never hang or crash the tab: check every offset and length
 against the bytes there are, guard every loop, and throw `new Error("plain
 sentence")` only when nothing can be read. Use `DataView`, typed arrays and

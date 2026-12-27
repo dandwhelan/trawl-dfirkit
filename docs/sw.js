@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "8bc6ca87b628e81d167982fdb880a524c80d8a0537b263e4843426dc49c92255";
+const VERSION = "1186716f8ff1dfa7482f643dbb98d04041f622a97a125a975f8a05ea33f4b727";
 const FILES = [
   ["index.html", "970f2d01d0d4ca5f279ac0646566e856239d910d0c3bd0560a9775975eca730e"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -23,16 +23,16 @@ const FILES = [
   ["install.css", "e59927ad556f00bd778f961d2a4d5a6f7db15a6d95b50dad724b5918d1b71050"],
   ["analyst.css", "aa3a44c1c58855d3f8a9168e47df36d110ba8581489e3611dc48352be1b3f2dd"],
   ["look.js", "51f454cbeae0d56da593404251abd991d9b01d6f8a5c9dc3427358df0e897185"],
-  ["patterns.js", "e8c332e1065fe3d5bf46708fc5ff40a7a4f3e344889744204aece22b4b291fb5"],
-  ["worker.js", "82148a52bc2bd2969d1b9a9932a411bb2aef377a219c58bf4fde1f1fb0e172cf"],
+  ["patterns.js", "4a5a09111e6e1a3a5b34fe7bf0eb6e3399e74185532ae35af94ddc007acbeaaa"],
+  ["worker.js", "d37f8a986f0736d33f212c6c3bb9cd469ac45b3320f23024ea62e4a2b42a8e2b"],
   ["sigma.js", "3b9243bf05c06b72cea90fbb4b3fe5f1da7be49a41294447f6af8b700ac44a4f"],
   ["packs.js", "1c54a8aea2afd6f14a518d0f7066a5a9297bb8bc70460d9aa7282e0097808283"],
   ["unpack.js", "0d4ae2c422c6656e82bb260102b5f6679e5a9b4e9398df8dacd825838cd5ba74"],
   ["visuals.js", "6a8c1dc360f284080fe2c2f563b198cf197228311e9e41faaa82e2846bc49444"],
   ["targets.js", "363f67828877fac90bf0e119ee068436655f7aabf045ec4dc8cf0a6ba6a1e4ab"],
   ["toolkit.js", "465fa37e3ef3326f42e06cc99f9c11188316a76a01541ed803befe931a92a144"],
-  ["explorer.js", "8c040759e8b6b5106671d63cbb8dc3e6f59c458f77a10fae00fd4d9ba34143f9"],
-  ["learn.js", "7058746c7f43c34ce95d98b6dc389ed955326806a12cc5f6782f58b9b91e9c91"],
+  ["explorer.js", "1bcc936751c9af4df4240c7cdfdaf2564f9684d1c14084c9e910a829a80e9781"],
+  ["learn.js", "97ffb233aeb65394afc44d1c4608e0bf60468cd84475cf5ce2cee943d508e611"],
   ["lessons.js", "9e1b3c4cf78be263cbf7ae8042dc00a9e2aa510d9a4dd1f9f4f78385fe61026b"],
   ["learnview.js", "28d2d71873ad0e63fbff17e282d3437a79e0c928d9d0630ee95512703f83ce6f"],
   ["fieldnotes.js", "f1b4a43fcd3b408bbfeeeeae7cecabd69566151e0a3647110cf1a14e30da745e"],
@@ -55,17 +55,17 @@ const FILES = [
   ["evidence/defender.make.js", "93260f90c1d49cbec305e24be6885fff5884e505b15839fa0a2567e6bba5425d"],
   ["evidence/wmi.js", "3444d02e58ab1cdedd99db5a259c7fcd5ee17eaa9e0bb800c7333e6e8a6a0b65"],
   ["evidence/wmi.make.js", "a94a3b5a765eca4b4c3c23559d40fedf3853446e98b3bac2805b1e70f355dd82"],
-  ["evidence/linux.js", "d6ee3c5a8730935e7edde84bc439871d5432a726e71d1f06b218c5cff7acb378"],
+  ["evidence/linux.js", "3092fc16b637698ed1f7e7caed9c6cad78fd16dcc92aea29c8569ba5c7145770"],
   ["evidence/linux.make.js", "1788aa5309cb880536db583dd9b184bf8ff6e8670847605b03a2a0c9bfc85376"],
   ["sample.js", "2e2fe0d44728e7eaaff16b3e93f96e857725b67d46bde631a1a117133171f7d1"],
   ["remember.js", "283b9e1218e4e5234c6e9542795ee5fa41a370b246655eb6159d9b37d99ed705"],
   ["preview.js", "cbbfc891f1ecbc0aeb8ebaf3cdeb957d672ac83b4ff473cc6e4d09479d8b7088"],
   ["install.js", "372feb13ca0811e777ae4de96ed6e4394a117e22b96405a159c91eb472115e0d"],
-  ["news.js", "294dcbdbc6daa6ac312b1e98a8a0fa48dba3b6f8ae0636e807397e6a51e4a666"],
+  ["news.js", "2b428ba91d1124b63d9134b19bf6628886794bbbbe7580c85b4327b275a27985"],
   ["analyst.js", "bf767f5d683d6aa3ff823b7d24e0bbc32270a9f7f9d6b69533ec7eb3c8560bf4"],
   ["app.js", "b80d0ff70af71d243e53426fdc4bde26f4562a57abd2ad9024fa875ef4071801"],
   ["privacy.html", "30eea7cfd29c54e7545ad03cf1300b712d20afdcd64dba06ef3b65f5109a548f"],
-  ["offline.js", "421d6f4529e5f3f26e0dc4771d3af296d6a427a090367b91b2bab8736e3667fc"],
+  ["offline.js", "85c0ab41433e24b40d93e0834c006b2a2c4c33c4b36eae4b4b5873713e9b1743"],
   ["icons/icon-192.png", "998de2ce64fc87af470764f2e4b129766f45f3d02871ba5a28739098671945b3"],
   ["icons/icon-512.png", "19736dc3fe4ef9ff5f4ba3fca6b6f141470d82ec0d98e3bcf72d27a7b0a10a80"],
   ["licences/apache-2.0.txt", "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"]

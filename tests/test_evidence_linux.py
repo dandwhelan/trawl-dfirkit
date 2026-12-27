@@ -880,6 +880,166 @@ class LinuxLogsTogether(unittest.TestCase):
         bind = [f"{datetime.fromtimestamp(T + i, timezone.utc):%d-%b-%Y %H:%M:%S}.123 queries: info: client @0x7f 10.0.0.31#5353 ({piece(i)}.{piece(i + 9000)}.example.net): query: {piece(i)}.{piece(i + 9000)}.example.net IN TXT + (10.0.0.1)" for i in range(300)]
         self.assertEqual(1, len([f for f in self.opened(("x/var/log/named/query.log", bind))["findings"] if f["rule"] == "ev-dns-out"]))
 
+    # ---- what a rootkit hides
+    PROC = "uac/live_response/process/"
+
+    def processes(self, listed, hidden="939\n940\n4000\n", gone=False):
+        """UAC's lists of what runs: 939 and 940 are in /proc, and ``listed`` says which of them ps has as well."""
+        link = lambda pid, to, group="root": f"lrwxrwxrwx 1 root {group} 0 Mar 13 23:50 /proc/{pid}/exe -> {to}"
+        ps = lambda pid, args: f"root {pid:>9}  0.0  0.1  1000  900 ?  S  23:41  0:00 {args}"
+        exe = [link(1, "/usr/lib/systemd/systemd"), link(700, "/usr/sbin/sshd"), link(701, "/usr/sbin/cron"), link(939, "/usr/bin/dash", "7823"), link(940, "/memfd:a (deleted)", "7823")]
+        return [(self.PROC + "running_processes_full_paths.txt", exe), (self.PROC + "ls_-l_proc_pid_cwd.txt", ["lrwxrwxrwx 1 root 7823 0 Mar 13 23:50 /proc/939/cwd -> /opt/.kit"]),
+                (self.PROC + "ps_auxwww.txt", ["USER PID %CPU %MEM VSZ RSS TTY STAT START TIME COMMAND", ps(1, "/sbin/init"), ps(2, "[kthreadd]"), ps(700, "sshd: /usr/sbin/sshd -D"), ps(701, "/usr/sbin/cron -f"), ps(702, "/bin/sh ./uac -p full /tmp/a"),
+                                                *[ps(pid, "x") for pid in listed], *([] if gone else [ps(2400, "ps auxwww")])]), (self.PROC + "hidden_pids_for_ps_command.txt", [hidden])]
+
+    def hides(self, *files):
+        got = self.opened(*files)
+        return [(f["event"]["n"], f["said"] or f["event"]["detail"]) for f in got["findings"] if f["rule"] == "ev-nix-hidden"], got
+
+    def test_programs_that_ps_leaves_out(self):
+        [(n, said)], got = self.hides(*self.processes(()))
+        self.assertEqual(2, n)
+        self.assertIn("Left out of ps: dash, a program only in memory", got["report"])
+        self.assertIn("It worked in /opt/.kit", said)
+        self.assertIn("Its group is number 7823", said)
+        self.assertIn("Hidden from the list of programs (ps)", str(got["lists"]))
+        ordinary = {"ps has them": self.processes((939, 940)), "one that only began later": self.processes((), hidden="4000\n"), "nothing hidden": self.processes((), hidden=""),
+                    "no way to say when ps was asked": self.processes((), gone=True), "no list from ps": [f for f in self.processes(()) if "ps_aux" not in f[0]]}
+        for name, files in ordinary.items():
+            self.assertEqual([], self.hides(*files)[0], name)
+
+    def test_a_file_the_list_of_every_file_does_not_have(self):
+        row = lambda path, t=T: f"0|{path}|12|-rw-r--r--|0|0|34|{t}|{t}|{t}|{t}"
+        read = [("uac/chkrootkit/etc_ld_so_preload.txt", ["/lib/x86_64-linux-gnu/libexample.so.3"]), ("uac/chkrootkit/stat_etc_ld_so_preload.txt", [row("/etc/ld.so.preload", T - 900)])]
+        whole = lambda *rows: ("uac/bodyfile/bodyfile.txt", [row("/etc/hosts"), row("/usr/bin/id"), *rows])
+        [(n, said)], got = self.hides(whole(row("/etc/passwd")), *read)
+        self.assertEqual(1, n)
+        self.assertIn("The list of every file, for which it asked the machine itself, does not have it", said)
+        [forced] = [f for f in got["findings"] if f["rule"] == "ev-nix-set"]
+        self.assertEqual("2026-03-13 23:26:00", forced["when"], "the time is the file's own, from the disk")
+        for name, files in {"the list has it": (whole(row("/etc/passwd"), row("/etc/ld.so.preload")), *read), "a list of a part": (whole(), *read), "an empty file": (whole(row("/etc/passwd")), (read[0][0], [""]), read[1])}.items():
+            self.assertEqual([], self.hides(*files)[0], name)
+
+    def test_a_library_that_programs_say_they_could_not_load(self):
+        line = lambda i, words: f"Mar 13 23:4{i}:00 web01 cron[5]: {words}"
+        words = "ERROR: ld.so: object '/lib/libexample.so.3' from /etc/ld.so.preload cannot be preloaded (cannot open shared object file): ignored."
+        told = lambda *files: [(f["name"], f["event"]["n"]) for f in self.opened(*files)["findings"] if f["rule"] == "ev-nix-set"]
+        self.assertEqual([("libexample.so.3", 1)], told(("x/var/log/syslog", [line(i, words) for i in range(5)])))
+        self.assertEqual([("libexample.so.3", 1)], told(("x/var/log/syslog", [line(1, words)]), ("x/var/log/auth.log", [line(2, words)]), ("x/etc/ld.so.preload", ["/lib/libexample.so.3"])))
+        self.assertEqual([], told(("x/var/log/syslog", [line(1, words.replace("/etc/ld.so.preload", "LD_PRELOAD")), line(2, words.replace("/lib/libexample.so.3", "/usr/lib/arm-linux-gnueabihf/libarmmem.so"))])))
+
+    # ---- the network when UAC collected
+    def network(self, *odd, also=None, root=True, rows=(), netstat=False):
+        """ss as UAC keeps it, with ordinary rows and ``odd`` ones: (state, here, there, users). ``also`` is what ss said the time before."""
+        ordinary = [("LISTEN", "0.0.0.0:22", "0.0.0.0:*", '"sshd",pid=700,fd=3'), ("LISTEN", "[::]:22", "[::]:*", '"sshd",pid=700,fd=4'), ("LISTEN", "127.0.0.1:3306", "0.0.0.0:*", '"mysqld",pid=701,fd=9'),
+                    ("ESTAB", "10.0.0.5:22", "10.0.0.9:50000", '"sshd",pid=710,fd=4'), ("TIME-WAIT", "10.0.0.5:80", f"{OUT}:40000", ""), ("ESTAB", "10.0.0.5:900", "10.0.0.7:2049", "")]
+        row = lambda r: f"{r[0]:<10} 0      128    {r[1]:>22} {r[2]:>22}  " + (f"users:(({r[3]}))" if r[3] else "")
+        exe = [f"lrwxrwxrwx 1 {who} {who} 0 Mar 13 23:50 /proc/{pid}/exe -> {path}" for pid, who, path in [(1, "root", "/usr/lib/systemd/systemd"), (700, "root", "/usr/sbin/sshd"), (710, "root", "/usr/sbin/sshd"), (24330, "daemon", "/tmp/agentd (deleted)"), (800, "www-data", "/usr/bin/dash")]]
+        at = "uac/live_response/network/"
+        files = [(at + "ss_-tanp.txt", ["State Recv-Q Send-Q Local Address:Port Peer Address:Port Process", *map(row, [*ordinary, *odd])]),
+                 (at + "ss_-anp.txt", ["Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process", "u_str ESTAB 0 0 * 1 * 2", *("tcp   " + row(r) for r in [*ordinary, *(odd if also is None else also)])]),
+                 (self.PROC + "running_processes_full_paths.txt", exe if root else exe[1:])]
+        got = self.opened(*files)
+        return sorted((f["event"]["what"], f["event"]["who"], f["event"]["detail"].split(". ")[0]) for f in got["findings"] if f["rule"] == "ev-nix-net"), got
+
+    def test_connections_that_do_not_look_right(self):
+        told, got = self.network(("LISTEN", "127.0.0.1:3333", "0.0.0.0:*", ""), ("LISTEN", "[::1]:3333", "[::]:*", ""), ("ESTAB", "10.0.0.5:33440", f"{OUT}:22", ""), ("ESTAB", "10.0.0.5:44214", f"{OUT}:443", '"agentd",pid=24330,fd=14'),
+                                 ("ESTAB", "10.0.0.5:44300", f"{OUT}:9001", '"sh",pid=800,fd=0'), ("ESTAB", "10.0.0.5:22", f"{OUT}:48411", '"sshd",pid=700,fd=5'))
+        self.assertEqual([("A connection that no program was named for", "", f"From port 33440 here to {OUT}, port 22"), ("A port was open, and no program was named for it", "", "Port 3333, which only this machine itself can reach"),
+                          ("A program that does not look right was connected", "daemon", f"From port 44214 here to {OUT}, port 443"), ("A shell held a connection", "www-data", f"From port 44300 here to {OUT}, port 9001"),
+                          ("The SSH server itself held a connection, and no sign-in did", "root", f"From {OUT}, port 48411, to port 22 here")], told)
+        self.assertIn("Open ports and connections when it was collected", str(got["lists"]))
+        self.assertNotIn(OUT, got["ai"]["hidden"]["text"])
+        self.assertEqual([], [f["rule"] for f in got["findings"] if f["rule"] == "ev-nix-typed"], "the list is not something typed")
+
+    def test_connections_of_an_ordinary_machine(self):
+        self.assertEqual([], self.network()[0])
+        nameless = ("ESTAB", "10.0.0.5:33440", f"{OUT}:22", "")
+        self.assertEqual([], self.network(nameless, root=False)[0], "only root is told whose every connection is")
+        self.assertEqual([], self.network(nameless, also=())[0], "it began while ss looked")
+        self.assertEqual([], self.network(nameless, also=[("ESTAB", "10.0.0.5:33440", f"{OUT}:22", '"ssh",pid=9,fd=3')])[0], "its program had just ended")
+        self.assertEqual([], self.network(("LISTEN", "0.0.0.0:2049", "0.0.0.0:*", ""), ("LISTEN", "0.0.0.0:41223", "0.0.0.0:*", ""), ("LISTEN", "[::]:445", "[::]:*", ""))[0], "the kernel's own")
+        self.assertEqual([], self.network(("ESTAB", "10.0.0.5:22", f"{OUT}:48411", '"sshd",pid=712,fd=4'), ("ESTAB", "127.0.0.1:50", "127.0.0.1:51", '"bash",pid=9,fd=4'), ("ESTAB", "10.0.0.5:3306", "10.0.0.8:900", ""))[0])
+
+    def test_connections_from_netstat(self):
+        at, head = "uac/live_response/network/", "Proto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name"
+        rows = ["tcp        0      0 0.0.0.0:22              0.0.0.0:*               LISTEN      700/sshd: /usr/sbin", "tcp        0      0 0.0.0.0:3333            0.0.0.0:*               LISTEN      -", "tcp        0      0 10.0.0.5:80             10.0.0.6:40000          TIME_WAIT   -"]
+        exe = (self.PROC + "running_processes_full_paths.txt", ["lrwxrwxrwx 1 root root 0 Mar 13 23:50 /proc/1/exe -> /usr/lib/systemd/systemd"])
+        told = lambda *files: [f["event"]["what"] for f in self.opened(*files)["findings"] if f["rule"] == "ev-nix-net"]
+        self.assertEqual(["A port was open, and no program was named for it"], told((at + "netstat_-anp.txt", [head, *rows]), exe))
+        ss = (at + "ss_-tanp.txt", ["State Recv-Q Send-Q Local Address:Port Peer Address:Port Process", 'LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=700,fd=3))'])
+        self.assertEqual([], told((at + "netstat_-anp.txt", [head, *rows]), ss, exe), "where there is ss, that is what counts")
+
+    # ---- logs that lost their place
+    def test_a_folder_of_logs_that_is_not_var_log(self):
+        sign_in, page = [self.ssh(T, how="Failed"), self.ssh(T + 9)], [self.request(T, OUT, "/")]
+        seen = lambda *files: sorted(self.opened(*files)["opened"])
+        self.assertEqual(["srv/log/audit/audit.log", "srv/log/httpd/access_log", "srv/log/secure"], seen(("srv/log/secure", sign_in), ("srv/log/audit/audit.log", [self.audit(T, 1)]), ("srv/log/httpd/access_log", page), ("srv/log/notes.txt", ["a"])))
+        self.assertEqual(["srv/logs/auth.log"], seen(("srv/logs/auth.log", sign_in), ("srv/etc/hosts", ["a"])))
+        self.assertEqual(["evidence of today/secure"], seen(("evidence of today/secure", sign_in), ("evidence of today/yum.log", ["a"])), "with nothing else that Trawl knows, the names have to do")
+        # Beside its real place, the other one is a copy of somebody's, and one folder further down is another machine.
+        self.assertEqual(["srv/var/log/secure"], seen(("srv/log/secure", sign_in), ("srv/var/log/secure", sign_in)))
+        self.assertEqual(["srv/log/secure"], seen(("srv/log/secure", sign_in), ("srv/log/web02/secure", sign_in)))
+        same = lambda at: [(f["rule"], f["when"], f["key"]) for f in self.opened((at, sign_in))["findings"] if f["event"]]
+        self.assertEqual(same("srv/var/log/secure"), same("srv/log/secure"))
+
+    def test_a_note_beside_the_logs_does_not_stop_them(self):
+        log, listing = ("x/var/log/secure", [self.ssh(T)]), ["FullName,Length,LastWriteTime", "/srv/a.txt,12,2026-03-13 10:00:00"]
+        self.assertEqual(["x/var/log/secure"], sorted(self.opened(log, ("x/notes.txt", ["Seen by sam", "nothing else"]))["opened"]))
+        self.assertEqual(["x/var/log/secure"], sorted(self.opened(log, ("x/empty.txt", b""))["opened"]))
+        self.assertTrue(self.opened(log, ("x/files.csv", listing))["evidence"]["index"], "a file list beside them is still read as one")
+
+    def test_logs_that_are_not_what_their_name_says(self):
+        with self.assertRaises(AssertionError) as no:
+            self.opened(("fw/log/openvpn.log", bytes(4096)), ("fw/log/filter.log", ["a"]))
+        self.assertIn("have nothing among them that Trawl reads", str(no.exception))
+
+    def test_a_line_in_two_logs_counts_once(self):
+        log = [*(self.ssh(T + i, how="Failed") for i in range(6)), self.ssh(T + 60), self.day(80, "sudo", "  sam : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/usr/bin/systemctl stop auditd"),
+               self.day(90, "useradd[9]", "new user: name=bo, UID=1002, GID=1002, home=/home/bo, shell=/bin/bash")]
+        alone = self.found(self.opened(("x/var/log/auth.log", log)))
+        self.assertEqual({"ev-ssh-outside", "ev-nix-guard-off", "ev-account"}, {f[0] for f in alone})
+        self.assertEqual(alone, self.found(self.opened(("x/var/log/auth.log", log), ("x/var/log/syslog", log))))
+        self.assertEqual(alone, self.found(self.opened(("x/var/log/messages", log))), "some systems write it all in one log")
+
+    # ---- tunnels through DNS
+    def day(self, i, prog, words):
+        return f"{datetime.fromtimestamp(T + i, timezone.utc):%b %d %H:%M:%S} ns1 {prog}: {words}"
+
+    def tunnels(self, *files):
+        got = self.opened(*files, ("x/etc/timezone", ["Etc/UTC"]))
+        return [(f["event"]["what"], f["event"]["n"], f["when"]) for f in got["findings"] if f["rule"] == "ev-dns-tunnel"], got
+
+    def test_a_tunnel_server_in_the_system_log(self):
+        log = [self.day(0, "yum[31]", "Installed: iodine-server-0.7.0-1.el7.x86_64"), self.day(60, "iodined", "Listening to dns for domain t.example.net"), self.day(61, "iodined", "started, listening on port 53"), self.day(300, "iodined", f"accepted version for user #0 from {OUT}"),
+               self.day(301, "iodined", "accepted password from user #0, given IP 10.1.1.2"), self.day(400, "iodined", "stopping")]
+        [(what, n, when)], got = self.tunnels(("x/var/log/messages", log))
+        self.assertEqual(("Somebody came in through a tunnel in DNS (iodine)", 3), (what, n))
+        for words in (f"From {OUT}, given the address 10.1.1.2 inside the tunnel", f"Addresses that used it: {OUT}", "Names it used: t.example.net"):
+            self.assertIn(words, got["report"])
+        ordinary = [self.day(0, "yum[31]", "Installed: iodide-1.0.x86_64"), self.day(1, "yum[31]", "Erased: iodine-server-0.7.0-1.el7.x86_64"), self.day(2, "kernel", "iodined: started, listening on port 53")]
+        self.assertEqual([], self.tunnels(("x/var/log/messages", ordinary))[0])
+
+    def test_questions_only_a_tunnel_asks(self):
+        ask = lambda i, name, kind="A": self.day(i, "named[700]", f"client @0x7f 203.0.113.66#5353 ({name}): query: {name} IN {kind} + (10.0.0.1)")
+        [(what, n, _)], got = self.tunnels(("x/var/log/messages", [ask(0, "www.example.org"), ask(1, "vaaaakat3rb.t.example.net", "NULL")]))
+        self.assertEqual("Questions of a tunnel through DNS (iodine)", what)
+        self.assertIn("for names under t.example.net", got["report"])
+        self.assertIn("Questions to the name server that stand out", str(got["lists"]))
+        self.assertEqual(["Questions of a tunnel through DNS (dnscat2)"], [w for w, *_ in self.tunnels(("x/var/log/syslog", [ask(0, "dnscat.7cf603c942000000008bb4f3f9cb.86fa27474e76ab78", "TXT")]))[0]])
+        self.assertEqual(1, len(self.tunnels(("x/var/named/log/query.log", [ask(i, f"a{i}.t.example.net", "TYPE65399") for i in range(10)]))[0]), "BIND's own folder, and a type nothing else asks")
+        ordinary = [ask(0, "vaaaatalogue.example.net"), ask(1, "dnscat.example.net"), ask(2, "dnscat2.example.org", "AAAA"), *[ask(i, "t.example.net", "NULL") for i in range(3, 8)]]
+        self.assertEqual([], self.tunnels(("x/var/log/messages", ordinary))[0])
+
+    def test_a_name_server_used_to_flood_somebody(self):
+        ask = lambda i, name="big.example.net", kind="ANY": f"{datetime.fromtimestamp(T + i // 100, timezone.utc):%d-%b-%Y %H:%M:%S}.123 queries: info: client @0x7f 203.0.113.{i % 5 + 1}#5353 ({name}): query: {name} IN {kind} + (10.0.0.1)"
+        told = lambda log: [(f["event"]["n"], f["said"] or f["event"]["detail"]) for f in self.opened(("x/var/named/data/named.run", log), ("x/etc/timezone", ["Etc/UTC"]))["findings"] if f["rule"] == "ev-dns-flood"]
+        [(n, said)] = told([ask(i) for i in range(10000)])
+        self.assertIn("10,000 of the 10,000 questions in this log were for everything about big.example.net (type ANY), in the name of 203.0.113.1, 203.0.113.2, 203.0.113.3 and 2 more", said)
+        self.assertIn("the very top of DNS", told([ask(i, ".") for i in range(10000)])[0][1])
+        self.assertEqual([], told([ask(i) for i in range(9999)]))
+        self.assertEqual([], told([ask(i, kind="A") for i in range(12000)]))
+
 
 if __name__ == "__main__":
     unittest.main()

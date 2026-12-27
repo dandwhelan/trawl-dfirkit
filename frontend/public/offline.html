@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-jAQHWei2tRBmcdY8u43D5vWcRY93oQ+uAP1Nm6NBQ/k=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-ghSKUrwr0padG5qZMqQRuyrvN3ohnFi/T94fH7Dhcs8=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-VmmDxM6kvTwxh5tatJO9CS//MRdTln9veeTK2KvkAQY='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-G8yTZ1HJr030JAx839ryVk+WhNHBQITJ6RCoKagOl4E=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-03+KmG8HNtM/ISxsO7nNRprEWzMg8jAk6mLkorQqjis=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-VmmDxM6kvTwxh5tatJO9CS//MRdTln9veeTK2KvkAQY='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -3991,7 +3991,7 @@ window.Explorer = (() => {
       ["history", "Commands that were typed", "PowerShell history", "ConsoleHost_history.txt, in each profile", "The commands each account typed into PowerShell."],
       ["browser", "What was downloaded and searched for", "Browser history", "the History file in each Chrome or Edge profile, places.sqlite for Firefox, WebCacheV01.dat in each profile, and Secure Preferences for the extensions", "What was downloaded and from where, the pages visited and what was searched for. WebCacheV01.dat also has the files opened in File Explorer, and Secure Preferences the extensions and where they came from."],
       ["weblog", "Who asked this website for what", "Web server logs", "C:\\inetpub\\logs\\LogFiles for IIS, and the logs folder of Apache, nginx or Tomcat", "Every page asked for, from which address and when. Break-ins through a website, web shells and password guessing show here."],
-      ["linux", "Who signed in to Linux or ESXi, and what they typed", "Linux and ESXi logs", "/var/log (auth.log or secure, wtmp, btmp, journal and audit), .bash_history and .zsh_history in each home folder, and shell.log, auth.log, hostd.log and vobd.log on an ESXi host. Also .viminfo, the logs of OpenVPN and of a name server, /etc/localtime for the time zone, /etc/crontab, /etc/cron.d, /var/spool/cron, /etc/systemd/system, /etc/rc.local and /etc/ld.so.preload, and live_response/process in a UAC collection", "Sign-ins over SSH, commands run as root, commands typed into a shell, new accounts, virtual machines being switched off, what the machine is set to start by itself, sign-ins to the VPN, and data sent out in the names a computer asked for."],
+      ["linux", "Who signed in to Linux or ESXi, and what they typed", "Linux and ESXi logs", "/var/log (auth.log or secure, wtmp, btmp, journal and audit), .bash_history and .zsh_history in each home folder, and shell.log, auth.log, hostd.log and vobd.log on an ESXi host. Also .viminfo, the logs of OpenVPN and of a name server, /etc/localtime for the time zone, /etc/crontab, /etc/cron.d, /var/spool/cron, /etc/systemd/system, /etc/rc.local and /etc/ld.so.preload, and live_response and chkrootkit in a UAC collection. A copy of the log folder alone works too", "Sign-ins over SSH, commands run as root, commands typed into a shell, new accounts, virtual machines being switched off, what the machine is set to start by itself, sign-ins to the VPN, data sent out in the names a computer asked for, tunnels through DNS, open connections, and what a rootkit hides."],
       ["live", "What was running when it was collected", "The machine as it was", "the Live folder, which Trawl's own collector writes", "Programs, connections, services and signed-in accounts at the moment of collection."],
       ["tools", "Remote control sessions, and where copies went", "Remote tool logs and settings", "AnyDesk and TeamViewer logs, rclone.conf, setupapi.dev.log, saved .rdp files and SSH keys", "Remote control sessions, where a copying tool was set up to send to, and USB drives being set up."],
     ];
@@ -5648,6 +5648,7 @@ window.JEB_WORKER = function jebWorker() {
         if (r.folder) { if (includeDeleted || !r.gone) folderIndex(full); return; }
         const cut = full.lastIndexOf("\\"), folder = cut < 0 ? "" : full.slice(0, cut), name = full.slice(cut + 1);
         // [kit
+        if (E && !r.gone && (r.path === "/etc/passwd" || r.path === "/etc/ld.so.preload")) E.saw.add(r.path);
         if (E && (r.owner > 0 || r.open) && !r.gone && !r.link && E.theirs.size < 200000 && (r.runs || SCRIPT_FILE.test(r.path)) && !OWN_PLACES.test(r.path)) E.theirs.set(r.path, r.open ? "Every account may change it" : `It belongs to account number ${r.owner} and not to root`);
         const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed, runs: r.runs, link: r.link };
         if (r.gone && !includeDeleted) { if (A) spot(-1, folder, name, r.size, r.modified, more); }
@@ -5876,7 +5877,8 @@ window.JEB_WORKER = function jebWorker() {
     // pii: const want = (name) => {
       if (!gzip) return false;
       // [kit
-      if (BODYFILE.test(name) || placeOf(insideTar(name)).kind !== "other") return true;
+      const p = placeOf(insideTar(name));
+      if (BODYFILE.test(name) || p.kind !== "other" || (!p.drive && (asLog(p.folder, p.name) || /^(?:linux|weblog)$/.test(placeOf(p.name).kind)))) return true;
       if (size > KEEP_SMALL || others + size > KEEP_OTHERS) return false;
       others += size;
       return true;
@@ -6209,7 +6211,7 @@ window.JEB_WORKER = function jebWorker() {
   const MADE = 1, GONE = 2, NAMED = 4, WAS = 8, WROTE = 16, TIMES = 32, FOLDER = 128;
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
-    bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null, asRoot: [], theirs: new Map(),
+    bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null, asRoot: [], theirs: new Map(), saw: new Set(), beneath: null,
     more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), portable: new Set(), dropped: 0, zone: null, clock: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
@@ -6219,7 +6221,7 @@ window.JEB_WORKER = function jebWorker() {
     "client32.ini", "client32u.ini", "ngrok.yml", "ngrok.yaml", "serviceconfig.xml"]);
   // The same, for names that say nothing without their folder, and for logs that leave the year out.
   const ownTime = (folder, low) => OWN_TIME.has(low) || (low.endsWith(".msh") || (low.endsWith(".toml") && low.startsWith("rustdesk")) || /^(?:splog|ftclog)[^\\]*\.(?:txt|log)$/.test(low)
-    || /_history$|^(?:auth|secure|audit|shell|hostd|vobd|dnsmasq|pihole)(?:[.-][\w.-]{0,40})?$|^(?:running_processes_full_paths\.txt|\.viminfo)$/.test(low) // Linux and ESXi logs, shell histories, and what UAC saw running
+    || /_history$|^(?:auth|secure|audit|shell|hostd|vobd|dnsmasq|pihole|syslog|messages|daemon|named\.run|querylog)(?:[.-][\w.-]{0,40})?$|^(?:running_processes_full_paths\.txt|\.viminfo)$/.test(low) // Linux and ESXi logs, shell histories, and what UAC saw running
     || /(?:^|\\)(?:etc|etc\\(?:cron\.d|crontabs|rc\.d|rc\.local\.d|systemd\\system(?:\\[^\\]+)?)|var\\spool\\cron(?:\\(?:crontabs|tabs))?|\.config\\systemd\\user)$/i.test(folder) // what a Linux machine is set to start
     || (low.endsWith(".config") && /(?:^|\\)screenconnect client[^\\]*(?:\\|$)/i.test(folder)) || (/^config\.ya?ml$/.test(low) && /cloudflared$/i.test(folder)));
   const LATER = [
@@ -6270,6 +6272,25 @@ window.JEB_WORKER = function jebWorker() {
     // pii: if (low === "$mft") kind = "index";
     return { kind, folder, name, drive: letter };
   }
+
+  // [kit
+  const nothingIn = (sources) => new ListingError(`These ${sources.length.toLocaleString("en-GB")} files have nothing among them that Trawl reads: no $MFT, change journal, event log or Prefetch file of Windows, and no Linux or ESXi log that it knows, such as auth.log, secure, messages or audit.log. Open one listing at a time, or a collection.`);
+  // Somebody who copies a server's logs often hands over "log\secure" and not "var\log\secure", or a few files in a folder with a name of
+  // its own. What such a file would be called on the machine, or "" when it is not in a folder of logs.
+  const LOG_FOLDER = /^(?:.*\\)?logs?\\(?=(?:(?:audit|httpd|apache2|nginx|named|bind9?|openvpn|pihole|journal\\[^\\]+)\\)?[^\\]+$)/i;
+  function asLog(folder, name) {
+    const at = (folder ? folder + "\\" : "") + name, as = LOG_FOLDER.test(at) ? at.replace(LOG_FOLDER, "var\\log\\") : "";
+    return as && /^(?:linux|weblog)$/.test(placeOf(as).kind) ? as : "";
+  }
+  // Only for a collection that has neither its /var/log nor anything of Windows in it, where programs have folders of that name too.
+  // When Trawl knows no file at all, their names have to do.
+  function placeLogs(sources) {
+    if (sources.some((s) => s.drive || WINDOWS_KEEPS.includes(s.kind) || /^\$mft$/i.test(s.name) || /(?:^|\\)var\\log(?:\\|$)/i.test(s.folder))) return;
+    const put = (s, as) => { if (as) Object.assign(s, { kind: placeOf(as).kind, as }); };
+    for (const s of sources) if (s.kind === "other") put(s, asLog(s.folder, s.name));
+    if (sources.every((s) => s.kind === "other")) for (const s of sources) if (s.folder && /^(?:linux|weblog)$/.test(placeOf(s.name).kind)) put(s, s.name);
+  }
+  // kit]
 
   // [kit
   // Which record each folder is, so a journal record's parent can be turned into a path. A deleted record's
@@ -6723,6 +6744,7 @@ window.JEB_WORKER = function jebWorker() {
     if (got.zone && Number.isFinite(got.zone.bias) && Math.abs(got.zone.bias) <= 900) X.zone = { bias: Math.round(got.zone.bias), name: text(got.zone.name, 80) };
     // On Linux several files say it, and /etc/localtime is what programs go by.
     if (s.kind === "linux" && got.zone) { const zone = nixClock(got.zone); if (zone && (!X.clock || zone.rank < X.clock.rank || (zone.rank === X.clock.rank && at < X.clock.at))) X.clock = { ...zone, at }; }
+    if (got.beneath && got.beneath.t > 0) E.beneath = { t: Math.floor(got.beneath.t), path: text(got.beneath.path, 300), from: text(got.beneath.from, 200), at: s.path };
     for (const r of got.asRoot || []) if (r && r.t > 0 && E.asRoot.length < 20000) E.asRoot.push({ t: Math.floor(r.t), path: text(r.path, 300), command: text(r.command, 4000), from: text(r.from, 200), at: s.path });
     for (const f of got.machine || []) {
       if (X.machine.length >= 300 || !f || X.machine.some((m) => m.label === f.label && m.value === f.value)) continue;
@@ -6812,11 +6834,19 @@ window.JEB_WORKER = function jebWorker() {
     }
   }
 
+  // A file that UAC read straight from the disk, and that the list of every file does not have: something keeps it from that list.
+  function hiddenFile() {
+    const b = E.beneath, p = b && E.saw.has("/etc/passwd") && !E.saw.has(b.path) && tidy(b.path, "");
+    if (p && p.name) E.more.events.push({ t: b.t, src: "linux", kind: "hidden", what: "On the disk, but left out of the list of every file", who: "", folder: p.folder, name: p.name, bare: false, detail: "UAC read it straight from the disk. The list of every file, for which it asked the machine itself, does not have it. The time is when it was collected",
+      from: b.from, command: "", decoded: "", browser: "", profile: "", sent: 0, received: 0, local: false, host: "", ref: "", began: 0, path: b.at, sign: "hidden" });
+  }
+
   // After every file is read: account numbers become names, a program's last run becomes an event, and the
   // events go in time order.
   function orderMore() {
     const X = E.more;
     rootStarts();
+    hiddenFile();
     // The key of a finding is made from its events' words, and must stay what it was before the logs were asked for
     // names. So what they changed is kept in ``was``.
     const named = (it) => {
@@ -6906,6 +6936,9 @@ window.JEB_WORKER = function jebWorker() {
     const X = E.more, seen = new Map(), twice = new Set(), told = new Map(), tries = new Map(), second = (e) => (/^(audit)\.log|^[wb](tmp)|\.(journal)\b/i.exec(e.from) || []).slice(1).join(""), audit = (e) => !!second(e), again = new Map(), signIn = (e) => e.kind === "logon" || e.kind === "logon-failed";
     const mine = X.events.filter((e) => e.src === "linux");
     if (!mine.length) return;
+    // A library that a log names is told once, by the file that names it where that was collected.
+    const forced = new Set(mine.filter((e) => e.sign === "set" && e.ref !== "ld.so").map((e) => e.folder + "\\" + e.name));
+    for (const e of mine) if (e.ref === "ld.so") { const at = e.folder + "\\" + e.name; if (forced.has(at)) twice.add(e); forced.add(at); }
     for (const e of mine) {
       // A switch of account that auth.log has in local time and the journal in UTC is one, now that both are in UTC.
       const detail = e.kind === "explicit-logon" ? e.detail.replace(/(?:^|\. )(?:This is the machine's|Written in the machine's) .*$/, "") : e.detail;
@@ -7696,6 +7729,31 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What was in it. The pieces are coded. The size is the most the names can hold, and a few security programs look things up by hash in a way that is much the same.",
       next: "The address given is the computer that asked. Go to it, and look for the program that was running then and for files packed or read just before. Block the name at its end, and look for it in other logs.",
       pick: (e) => e.src === "linux" && e.kind === "dns-out" && e.page, sum: (g) => (g.n > 1 ? `. In ${g.n} logs together about ${sizeText(g.sent)}` : "") },
+    { id: "ev-dns-tunnel", question: "remote", weight: 3, needs: "linux", learn: "nixlogs", title: "A tunnel through DNS",
+      shows: "A program such as iodine or dnscat2 was at work here, or somebody spoke to one. It carries a whole connection inside questions to a name server, which nearly every firewall lets through. Somebody outside can come in that way, and files can go out.",
+      cannot: "Who set it up, or what went through it. An address can be another name server's, which only passed the question on. Some people use one to get past the limits of a hotel's or an airport's network, and testers bring them.",
+      next: "Ask who runs it. Look for the addresses that came in, and for those the tunnel gave out, in the sign-in logs of this machine and of others. Then find what installed it in the shell histories.",
+      pick: (e) => e.src === "linux" && e.kind === "dns-tunnel" && "dns-tunnel " + e.ref, lead: (e) => /^Somebody came in/.test(e.what),
+      sum: (g) => { const from = [...new Set(g.all.map((e) => e.host).filter(Boolean))], under = [...new Set(g.all.map((e) => e.page).filter(Boolean))]; return `${from.length ? `. Addresses that used it: ${from.slice(0, 5).join(", ")}${from.length > 5 ? ` and ${from.length - 5} more` : ""}` : ""}${under.length ? `. Names it used: ${under.slice(0, 4).join(", ")}${under.length > 4 ? " and others" : ""}` : ""}`; } },
+    { id: "ev-dns-flood", question: "remote", weight: 2, needs: "dnslog", learn: "nixlogs", title: "A name server was used to flood somebody else",
+      shows: "One name was asked for by the ten thousand, in the way that brings the longest answer. The address that seems to ask is made up: it is the victim's, who is then sent all the answers (DNS amplification). It means that this server answers anybody who asks.",
+      cannot: "That anybody got into this machine: it need not have been. The log has the questions and not the answers, so how much was sent is not known.",
+      next: "Let the server answer its own network only, and limit how often it answers. The address named here is the victim and not the attacker, so do not go after it.",
+      pick: (e) => e.src === "linux" && e.kind === "dns-flood" && "dns-flood " + e.page },
+    { id: "ev-nix-hidden", question: "traces", weight: 3, needs: "livelist", learn: "nixlogs", title: "Something hides on this Linux machine, as a rootkit does",
+      shows: "UAC asked the same thing in two ways and got two answers: a program was running that ps leaves out, or a file is on the disk that the list of every file does not have. A rootkit does that. It changes what every other program is told.",
+      cannot: "Which rootkit it is, or what else it hides. Anything that is missing from the other lists of this collection may be missing for the same reason.",
+      next: "Do not trust what this machine says about itself. Copy its disk from outside, and its memory, and compare. Read which library is in /etc/ld.so.preload, and look for what was made in the same minutes.",
+      pick: (e) => e.src === "linux" && e.sign === "hidden" && "hidden", lead: (e) => e.kind === "process",
+      sum: (g) => {
+        const of = (test) => [...new Set(g.all.filter(test).map((e) => e.name || "a program only in memory"))].sort((a, b) => a.includes(" ") - b.includes(" ") || (a < b ? -1 : 1)), say = (names) => names.slice(0, 6).join(", ") + (names.length > 6 ? ` and ${names.length - 6} more` : ""), run = of((e) => e.kind === "process"), file = of((e) => e.kind === "hidden");
+        return (run.length ? `. Left out of ps: ${say(run)}` : "") + (file.length ? `. Left out of the list of every file: ${say(file)}` : "");
+      } },
+    { id: "ev-nix-net", question: "remote", weight: 3, needs: "netlist", learn: "nixlogs", title: "An open port or a connection on Linux that does not look right",
+      shows: "UAC writes down every open port and connection, with the program behind it. These had no program named although the others do, or belonged to a shell, to netcat, to a program from a folder anyone can write to, or to the SSH server itself and to no sign-in.",
+      cannot: "What went through it. A part of the kernel can hold a connection with no program named. Trawl leaves out the usual ones, such as network drives.",
+      next: "Look for the address at the other end in every other record. Its program, where one is named, is under its number in live_response/process/proc.",
+      pick: (e) => e.src === "linux" && e.kind === "connection" && "net " + e.what.toLowerCase() + " " + e.ref },
     { id: "ev-served-switch", question: "remote", weight: 3, needs: "linux", learn: "nixlogs", title: "A web server's own account became somebody else",
       shows: "An account made for a web server or a database changed into another account with su. Nobody signs in with such an account, so whoever did this was already giving the server commands, and had the other account's password.",
       cannot: "How they came to the password. The site's own settings files and a password used twice are the usual ways.",
@@ -8634,9 +8692,9 @@ window.JEB_WORKER = function jebWorker() {
     shows: "A shell history with no times in it has commands that download and run something, hide what was done, switch a protection off, reach for passwords or stop virtual machines. Beside each is why it is marked.",
     cannot: "When each was typed. The file has only their order, and only its own last change is known. Administrators type some of these too.",
     next: "Read the whole list in the Toolkit, newest first. Then look in auth.log for who was signed in to that account, and when.",
-    of: (l) => (l.kind === "linux" && l.title !== SET_TO_START && l.title !== RUNNING && l.title !== LONG_NAMES ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
+    of: (l) => (l.kind === "linux" && l.title !== SET_TO_START && l.title !== RUNNING && l.title !== LONG_NAMES && l.title !== STAND_OUT && l.title !== NET_NOW ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
   // The same as ev-nix-set, for a file that came without its times.
-  const SET_TO_START = "Set to start by itself", RUNNING = "Running when it was collected", LONG_NAMES = "Long names asked for by the hundred", IN_VIM = "Opened or typed in vim"; // as the Linux reader calls its lists
+  const SET_TO_START = "Set to start by itself", RUNNING = "Running when it was collected", LONG_NAMES = "Long names asked for by the hundred", STAND_OUT = "Questions to the name server that stand out", NET_NOW = "Open ports and connections when it was collected", IN_VIM = "Opened or typed in vim"; // as the Linux reader calls its lists
   const SET_RULE = { id: "ev-nix-set-undated", question: "persist", weight: 3, needs: "linux", learn: "nixlogs", title: "Something that does not look right is set to start by itself on Linux (no date)",
     shows: SET_SHOWS, cannot: "When it was added, because the file came without the time of its last change.", next: SET_NEXT,
     of: (l) => (l.kind === "linux" && l.title === SET_TO_START && !l.t ? l.rows.filter((row) => row.note) : []) };
@@ -8647,6 +8705,8 @@ window.JEB_WORKER = function jebWorker() {
     const tool = r.tool || toolOf(e), stretch = { from: Math.max(1, Math.min(g.first, g.last) - 1), to: g.last + 1 };
     if (!tool) return null;
     if (e.kind === "dns-out") return { tool: "lists", filters: { list: [LONG_NAMES] } };
+    if (e.kind === "dns-flood" || (e.kind === "dns-tunnel" && g.all && g.all.some((x) => /^Questions/.test(x.what)))) return { tool: "lists", filters: { list: [STAND_OUT] } };
+    if (e.kind === "connection") return { tool: "lists", filters: { list: [NET_NOW] } };
     if (tool === "journal") return e.ending ? { tool, q: e.ending } : { tool, q: ".pf", ...stretch };
     if (tool === "network" || tool === "amcache") return { tool, q: many ? "" : e.name };
     if (tool === "web") return { tool, filters: many ? { kind: [WEB_SIGNS[e.kind]] } : { kind: [WEB_SIGNS[e.kind]], host: [e.host] } };
@@ -8662,7 +8722,10 @@ window.JEB_WORKER = function jebWorker() {
     if (X.files.some((f) => /^webcachev\d+\.dat$/i.test(f.name))) have.add("webcache");
     if (X.files.some((f) => /^errorlog(?:\.\d+)?$/i.test(f.name))) have.add("sqllog");
     if (X.files.some((f) => f.kind === "linux" && /^OpenVPN/.test(f.what))) have.add("vpnlog");
-    if (X.files.some((f) => f.kind === "linux" && /^Name server log \(/.test(f.what))) have.add("dnslog");
+    if (X.files.some((f) => f.kind === "linux" && /^(?:Name server log \(|System log, with)/.test(f.what))) have.add("dnslog");
+    // What UAC saw while the machine was running. Without its lists nothing was looked for, so the rules are not offered.
+    if (X.files.some((f) => f.kind === "linux" && /^Network connections/.test(f.what))) have.add("netlist");
+    if (E.beneath || X.files.some((f) => f.kind === "linux" && /^Running programs \(\/proc/.test(f.what))) have.add("livelist");
     wentFurther(X.events);
     // A rule that goes by hashes is only offered when there was a list, and something to hold against it.
     const wanted = (r) => r.needs.split(" ").some((k) => have.has(k)) && (!r.and || have.has(r.and)) && (!r.byHash || (KNOWN.size > 0 && X.hashed > 0));
@@ -8677,7 +8740,7 @@ window.JEB_WORKER = function jebWorker() {
         failedByIp = null;
         netOutsideIdx = null;
       }
-      const nix = /\b(?:linux|vpnlog|dnslog)\b/.test(r.needs + " " + r.and); // a rule about Windows never sees a Linux event
+      const nix = /\b(?:linux|vpnlog|dnslog|netlist|livelist)\b/.test(r.needs + " " + r.and); // a rule about Windows never sees a Linux event
       const groups = new Map();
       for (const e of r.byHash ? X.known : X.events) {
         if (e.src === "linux" && (!nix || e.again)) continue;
@@ -8715,7 +8778,7 @@ window.JEB_WORKER = function jebWorker() {
         const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
         const told = (!many && r.told && r.told(e, g)) || {}, shownEvent = many ? g.fresh : e, newest = shownEvent.name ? (r.names ? shownEvent.who || "no account name" : shownEvent.name) : shownEvent.who || "no account name";
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
-        const more = inFiles + (r.sum ? r.sum(g) : "");
+        const more = inFiles + (r.sum ? r.sum(g).replace(/^\.(?=\s)/, "") : ""); // the full stop before it is put there below
         const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (more ? (/[.]$/.test(e.detail) ? "" : ".") + more : "");
         const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
         found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
@@ -8775,6 +8838,11 @@ window.JEB_WORKER = function jebWorker() {
     if (s.kind === "browser" && READERS.srum && READERS.srum.database) where.ese = READERS.srum.database;
     // Most lines of a Linux log leave the year out, so the archive's own time for the file will do.
     if (s.kind === "linux" && !where.modified) where.modified = secondsOf(s.when) || 0;
+    if (s.as) where.as = s.as;
+    if (s.kind === "linux" && READERS.linux.beside) for (const name of READERS.linux.beside(s.name)) {
+      const up = name.startsWith("..\\"), folder = up ? s.folder.slice(0, Math.max(0, s.folder.lastIndexOf("\\"))) : s.folder, low = (up ? name.slice(3) : name).toLowerCase(), it = E.byPlace.get(((folder ? folder + "\\" : "") + low).toLowerCase());
+      if (it && it.size && it.size <= KEEP_SMALL) { try { (where.beside || (where.beside = {}))[low.slice(low.lastIndexOf("\\") + 1)] = new TextDecoder().decode(await wholeOf(it, KEEP_SMALL, onRead)); } catch (e) { if (e instanceof RangeError) throw e; } }
+    }
     if (s.kind === "registry") {
       where.logs = [];
       for (const end of [".LOG1", ".LOG2"]) {
@@ -9254,7 +9322,7 @@ window.JEB_WORKER = function jebWorker() {
   const programTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.programs.filter(wanted), cols, facets, time: (g) => g.last || g.first, sort: cols[0][0], text: (g) => [pathAnd(g.folder, g.name), g.who, ...g.facts.map((f) => f.value)].join("\n"),
     more: (g) => [...g.facts, { label: "Sent", value: g.sent, type: "size" }, { label: "Received", value: g.received, type: "size" }, { label: "Read in", value: g.from }], way: (g) => ({ folder: g.folder, name: g.name, t: g.last || g.first }), ...more });
   // The tool that shows an event best.
-  const toolOf = (e) => (e.kind === "known-driver" ? (e.src === "registry" ? "amcache" : "logs") : isCommand(e) ? "commands" : SIGNED.has(e.kind) ? "signins" : isGuard(e) ? "caught" : e.src === "wmi" ? "starts" : DRIVES.has(e.kind) ? "drives" : e.src === "tasks" || e.kind === "service" || e.kind === "autostart" ? "starts" : isOpened(e) ? "opened" : e.kind === "network-use" ? "network" : e.src === "browser" ? "browser" : e.src === "tools" ? "remote" : e.src === "weblog" ? "web" : e.src === "journal" ? "journal" : e.src === "logs" ? "logs" : e.kind === "dns-out" ? "lists" : "");
+  const toolOf = (e) => (e.kind === "known-driver" ? (e.src === "registry" ? "amcache" : "logs") : isCommand(e) ? "commands" : SIGNED.has(e.kind) ? "signins" : isGuard(e) ? "caught" : e.src === "wmi" ? "starts" : DRIVES.has(e.kind) ? "drives" : e.src === "tasks" || e.kind === "service" || e.kind === "autostart" ? "starts" : isOpened(e) ? "opened" : e.kind === "network-use" ? "network" : e.src === "browser" ? "browser" : e.src === "tools" ? "remote" : e.src === "weblog" ? "web" : e.src === "journal" ? "journal" : e.src === "logs" ? "logs" : /^(?:dns-out|dns-flood|connection)$/.test(e.kind) || (e.kind === "dns-tunnel" && /^Questions/.test(e.what)) ? "lists" : "");
   const factOf = (g, label) => { const f = g.facts.find((x) => x.label === label); return f ? f.value : ""; };
 
   const isGuard = (e) => /^defender-/.test(e.kind);
@@ -9585,6 +9653,17 @@ window.JEB_WORKER = function jebWorker() {
     // pii: body: "Bodyfile", text: "Text list of paths", pack: "Trawl offline copy", collection: "Files in the archive" };
 
   // The listing itself: a $MFT, or one of the other ways of listing files. Returns which it was.
+  // [kit
+  async function looksListed(s) {
+    try {
+      const next = await openSource(s, () => {}), parts = [];
+      let have = 0;
+      for (let chunk; have < 262144 && (chunk = await next());) { parts.push(chunk); have += chunk.length; }
+      const head = join(parts, have);
+      return isMft(head) || !!formatOf(decoderFor(encodingOf(head))(head, have < 262144).slice(0, 65536));
+    } catch (e) { return e instanceof ListingError && !/^(?:Could not work out the format|The file is empty|No files were found)/.test(e.message); }
+  }
+  // kit]
   async function readListing(s, includeDeleted, onRead) {
     const next = await openSource(s, onRead);
     const headParts = [];
@@ -9664,11 +9743,14 @@ window.JEB_WORKER = function jebWorker() {
     if (!sources.length) throw new ListingError("That zip has no files in it.");
     for (const s of sources) {
       Object.assign(s, placeOf(s.inside || s.path));
-      if (s.tar && s.file && BODYFILE.test(s.path)) s.kind = "index";
+      if (BODYFILE.test(s.path) && (s.file || !s.tar)) s.kind = "index";
       // [kit
       if ((s.kind === "other" || s.kind === "live") && (s.still = await isStill(s))) s.kind = "live";
       // kit]
     }
+    // [kit
+    placeLogs(sources);
+    // kit]
     // [kit
     // One file that is not evidence is a listing, as before. Anything more is a collection.
     // kit]
@@ -9692,6 +9774,10 @@ window.JEB_WORKER = function jebWorker() {
       // Trawl's own collector script has no $MFT: its file list is Live\files.csv, beside other tables.
       const own = lists.find((s) => /^live$/i.test(s.folder) && s.name.toLowerCase() === "files.csv");
       if (!index) index = own || (lists.length === 1 ? lists[0] : null);
+      // [kit
+      // A note or some other table that lies beside the evidence is no file list, and must not keep the evidence from being read.
+      if (index && index.kind === "other" && index !== own && sources.some((s) => s !== index && willRead(s)) && !(await looksListed(index))) index = null;
+      // kit]
     }
     const reading = sources.filter((s) => s === index /*[kit*/|| (!plain && s.kind !== "index" && willRead(s))/*kit]*/);
     const total = reading.reduce((n, s) => n + s.packed, 0);
@@ -9717,7 +9803,7 @@ window.JEB_WORKER = function jebWorker() {
     };
     // [kit
     // Several listings together are not a collection: there is nothing to read beside them.
-    if (!index && sources.every((s) => s.kind === "other" && !s.tar)) throw new ListingError(`These ${sources.length.toLocaleString("en-GB")} files have no $MFT, change journal, Prefetch files or Recycle Bin records among them. Open one listing at a time, or a collection.`);
+    if (!index && sources.every((s) => s.kind === "other" && !s.tar)) throw nothingIn(sources);
     // kit]
     // pii: if (!index && sources.every((s) => s.kind === "other" && !s.tar)) throw new ListingError(`None of these ${sources.length.toLocaleString("en-GB")} files is the only listing, so it is not clear which to read. Drop one listing at a time.`);
     let format = "collection";
@@ -9735,6 +9821,8 @@ window.JEB_WORKER = function jebWorker() {
     if (E) {
       E.index = index ? format : "";
       await readEvidence(sources.filter((s) => s !== index), onRead, (text) => { what = text; posted = 0; onRead(0); }, index && index.kind === "index" ? index.drive : "");
+      // Known by their names alone, and nothing in them was what the name said: an empty page would read as "nothing happened".
+      if (!index && !E.failed.length && sources.every((s) => (s.as || s.kind === "other") && !s.tar) && [...E.kinds.values()].every((k) => !k.read)) throw nothingIn(sources);
     }
     // kit]
     self.postMessage({ type: "progress", fraction: 1, files: L.names.length, sorting: true });

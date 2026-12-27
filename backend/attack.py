@@ -256,6 +256,10 @@ RULES = {
     "ev-ssh-noise": ("T1110",),
     "ev-vpn-in": ("T1133",),
     "ev-dns-out": ("T1048",),
+    "ev-dns-tunnel": ("T1572",),
+    "ev-dns-flood": (),  # done to somebody else, with this machine's help
+    "ev-nix-hidden": ("T1014", "T1574.006"),
+    "ev-nix-net": ("T1095", "T1059.004"),
     "ev-nix-reverse": ("T1059.004", "T1095"),
     "ev-nix-fetch-run": ("T1105", "T1059.004"),
     "ev-nix-coded": ("T1140", "T1027"),

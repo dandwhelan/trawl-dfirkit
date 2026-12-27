@@ -50,7 +50,7 @@ inside the tab, beside the file list:
 | WMI store | `C:\Windows\System32\wbem\Repository\OBJECTS.DATA` | Subscriptions: a command or script that WMI runs whenever something set happens. Whether one was deleted later is not in this file |
 | Defender's detection records | `C:\ProgramData\Microsoft\Windows Defender\Scans\History\Service\DetectionHistory` | Each threat Defender named, the file and often its hash, the account, and what was done about it |
 | Web server logs | IIS and HTTPERR, Apache, nginx, Tomcat and Exchange, wherever each is installed | Web shells, attacks and whether they were answered, passwords guessed, and large amounts sent out through the site |
-| Linux and ESXi logs | `auth.log` or `secure`, `wtmp` and `btmp`, systemd's journal, `audit.log` and shell histories on Linux; `shell.log`, `auth.log`, `hostd.log` and `vobd.log` on VMware ESXi; older copies too, also as `.gz`; and what the machine is set to start: `crontab`, `cron.d`, services in `/etc/systemd/system`, `rc.local` and `ld.so.preload`. Also `.viminfo`, OpenVPN's server log, the questions dnsmasq, Pi-hole or BIND wrote down, and the time zone. From a UAC collection also the programs that were running | Who signed in over SSH and how many wrong tries came first, the commands each account typed, new accounts, logs and protection switched off, virtual machines stopped or encrypted, jobs, services and running programs in a hidden or temporary folder, files opened in vim, sign-ins to the VPN, and data sent out in DNS questions |
+| Linux and ESXi logs | `auth.log` or `secure`, `wtmp` and `btmp`, systemd's journal, `audit.log` and shell histories on Linux; `shell.log`, `auth.log`, `hostd.log` and `vobd.log` on VMware ESXi; older copies too, also as `.gz`; and what the machine is set to start: `crontab`, `cron.d`, services in `/etc/systemd/system`, `rc.local` and `ld.so.preload`. Also `.viminfo`, OpenVPN's server log, the questions dnsmasq, Pi-hole or BIND wrote down, and the time zone. From a UAC collection also the programs that were running and the network connections that were open. The `log` folder by itself is enough: it need not be in `/var` | Who signed in over SSH and how many wrong tries came first, the commands each account typed, new accounts, logs and protection switched off, virtual machines stopped or encrypted, jobs, services and running programs in a hidden or temporary folder, files opened in vim, sign-ins to the VPN, data sent out in DNS questions, tunnels through DNS, connections with no program behind them, and what a rootkit hides |
 | Remote tool logs | AnyDesk, TeamViewer, Splashtop, Supremo, UltraViewer, Remote Utilities, Ammyy, LogMeIn, Action1, Level, Atera, RustDesk, RealVNC, TightVNC, UltraVNC, OpenSSH, ngrok, Cloudflare Tunnel, Tailscale | Who connected and when, files sent, commands run from the tool's console, tunnels opened |
 | SQL Server's log | `ERRORLOG` and the older `ERRORLOG.1` to `ERRORLOG.6` in the server's `Log` folder | Failed sign-ins with their address, and `xp_cmdshell` and the like being switched on, for as long as the last seven starts of the server |
 | Settings files | `rclone.conf`, ScreenConnect, SimpleHelp, MeshAgent, NetSupport and RustDesk settings, `.rdp` files, SSH `known_hosts` and `authorized_keys`, FileZilla and WinSCP, `hosts` | Where a tool was set up to send to or who controls it, and saved connections |
@@ -285,8 +285,10 @@ HijackLibs and the Ransomware Tool Matrix in December 2026. It now also finds:
   Sysmon's log even when somebody renamed them
 - **Linux servers and ESXi hosts**: commands that hand out a shell, clear a log, mine
   cryptocurrency, or stop and encrypt virtual machines; a web server's own account
-  that becomes somebody else; somebody who was root when nothing says how; and data
-  sent out in the names a computer asked for
+  that becomes somebody else; somebody who was root when nothing says how; data
+  sent out in the names a computer asked for; and tunnels through DNS
+- **What a Linux rootkit hides**: programs that `ps` leaves out, a library forced into
+  every program, and ports and connections that no program is named for
 - **Protection and records switched off**: by a command or a setting, by a driver
   Windows objected to, and what Defender stopped by behaviour
 
@@ -340,8 +342,8 @@ yourself" asks a few questions. It is also in Help and on the start page.
 There are rules for Linux, NAS and ESXi too: guessed SSH passwords, commands that
 download and run something, miners, rootkits, cron jobs and services, SSH keys, and
 virtual machines switched off or encrypted. The ESXi ones were only tested on
-made-up logs. The Linux ones were tried on three public sets of attacked servers
-as well. Many Linux logs give the machine's own local time. With `/etc/localtime` or
+made-up logs and one public set. The Linux ones were tried on public sets of
+attacked servers as well. Many Linux logs give the machine's own local time. With `/etc/localtime` or
 `/etc/timezone` in the collection Trawl turns it into UTC. Without, their findings
 can be hours away from the others, and each one says so.
 

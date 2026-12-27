@@ -7,6 +7,10 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-27", items: [
+    { kind: "new", name: "What a Linux rootkit hides", words: "From a UAC collection, Investigate now tells programs that were kept out of the list of what runs, a hidden ld.so.preload, and the library every program was made to load." },
+    { kind: "new", name: "Open connections on Linux", words: "Trawl now reads the open ports and connections in a UAC collection, and tells those with no program behind them or with a shell, netcat or a program from a temporary folder." },
+    { kind: "new", name: "Tunnels through DNS", words: "Trawl now tells when iodine or dnscat2 carried a hidden connection in questions to a name server, with the addresses that used it. It also tells a name server used to flood somebody else." },
+    { kind: "better", name: "A folder of Linux logs by itself", words: "Dropping only a copy of a server's log folder now works. Trawl also reads syslog and messages, and a stray note beside the logs no longer stops them from opening." },
     { kind: "new", name: "Data sent out in DNS questions", words: "Trawl now reads the log of a name server (dnsmasq, Pi-hole or BIND) and tells when a computer sent data out in the names it asked for, with its address and how much." },
     { kind: "new", name: "From the web site to an account", words: "New findings when a web server's own account becomes somebody else, and when an address that attacked the web site also signs in over SSH or the VPN." },
     { kind: "new", name: "OpenVPN and vim on Linux", words: "Trawl now reads who signed in to an OpenVPN server and from where, and which files vim remembers, also when the shell's history was emptied." },
