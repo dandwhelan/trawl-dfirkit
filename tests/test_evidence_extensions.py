@@ -90,7 +90,9 @@ class Extensions(unittest.TestCase):
         got = json.loads(self.node("worker_evidence.js", "files", f"{self.work / 'helped'}=C/Users/j.example/{own}", f"{self.work / 'opened'}=C/Users/s.sample/{own}",
                                    f"{self.work / 'chrome'}=C/Users/k.example/AppData/Local/Google/Chrome/User Data/Default/History"))
         [found] = [f for f in got["findings"] if f["rule"] == "ev-quick-assist"]
-        self.assertEqual((found["event"]["who"], found["event"]["what"], found["event"]["n"]), ("j.example", "Joined a Quick Assist session", 2))
+        self.assertEqual((found["event"]["who"], found["event"]["what"], found["event"]["n"]), ("j.example", "Joined a Quick Assist session", 1))
+        self.assertRegex(found["event"]["detail"], r" The session ended at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.$")
+        self.assertEqual(found["first"], "", "a beginning and an end are one session")
 
 
 if __name__ == "__main__":

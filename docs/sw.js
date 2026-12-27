@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "867ce4a0aeec650045f2aea526985d47d2ac52dc9af0987d90d8d0fbe8e471a5";
+const VERSION = "c49b2f27717ccbfe7e8c6eddf1a2ef43f36979aba1292a88a2908d00622433ae";
 const FILES = [
   ["index.html", "970f2d01d0d4ca5f279ac0646566e856239d910d0c3bd0560a9775975eca730e"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -24,7 +24,7 @@ const FILES = [
   ["analyst.css", "aa3a44c1c58855d3f8a9168e47df36d110ba8581489e3611dc48352be1b3f2dd"],
   ["look.js", "b6e58ce3c20b6df88fed809fe08299015c42b7fac9803d557ccaf783b9f08181"],
   ["patterns.js", "44c132a8a8054c82379ce8302f640d4c1ea99fed5a1c6b6e9ee544120bc5fbce"],
-  ["worker.js", "4a5b7939a0da97d3abae608557dc1ba8aeff31b023c49d39419b9872cee98f55"],
+  ["worker.js", "dae6793de462bec9c120557ac2b15911b05fd18c9772501806e23d03f42162a1"],
   ["sigma.js", "3b9243bf05c06b72cea90fbb4b3fe5f1da7be49a41294447f6af8b700ac44a4f"],
   ["packs.js", "1c54a8aea2afd6f14a518d0f7066a5a9297bb8bc70460d9aa7282e0097808283"],
   ["unpack.js", "8137fe928256ee4912e7d10441e2646151db3808d36ca23db01bfa82a28ed94e"],
@@ -65,7 +65,7 @@ const FILES = [
   ["analyst.js", "bf767f5d683d6aa3ff823b7d24e0bbc32270a9f7f9d6b69533ec7eb3c8560bf4"],
   ["app.js", "b80d0ff70af71d243e53426fdc4bde26f4562a57abd2ad9024fa875ef4071801"],
   ["privacy.html", "30eea7cfd29c54e7545ad03cf1300b712d20afdcd64dba06ef3b65f5109a548f"],
-  ["offline.js", "51098b041dca6593393a8a3664fdad794c881d9effbf053a2281f0c273ac3d81"],
+  ["offline.js", "87d882e60460f69d7fee53943e8d3b946d8eee88811ab8b8e65a9c7f2308244b"],
   ["icons/icon-192.png", "998de2ce64fc87af470764f2e4b129766f45f3d02871ba5a28739098671945b3"],
   ["icons/icon-512.png", "19736dc3fe4ef9ff5f4ba3fca6b6f141470d82ec0d98e3bcf72d27a7b0a10a80"],
   ["licences/apache-2.0.txt", "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"]

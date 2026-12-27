@@ -2757,6 +2757,7 @@ window.JEB_WORKER = function jebWorker() {
   const ownDriver = (e) => (e.other || e.how === "made" || e.how === "deleted" ? "" : (OWN_DRIVERS.find(([rx]) => rx.test(e.folder + "\\" + e.name)) || ["", ""])[1]);
   const LIST_LIMITS = `A driver that is not on the list${HASHES.date ? ", whose newest entry is from " + HASHES.date + "," : ""} gives nothing here, and neither does a file no record has the SHA-1 of.`;
 
+  const joined = (e) => e.what.startsWith("Joined"); // Quick Assist's page for a session, and not the one for its end
   const EV_RULES = [
     { id: "ev-log-cleared", question: "traces", weight: 3, needs: "logs", learn: "log-cleared", title: "An event log was cleared",
       shows: "Someone emptied an event log. Windows writes one last record of it: which log, when, and the account that did it.",
@@ -3216,7 +3217,8 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Quick Assist, the help tool that comes with Windows, was in a session with another computer. Callers who pretend to be the help desk talk people into opening it and then take over.",
       cannot: "Who was at the other end, which side was being helped, or whether control was given. The number of a session and the other person's account are not kept here.",
       next: "Ask the person who they were speaking to. Then read what was started, downloaded or installed in the minutes after it.",
-      pick: (e) => e.kind === "visit" && /Quick Assist session/.test(e.what) && "quick assist " + e.who + " " + Math.floor(e.t / 86400), lead: (e) => e.what.startsWith("Joined") },
+      pick: (e) => e.kind === "visit" && /Quick Assist session/.test(e.what) && "quick assist " + e.who + " " + Math.floor(e.t / 86400), lead: joined, counts: joined,
+      sum: (g) => { const from = g.head, end = from && g.all.find((e) => e.t >= from.t && !joined(e)); return !from ? "" : end ? ` The session ended at ${stampOf(end.t)}.` : " No record says when the session ended."; } },
     { id: "ev-remote-files", question: "left", weight: 3, needs: "tools logs", learn: "remote-tools", title: "Files were sent through a remote control tool",
       shows: "A remote control tool's log has a file transfer in it. Files sent this way leave no copying tool behind: the log is often the only record.",
       cannot: "How much was sent, in most tools. AnyDesk's log names at most the folder the files were taken from.",
@@ -3796,6 +3798,9 @@ window.JEB_WORKER = function jebWorker() {
       const over = r.capNote && kept.length > R.artefacts.cap ? r.capNote(kept.length - R.artefacts.cap, kept.length) : "";
       for (const g of kept.slice(0, R.artefacts.cap)) {
         const e = g.head || g.e, names = [...g.who].sort();
+        // A session that has a line for its beginning and one for its end happened once.
+        const counted = r.counts && g.all.filter(r.counts);
+        if (counted && counted.length) { g.n = counted.length; g.first = counted[0].t; }
         const many = r.many && g.n > 1 && g.fresh;
         const what = r.total ? `Sent ${sizeText(g.sent)}, received ${sizeText(g.received)}, over ${g.n.toLocaleString("en-GB")} ${g.n === 1 ? "hour" : "hours"}` : many ? `${g.n.toLocaleString("en-GB")} ${r.many}` : e.what;
         const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
