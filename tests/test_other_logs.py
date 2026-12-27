@@ -1,0 +1,236 @@
+"""Logs of other machines (firewalls, storage boxes, cloud services and any other program), files somebody asked to have
+read or opened, and internet addresses held against each other. Everything here is made up."""
+from __future__ import annotations
+
+import bz2
+import gzip
+import io
+import json
+import lzma
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from archives import sevenz  # noqa: E402
+
+FAR, NEAR = "203.0.113.50", "10.0.0.20"
+
+
+def firewall(n: int = 40, far: str = FAR, port: int = 3389) -> bytes:
+    """Lines a Linux firewall writes: one address let in to a machine inside, and others refused."""
+    rows = []
+    for i in range(n):
+        rows.append(f"Mar 11 0{i % 6}:{i % 60:02d}:07 gate kernel: [UFW ALLOW] IN=eth0 OUT=eth1 MAC=00:11 SRC={far} DST={NEAR} LEN=60 TTL=50 ID={i} PROTO=TCP SPT={40000 + i} DPT={port} WINDOW=64240 SYN URGP=0")
+        rows.append(f"Mar 11 0{i % 6}:{i % 60:02d}:09 gate kernel: [UFW BLOCK] IN=eth0 OUT= MAC=00:11 SRC=198.51.100.{i % 200 + 1} DST={NEAR} LEN=60 TTL=50 ID={i} PROTO=TCP SPT={50000 + i} DPT=23 WINDOW=64240 SYN URGP=0")
+    return ("\n".join(rows) + "\n").encode()
+
+
+def odd_log(n: int = 60) -> bytes:
+    """A log of a program nobody has heard of."""
+    return "".join(f"2026-03-11 0{i // 60}:{i % 60:02d}:11 INFO worker-{i % 3} job {i} finished for {FAR}\r\n" for i in range(n)).encode()
+
+
+def sshd(user: str = "backup", ip: str = FAR) -> bytes:
+    return "".join([f"Mar 11 01:0{i}:12 web1 sshd[{900 + i}]: Failed password for {user} from {ip} port {5000 + i} ssh2\n" for i in range(8)]
+                   + [f"Mar 11 01:09:12 web1 sshd[950]: Accepted password for {user} from {ip} port 5100 ssh2\n"]).encode()
+
+
+def zipped(files: dict[str, bytes]) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return out.getvalue()
+
+
+def tarred(files: dict[str, bytes]) -> bytes:
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as t:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size, info.mtime = len(data), 1773200000
+            t.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class Case(unittest.TestCase):
+    maxDiff = None
+
+    def open(self, files: dict[str, bytes], asks: list = (), choices: dict | None = None, story: str = "", fails: bool = False):
+        with tempfile.TemporaryDirectory() as folder:
+            named = []
+            for i, (name, data) in enumerate(files.items()):
+                (Path(folder) / str(i)).write_bytes(data)
+                named.append([str(Path(folder) / str(i)), name])
+            plan = Path(folder) / "plan.json"
+            plan.write_text(json.dumps({"files": named, "asks": list(asks), "choices": choices, "story": story}), encoding="utf-8")
+            done = subprocess.run(["node", str(ROOT / "tests" / "worker_other.js"), str(ROOT), str(plan)], capture_output=True, text=True, encoding="utf-8", env=dict(os.environ))
+        if done.returncode == 3:
+            self.skipTest("Node is older than 20")
+        if fails:
+            self.assertEqual(done.returncode, 1, done.stdout[:300])
+            return done.stderr
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        got = json.loads(done.stdout)
+        return got["summary"], got["answers"]
+
+    def kinds(self, evidence: dict) -> dict:
+        return {k: v["read"] for k, v in evidence["kinds"].items() if v["read"]}
+
+
+class LogsByThemselves(Case):
+    def test_a_firewall_log_by_itself_is_a_case(self):
+        summary, (evidence, found) = self.open({"gate.txt": firewall()}, [["evidence"], ["findings"]])
+        self.assertTrue(summary["evidence"])
+        self.assertEqual(self.kinds(evidence), {"firewall": 1})
+        self.assertIn("logs by themselves", " ".join(summary["warnings"]))
+        mine = [f for f in found["findings"] if f["rule"] == "ev-fw-in"]
+        self.assertEqual(len(mine), 1, [f["rule"] for f in found["findings"]])
+        self.assertEqual(mine[0]["event"]["host"], FAR)
+
+    def test_a_log_nobody_knows_is_a_table(self):
+        summary, (evidence, kit, table) = self.open({"jobs.log": odd_log()}, [["evidence"], ["toolkit"], ["look", {"path": "jobs.log"}]])
+        self.assertEqual(self.kinds(evidence), {"anylog": 1})
+        self.assertEqual({t["id"]: t["n"] for t in kit["tools"]}["anylog"], 1)
+        self.assertEqual(table["total"], 60)
+        self.assertGreater(len(table["columns"]), 2)
+
+    def test_a_packed_log_is_read(self):
+        for name, data in {"jobs.log.gz": gzip.compress(odd_log()), "jobs.log.bz2": bz2.compress(odd_log()), "jobs.log.xz": lzma.compress(odd_log())}.items():
+            with self.subTest(name):
+                _, (evidence, table) = self.open({name: data}, [["evidence"], ["look", {"path": name}]])
+                self.assertEqual(self.kinds(evidence), {"anylog": 1})
+                self.assertEqual(table["total"], 60)
+
+    def test_a_list_of_files_is_still_a_list(self):
+        listing = "FullName,Length,LastWriteTime\r\n" + "".join(f"C:\\Shares\\Staff\\letter {i}.docx,{1000 + i},2026-03-11 01:0{i}:00\r\n" for i in range(9))
+        summary, (evidence,) = self.open({"list.csv": listing.encode()}, [["evidence"]])
+        self.assertEqual((summary["files"], evidence["ready"]), (9, False))
+        # And beside a log it is not taken for one.
+        summary, (evidence,) = self.open({"list.csv": listing.encode(), "gate.txt": firewall()}, [["evidence"]])
+        self.assertEqual(self.kinds(evidence).get("anylog"), None)
+
+    def test_ordinary_text_is_no_log(self):
+        said = self.open({"notes.txt": b"Dear all,\r\nthe meeting on Tuesday is at three.\r\nBring the plans.\r\n", "other.txt": b"Milk\r\nEggs\r\nBread\r\n"}, fails=True)
+        self.assertIn("nothing among them that Trawl reads", said)
+
+    def test_an_archive_of_logs_alone(self):
+        for name, data in {"logs.zip": zipped({"a/jobs.log": odd_log(), "a/gate.txt": firewall()}), "logs.tar.xz": lzma.compress(tarred({"a/jobs.log": odd_log(), "a/gate.txt": firewall()})),
+                           "logs.tar.bz2": bz2.compress(tarred({"a/jobs.log": odd_log(), "a/gate.txt": firewall()})), "logs.7z": sevenz([("lzma2", {"a/jobs.log": odd_log(), "a/gate.txt": firewall()})])}.items():
+            with self.subTest(name):
+                _, (evidence,) = self.open({name: data}, [["evidence"]])
+                self.assertEqual(evidence["kinds"]["firewall"]["read"], 1)
+
+
+class BesideACollection(Case):
+    def test_a_log_dropped_beside_a_collection(self):
+        _, (evidence, found, kit) = self.open({"gate.txt": firewall(), "jobs.log": odd_log()}, [["evidence"], ["findings"], ["toolkit"]], story="paste")
+        self.assertEqual((evidence["kinds"]["firewall"]["read"], evidence["kinds"]["anylog"]["read"]), (1, 1))
+        self.assertTrue(any(f["rule"] == "ev-fw-in" for f in found["findings"]))
+        self.assertGreater({t["id"]: t["n"] for t in kit["tools"]}["prefetch"], 0)
+
+    def test_other_findings_stay_as_they_were(self):
+        _, (before,) = self.open({}, [["findings"]], story="paste")
+        _, (after,) = self.open({"gate.txt": firewall(), "jobs.log": odd_log()}, [["findings"]], story="paste")
+        old, new = {f["key"]: f["rule"] for f in before["findings"]}, {f["key"]: f["rule"] for f in after["findings"]}
+        self.assertEqual({k: v for k, v in new.items() if k in old}, old)
+        self.assertTrue(all(r.startswith(("ev-fw-", "ev-any-")) for k, r in new.items() if k not in old))
+
+    def test_an_address_is_held_against_the_other_logs(self):
+        _, (found, addresses, report, csv) = self.open({"var/log/auth.log": sshd(), "gate.txt": firewall()}, [["findings"], ["tool", {"tool": "addresses", "q": FAR}], ["report", {"name": "x"}], ["csv", {"kind": "findings", "filters": {}}]])
+        mine = [f for f in found["findings"] if f["rule"].startswith("ev-ssh")]
+        self.assertTrue(mine, [f["rule"] for f in found["findings"]])
+        crossed = [x for f in mine for x in f.get("crossed", [])]
+        self.assertEqual({(x["ip"], x["by"]) for x in crossed}, {(FAR, "Firewall logs")})
+        self.assertIn("let through 40 times", crossed[0]["said"])
+        self.assertEqual(addresses["total"], 1)
+        self.assertEqual(addresses["rows"][0]["cells"][1], 2)
+        self.assertIn(f"{FAR} is also in: Firewall logs", report)
+        self.assertIn(f"{FAR} is also in: Firewall logs", csv)
+
+    def test_the_ai_export_hides_an_address_it_met_in_another_log(self):
+        _, (text,) = self.open({"var/log/auth.log": sshd(), "gate.txt": firewall()}, [["aiExport", {"name": "x", "hide": True}]])
+        self.assertNotIn(FAR, json.dumps(text["text"] if "text" in text else text))
+
+
+class AskedFor(Case):
+    """Files that were not read, one read as a log, and an archive looked into."""
+
+    def zip(self, more: dict[str, bytes] | None = None) -> bytes:
+        body = "0|/etc/passwd|1|-rw-r--r--|0|0|100|1773200000|1773200000|1773200000|0\n".encode()
+        return zipped({"uac/bodyfile/bodyfile.txt": body, "uac/var/log/auth.log": sshd(), "uac/opt/thing/jobs.dat": odd_log(), "uac/opt/thing/old.zip": zipped({"logs/gate.txt": firewall()}), "uac/opt/thing/readme.md": b"# About\n", **(more or {})})
+
+    def unread(self, answer: dict) -> dict:
+        return {row["name"]: row for row in answer["rows"]}
+
+    def test_what_was_not_read_is_listed(self):
+        _, (evidence, kit, table) = self.open({"case.zip": self.zip()}, [["evidence"], ["toolkit"], ["tool", {"tool": "unread"}]])
+        rows = self.unread(table)
+        self.assertEqual(evidence["kinds"]["anylog"]["read"], 0)
+        self.assertEqual(evidence["unread"], len(rows))
+        self.assertEqual([rows["jobs.dat"]["cells"][1], rows["old.zip"]["cells"][1]], ["A log", "An archive"])
+        self.assertEqual([a["words"] for a in rows["old.zip"]["acts"]], ["Look inside"])
+        self.assertNotIn("auth.log", rows)
+        # What looks like a log can be opened as a table at once.
+        self.assertTrue(rows["jobs.dat"]["open"])
+
+    def test_one_is_read_when_somebody_says_what_it_is(self):
+        _, (table,) = self.open({"case.zip": self.zip()}, [["tool", {"tool": "unread"}]])
+        rows = self.unread(table)
+        log = next(a for a in rows["jobs.dat"]["acts"] if a["as"] == "anylog")
+        _, (evidence, after) = self.open({"case.zip": self.zip()}, [["evidence"], ["tool", {"tool": "unread"}]], choices={"as": {str(log["mark"]): "anylog"}, "open": [rows["old.zip"]["acts"][0]["open"]]})
+        self.assertEqual((evidence["kinds"]["anylog"]["read"], evidence["kinds"]["firewall"]["read"], evidence["kinds"]["linux"]["read"]), (1, 1, 1))
+        self.assertNotIn("jobs.dat", self.unread(after))
+        self.assertNotIn("old.zip", self.unread(after))
+
+    def test_a_file_that_is_not_what_somebody_said(self):
+        _, (table,) = self.open({"case.zip": self.zip()}, [["tool", {"tool": "unread"}]])
+        mark = self.unread(table)["jobs.dat"]["acts"][0]["mark"]
+        _, (evidence,) = self.open({"case.zip": self.zip()}, [["evidence"]], choices={"as": {str(mark): "device"}})
+        self.assertIn("not a firewall's settings", " ".join(f["why"] for f in evidence["failed"]))
+
+    def test_an_archive_with_a_collection_of_its_own_stays_closed(self):
+        other = tarred({"uac/bodyfile/bodyfile.txt": b"0|/etc/passwd|1|-rw-r--r--|0|0|100|1773200000|1773200000|1773200000|0\n", "uac/[root]/var/log/auth.log": sshd("root", "198.51.100.9")})
+        data = self.zip({"uac/opt/thing/web2.tar": other})
+        _, (table,) = self.open({"case.zip": data}, [["tool", {"tool": "unread"}]])
+        rows = self.unread(table)
+        if "web2.tar" not in rows:
+            self.skipTest("It was opened by itself")
+        summary, (events,) = self.open({"case.zip": data}, [["tool", {"tool": "signins"}]], choices={"open": [rows["web2.tar"]["acts"][0]["open"]]})
+        self.assertIn("a collection of its own", " ".join(summary["warnings"]))
+        self.assertNotIn("198.51.100.9", json.dumps(events))
+
+    def test_nothing_with_passwords_in_it_can_be_asked_for(self):
+        data = zipped({"uac/var/log/auth.log": sshd(), "uac/[root]/etc/shadow": b"root:made-up:19000:0:99999:7:::\n", "uac/live_response/process/proc/77/environ.txt": b"HOME=/root\nTOKEN=made-up\n"})
+        _, (table,) = self.open({"case.zip": data}, [["tool", {"tool": "unread"}]])
+        self.assertEqual([r for r in self.unread(table) if r in ("shadow", "environ.txt")], [])
+        # A number made by hand for it changes nothing.
+        _, (marks,) = self.open({"case.zip": data}, [["tool", {"tool": "collected", "limit": 50}]])
+        self.assertTrue(all("open" not in r for r in marks["rows"] if r["name"] in ("shadow", "environ.txt")))
+
+    def test_choices_from_anywhere_do_no_harm(self):
+        for choices in ({"as": {"x": "anylog", "12": "constructor"}, "open": ["x", None, 1.5]}, {"as": [], "open": {}}, "text", {"open": [9007199254740993]}):
+            _, (evidence,) = self.open({"case.zip": self.zip()}, [["evidence"]], choices=choices)
+            self.assertEqual(evidence["kinds"]["linux"]["read"], 1)
+
+    def test_marks_come_along_when_more_is_added(self):
+        files = {"var/log/auth.log": sshd()}
+        _, (found,) = self.open(files, [["findings"]])
+        key = str(found["findings"][0]["key"])
+        _, (_, review) = self.open(files, [["mark", {"key": found["findings"][0]["key"], "as": "relevant", "why": "seen before"}], ["review", {"name": "", "dates": None}]])
+        _, (put, after) = self.open({**files, "gate.txt": firewall()}, [["restore", {"text": review, "sure": True}], ["findings"]])
+        self.assertEqual(put["relevant"], 1)
+        self.assertEqual(after["relevant"][key][1], "seen before")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1095,7 +1095,7 @@ window.JEB_WORKER = function jebWorker() {
   // [kit
   // What only a Windows collection has. A log or a settings file could be anybody's, or the collector's own.
   const COLLECTED = new Set(["index", "journal", "registry", "logs", "prefetch", "srum"]);
-  const collected = (list) => list.some((s) => COLLECTED.has(placeOf(s.inside || s.path).kind));
+  const collected = (list) => list.some((s) => COLLECTED.has(placeOf(s.inside || s.path).kind) || BODYFILE.test(s.path));
   // kit]
   // pii: // Whether some files have a drive's own list of its files among them.
   // pii: const collected = (list) => list.some((s) => placeOf(s.inside || s.path).kind === "index");
@@ -1667,7 +1667,7 @@ window.JEB_WORKER = function jebWorker() {
         else if (await isTar(blob, magic)) list = await tarFiles(blob, magic, opening, false);
         else if (squeezed(magic)) { const own = name.replace(/\.(?:gz|bz2|xz|z)$/i, ""); list = [{ path: own, inside: own, size: blob.size, packed: blob.size, when: box.when, file: blob, ...squeezed(magic) }]; }
         else throw new ListingError("It is not an archive Trawl can open.");
-        if (collected(list) || list.some((s) => BODYFILE.test(s.path))) throw new ListingError("It holds a collection of its own, which may be from another machine. Open it by itself.");
+        if (collected(list)) throw new ListingError("It holds a collection of its own, which may be from another machine. Open it by itself.");
         for (const s of list) out.push({ ...s, path: box.path + "/" + s.path, box: true });
       } catch (e) {
         if (e instanceof RangeError) throw e;
@@ -1720,7 +1720,7 @@ window.JEB_WORKER = function jebWorker() {
     }
     if (!any) return;
     // A log by itself, or a few beside a collection, were dropped to be read. In an archive that has nothing else for Trawl, so were its logs.
-    const loose = sources.filter((s) => s.file && !s.tar && !s.box), nothing = !sources.some((s) => willRead(s) || s.kind === "index" || s.still);
+    const single = sources.filter((s) => s.file && !s.tar && !s.box), loose = single.length <= MOST_LOOSE ? single : single.filter((s) => !s.path.includes("/")), nothing = !sources.some((s) => willRead(s) || s.kind === "index" || s.still);
     for (const s of unknown) if (s.guess && !s.listing && (s.box || (loose.length <= MOST_LOOSE && loose.includes(s) && !s.drive) || nothing)) s.kind = "anylog";
   }
   // kit]
@@ -8218,7 +8218,7 @@ window.JEB_WORKER = function jebWorker() {
     try {
       if (data.type === "load") {
         setRules(data.rules);
-        await load(data.files || [{ file: data.file, path: data.file.name }], data.includeDeleted);
+        await load(data.files || [{ file: data.file, path: data.file.name }], data.includeDeleted/*[kit*/, data.choices/*kit]*/);
       } else {
         self.postMessage({ type: "reply", id: data.id, result: await operations[data.type](data) });
       }
