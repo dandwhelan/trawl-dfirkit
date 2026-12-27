@@ -16,15 +16,19 @@ window.Visuals = (() => {
   const plural = (n, word) => num(n) + " " + word + (n === 1 ? "" : "s");
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  // A hidden character can turn the rest of a name round, so that a program reads as a document. It is shown as an arrow
+  // and turns nothing: a name on this page always reads the way it is written.
+  const readable = (text) => String(text).replace(/[\u202a-\u202e\u2066-\u2069]/g, "\u2190");
   function el(tag, props = {}, ...kids) {
     const node = Object.assign(document.createElement(tag), props);
-    node.append(...kids.filter((k) => k !== null && k !== undefined && k !== "").map((k) => k instanceof Node ? k : String(k)));
+    if (props.title) node.title = readable(props.title);
+    node.append(...kids.filter((k) => k !== null && k !== undefined && k !== "").map((k) => k instanceof Node ? k : readable(k)));
     return node;
   }
   function svg(tag, attrs = {}, text) {
     const node = document.createElementNS(SVG, tag);
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-    if (text !== undefined) node.textContent = text;
+    if (text !== undefined) node.textContent = readable(text);
     return node;
   }
 
@@ -1144,5 +1148,5 @@ window.Visuals = (() => {
     return 4294967296 * (2097151 & b) + (a >>> 0);
   }
 
-  return { markOf, LEVELS, NAMES, noDate, timeOf, sayTime/*[kit*/, sayLength, dayOf, investigate/*kit]*/, el, svg, icon, tip, bar, choice, legend, splitBar, logo, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+  return { markOf, readable, LEVELS, NAMES, noDate, timeOf, sayTime/*[kit*/, sayLength, dayOf, investigate/*kit]*/, el, svg, icon, tip, bar, choice, legend, splitBar, logo, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
 })();

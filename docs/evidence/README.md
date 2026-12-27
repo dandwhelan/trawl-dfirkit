@@ -73,6 +73,8 @@ Every part but `what` may be left out.
   file or program it is about, exactly as recorded (the worker tidies drive
   letters, quotes and `%SystemRoot%`); for a command line give the whole
   command in `command` as well. `detail` is one short line of the rest.
+  `ref` is a number the record itself gives several events of one matter, such as
+  Defender's number for one detection, so that they can be told as one.
 - **program**, what a record says about one program:
   `{ path, by, who, first, last, count, facts: [{ label, value }], from }`.
   `by` is the record's id (`userassist`, `bam`, `amcache`, `srum`). `first` and

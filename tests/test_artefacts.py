@@ -24,6 +24,10 @@ TELLING = {
     "double-ending": ["Users\\sam\\Downloads\\Invoice.pdf.exe"],
     "borrowed-dll": ["Users\\sam\\AppData\\Roaming\\Viewer\\version.dll", "ProgramData\\Updater\\WTSAPI32.dll"],
     "mock-windows": ["Windows \\System32\\printui.exe"],
+    "misplaced-inside": ["Windows\\conhost.exe", "Windows\\Fonts\\svchost.exe"],
+    "turned-ending": ["Users\\sam\\Downloads\\invoice_\u202efdp.exe", "Users\\sam\\Desktop\\list\u202exslx.lnk"],
+    "password-log": ["Windows\\System32\\mimilsa.log", "Windows\\System32\\kiwissp.log"],
+    "screenconnect-renamed": ["ProgramData\\Update Agent (0123456789abcdef)\\Update.ClientService.exe"],
     # Linux
     "nix-tool-attack": ["tmp\\linpeas.sh", "home\\sam\\pspy64", "opt\\x\\gs-netcat"],
     "nix-tool-scan": ["usr\\local\\bin\\masscan"],
@@ -61,6 +65,8 @@ TELLING = {
 ORDINARY = ["Share\\HR\\readme.txt", "Share\\HR\\How to restore a backup.docx", "Share\\HR\\akira.docx", "Share\\HR\\lockbit notes.pdf", "Share\\IT\\computers.txt",
             "Share\\IT\\bloodhound guide.pdf", "Users\\sam\\Downloads\\setup.exe", "Users\\sam\\Downloads\\report.v2.pdf", "Program Files\\Viewer\\version.dll",
             "Windows\\System32\\version.dll", "Windows\\WinSxS\\x\\wtsapi32.dll", "Windows\\System32\\printui.exe", "Share\\Windows notes\\a.txt",
+            "Windows\\System32\\conhost.exe", "Windows\\WinSxS\\amd64_a\\svchost.exe", "Windows\\Prefetch\\CONHOST.EXE-1A2B3C4D.txt", "Users\\sam\\Documents\\\u202e2024 plan.docx",
+            "Program Files (x86)\\Example\\Example.ClientService.exe", "Windows\\System32\\lsasrv.log",
             # Linux
             "usr\\share\\bash-completion\\completions\\nmap", "usr\\share\\bash-completion\\completions\\msfconsole", "tmp\\.X11-unix\\X0", "tmp\\.org.chromium.Chromium.a1\\x",
             "home\\sam\\project\\tmp\\.cache\\a", "Users\\sam\\project\\tmp\\.cache\\a", "lib\\modules\\6.1\\kernel\\fs\\ext4.ko", "home\\sam\\notes\\passwd",

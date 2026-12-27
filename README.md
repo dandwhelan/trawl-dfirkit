@@ -1230,3 +1230,4 @@ what was taken from the threat lists and how to go through them again.
 | [LOLBAS](https://github.com/LOLBAS-Project/LOLBAS) and [HijackLibs](https://github.com/wietze/HijackLibs) | GPL-3.0: read, not copied | Which parts of Windows are misused |
 | [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) | MIT | A second source for names |
 | [CISA advisories](https://www.cisa.gov/news-events/cybersecurity-advisories) and [The DFIR Report](https://thedfirreport.com) | Read, not copied | Which tools were seen in real cases |
+| Incident reports by [Huntress](https://www.huntress.com/blog), Cisco Talos, Google, Rapid7, Microsoft, Group-IB, Unit 42 and Arctic Wolf | Read, not copied | Which commands intruders used. [THREAT-DATA.md](THREAT-DATA.md) has the list |

@@ -40,6 +40,23 @@ Reports read for what is new in 2026: CISA's advisories on
 Some of these were read as search extracts, because their sites could not be opened
 from where the work was done.
 
+In December 2026 the commands and file names in these reports were tried on Trawl one by
+one, and what it missed became the rules under "Signs from incident reports" below:
+Huntress on [Akira and Safe Mode](https://www.huntress.com/blog/akira-hits-safe-mode-ransomware-rebooting-around-edr),
+[The Gentlemen](https://www.huntress.com/blog/the-gentlemen-ransomware-defense-evasion-ttps),
+[ClickFix](https://www.huntress.com/blog/the-evolving-tradecraft-of-clickfix),
+[a run of remote support tools](https://www.huntress.com/blog/series-of-unfortunate-rmm-events) and
+[ScreenConnect under other names](https://www.huntress.com/blog/sckit-worm-rogue-screenconnect);
+twelve cases of [The DFIR Report](https://thedfirreport.com) from 2025 and 2026; CISA on
+[Akira](https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-109a),
+[Interlock](https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-203a),
+[Medusa](https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-071a) and
+[Play](https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-352a); and Talos, Google, Rapid7,
+Microsoft, Group-IB, Unit 42 and Arctic Wolf on Qilin, Akira, Kyber, vSphere and Linux. Only
+facts were taken: which command was used and what for. The words and the patterns are
+Trawl's own. The pages were read through a tool that sums them up, so a switch or a file
+name can differ from the report in small ways. The DFIR Report's own rule repositories are GPL-3.0 and were not read.
+
 ### Two rules about licences
 
 - **GPL lists are read, never copied.** That a file called `version.dll` can be
@@ -87,6 +104,26 @@ endings between them:
 | `ev-plain-passwords` | Registry | WDigest told to keep passwords in plain text |
 | `ev-weakened` | Registry | Settings that make the machine easier to get into |
 | `ev-records-off` | Registry | Event logs, PowerShell's log or AMSI switched off |
+
+#### Signs from incident reports
+
+These stand by themselves: switching a list off in Settings leaves them on. Each only
+looks at a command that no older rule has, so a mark on an older finding still fits.
+`tests/report_commands.json` has a command for each with its ordinary use beside it.
+
+| Rule | Looks for |
+| ---- | --------- |
+| `ev-mapped` | One account that asks for several different things about the domain within an hour |
+| `ev-encrypt-prep` | Links to other machines followed, the most requests at a time, every virtual machine switched off by force |
+| `ev-encryptor` | The switches of Akira, Qilin, The Gentlemen and Lynx, whatever the program is called |
+| `ev-tunnel-command` | Chisel, Ligolo, Cloudflare's tunnel and SSH, by what they are told to do |
+| `ev-loosened-command` | Remote Desktop switched on, the firewall opened for it, a whole drive shared |
+| `ev-group-command` | An account put in Domain Admins, ESX Admins and the like |
+| `ev-stay-command` | A task, service or sign-in entry for a file where programs do not normally live |
+| `ev-sent-here` | What PsExec's service, or one like it, started here |
+| `ev-esxi-note` | An ESXi host's web page written over |
+| `misplaced-inside`, `turned-ending` | Windows' own names in the wrong part of its folder, and names written backwards |
+| `password-log`, `screenconnect-renamed` | The files Mimikatz writes passwords to, and ScreenConnect under another name |
 
 The rules for commands that take passwords, delete recovery copies or stop records
 know more ways of doing it, and more file sharing sites and tunnels are recognised.

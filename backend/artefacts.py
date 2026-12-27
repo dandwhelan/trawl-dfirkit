@@ -272,7 +272,8 @@ RULES = [
           "That it ran.", _HASH, weight=3, clock="created",
           names=("svhost.exe", "scvhost.exe", "svch0st.exe", "svchosts.exe", "lsasss.exe", "lsas.exe", "lssas.exe",
                  "csrs.exe", "cssrs.exe", "exp1orer.exe", "explore.exe", "winlogin.exe", "rundl32.exe",
-                 "rund1l32.exe", "services32.exe", "taskhosts.exe")),
+                 "rund1l32.exe", "services32.exe", "taskhosts.exe", "svchost32.exe", "schost.exe", "sihosts.exe",
+                 "lsassa.exe")),
     _rule("misplaced", "ran", "Windows system program outside the Windows folder",
           "A file with the name of a core Windows program is somewhere other than the Windows folder. "
           "The real ones only run from there.",
@@ -280,6 +281,14 @@ RULES = [
           names=("svchost.exe", "lsass.exe", "csrss.exe", "smss.exe", "winlogon.exe", "services.exe", "spoolsv.exe",
                  "taskhostw.exe", "wininit.exe", "dllhost.exe", "conhost.exe", "rundll32.exe", "consent.exe"),
           outside=("under/windows", "under/*windows*", "under/winnt"), needs_folder=True),
+    _rule("misplaced-inside", "ran", "Windows system program in the wrong part of the Windows folder",
+          "A file with the name of a core Windows program is in the Windows folder, but not where Windows keeps it. The real "
+          "ones are in System32. Intruders put theirs one folder up, where the path still looks right at a glance.",
+          "That it is harmful, or that it ran.", _HASH, weight=3, clock="created",
+          names=("svchost.exe", "lsass.exe", "csrss.exe", "smss.exe", "winlogon.exe", "services.exe", "spoolsv.exe",
+                 "taskhostw.exe", "wininit.exe", "dllhost.exe", "conhost.exe", "rundll32.exe", "consent.exe"),
+          where=("in/windows", "in/windows/temp", "in/windows/tasks", "in/windows/debug", "in/windows/fonts", "in/windows/help",
+                 "in/windows/inf", "in/windows/system")),
     _rule("ntds-copy", "ran", "Copy of the Active Directory database",
           "ntds.dit holds every account and password hash in the domain. A copy outside its own folder "
           "is how those hashes are stolen.",
@@ -371,6 +380,20 @@ RULES = [
           "attachment or an archive made in the same minute.", weight=3, clock="created",
           ends=tuple(d + p for d in (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".rtf", ".jpg", ".png")
                      for p in (".exe", ".scr", ".com", ".pif", ".hta", ".vbs", ".vbe", ".bat", ".cmd"))),
+    _rule("turned-ending", "ran", "Program whose name is written backwards to hide what it is",
+          "The name has a hidden character that makes the rest of it read from right to left, so that a program shows as a "
+          "document: what a person sees as invoice_exe.pdf ends in .exe. Nothing ordinary names a program like this.",
+          "That it was opened.", "Do not open it. Collect it, check its hash, and look for where it came from: a download, an "
+          "attachment or an archive made in the same minute.", weight=3, clock="created", check="turned",
+          ends=(".exe", ".scr", ".com", ".pif", ".hta", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".bat", ".cmd", ".ps1", ".lnk",
+                ".msi", ".cpl", ".dll")),
+    _rule("password-log", "creds", "Passwords written down as people signed in",
+          "Mimikatz can put a part of its own into Windows that writes the name and password of everybody who signs in to a "
+          "file. This is what it calls that file.",
+          "Whose passwords are in it, or that somebody fetched it.",
+          "Collect the file without copying it around. Change the password of every account in it, and of everybody who signed "
+          "in after it was made.", weight=3, clock="created",
+          names=("kiwissp.log", "kiwifilter.log", "kiwinp.log", "kiwisub.log", "kiwidns.log", "mimilsa.log")),
     _rule("borrowed-dll", "persist", "Part of Windows, kept beside a program in a data folder",
           "A program looks for its parts in its own folder first. Intruders put a file with the name of a Windows part beside "
           "an honest, signed program, which then loads theirs (DLL side-loading). Windows keeps the real ones in System32.",
@@ -473,6 +496,12 @@ RULES = [
           "Who connected or when. Many support firms use it.",
           "Read the Application event log for ScreenConnect entries, and find out who installed it.", weight=2,
           clock="created", names=("screenconnect.clientservice.exe", "screenconnect.windowsclient.exe")),
+    _rule("screenconnect-renamed", "remote", "ScreenConnect under another name",
+          "The program and its folder are named the way ScreenConnect names them, with a number of its own in brackets, but "
+          "the first word is another. Intruders put the name of an update or a security product there.",
+          "Who controls it. A support firm can put its own name on ScreenConnect.", _WHOSE, weight=2, clock="created",
+          ends=(".clientservice.exe", ".windowsclient.exe"), where=("in/*(*)",),
+          skip=("screenconnect.clientservice.exe", "screenconnect.windowsclient.exe")),
     _rule("screenconnect-commands", "remote", "Commands run through ScreenConnect",
           "ScreenConnect writes each command an operator runs to a small script file here first. Created is when "
           "the command was run.",
@@ -1470,6 +1499,8 @@ class Spotter:
             if r["check"] == "backdated" and not (back and zero):
                 continue
             if r["check"] == "after-disk" and not self._after_disk.search(low):
+                continue
+            if r["check"] == "turned" and "\u202e" not in name:
                 continue
             at = when(r, created, modified, changed, born, accessed)
             row = [i, folder, name, size, created, modified, changed, born, int(gone),

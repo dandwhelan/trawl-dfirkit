@@ -505,6 +505,13 @@ Frontend (`frontend/src/`):
   (`PROXIES`) and `ev-blind-command` (`BLINDS`) take only what `fresh(e)` lets
   through: a command an older rule already has stays with it, so its `key` does not
   move. `COMMANDS` in `tests/worker_signs.js` has each with its ordinary use beside it.
+- `SIGNS` in the worker is what published incident reports have intruders type: each is a test and what the command does.
+  They only see what `unclaimed(e)` lets through, a command no older rule has, so no older finding moves. A new one needs a
+  telling line and an ordinary one in `tests/report_commands.json`. Never put such a line in a shell command: Defender reads it.
+  `ev-mapped` is the one that needs several (`LOOKING`, `mapped`): kinds of question to the domain, by one account, in an hour.
+- Where a file came from is the note Windows puts beside a download (`Zone.Identifier`): `webMark` reads it from a raw `$MFT`
+  or MFTECmd's `ZoneIdContents`, only for files a rule is about, and `sayMark` puts it on the finding as a record of its own.
+  What follows a "?" in an address is left out. The server does not read it.
 - `ev-server-command` asks what started a program and which account it had: `servedBy(e)` gives the server, which is
   also the finding's key. A site being compiled (`csc`, `vbc`) and what a server's own add-ons start stay out: `SERVED`
   in `tests/worker_signs.js` has both. On Linux it is `ev-served-linux`: `servedNix(e)` goes by the account

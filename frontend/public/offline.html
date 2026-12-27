@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-bljvygDPmiCcb22LnvCeEiRcm6H1hxo9hocPLBcYYks=' 'sha256-IqkpsUoT+cr8o0wpSbXN7EDAS1c6PTksD3nLXDg7Vzw=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-bAvn8Ihyk8KTmsOZipyLQA9SJoXb4QaUmTwhTcMAoM0=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-AErAYfOwdHehlhFRb3369R7yyI1jFbqw6xa5sy/qWkM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-l5ZldxbEGwa+Np0Uddtd6bHJK7pYoBPYGiG+TBCj/V4=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-8jvNTW/V9L5iFELk5KP41Bfr7iQlOIuISQLFZ9p6bts='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -641,15 +641,19 @@ window.Visuals = (() => {
   const plural = (n, word) => num(n) + " " + word + (n === 1 ? "" : "s");
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  // A hidden character can turn the rest of a name round, so that a program reads as a document. It is shown as an arrow
+  // and turns nothing: a name on this page always reads the way it is written.
+  const readable = (text) => String(text).replace(/[\u202a-\u202e\u2066-\u2069]/g, "\u2190");
   function el(tag, props = {}, ...kids) {
     const node = Object.assign(document.createElement(tag), props);
-    node.append(...kids.filter((k) => k !== null && k !== undefined && k !== "").map((k) => k instanceof Node ? k : String(k)));
+    if (props.title) node.title = readable(props.title);
+    node.append(...kids.filter((k) => k !== null && k !== undefined && k !== "").map((k) => k instanceof Node ? k : readable(k)));
     return node;
   }
   function svg(tag, attrs = {}, text) {
     const node = document.createElementNS(SVG, tag);
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-    if (text !== undefined) node.textContent = text;
+    if (text !== undefined) node.textContent = readable(text);
     return node;
   }
 
@@ -1769,7 +1773,7 @@ window.Visuals = (() => {
     return 4294967296 * (2097151 & b) + (a >>> 0);
   }
 
-  return { markOf, LEVELS, NAMES, noDate, timeOf, sayTime/*[kit*/, sayLength, dayOf, investigate/*kit]*/, el, svg, icon, tip, bar, choice, legend, splitBar, logo, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+  return { markOf, readable, LEVELS, NAMES, noDate, timeOf, sayTime/*[kit*/, sayLength, dayOf, investigate/*kit]*/, el, svg, icon, tip, bar, choice, legend, splitBar, logo, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
 })();
 </script>
 <script>"use strict";
@@ -2512,7 +2516,7 @@ window.Explorer = (() => {
     // worked out once the element is on the page and again when the width changes.
     const whole = new WeakMap(), ruler = document.createElement("canvas").getContext("2d"), widths = new Map();
     let rulerFont = "", fitted = 0;
-    const pathLine = (path, tag = "small") => { const node = el(tag, { className: "path-line" }); whole.set(node, path); return node; };
+    const pathLine = (path, tag = "small") => { const node = el(tag, { className: "path-line" }); whole.set(node, V.readable(path)); return node; };
     function linesFor(text, room) {
       let lines = 1, used = 0;
       for (const piece of text.split(/(?<=[\\ ])/)) { // where the browser can break it
@@ -5028,6 +5032,24 @@ window.JEB_WORKER = function jebWorker() {
     for (const i of here) if (A.rules[i].nameSet.has(low) || fits(A.rules[i], low)) hits.add(i);
     return hits.size ? hits : null;
   }
+  // The note Windows puts beside a file that came from another computer (Zone.Identifier, "the mark of the web"): where it
+  // came from, or the archive it was unpacked from. What follows a "?" in an address can be a key, so it is left out.
+  const MARK = "zone.identifier", MARKED_AT_MOST = 200000;
+  const webMark = (note) => {
+    const at = (key) => { const m = new RegExp("^\\s*" + key + "\\s*=\\s*([^\\r\\n]{1,2000})", "im").exec(note); return m ? m[1].trim() : ""; }, zone = Number(at("ZoneId") || -1);
+    if (!(zone === 3 || zone === 4)) return "";
+    const web = (u) => (/^https?:\/\/[^\s/]/i.test(u) ? copy(u.replace(/[?#].*$/, "").replace(/^(https?:\/\/)[^/@]*@/i, "$1").slice(0, 300)) : ""), from = at("HostUrl"), by = at("ReferrerUrl");
+    return { host: web(from), by: web(by), pack: /^(?:[a-z]:\\|\\\\)/i.test(by) ? copy(by.slice(0, 300)) : "" };
+  };
+  const sayMark = ({ web, created, modified }) => ({ by: "File list", src: "mft", kind: "download", t: created || modified || "", who: "", from: "", command: "",
+    what: web.pack && !web.host ? "Unpacked from a file that came from the internet" : "Came from the internet",
+    detail: web.host ? `the mark Windows puts on a download names ${web.host}${web.by && web.by !== web.host ? ", reached from " + web.by : ""}` : web.pack ? `the mark Windows puts on a download names ${web.pack}`
+      : web.by ? `the mark Windows puts on a download names the page ${web.by}` : "it has the mark Windows puts on a download, which does not say from where" });
+  // MFTECmd lists the note after the file it belongs to.
+  function noteMark(folder, name, note, gone) {
+    const low = name.toLowerCase(), hits = rulesFor(-1, folder, low), web = hits && webMark(note);
+    if (web) for (const i of hits) { const row = L.spots.get(i + "|" + folder.toLowerCase() + "\\" + low + "|" + (gone ? 1 : 0)); if (row) row.web = web; }
+  }
   function spot(f, folder, name, size, modified, more) {
     L.examined++;
     if (more.gone) L.goneSeen++;
@@ -5047,11 +5069,12 @@ window.JEB_WORKER = function jebWorker() {
       if (skips(r, low, size, path) || size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
       if (r.check === "backdated" && !(back && zero)) continue;
       if (r.check === "after-disk" && !A.afterDisk.test(low)) continue;
+      if (r.check === "turned" && !name.includes("\u202e")) continue;
       const at = clockOf(r, created, modified, changed, born, accessed);
       const key = i + "|" + path + "\\" + low + "|" + gone, old = L.spots.get(key);
       if (!old || at >= old.at) {
         L.spots.set(key, { rule: i, f, folder: copy(folder), name: copy(name), size, created, modified, changed, born, accessed,
-          gone, flags: (back ? "b" : "") + (zero && created ? "z" : ""), at });
+          gone, flags: (back ? "b" : "") + (zero && created ? "z" : ""), at, web: more.web ? webMark(more.web) : "" });
       }
     }
   }
@@ -5344,6 +5367,9 @@ window.JEB_WORKER = function jebWorker() {
       const cell = (i) => (i >= 0 && i < row.length ? row[i] : "");
       if (!header) return;
       const gone = cell(col.use) !== "True";
+      // [kit
+      if (A && cell(col.ads) === "True" && cell(col.zone) && cell(col.name).toLowerCase().endsWith(":" + MARK)) noteMark(cleanPath(cell(col.parent)), cell(col.name).slice(0, -MARK.length - 1), cell(col.zone), gone);
+      // kit]
       if (cell(col.ads) === "True") return;
       const folder = cleanPath(cell(col.parent));
       const name = cell(col.name);
@@ -5388,7 +5414,7 @@ window.JEB_WORKER = function jebWorker() {
           dir: at("isdirectory"), size: at("filesize"), modified: at("lastmodified0x10"),
           entry: at("entrynumber"), seq: at("sequencenumber"), pentry: at("parententrynumber") };
         if (Object.values(col).some((i) => i < 0)) throw new ListingError("The MFTECmd CSV is missing some columns. Export it again without removing any.");
-        Object.assign(col, { created: at("created0x10"), born: at("created0x30"), changed: at("lastrecordchange0x10"), accessed: at("lastaccess0x10") });
+        Object.assign(col, { created: at("created0x10"), born: at("created0x30"), changed: at("lastrecordchange0x10"), accessed: at("lastaccess0x10")/*[kit*/, zone: at("zoneidcontents")/*kit]*/ });
       },
       end: () => parse.end(),
     };
@@ -5816,6 +5842,9 @@ window.JEB_WORKER = function jebWorker() {
     const linkName = new Strings();
     let damaged = 0, hugeSizes = 0, records = 0;
     const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
+    // [kit
+    const recMark = new Map(), utf8 = new TextDecoder(); // the note beside a download, for a record's number
+    // kit]
     const seconds = (b, o) => { // FILETIME to Unix seconds, or Infinity
       const t = (BigInt(u32(b, o + 4)) << 32n) | BigInt(u32(b, o));
       if (!t) return Infinity;
@@ -5877,6 +5906,10 @@ window.JEB_WORKER = function jebWorker() {
             // kit]
             linkName.push(utf16.decode(b.subarray(c + 66, c + 66 + nameLen * 2)));
           } else if (type === 0x80 && !named) recSize.set(number, contentLen);
+          // [kit
+          else if (type === 0x80 && A && named === MARK.length && contentLen < 4096 && recMark.size < MARKED_AT_MOST
+            && utf16.decode(b.subarray(at + u16(b, at + 10), at + u16(b, at + 10) + named * 2)).toLowerCase() === MARK) recMark.set(number, utf8.decode(b.subarray(c, c + contentLen)));
+          // kit]
         } else if (type === 0x80 && !named && len >= 64) {
           // Only the first extent holds the true size.
           if (u32(b, at + 16) === 0 && u32(b, at + 20) === 0) recSize.set(number, size64(b, at + 48));
@@ -5917,6 +5950,10 @@ window.JEB_WORKER = function jebWorker() {
       const base = ownerOf(n);
       if (base >= 0 && recSize.get(base) < 0 && !(recFlags.get(n) & 2) === !(recFlags.get(base) & 2)) recSize.set(base, recSize.get(n));
     }
+
+    // [kit
+    for (const [n, note] of [...recMark]) if (baseEntry.get(n) >= 0) { recMark.delete(n); if (ownerOf(n) >= 0) recMark.set(ownerOf(n), note); }
+    // kit]
 
     // Chain each record's names, in order.
     const first = new Int32Array(records).fill(-1), after = new Int32Array(linkRec.length);
@@ -6001,7 +6038,7 @@ window.JEB_WORKER = function jebWorker() {
         seen.add(key);
         // [kit
         const more = { created: stampOf(recCreated.get(n)), changed: stampOf(recChanged.get(n)), born: stampOf(linkBorn.a[i]), gone,
-          zero: !!(recFlags.get(n) & 8), accessed: stampOf(recAccessed.get(n)) };
+          zero: !!(recFlags.get(n) & 8), accessed: stampOf(recAccessed.get(n)), web: recMark.get(n) || "" };
         // A deleted file is not listed, but Investigate still looks at it.
         if (listed) addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", more);
         else spot(-1, folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), more);
@@ -6506,7 +6543,7 @@ window.JEB_WORKER = function jebWorker() {
       if (!e || !(e.t > 0) || e.t > 4102444800) continue;
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "", bare: !!p && p.bare,
-        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), began: e.first > 0 ? Math.floor(e.first) : 0,
+        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), ref: text(e.ref, 60), began: e.first > 0 ? Math.floor(e.first) : 0,
         ...(e.apart >= 0 ? { apart: e.apart } : {}),
         ...(s.kind === "links" && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
         ...(s.kind === "weblog" ? { path: s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0 } : s.kind === "linux" ? { path: s.path, sign: text(e.sign, 30) } : {}) });
@@ -6862,6 +6899,28 @@ window.JEB_WORKER = function jebWorker() {
     }
     return null;
   };
+  // What Defender did about a threat it found, by the records of its event log. Finding (1116) and acting (1117, or 1118
+  // and 1119 when that failed) are two records with one number between them. Its text log only has the first.
+  const GUARD_ACTED = /^Defender (?:acted|could not act) on a threat$/;
+  const guardDid = (g) => {
+    const cases = new Map();
+    for (const e of g.all) {
+      if (!/\bevent 111[6-9]\b/.test(e.from)) continue;
+      const id = (e.ref || e.folder + "\\" + e.name).toLowerCase(), it = cases.get(id) || { did: "", failed: false }, m = /\baction: ([^,.]{1,40})/i.exec(e.detail);
+      if (/could not act/.test(e.what)) it.failed = true;
+      else if (GUARD_ACTED.test(e.what)) { it.did = m && !/^(?:not applicable|unknown|no action)$/i.test(m[1].trim()) ? m[1].trim().toLowerCase() : "acted"; it.failed = false; }
+      cases.set(id, it);
+    }
+    if (!cases.size) return "";
+    const all = [...cases.values()], of = (list) => (all.length === 1 ? "it" : `${list.length.toLocaleString("en-GB")} of ${all.length.toLocaleString("en-GB")}`), said = [];
+    const failed = all.filter((c) => c.failed), let_ = all.filter((c) => !c.failed && c.did === "allow"), did = all.filter((c) => !c.failed && c.did && c.did !== "allow"), none = all.filter((c) => !c.failed && !c.did);
+    const how = [...new Set(did.map((c) => c.did).filter((v) => v !== "acted"))].sort();
+    if (failed.length) said.push(`Defender tried to act on ${of(failed)} and could not.`);
+    if (let_.length) said.push(`Defender was told to allow ${of(let_)}, so nothing was stopped there.`);
+    if (none.length) said.push(`No record says Defender did anything about ${of(none)}.`);
+    if (did.length) said.push(`Defender acted on ${of(did)}${how.length ? ": " + how.join(", ") : ""}.`);
+    return " " + said.join(" ");
+  };
   // The same program under another version number is one program.
   const programOf = (e) => (e.folder + "\\" + e.name).toLowerCase().replace(/\\(?:app-)?\d+(?:\.\d+)+[^\\]*(?=\\)|\\[0-9a-f]{8,}(?=\\)/g, "\\*");
   // A fixed-drive shortcut counts as opened from a USB drive only when Windows Portable Devices lists its label or letter as USB.
@@ -7011,6 +7070,112 @@ window.JEB_WORKER = function jebWorker() {
     String.raw`\bcurl(?:\.exe)?"?\s(?=.{0,400}\b(?:https?|ftps?|sftp):\/\/(?:[^\s\/@"']{1,100}@)?${HERE_ONLY})(?=(?:.{0,400}\s)?(?:-T\s?|--upload-file[\s=]|(?:-F|--form)[\s=]{0,3}["']?[\w-]{1,40}=["']?@|(?:-d|--data(?:-binary|-raw)?)[\s=]{0,3}["']?@))`,
     String.raw`\b(?:invoke-(?:restmethod|webrequest)|irm|iwr)\b(?=.{0,400}\s-infile\s)(?=.{0,400}\bhttps?:\/\/${HERE_ONLY})`, String.raw`\.uploadfile(?:async|taskasync)?\(\s*["']?(?:https?|ftp):\/\/${HERE_ONLY}`, String.raw`\bstart-bitstransfer\b.{0,300}-transfertype\s+upload`, String.raw`\bbitsadmin(?:\.exe)?"?\s.{0,200}\/upload\b`,
     String.raw`\b(?:scp|pscp|psftp|sftp)(?:\.exe)?"?\s.{0,300}@${HERE_ONLY}(?:\d{1,3}\.){3}\d{1,3}\b`, String.raw`\bftp(?:\.exe)?"?\s.{0,60}-s:`].join("|"), "i");
+  // Signs from the incident reports named in THREAT-DATA.md. Each is a test and what the command does, in plain words. They
+  // are only asked about a command that no rule above has (``unclaimed``), so a mark on an older finding still fits.
+  const setTo = (name, value) => String.raw`${name}.{0,80}?(?:\/d|-value|-propertyvalue)\s+["']?(?:0x0{0,7})?${value}["']?(?=[\s;)]|$)`;
+  const rx = (...parts) => { const all = parts.map((p) => (p instanceof RegExp ? p : new RegExp(p, "i"))); return (text) => all.every((r) => r.test(text)); };
+  const REG_SET = String.raw`\b(?:reg(?:\.exe)?"?\s+add|(?:set|new)-itemproperty)\b.{0,300}`;
+  const OPEN_PLACE = String.raw`(?:[a-z]:\\(?:users|programdata|perflogs|temp|windows\\temp|windows\\tasks)\\|%(?:public|programdata|allusersprofile|temp|tmp|appdata|localappdata|userprofile)%\\|\$env:(?:public|programdata|allusersprofile|temp|tmp|appdata|localappdata|userprofile)\\|\\\\[\w.-]+\\)`;
+  const POWER_GROUP = String.raw`(?:domain admins|enterprise admins|schema admins|administrators|esx admins|backup operators|account operators|server operators|dnsadmins|group policy creator owners)`;
+  const IN_REPORTS = (who) => `Switches like these were reported for ${who} ransomware.`;
+  const SIGNS = {
+    prepares: [
+      [rx(String.raw`\bfsutil(?:\.exe)?"?\s+behavior\s+set\s+symlinkevaluation\b.{0,80}\br2[rl]:1\b`), "It lets programs here follow links on other computers, so that one run reaches the files on shares too."],
+      [rx(REG_SET + setTo(String.raw`\bmaxmpxct\b`, "(?:65535|ffff)")), "It raises how many requests this machine takes over the network at a time to the most there is."],
+      [rx(String.raw`\bget-vm\b.{0,200}\|\s*stop-vm\b.{0,80}-(?:force|turnoff)\b`), "It switches off the virtual machines on this host by force, which lets go of their disks."]],
+    noShadows: [[rx(String.raw`\bwmic(?:\.exe)?"?\s+service\b.{0,80}\b(?:vss|swprv|wbengine|sdrsvc)\b.{0,60}\bchangestartmode\b.{0,12}\bdisabled|\bsc(?:\.exe)?"?\s+config\s+"?(?:vss|swprv|wbengine|sdrsvc)"?\s+start=\s*disabled|\bset-service\b(?=.{0,120}\b(?:vss|swprv|wbengine|sdrsvc)\b).{0,120}\bdisabled\b`), "It switches off the service that makes shadow copies or backups."]],
+    encrypts: [
+      [rx(String.raw`\s-dellog\b|\s--?encryption[-_]p(?:ath|ercent)\b`), IN_REPORTS("Akira")],
+      [rx(String.raw`\s-p="?(?:[a-z](?::\\?[^\s"]{0,200})?|\\\\[^\s"]{1,200})"?(?=\s|$)`, String.raw`\s-n=\d{1,3}(?=\s|$)`), IN_REPORTS("Akira")],
+      [rx(String.raw`\s--password[\s=]`, String.raw`\s--spread(?:-process|-vcenter)?(?=\s|$)`), IN_REPORTS("Qilin")],
+      [rx(String.raw`\s--password[\s=]`, String.raw`\s--(?:super|ultra)fast\b`), IN_REPORTS("The Gentlemen")],
+      [rx(String.raw`\s--dir\s`, String.raw`\s--mode\s+(?:fast|medium|slow|entire)\b`, String.raw`\s--noprint\b`), IN_REPORTS("Lynx")]],
+    tunnels: [
+      [rx(/\sclient\s(?:.{0,200}\s)?R:(?:socks|[\w.]{1,80}(?::[\w.]{1,80}){1,3})(?=[\s"]|$)/), "The order of these words is that of Chisel, a tunnel, whatever the program is called. R: opens the way back into this network."],
+      [rx(/\s-connect\s+\S{1,200}:\d{2,5}\b/, /\s-(?:ignore-cert|accept-fingerprint)\b/), "These are the switches of Ligolo, a tunnel, whatever the program is called."],
+      [rx(/\b(?:ssh|plink|klink)(?:\.exe)?"?\s(?:.{0,300}\s)?-R\s*"?(?:(?:\*|[\w.]+):)?(?:\d{1,5}|\d{1,5}:[\w.-]{1,80}:(?:22|135|445|3389|5985|5986))"?(?=\s|$)/), "It gives the other end a way back into this network through SSH."],
+      [(text, e) => /\s(?:service\s+install|tunnel\s(?:.{0,200}\s)?run(?:\s.{0,80})?\s--token)\s+"?eyJ[\w+\/=-]{10,}/.test(text) && !/^cloudflared/i.test(e.name), "It is given a key of the kind Cloudflare's tunnel takes, but the program goes by another name."]],
+    loosens: [
+      [rx(REG_SET + setTo(String.raw`\bfdenytsconnections\b`, "0")), "It switches on Remote Desktop."],
+      [rx(REG_SET + setTo(String.raw`\blocalaccounttokenfilterpolicy\b`, "1")), "It gives local accounts full administrators' rights over the network."],
+      [rx(REG_SET + setTo(String.raw`\bdisablerestrictedadmin\b`, "0")), "It lets someone sign in by Remote Desktop with the hash of a password in place of the password."],
+      [rx(REG_SET + setTo(String.raw`\buserauthentication\b`, "0")), "It shows Remote Desktop's sign-in screen to anybody who connects."],
+      [rx(String.raw`\bnetsh(?:\.exe)?"?\s+advfirewall\s+firewall\s+add\s+rule\b`, String.raw`\blocalport=(?:\d+,)*(?:22|135|445|3389|5985|5986)\b`, String.raw`\baction=allow\b`, String.raw`\bdir=in\b`), "It opens the firewall for signing in from other computers."],
+      [rx(String.raw`\bnew-netfirewallrule\b`, String.raw`-localport\s+["']?(?:22|135|445|3389|5985|5986)\b`, String.raw`-action\s+["']?allow\b`), "It opens the firewall for signing in from other computers."],
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+share\s+"?[^\s="]{1,80}=\s*"?[a-z]:\\?"?(?=\s|$)`), "It shares a whole drive with the network."],
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+share\s+"?[^\s="]{1,80}=\s*"?` + OPEN_PLACE + String.raw`.{0,200}\/grant:"?everyone\b`), "It shares a folder that anybody here can write to with everybody on the network."]],
+    empowers: [
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+group\s+"?` + POWER_GROUP + String.raw`"?\s.{0,200}\/add\b|\badd-adgroupmember\b.{0,80}["']?` + POWER_GROUP), "It puts an account in a group with power over the whole domain, or over the VMware hosts that trust it."]],
+    stays: [
+      [rx(String.raw`\bschtasks(?:\.exe)?"?\s.{0,300}\/create\b`, String.raw`\/tr\s.{0,120}?` + OPEN_PLACE), "It makes a scheduled task that starts something from a folder where programs do not normally live."],
+      [rx(String.raw`\bsc(?:\.exe)?"?\s+(?:\\\\\S+\s+)?create\s.{0,200}\bbinpath=\s*.{0,60}?` + OPEN_PLACE), "It makes a service from a file in a folder where programs do not normally live."],
+      [rx(String.raw`\breg(?:\.exe)?"?\s+add\s.{0,60}\\currentversion\\run(?:once)?\b.{0,200}\/d\s.{0,60}?` + OPEN_PLACE + String.raw`(?![^\\]+\\appdata\\local\\(?!temp\\))(?<!%localappdata%\\)`), "It makes something start at every sign-in, from a folder where programs do not normally live."]],
+    blinds: [
+      [rx(String.raw`\bbcdedit(?:\.exe)?"?\s.{0,120}\bdisableelamdrivers\s+(?:yes|on|true|1)\b`), "It stops virus protection from starting before other drivers do."],
+      [rx(String.raw`\breg(?:\.exe)?"?\s+(?:add\s.{0,120}\\autologger\\(?:defender\w*|eventlog-\w+|sense\w*)\b.{0,80}\/d\s+"?(?:0x)?0"?(?=\s|$)|delete\s.{0,120}\\autologger\\(?:defender|eventlog-|sense))`), "It stops Windows from recording what Defender or the event logs are told."],
+      [rx(String.raw`\breg(?:\.exe)?"?\s+add\s.{0,120}\\control\\safeboot\\(?:network|minimal)\\`), "It makes a program of somebody's choice start in Safe Mode, where most security software does not."],
+      [rx(String.raw`\breg(?:\.exe)?"?\s+delete\s.{0,120}\\contextmenuhandlers\\epp\b`), "It takes away Defender's own entry in the menu for scanning a file."],
+      [rx(String.raw`\bsystemsettingsadminflows(?:\.exe)?"?\s+defender\s+(?:(?:rtp|disableenhancednotifications)\s+1|(?:submitsamplesconsent|spynetreporting)\s+0)\b`), "It changes Defender's switches with the program behind the Settings page. A click there can start the same one."]],
+    passwords: [
+      [rx(REG_SET + setTo(String.raw`\buselogoncredential\b`, "1")), "It tells Windows to keep the password of everybody who signs in readable in memory."],
+      [rx(String.raw`\b(?:esentutl|copy|xcopy|robocopy|copy-item|cp)\b.{0,300}\\(?:login data|logins\.json|key4\.db|network\\cookies)(?=["'\s]|$)`), "It copies the file a browser keeps saved passwords or signed-in sessions in."],
+      [rx(String.raw`\bveeambackup\b`, String.raw`\bselect\b.{0,200}\bpassword\b.{0,200}\bcredentials\b`), "It reads the passwords the Veeam backup program has saved."],
+      [rx(String.raw`\b(?:compress-archive|7z\w?|rar|winrar|tar|makecab)\b.{0,300}(?:\*\.(?:hiv|hive)\b|\bsam\.(?:hiv|hive|save?)\b|\b(?:system|security)\.(?:hiv|hive)\b)`), "It packs saved copies of the registry's password files."]],
+    sends: [
+      [(text, e) => /^(?:"[^"]{1,300}"|\S+)\s+(?:copy|copyto|sync|move)\s.{0,300}?\s"?[\w-]{2,40}:(?!\\|\/\/)/i.test(text) && /\s(?:--(?:transfers|max-age|min-age|max-size|copy-links|multi-thread-streams|no-check-certificate|bwlimit|config|ignore-existing|exclude|include|checkers|drive-\w+)\b|-q(?=\s|$)|-P(?=\s|$))/.test(text) && !/^rclone/i.test(e.name), "These are the words and switches of rclone, which copies to cloud storage, but the program goes by another name."],
+      [(text, e) => /^(?:"[^"]{1,300}"|\S+)\s+(?:.{0,200}\s)?backup\s.{0,300}--(?:files-from|repository-file|exclude-file|exclude-caches)\b/i.test(text) && !/^(?:restic|borg|kopia|wbadmin)/i.test(e.name), "These are the words of restic, which sends backups to another place, but the program goes by another name."]],
+    fetches: [
+      [rx(String.raw`\b(?:irm|invoke-restmethod)\b.{0,300}(?:\bout-file\b|\s-outfile\b|>).{0,200}\.(?:ps1|bat|cmd|vbs|js|hta)\b.{0,100}?(?:;|&&|\|)\s*(?:&|start\b|saps\b|start-process\b|powershell|pwsh)`), "It fetches a script, saves it and runs it."],
+      [rx(String.raw`\bhttps?:\/\/(?:\d{8,10}|(?=[\da-fx.]{0,40}0x)(?:0x[\da-f]{1,8}|\d{1,3})(?:\.(?:0x[\da-f]{1,2}|\d{1,3})){0,3})(?=[:\/\s"']|$)|\b(?:irm|iwr|invoke-restmethod|curl|wget)(?:\.exe)?\s+["']?\d{8,10}\/`), "The address is written as one number or in hexadecimal, which hides where it goes."],
+      [rx(OPEN_PLACE + String.raw`[^"]{0,200}\\(?:node|php|pythonw?|deno|bun|javaw?|autoit3|luajit|lua)\.exe"?\s+(?:-\S+\s+(?:[\w.=]+\s+)?){0,6}"?` + OPEN_PLACE + String.raw`[^\s"]{1,200}\.(?:cfg|conf|txt|log|dat|tmp|ini|bin|png|jpg)"?(?=\s|$)`), "It runs a script that has the ending of a settings or text file."]],
+  };
+  const heard = new WeakMap(); // what a command says, or nothing when a rule above has it already
+  const unclaimed = (e) => {
+    if (!isCommand(e) || e.src === "linux") return "";
+    let text = heard.get(e);
+    if (text === undefined) { text = saidBy(e); heard.set(e, text = fresh(e) && !BLINDS.test(text) && !PROXIES.test(text) && !MORE_PROXIES.test(text) && !SENDS.test(text) && !MACHINE_KEY.test(text) ? text : ""); }
+    return text;
+  };
+  const meant = (kind, e) => { const text = unclaimed(e), one = text && SIGNS[kind].find(([test]) => test(text, e)); return one ? one[1] : ""; };
+  const does = (kind) => (e) => meant(kind, e) && saidBy(e).slice(0, 160);
+  const inWords = (...kinds) => (g) => { const words = kinds.map((k) => meant(k, g.e)).find(Boolean); return words ? " " + words : ""; };
+
+  // Commands that map out a company's network. Each by itself is a day's work for somebody in IT. What somebody does who has
+  // just got in is several of them, of different kinds, one after another. The ones marked ask the domain, not this machine.
+  const TO_DOMAIN = String.raw`\/do(?:m|main)?\b`;
+  const LOOKING = [
+    ["who the domain's administrators are", true, String.raw`\bnet1?(?:\.exe)?"?\s+group\s+"?(?:domain|enterprise|schema|esx) admins"?\s(?!.{0,200}\/(?:add|del)).{0,80}` + TO_DOMAIN + String.raw`|\bget-(?:ad|domain)groupmember\b.{0,80}admins`],
+    ["the domain's trusts", true, String.raw`\bnltest(?:\.exe)?"?\s.{0,80}\/(?:domain_trusts|all_trusts|trusted_domains)|\s-sc\s+trustdmp\b|\bget-(?:ad|domain|net(?:domain|forest))trust\b`],
+    ["its domain controllers", true, String.raw`\bnltest(?:\.exe)?"?\s.{0,80}\/dclist|\bnet1?(?:\.exe)?"?\s+group\s+"?domain controllers|\bdsquery(?:\.exe)?"?\s+server\b|\s-sc\s+dclist\b|_ldap\._tcp\.dc\._msdcs|\bget-(?:addomaincontroller|domaincontroller|netdomaincontroller)\b`],
+    ["its computers", true, String.raw`\bnet1?(?:\.exe)?"?\s+group\s+"?domain computers|\bget-(?:adcomputer|domaincomputer|netcomputer)\b.{0,120}(?:-filter\s*["'{(]?\s*(?:\*|enabled|operatingsystem)|\|)|\bobjectcategory=computer\b|\bdsquery(?:\.exe)?"?\s+computer\b|\bnet1?(?:\.exe)?"?\s+view\s+` + TO_DOMAIN],
+    ["its accounts", true, String.raw`\bnet1?(?:\.exe)?"?\s+(?:user|accounts|group)\s+` + TO_DOMAIN + String.raw`|\bobjectcategory=(?:person|group|organizationalunit|subnet)\b|\bdsquery(?:\.exe)?"?\s+(?:user|group|\*)|\bget-(?:aduser|domainuser|netuser)\b.{0,120}-filter\s*["'{(]?\s*\*|\bsetspn(?:\.exe)?"?\s.{0,40}-q\s+\*\/`],
+    ["its shares", true, String.raw`\binvoke-sharefinder\b|\bfind-(?:domainshare|interestingdomainsharefile)\b|\bnet1?(?:\.exe)?"?\s+view\s+(?:\/all|\\\\)`],
+    ["which account this is", false, String.raw`^"?(?:\S{0,200}\\)?whoami(?:\.exe)?\b|[&|;]\s*whoami\b|\/c\s+"?whoami\b`],
+    ["what this machine is", false, String.raw`\bsysteminfo\b`],
+    ["its network", false, String.raw`\bipconfig(?:\.exe)?"?\s+\/all\b|\barp(?:\.exe)?"?\s+-a\b|\broute(?:\.exe)?"?\s+print\b|\bnetstat(?:\.exe)?"?\s+-\w*[ano]`],
+    ["who is signed in", false, String.raw`\b(?:quser|qwinsta)\b|\bquery(?:\.exe)?"?\s+(?:user|session)\b`],
+    ["who can administer this machine", false, String.raw`\bnet1?(?:\.exe)?"?\s+localgroup\s+"?administrators"?\s*(?:$|[&|>])`],
+    ["which virus protection it has", false, String.raw`\bsecuritycenter2\b.{0,120}\bantivirusproduct\b`],
+    ["saved passwords and tickets", false, String.raw`\bcmdkey(?:\.exe)?"?\s+\/list\b|\bklist(?:\.exe)?"?\s*(?:$|[&|>])`],
+  ].map(([what, far, words]) => ({ what, far, rx: new RegExp(words, "i") }));
+  const looksFor = (e) => { if (!isCommand(e) || e.src === "linux" || OWN_MODULE.test(saidBy(e))) return []; const text = e.decoded || e.command || e.name; return LOOKING.filter((l) => l.rx.test(text)); };
+  // The run of an hour that asked the most: three commands of three kinds, two of them to the domain, or of four kinds and one.
+  function mapped(g) {
+    const all = g.all.map((e) => ({ e, kinds: looksFor(e) }));
+    let best = null;
+    for (let from = 0, to = 0; from < all.length; from++) {
+      while (to < all.length && all[to].e.t - all[from].e.t <= 3600) to++;
+      const run = all.slice(from, Math.min(to, from + 200)), kinds = new Set(run.flatMap((x) => x.kinds)), far = [...kinds].filter((k) => k.far).length;
+      if (run.length >= 3 && far && kinds.size >= (far > 1 ? 3 : 4) && (!best || kinds.size > best.kinds.length)) best = { run, kinds: LOOKING.filter((k) => kinds.has(k)) };
+    }
+    if (!best) return false;
+    const events = best.run.map((x) => x.e), last = events[events.length - 1];
+    Object.assign(g, { n: events.length, first: events[0].t, last: last.t, e: last, fresh: last, all: events, asked: best.kinds.map((k) => k.what), each: events.map((e) => `${stampOf(e.t)}  ${e.who}  ${(e.command || e.name).slice(0, 200)}`) });
+    return true;
+  }
+  // Tools that run a command here for somebody at another computer leave a service with their own name, which starts it.
+  const sentHere = (e) => { const m = e.kind === "process" && /started by (?:[^,]*\\)?(psexesvc|paexec[\w-]*|csexecsvc|remcomsvc|winexesvc)\.exe\b/i.exec(e.detail); return m ? m[1].toLowerCase() : ""; };
+
   // What a service that was turned off was there for, when it was not to protect: getting files back, or writing things down.
   const guarded = (e) => (e.kind !== "service-stopped" ? "" : /shadow|backup|system restore|veeam/i.test(e.detail) ? "recovery" : /event ?log|sysmon/i.test(e.detail) ? "records" : "");
 
@@ -7232,6 +7397,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Why. Some of these are switched off to look for a fault.",
       next: "Check whether it was switched on again. A program started from /tmp or the storage soon after comes first.",
       pick: did("esxi-guard") },
+    { id: "ev-esxi-note", question: "ran", weight: 3, needs: "linux", learn: "esxi", title: "The ESXi host's own web page was written over",
+      shows: "A command replaced the page that an ESXi host shows in a browser before anybody signs in. Ransomware crews put their note there, so that it is the first thing an administrator sees.",
+      cannot: "What the page says now. A company may put a notice of its own there, though seldom by hand.",
+      next: "Open the host's address in a browser, or read the file, and look for a note. If there is one, look at the storage before anything is restarted.",
+      pick: did("esxi-note") },
     { id: "ev-esxi-open", question: "remote", weight: 2, needs: "linux", learn: "esxi", title: "SSH or the shell was switched on for an ESXi host",
       shows: "The host was told to let people in by SSH or its own shell. Both are off when ESXi is installed, and ransomware crews switch them on to work from.",
       cannot: "Who did it. Support staff switch SSH on to look for a fault, and some leave it on.",
@@ -7379,7 +7549,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Defender reported a threat by name, with the file it was in.",
       cannot: "That it was stopped, or that it was the only one. A tool that was caught is often followed by one that was not.",
       next: "Read the threat name and the path. Look at what was made in the same folder in the minutes around it.",
-      pick: (e) => e.kind === "defender-found" && ((/\b[A-Z][A-Za-z]+:[\w./!-]+/.exec(e.detail) || [e.detail])[0]), files: true },
+      pick: (e) => e.kind === "defender-found" && ((/\b[A-Z][A-Za-z]+:[\w./!-]+/.exec(e.detail) || [e.detail])[0]), files: true, ends: (e) => GUARD_ACTED.test(e.what), sum: guardDid },
     { id: "ev-powershell", question: "ran", weight: 2, needs: "logs", learn: "powershell", title: "A PowerShell command worth reading",
       shows: "PowerShell ran a command that downloads, hides what it does, changes virus protection, clears records or names a known tool.",
       cannot: "That it worked. The log has what was run, not what came back.",
@@ -7529,10 +7699,10 @@ window.JEB_WORKER = function jebWorker() {
       next: "Look at what ran in the same minute: ntdsutil, vssadmin or diskshadow. Then look for an archive made just after.",
       pick: (e) => e.kind === "database-copy" && (e.folder + "\\" + e.name).toLowerCase() },
     { id: "ev-cred-command", question: "creds", weight: 3, needs: "logs", learn: "lsass", title: "A command that takes passwords out of Windows",
-      shows: "A command here saves the registry's password hives, copies the domain's password database or dumps the memory of LSASS, the part of Windows that holds passwords.",
+      shows: "A command here saves the registry's password hives, copies the domain's password database, dumps the memory of LSASS, the part of Windows that holds passwords, or reads the passwords a browser or a backup program has saved.",
       cannot: "That it worked. Defender stops many of these, and a few backup jobs save the same hives.",
       next: "Look for the file it names, and for Defender's record in the same minute. Then change the passwords of every account that was signed in.",
-      pick: (e) => isCommand(e) && !OWN_MODULE.test(saidBy(e)) && TAKES_PASSWORDS.test(saidBy(e)) && saidBy(e).slice(0, 160) },
+      pick: (e) => isCommand(e) && !OWN_MODULE.test(saidBy(e)) && TAKES_PASSWORDS.test(saidBy(e)) && saidBy(e).slice(0, 160) || does("passwords")(e), sum: inWords("passwords") },
     { id: "ev-machine-key", question: "creds", weight: 2, needs: "logs", learn: "process", title: "A command that reads the keys of a web site",
       shows: "A command here is about the machine keys of an ASP.NET site. The site trusts whatever is signed with them, so somebody who has a copy can send it requests that run code, also after the hole they came in by has been closed.",
       cannot: "Who read them, or that they left. An administrator who makes new keys after an attack, as is advised, types much the same.",
@@ -7622,7 +7792,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A command or a record that takes away the ways of getting files back: shadow copies, Windows' backup catalogue, start-up repair or the services behind them. Ransomware does this minutes before it encrypts.",
       cannot: "Whether every copy is gone. Some backup and disk clean-up programs delete old shadow copies.",
       next: "If this is minutes old, take the machine off the network now. If not, read what ran just before it and check the backups kept elsewhere.",
-      pick: (e) => (e.kind === "backup" && e.what) || (guarded(e) === "recovery" && e.detail) || (isCommand(e) && !OWN_MODULE.test(saidBy(e)) && NO_RECOVERY.test(saidBy(e)) && saidBy(e).slice(0, 160)) },
+      pick: (e) => (e.kind === "backup" && e.what) || (guarded(e) === "recovery" && e.detail) || (isCommand(e) && !OWN_MODULE.test(saidBy(e)) && NO_RECOVERY.test(saidBy(e)) && saidBy(e).slice(0, 160)) || does("noShadows")(e), sum: inWords("noShadows") },
     { id: "ev-cover-command", question: "traces", weight: 3, needs: "logs", learn: "log-cleared", title: "Windows' records were cleared or stopped",
       shows: "A command here empties event logs, turns auditing off, deletes the change journal, stops PowerShell from keeping its history or stops the service that writes logs.",
       cannot: "That it worked. Test benches and set-up scripts clear logs too.",
@@ -7668,7 +7838,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A program that comes with Windows, such as certutil, mshta or regsvr32, was told to download, unpack or run something else. Intruders do this because these programs are already here and are trusted.",
       cannot: "That it is harmful. Some installers and administrators' scripts do the same.",
       next: "Read the address or the file it names, and find what arrived in the same minute. Then see what started it.",
-      pick: (e) => fresh(e) && (PROXIES.test(saidBy(e)) || (MORE_PROXIES.test(saidBy(e)) && !SENDS.test(saidBy(e)))) && !BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) },
+      pick: (e) => fresh(e) && (PROXIES.test(saidBy(e)) || (MORE_PROXIES.test(saidBy(e)) && !SENDS.test(saidBy(e)))) && !BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) || does("fetches")(e), sum: inWords("fetches") },
     { id: "ev-defender-rule", question: "ran", weight: 2, needs: "logs", learn: "defender", title: "Defender stopped something because of what it did",
       shows: "One of Defender's rules about behaviour was broken, such as an Office program starting another one or a web shell being written. The rule says what was tried, whatever the file was called.",
       cannot: "That it was an attack. These rules also stop ordinary software, and some only write it down and let it happen: read whether it says blocked.",
@@ -7708,7 +7878,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A command here stops virus protection or the firewall, or restarts Windows into Safe Mode, where most security software does not run.",
       cannot: "That it worked. Support staff use some of these while looking for a fault.",
       next: "Look at what ran straight after it: that is what somebody did not want to be seen. If this is minutes old, take the machine off the network.",
-      pick: (e) => fresh(e) && BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) },
+      pick: (e) => fresh(e) && BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) || does("blinds")(e), sum: inWords("blinds") },
     { id: "ev-driver", question: "traces", weight: 3, needs: "logs", learn: "driver-check", title: "Windows objected to a driver",
       shows: "Windows checks a driver before it loads it. This one had its signature taken back, or is on a list of drivers not to be loaded, such as Microsoft's list of weak ones that attackers bring with them.",
       cannot: "Which program tried. An old hardware tool can be stopped the same way.",
@@ -7779,6 +7949,46 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What the request was, or that it was an attack: a few business web sites and database jobs run commands of their own. Only commands are told here, not code that ran inside the server program itself. If this Windows was not set to write down the programs that start, there is nothing to see.",
       next: "Take the minute of the first one and read the web server's log just before it. Then read what started in the minutes after. If the site is ASP.NET, install the updates and make new machine keys as well: keys that were read let somebody back in after the update.",
       pick: servedBy, many: "commands started by a server program", by: (g) => `The server program is ${g.key}.exe. `, each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
+    { id: "ev-mapped", question: "ran", weight: 3, needs: "logs", learn: "process", title: "Several commands that map out the network, close together",
+      shows: "Within an hour one account asked for several different things that somebody needs who does not know this network: its administrators, its domain controllers, its trusts, its computers. In most published break-ins this is the first thing done by hand.",
+      cannot: "Who typed them. Somebody in IT looking for a fault, or a program that takes stock of the network, can ask the same.",
+      next: "Ask whether anybody meant to. If not, the account is in somebody else's hands: read what it did in the hour before to see how they got in, and in the hours after to see where they went.",
+      pick: (e) => looksFor(e).length > 0 && "mapped " + (e.who || ""), run: true, keep: mapped, many: "commands that map out the network", by: (g) => `Asked for: ${g.asked.join(", ")}. `, each: () => "" },
+    { id: "ev-encrypt-prep", question: "ran", weight: 3, needs: "logs", learn: "backup", title: "The machine was made ready for files to be encrypted",
+      shows: "A command here is one that published ransomware attacks have just before the encryption: it opens the way to files on other machines, or frees files that are in use.",
+      cannot: "That anything was encrypted. A file server or a host for virtual machines is sometimes set up with the same commands.",
+      next: "If this is minutes old, take the machine off the network now. If not, look at which files changed in the minutes after it.",
+      pick: does("prepares"), sum: inWords("prepares") },
+    { id: "ev-encryptor", question: "ran", weight: 3, needs: "logs", learn: "process", title: "A program was started the way ransomware is",
+      shows: "The program's name says nothing, but it was given switches that published reports have for a program that encrypts files.",
+      cannot: "Which ransomware it is, or that it ran to the end. Another program may happen to use the same switches.",
+      next: "Take the machine off the network and leave it switched on. Keep the program: it can tell which ransomware this is and whether files can be got back.",
+      pick: does("encrypts"), sum: inWords("encrypts") },
+    { id: "ev-tunnel-command", question: "remote", weight: 3, needs: "logs", learn: "ssh", title: "A command opened a way back into this network",
+      shows: "A program here was told to connect out to another machine and to pass what comes back on into this network. A firewall that stops people coming in does not stop this.",
+      cannot: "What went through it. Developers and support staff use tunnels too, though seldom under another program's name.",
+      next: "Read the address it connects to and block it. Then look for sign-ins on other machines that came from this one while it ran.",
+      pick: does("tunnels"), sum: inWords("tunnels") },
+    { id: "ev-loosened-command", question: "remote", weight: 2, needs: "logs", learn: "accounts", title: "A command made this machine easier to get into",
+      shows: "A command here switches on Remote Desktop, opens the firewall for it, shares a drive or changes a setting that keeps people out.",
+      cannot: "That it was an intruder. Scripts that set up servers have some of the same lines.",
+      next: "Ask whether somebody was setting this machine up that day. If not, look for who signed in over the network in the hours after it.",
+      pick: does("loosens"), sum: inWords("loosens") },
+    { id: "ev-group-command", question: "persist", weight: 3, needs: "logs", learn: "accounts", title: "A command gave an account power over the domain",
+      shows: "A command here adds an account to a group such as Domain Admins. Intruders do this for an account they made, so that they can come back with full rights.",
+      cannot: "That it worked. The domain controller's Security log has the change itself, as event 4728 or 4756.",
+      next: "Ask who the account belongs to. Take it out of the group if nobody knows, and read everything it has done since.",
+      pick: does("empowers"), sum: inWords("empowers") },
+    { id: "ev-stay-command", question: "persist", weight: 2, needs: "logs", learn: "tasks", title: "A command set something to start by itself",
+      shows: "A command here makes a scheduled task, a service or a sign-in entry for something kept where programs do not normally live.",
+      cannot: "That it is harmful, or that it is still there. Updaters of some ordinary software are set up the same way.",
+      next: "Find the file it names and check when it arrived. Then see whether the task, service or entry still exists.",
+      pick: does("stays"), sum: inWords("stays") },
+    { id: "ev-sent-here", question: "remote", weight: 2, needs: "logs", learn: "service-installed", title: "Commands were run here from another computer",
+      shows: "PsExec, or a tool like it, put a small service on this machine, and that service started what is listed here for somebody at another computer.",
+      cannot: "Which computer. The network sign-in in the Security log in the same second has its address. IT teams use PsExec too.",
+      next: "Read the commands, then find the network sign-in just before the first one: its address is where to look next.",
+      pick: sentHere, many: "commands sent from another computer", by: (g) => `Started by ${g.key}.exe. `, each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
     { id: "ev-odd-parent", question: "ran", weight: 3, needs: "logs", learn: "process", title: "A shell or script host was started by an unusual parent",
       shows: "A command shell or script host was started by a Windows program that does not normally start one: sign-in or accessibility tools, Windows Update, FTP, DCOM-embedded MMC, or WMI writing output to the local ADMIN$ share.",
       cannot: "What the command returned. An administrator running a tool over WMI or MMC can look similar if it matches these exact patterns.",
@@ -7803,7 +8013,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A command line uploads a file: with curl, PowerShell, scp, FTP from a list of commands, or Windows' own transfer service, to an address that is not on this network.",
       cannot: "What was in the file, or that it arrived. Some programs send their logs and backups this way.",
       next: "Read the file's name and where it went. Then look for the archive being made in the minutes before, and for how much the program sent.",
-      pick: (e) => fresh(e) && SENDS.test(saidBy(e)) && !PROXIES.test(saidBy(e)) && saidBy(e).slice(0, 160) },
+      pick: (e) => fresh(e) && SENDS.test(saidBy(e)) && !PROXIES.test(saidBy(e)) && saidBy(e).slice(0, 160) || does("sends")(e), sum: inWords("sends") },
     { id: "ev-mail-command", question: "persist", weight: 2, needs: "logs", learn: "exchange", title: "An Exchange management command worth reading",
       shows: "A command that exports a mailbox, changes where Exchange keeps its pages, forwards mail or gives an account new rights. The well-known Exchange attacks left a web shell with commands like these.",
       cannot: "Who was behind the account. Mail administrators use every one of them.",
@@ -7891,12 +8101,13 @@ window.JEB_WORKER = function jebWorker() {
         let g = groups.get(key);
         if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, apart: 0, e, head: null, who: new Set() });
         g.n++; g.sent += e.sent; g.received += e.received; g.apart += e.apart === undefined ? e.sent : e.apart;
-        if (r.calm && !r.many && !r.total) (g.all || (g.all = [])).push(e);
+        if (r.run || ((r.calm || r.sum) && !r.many && !r.total)) (g.all || (g.all = [])).push(e);
         // So many within one hour. Events come in time order.
         if (r.burst && !g.burst) { (g.times || (g.times = [])).push(e.t); if (g.times.length > r.burst) g.times.shift(); g.burst = g.times.length === r.burst && e.t - g.times[0] <= 3600; }
         if (r.files && e.name && (g.files || (g.files = new Set())).size < 50) g.files.add((e.folder ? e.folder + "\\" : "") + e.name);
         if (r.each) { (g.each || (g.each = [])).push(r.each(e)); if (g.each.length > 200) g.each.shift(); }
-        if (e.t >= g.last) { g.last = e.t; g.e = e; }
+        // Of two records from one second, the one that says how it ended.
+        if (e.t > g.last || (e.t === g.last && !(r.ends && r.ends(g.e) && !r.ends(e)))) { g.last = e.t; g.e = e; }
         // The event a finding is named after: the newest one the rule leads with, such as the sign-in and not the sign-out.
         if (r.lead && r.lead(e)) g.head = e;
         if (r.names && e.who && g.who.size < 200) g.who.add(e.who);
@@ -7916,7 +8127,8 @@ window.JEB_WORKER = function jebWorker() {
         const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
         const told = (!many && r.told && r.told(e)) || {}, shownEvent = many ? g.fresh : e, newest = shownEvent.name ? (r.names ? shownEvent.who || "no account name" : shownEvent.name) : shownEvent.who || "no account name";
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
-        const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : "");
+        const more = inFiles + (r.sum ? r.sum(g) : "");
+        const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (more ? (/[.]$/.test(e.detail) ? "" : ".") + more : "");
         const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
         found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
@@ -9778,6 +9990,7 @@ window.JEB_WORKER = function jebWorker() {
             }
             attach(row, r);
           }
+          if (r.web) row.said = [sayMark(r), ...(row.said || [])];
           row.key = findingKey(row.rule, row.folder, row.name, row.source ? "" : row.when, row.gone);
           found.push(row);
         }
@@ -11139,7 +11352,8 @@ window.JEB_WORKER = function jebWorker() {
     const standing = dated_.filter((f) => !whole.aside[f.key]), plain = standing.filter((f) => f.calm && !whole.relevant[f.key]);
     const got = { ...whole, findings: standing.filter((f) => !f.calm || whole.relevant[f.key]) }, part = got.findings.length < whole.findings.length;
     const atOf = (f) => (scope && scope.at[f.id]) || f.when;
-    const esc = (v) => String(v === undefined || v === null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    // A hidden character that turns a name round shows as an arrow, as it does on the page.
+    const esc = (v) => String(v === undefined || v === null ? "" : v).replace(/[\u202a-\u202e\u2066-\u2069]/g, "\u2190").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const n = (v) => Number(v || 0).toLocaleString("en-GB"), many = (count, word) => `${n(count)} ${word}${count === 1 ? "" : "s"}`;
     const bytes = sizeText;
     const rules = new Map(got.catalogue.rules.map((r) => [r.id, r])), strength = ["", "Collect", "Worth a look", "Look at first"], zone = (got.utc || E) && !got.loose ? " UTC" : "";

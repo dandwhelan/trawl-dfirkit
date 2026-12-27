@@ -6,6 +6,20 @@
 "use strict";
 
 window.TRAWL_NEWS = [
+  { date: "2026-12-27", items: [
+    { kind: "new", name: "Mapping out the network", words: "When one account asks within an hour for the domain's administrators, controllers, trusts and the like, Investigate shows it as one strong finding with every command in order." },
+    { kind: "new", name: "Where a file came from", words: "A finding's card now names the web address or the archive a file came from, read from the mark Windows puts on downloads, even when the browser history is gone." },
+    { kind: "new", name: "Ransomware by how it is started", words: "Commands that get a machine ready for encryption, and programs started with the switches of known ransomware, are now findings whatever the program is called." },
+    { kind: "new", name: "Tunnels under another name", words: "Chisel, Ligolo, Cloudflare and SSH tunnels are now recognised by what they are told to do, so giving the program another name no longer hides them." },
+    { kind: "new", name: "Commands that open a machine up", words: "Commands that switch on Remote Desktop, open the firewall for it, share a whole drive or put an account in Domain Admins or ESX Admins now get their own findings." },
+    { kind: "new", name: "Commands that make something stay", words: "Tasks, services and sign-in entries made by a command for a file in a folder such as Public, ProgramData or Temp are now findings." },
+    { kind: "new", name: "Commands sent with PsExec", words: "What PsExec and tools like it ran on this machine for somebody at another computer is now listed in one finding." },
+    { kind: "new", name: "Names made to mislead", words: "Investigate now finds Windows program names in the wrong part of the Windows folder, file names written backwards to look like documents, and ScreenConnect under another name." },
+    { kind: "new", name: "A note on an ESXi host's page", words: "A command that writes over the web page of an ESXi host is now a finding, because ransomware crews leave their note there." },
+    { kind: "better", name: "More ways to switch protection off", words: "Safe Mode entries, Defender's own recording and early start, and switches flipped through the Settings program are now recognised in commands." },
+    { kind: "better", name: "More ways to take passwords", words: "Commands that copy a browser's saved passwords, read the ones in Veeam's database or tell Windows to keep passwords readable are now findings." },
+    { kind: "fixed", name: "What Defender did about a threat", words: "A Defender finding now says whether the threat was removed, allowed or left alone, and no longer reads as if nothing was done when the threat was dealt with in the same second." },
+  ] },
   { date: "2026-12-26", collector: ["0.7.0", "0.8.0"], items: [
     { kind: "better", name: "Defender threats show the process name", words: "Defender threat findings (events 1116 and 1117) now also show the process that ran or touched the flagged file when a path is present." },
     { kind: "new", name: "Scheduled tasks running PsExec remotely", words: "A scheduled task that runs PsExec or PAExec against other computers now gets its own strong finding, with passwords hidden." },
