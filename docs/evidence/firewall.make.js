@@ -1,0 +1,206 @@
+// Writes made-up firewall logs in the real formats, for the demo and the tests. docs/evidence/firewall.js reads them.
+// Each returns a Uint8Array: an ordinary day of a small office, with what you give put in among it in order of time.
+// The same options always give the same bytes. Every internet address is from the ranges kept for examples
+// (192.0.2.x, 198.51.100.x, 203.0.113.x), every inside one is 10.x and every name is under example.com.
+//
+//   const make = TRAWL_MAKERS.firewall();
+//   make.pfsense({ day: "2026-03-07", quiet: 2000, items: [
+//     { t: "02:10:00", src: "203.0.113.66", dst: "10.0.0.5", dport: 3389 },                    // let in
+//     { t: "02:20:00", src: "10.0.0.5", dst: "198.51.100.23", dport: 4444, sent: 2e8 },        // out
+//     { t: "03:00:00", src: "10.0.0.9", dst: "10.0.1.1", dport: 1, ports: 40, act: "block" }, // a scan
+//     { t: "02:00:00", login: { ok: true, user: "admin", ip: "203.0.113.66" } }] })
+//
+// An item:
+//   t        when, UTC: Unix seconds, or "HH:MM:SS" on `day`
+//   src, dst, dport    a connection. proto "tcp", sport by itself. act "pass" (left out) or "block"
+//   sent, rcvd         bytes from the one that asked and back to it, where the format has them
+//   times (1), every (1)   how many of them, and the seconds between
+//   ports, hosts       that many, one port higher or one address higher each time
+//   login    { ok, user, ip, vpn }   a sign-in to the firewall or its VPN
+//   change   { what, user, ip }      what: "rules", "settings", "account", "backup", "logging-off", "log-cleared"
+//   threat   { name, src, dst, blocked, severity }
+//   line     a whole line of your own, with {t} where the time goes
+// Writers: pfsense, pfsense5424, opnsense, iptables, ufw, fortigate, asa, paloalto, checkpoint, sonicwall, sophos,
+// watchguard, mikrotik, windows. circular(bytes, size) makes pfSense's old circular file of any of them.
+(function (root) {
+  "use strict";
+  (root.TRAWL_MAKERS || (root.TRAWL_MAKERS = {})).firewall = function maker() {
+    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const two = (n) => String(n).padStart(2, "0");
+    const d = (t) => new Date(t * 1000);
+    const iso = (t) => d(t).toISOString().slice(0, 19);
+    const day = (t) => iso(t).slice(0, 10), clock = (t) => iso(t).slice(11);
+    const bsd = (t) => `${MONTHS[d(t).getUTCMonth()]} ${String(d(t).getUTCDate()).padStart(2, " ")} ${clock(t)}`;
+
+    function items(o) {
+      const start = Date.parse((o.day || "2026-03-07") + "T00:00:00Z") / 1000;
+      let seed = o.seed || 1;
+      const random = (n) => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0, (seed >>> 8) % n);
+      const out = [], step = (ip, k) => ip.replace(/\d+$/, (x) => String((+x + k) % 254 || 1));
+      for (const item of o.items || []) {
+        const t = typeof item.t === "string" ? Date.parse(day(start) + "T" + item.t + "Z") / 1000 : item.t === undefined ? start + 43200 : item.t;
+        const times = item.ports || item.hosts || item.times || 1;
+        for (let i = 0; i < times; i++) out.push({ proto: "tcp", act: "pass", sent: 1200, rcvd: 5000, ...item, sport: item.sport || 49152 + random(16000), t: t + i * (item.every === undefined ? 1 : item.every), dport: item.ports ? (item.dport || 1) + i : item.dport, dst: item.hosts ? step(item.dst, i) : item.dst });
+      }
+      // An ordinary day: the office browses, asks for names and the time, the public web site is visited, and the
+      // internet tries the doors and is turned away.
+      const quiet = o.quiet === undefined ? 1000 : o.quiet;
+      for (let i = 0; i < quiet; i++) {
+        const t = start + 25200 + random(43200), k = random(100), pc = `10.0.0.${20 + random(30)}`, sport = 49152 + random(16000), base = { t, sport, proto: "tcp", act: "pass" };
+        if (k < 45) out.push({ ...base, src: pc, dst: `198.51.100.${100 + random(60)}`, dport: k < 40 ? 443 : 80, sent: 800 + random(20000), rcvd: 2000 + random(2000000) });
+        else if (k < 60) out.push({ ...base, proto: "udp", src: pc, dst: "192.0.2.53", dport: 53, sent: 80, rcvd: 200 });
+        else if (k < 63) out.push({ ...base, proto: "udp", src: pc, dst: "192.0.2.123", dport: 123, sent: 76, rcvd: 76 });
+        else if (k < 75) out.push({ ...base, src: `203.0.113.${100 + random(80)}`, dst: "10.0.0.10", dport: 443, sent: 900 + random(3000), rcvd: 4000 + random(100000) });
+        else if (k < 95) out.push({ ...base, act: "block", src: `192.0.2.${100 + random(100)}`, dst: "203.0.113.1", dport: [22, 23, 445, 3389, 8080, 5900, 1433][random(7)], sent: 0, rcvd: 0 });
+        else if (k < 98) out.push({ ...base, src: "10.0.0.20", dst: "10.0.0.10", dport: k === 95 ? 22 : k === 96 ? 3389 : 445, sent: 5000, rcvd: 9000 });
+        else out.push({ ...base, src: pc, dst: `198.51.100.${200 + random(20)}`, dport: 993, sent: 3000, rcvd: 30000 });
+      }
+      return out.sort((a, b) => a.t - b.t);
+    }
+    const inside = (ip) => /^10\./.test(ip);
+    const bytes = (lines) => new TextEncoder().encode(lines.join("\n") + "\n");
+    // A writer is told how to say one item. Lines of your own are kept as they are.
+    const writer = (say, top) => (o = {}) => bytes((top ? top(o) : []).concat(items(o).flatMap((e) => (e.line !== undefined ? [e.line.replace("{t}", bsd(e.t))] : [].concat(say(e, o) || [])))));
+
+    // ---- pfSense and OPNsense
+    function filterlog(e, label) {
+      const face = inside(e.src) ? "em1" : "em0", six = e.src.includes(":");
+      const head = ["5", "", "", label, face, "match", e.act === "block" ? "block" : "pass", "in"];
+      const proto = e.proto === "tcp" ? 6 : e.proto === "udp" ? 17 : 1;
+      const ip = six ? ["6", "0x00", "0x00000", "64", e.proto.toUpperCase(), proto, "40", e.src, e.dst] : ["4", "0x0", "", "64", "1", "0", "DF", proto, e.proto, "60", e.src, e.dst];
+      const rest = e.proto === "tcp" ? [e.sport, e.dport, "0", e.flags || "S", "1", "", "65535", "", "mss"] : e.proto === "udp" ? [e.sport, e.dport, "40"] : ["request", "1", "1"];
+      return head.concat(ip, rest).join(",");
+    }
+    const bsdBox = (label, app) => (e) => {
+      const at = `${bsd(e.t)} fw1`;
+      if (e.threat) return "";
+      if (e.login) return e.login.ok ? `${at} php-fpm[362]: /index.php: Successful login for user '${e.login.user}' from: ${e.login.ip} (Local Database)` : `${at} php-fpm[362]: /index.php: webConfigurator authentication error for user '${e.login.user}' from: ${e.login.ip}`;
+      if (e.change) {
+        const c = e.change, who = `${c.user || "admin"}@${c.ip || "10.0.0.20"} (Local Database)`;
+        if (c.what === "backup") return `${at} php-fpm[362]: /diag_backup.php: Configuration Change: ${who}: Downloaded a backup of the settings`;
+        if (c.what === "account") return `${at} php-fpm[362]: /system_usermanager.php: Successfully created user ${c.name || "helper"}`;
+        if (c.what === "log-cleared") return `${at} php-fpm[362]: /status_logs.php: Configuration Change: ${who}: The log file was cleared`;
+        return `${at} php-fpm[362]: /${c.what === "rules" ? "firewall_rules_edit" : "system_advanced_misc"}.php: Configuration Change: ${who}: saved ${c.what === "rules" ? "a firewall rule" : "the settings"}`;
+      }
+      return `${at} ${app}: ${filterlog(e, label)}`;
+    };
+    const pfsense = writer(bsdBox("1000000103", "filterlog[1234]"));
+    const pfsense5424 = writer((e) => e.src && `<134>1 ${iso(e.t)}+00:00 fw1.example.com filterlog 1234 - [meta sequenceId="1"] ${filterlog(e, "1000000103")}`);
+    const opnsense = writer((e) => e.src && `<134>1 ${iso(e.t)}+00:00 OPNsense.example.com filterlog 1234 - [meta sequenceId="1"] ${filterlog(e, "02f4bab031b57d1e30553ce08e0ec131")}`);
+
+    // ---- iptables and UFW
+    const kernel = (prefix) => (e) => {
+      if (e.login || e.change || e.threat) return "";
+      const out = !inside(e.dst);
+      return `${bsd(e.t)} gw kernel: [ 1000.000000] ${prefix(e)}IN=${out ? "eth1" : "eth0"} OUT=${out ? "eth0" : "eth1"} MAC=00:00:5e:00:53:01 SRC=${e.src} DST=${e.dst} LEN=60 TOS=0x00 PREC=0x00 TTL=64 ID=1 DF PROTO=${e.proto.toUpperCase()} SPT=${e.sport} DPT=${e.dport}${e.proto === "tcp" ? " WINDOW=64240 RES=0x00 SYN URGP=0" : " LEN=40"}`;
+    };
+    const iptables = writer(kernel((e) => (e.act === "block" ? "DROP: " : "ACCEPT: ")));
+    const ufw = writer(kernel((e) => (e.act === "block" ? "[UFW BLOCK] " : "[UFW ALLOW] ")));
+
+    // ---- FortiGate
+    const fortigate = writer((e) => {
+      const at = `date=${day(e.t)} time=${clock(e.t)} devname="FG-EXAMPLE" devid="FG100EXAMPLE" tz="+0000"`;
+      if (e.login) return e.login.vpn ? `${at} logid="0101039426" type="event" subtype="vpn" action="${e.login.ok ? "tunnel-up" : "ssl-login-fail"}" user="${e.login.user}" remip=${e.login.ip}`
+        : `${at} logid="0100032001" type="event" subtype="system" logdesc="Admin login ${e.login.ok ? "successful" : "failed"}" action="login" status="${e.login.ok ? "success" : "failed"}" user="${e.login.user}" ui="https(${e.login.ip})" srcip=${e.login.ip}`;
+      if (e.change) {
+        const c = e.change, who = `user="${c.user || "admin"}" ui="https(${c.ip || "10.0.0.20"})"`;
+        if (c.what === "backup") return `${at} logid="0100032095" type="event" subtype="system" logdesc="Admin performed an action from GUI" action="backup" msg="User backed up the system config" ${who}`;
+        if (c.what === "log-cleared") return `${at} logid="0100032200" type="event" subtype="system" logdesc="Disk log cleared" msg="All logs cleared" ${who}`;
+        const path = c.what === "rules" ? "firewall.policy" : c.what === "account" ? "system.admin" : c.what === "logging-off" ? "log.syslogd.setting" : "system.global";
+        return `${at} logid="0100044547" type="event" subtype="system" logdesc="Object attribute configured" action="${c.what === "account" ? "Add" : "Edit"}" cfgpath="${path}" cfgobj="${c.name || "1"}" cfgattr="${c.what === "logging-off" ? "status[enable->disable]" : c.what === "account" ? "password[ENC S3CR3TS3CR3T]accprofile[super_admin]" : "comments[x]"}" ${who}`;
+      }
+      if (e.threat) return `${at} logid="0419016384" type="utm" subtype="ips" action="${e.threat.blocked ? "dropped" : "detected"}" severity="${e.threat.severity || "critical"}" srcip=${e.threat.src} dstip=${e.threat.dst} attack="${e.threat.name}"`;
+      return `${at} logid="0000000013" type="traffic" subtype="forward" level="notice" srcip=${e.src} srcport=${e.sport} srcintfrole="${inside(e.src) ? "lan" : "wan"}" dstip=${e.dst} dstport=${e.dport} dstintfrole="${inside(e.dst) ? "lan" : "wan"}" proto=${e.proto === "udp" ? 17 : 6} action="${e.act === "block" ? "deny" : "close"}" policyid=${e.act === "block" ? 0 : 4} sentbyte=${e.sent} rcvdbyte=${e.rcvd}`;
+    });
+
+    // ---- Cisco ASA
+    let id = 0;
+    const asa = writer((e) => {
+      const at = `${MONTHS[d(e.t).getUTCMonth()]} ${two(d(e.t).getUTCDate())} ${d(e.t).getUTCFullYear()} ${clock(e.t)} asa1 : `;
+      const face = (ip) => (inside(ip) ? "inside" : "outside");
+      if (e.login) return e.login.vpn ? at + (e.login.ok ? `%ASA-4-722051: Group <staff> User <${e.login.user}> IP <${e.login.ip}> IPv4 Address <10.9.0.2> IPv6 address <::> assigned to session` : `%ASA-6-113005: AAA user authentication Rejected : reason = AAA failure : server = 10.0.0.2 : user = ${e.login.user} : user IP = ${e.login.ip}`)
+        : at + `%ASA-6-60500${e.login.ok ? 5 : 4}: Login ${e.login.ok ? "permitted" : "denied"} from ${e.login.ip}/50000 to inside:10.0.0.1/ssh for user "${e.login.user}"`;
+      if (e.change) {
+        const c = e.change, cmd = c.what === "rules" ? "access-list outside_in extended permit tcp any any eq 3389" : c.what === "account" ? "username helper password S3CR3TS3CR3T encrypted privilege 15" : c.what === "backup" ? "copy running-config tftp://10.0.0.20/fw.cfg" : c.what === "logging-off" ? "no logging enable" : c.what === "log-cleared" ? "clear logging buffer" : "hostname asa1";
+        return at + `%ASA-5-111010: User '${c.user || "admin"}', running 'CLI' from IP ${c.ip || "10.0.0.20"}, executed '${cmd}'`;
+      }
+      if (e.threat) return "";
+      const proto = e.proto.toUpperCase();
+      if (e.act === "block") return at + `%ASA-4-106023: Deny ${e.proto} src ${face(e.src)}:${e.src}/${e.sport} dst ${face(e.dst)}:${e.dst}/${e.dport} by access-group "outside_in" [0x0, 0x0]`;
+      const n = ++id, inward = !inside(e.src), a = `${face(e.src)}:${e.src}/${e.sport}`, b = `${face(e.dst)}:${e.dst}/${e.dport}`, first = inward ? a : b, second = inward ? b : a, code = e.proto === "udp" ? 5 : 3;
+      return [at + `%ASA-6-30201${code}: Built ${inward ? "inbound" : "outbound"} ${proto} connection ${n} for ${first} (${first.split(":")[1]}) to ${second} (${second.split(":")[1]})`,
+        at + `%ASA-6-30201${code + 1}: Teardown ${proto} connection ${n} for ${first} to ${second} duration 0:00:05 bytes ${e.sent + e.rcvd} TCP FINs`];
+    });
+
+    // ---- Palo Alto
+    const slashed = (t) => `${day(t).replace(/-/g, "/")} ${clock(t)}`;
+    const quoted = (list) => list.map((v) => (/[",]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v)).join(",");
+    const paloalto = writer((e) => {
+      const lead = (type, sub) => [`${bsd(e.t)} pa1 1`, slashed(e.t), "000000000000", type, sub, "2561", slashed(e.t)];
+      if (e.login) return quoted(lead("SYSTEM", e.login.vpn ? "globalprotect" : "auth").concat(["vsys1", e.login.ok ? "auth-success" : "auth-fail", "", "0", "0", "general", "informational", e.login.ok ? `User ${e.login.user} logged in via Web from ${e.login.ip} using https` : `failed authentication for user '${e.login.user}'. Reason: Invalid username/password. From: ${e.login.ip}.`, "1", "0x0"]));
+      if (e.change) {
+        const c = e.change, path = c.what === "rules" ? " rulebase security rules allow-all" : c.what === "account" ? " mgt-config users helper" : c.what === "logging-off" ? " shared log-settings syslog remote" : c.what === "backup" ? " config running" : " deviceconfig system";
+        return quoted(lead("CONFIG", "0").concat([c.ip || "10.0.0.20", "vsys1", c.what === "backup" ? "export" : c.what === "logging-off" ? "delete" : "set", c.user || "admin", "Web", "Succeeded", path, "1", "0x0"]));
+      }
+      if (e.threat) return quoted(lead("THREAT", "vulnerability").concat([e.threat.src, e.threat.dst, "0.0.0.0", "0.0.0.0", "rule1", "", "", "web-browsing", "vsys1", "untrust", "trust", "e1", "e2", "default", "1", "1", "1", "50000", "443", "0", "0", "0x0", "tcp", e.threat.blocked ? "reset-both" : "alert", "", e.threat.name, "any", e.threat.severity || "critical", "client-to-server"]));
+      return quoted(lead("TRAFFIC", e.act === "block" ? "drop" : "end").concat([e.src, e.dst, "0.0.0.0", "0.0.0.0", "rule1", "", "", "app", "vsys1", "trust", "untrust", "e1", "e2", "default", "1", "1", "1", e.sport, e.dport, "0", "0", "0x0", e.proto, e.act === "block" ? "deny" : "allow", e.sent + e.rcvd, e.sent, e.rcvd, "10", slashed(e.t), "5", "any"]));
+    });
+
+    // ---- Check Point
+    const checkpoint = writer((e) => {
+      const head = `<134>1 ${iso(e.t)}Z cp1 CheckPoint 1000 - `;
+      const say = (o) => head + "[" + Object.entries(o).map(([k, v]) => `${k}:"${v}"`).join("; ") + "]";
+      if (e.login) return say({ action: e.login.ok ? "Log In" : "Failed Log In", product: e.login.vpn ? "Mobile Access" : "SmartConsole", time: e.t, user: e.login.user, src: e.login.ip });
+      if (e.change) return say({ operation: e.change.what === "rules" ? "Modify Rule" : "Modify Object", administrator: e.change.user || "admin", client_ip: e.change.ip || "10.0.0.20", product: "SmartConsole", time: e.t, objectname: "example" });
+      if (e.threat) return say({ action: e.threat.blocked ? "Prevent" : "Detect", product: "IPS", time: e.t, src: e.threat.src, dst: e.threat.dst, protection_name: e.threat.name, severity: e.threat.severity || "4" });
+      return say({ action: e.act === "block" ? "Drop" : "Accept", product: "VPN-1 & FireWall-1", time: e.t, src: e.src, dst: e.dst, s_port: e.sport, service: e.dport, proto: e.proto === "udp" ? 17 : 6, rule_name: "rule1", sent_bytes: e.sent, received_bytes: e.rcvd });
+    });
+
+    // ---- SonicWall
+    const sonicwall = writer((e) => {
+      const at = `id=firewall sn=000000000000 time="${day(e.t)} ${clock(e.t)} UTC" fw=203.0.113.1 pri=6 c=262144`;
+      if (e.login) return `${at} m=29 msg="${e.login.vpn ? "SSL VPN user" : "Administrator"} login ${e.login.ok ? "allowed" : "denied due to bad credentials"}" usr="${e.login.user}" src=${e.login.ip}:50000:X1 dst=10.0.0.1:443:X0`;
+      if (e.change) return `${at} m=440 msg="${e.change.what === "rules" ? "Access rule modified" : e.change.what === "backup" ? "Settings exported" : "Configuration settings changed"}" usr="${e.change.user || "admin"}" src=${e.change.ip || "10.0.0.20"}:50000:X0`;
+      if (e.threat) return `${at} m=608 msg="IPS ${e.threat.blocked ? "Prevention" : "Detection"} Alert: ${e.threat.name}" sid=100 ipscat="${e.threat.name}" src=${e.threat.src}:50000:X1 dst=${e.threat.dst}:443:X0`;
+      return `${at} m=537 msg="${e.act === "block" ? "TCP connection dropped" : "Connection Closed"}" n=1 src=${e.src}:${e.sport}:${inside(e.src) ? "X0" : "X1"} dst=${e.dst}:${e.dport}:${inside(e.dst) ? "X0" : "X1"} proto=${e.proto}/${e.dport} sent=${e.sent} rcvd=${e.rcvd}`;
+    });
+
+    // ---- Sophos
+    const sophos = writer((e) => {
+      const at = `device="SFW" date=${day(e.t)} time=${clock(e.t)} timezone="GMT" device_name="XG" log_id=010101600001`;
+      if (e.login) return `${at} log_type="Event" log_component="${e.login.vpn ? "SSL VPN Authentication" : "GUI"}" status="${e.login.ok ? "Successful" : "Failed"}" user_name="${e.login.user}" src_ip=${e.login.ip} message="sign-in"`;
+      if (e.change) return `${at} log_type="Event" log_component="Firewall Rule" status="" user_name="${e.change.user || "admin"}" src_ip=${e.change.ip || "10.0.0.20"} message="Firewall rule example was updated"`;
+      if (e.threat) return `${at} log_type="IDP" log_component="Signatures" log_subtype="${e.threat.blocked ? "Drop" : "Detect"}" signature_msg="${e.threat.name}" severity="${e.threat.severity || "Critical"}" src_ip=${e.threat.src} dst_ip=${e.threat.dst}`;
+      return `${at} log_type="Firewall" log_component="Firewall Rule" log_subtype="${e.act === "block" ? "Denied" : "Allowed"}" status="${e.act === "block" ? "Deny" : "Allow"}" fw_rule_id=4 src_ip=${e.src} dst_ip=${e.dst} protocol="${e.proto.toUpperCase()}" src_port=${e.sport} dst_port=${e.dport} sent_bytes=${e.sent} recv_bytes=${e.rcvd}`;
+    });
+
+    // ---- WatchGuard, MikroTik, Windows
+    const watchguard = writer((e) => {
+      const at = `${bsd(e.t)} wg1 0000000000 (${iso(e.t)}) `;
+      if (e.login) return `${at}sessiond[1]: msg_id="3E00-0002" Authentication of ${e.login.vpn ? "SSLVPN" : "Management"} user [${e.login.user}] from ${e.login.ip} ${e.login.ok ? "accepted" : "rejected"}`;
+      if (e.change || e.threat) return "";
+      return `${at}firewall: msg_id="3000-0148" ${e.act === "block" ? "Deny" : "Allow"} 0-External 1-Trusted 60 ${e.proto} 20 63 ${e.src} ${e.dst} ${e.sport} ${e.dport} offset 10 (Example-00)`;
+    });
+    const mikrotik = writer((e) => {
+      const at = `${bsd(e.t)} router `;
+      if (e.login) return at + (e.login.ok ? `system,info,account user ${e.login.user} logged in from ${e.login.ip} via winbox` : `system,error,critical login failure for user ${e.login.user} from ${e.login.ip} via winbox`);
+      if (e.change) return at + `system,info ${e.change.what === "account" ? "user helper" : e.change.what === "rules" ? "filter rule" : "ip service"} ${e.change.what === "account" ? "added" : "changed"} by ${e.change.user || "admin"}`;
+      if (e.threat) return "";
+      return at + `firewall,info ${e.act === "block" ? "drop" : "accept"} forward: in:ether1 out:bridge, src-mac 00:00:5e:00:53:01, proto ${e.proto.toUpperCase()}${e.proto === "tcp" ? " (SYN)" : ""}, ${e.src}:${e.sport}->${e.dst}:${e.dport}, len 60`;
+    });
+    const windows = writer((e) => (e.login || e.change || e.threat ? "" : `${day(e.t)} ${clock(e.t)} ${e.act === "block" ? "DROP" : "ALLOW"} ${e.proto.toUpperCase()} ${e.src} ${e.dst} ${e.sport} ${e.dport} 60 ${e.proto === "tcp" ? "S 1 0 64240" : "- - - -"} - - - ${inside(e.dst) ? "RECEIVE" : "SEND"} 4`),
+      () => ["#Version: 1.5", "#Software: Microsoft Windows Firewall", "#Time Format: Local", "#Fields: date time action protocol src-ip dst-ip src-port dst-port size tcpflags tcpsyn tcpack tcpwin icmptype icmpcode info path pid", ""]);
+
+    // pfSense's circular file: the text goes round a fixed space, and the footer says where it has got to.
+    function circular(log, size) {
+      const most = (size || 511488) - 20, out = new Uint8Array(most + 20);
+      let next = 0, wrap = 0;
+      for (let i = 0; i < log.length; i++) { out[next++] = log[i]; if (next === most) { next = 0; wrap++; } }
+      out.set([67, 76, 79, 71], most);
+      const view = new DataView(out.buffer, most);
+      view.setUint32(4, wrap, true); view.setUint32(8, next, true); view.setUint32(12, most, true); view.setUint32(16, 0, true);
+      return out;
+    }
+    return { items, pfsense, pfsense5424, opnsense, iptables, ufw, fortigate, asa, paloalto, checkpoint, sonicwall, sophos, watchguard, mikrotik, windows, circular };
+  };
+})(typeof window !== "undefined" ? window : globalThis);

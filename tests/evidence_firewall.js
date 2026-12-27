@@ -1,0 +1,180 @@
+// Runs docs/evidence/firewall.js in Node on made-up firewall logs and prints what it read, as JSON.
+// tests/test_evidence_firewall.py reads it. Every name and address here is made up.
+// Usage: node evidence_firewall.js <repo> formats   every firewall, its busy day and an ordinary one
+//        node evidence_firewall.js <repo> signs     each kind of event, beside what must give none
+//        node evidence_firewall.js <repo> lines     lines written out by hand, in the shapes the makers do not write
+//        node evidence_firewall.js <repo> look      the log viewer
+//        node evidence_firewall.js <repo> damaged   cut short, scrambled and hostile files, and pieces of every size
+const path = require("path");
+const [root, what] = process.argv.slice(2);
+if (+process.versions.node.split(".")[0] < 20) process.exit(3);
+global.window = {};
+require(path.resolve(root, "docs", "evidence", "firewall.js"));
+require(path.resolve(root, "docs", "evidence", "firewall.make.js"));
+// As the worker gets them: from their text alone.
+const alone = (f) => new Function("return (" + f.toString() + ")()")();
+const R = alone(window.TRAWL_READERS.firewall), M = alone(window.TRAWL_MAKERS.firewall);
+
+const enc = new TextEncoder(), S = "S3CR3TS3CR3T";
+const NOW = Date.parse("2026-03-09T00:00:00Z") / 1000;
+const where = (name, folder, modified) => ({ path: name, folder: folder || "", name, size: 0, user: "", created: 0, modified: modified === undefined ? NOW : modified });
+const file = (...lines) => enc.encode(lines.join("\n") + "\n");
+const out = (v) => { const text = JSON.stringify(v); process.stdout.write(text, () => process.exit(0)); };
+const brief = (r) => r && r.events.map((e) => ({ kind: e.kind, sign: e.sign, level: e.level, host: e.host, who: e.who, count: e.count, t: e.t, first: e.first, detail: e.detail, from: e.from, local: !!e.local }));
+const WRITERS = ["pfsense", "pfsense5424", "opnsense", "iptables", "ufw", "fortigate", "asa", "paloalto", "checkpoint", "sonicwall", "sophos", "watchguard", "mikrotik", "windows"];
+
+const BAD = "203.0.113.66";
+const BUSY = [
+  { t: "02:10:00", src: BAD, dst: "10.0.0.5", dport: 3389 },
+  { t: "02:20:00", src: "10.0.0.5", dst: "198.51.100.23", dport: 4444, sent: 2e9, rcvd: 100 },
+  { t: "03:00:00", src: "10.0.0.9", dst: "10.0.1.1", dport: 1, ports: 40, act: "block" },
+  { t: "01:00:00", src: "10.0.0.7", dst: "198.51.100.9", dport: 8081, times: 30, every: 600 },
+  { t: "02:00:00", login: { ok: false, user: "admin", ip: BAD }, times: 8 },
+  { t: "02:01:00", login: { ok: true, user: "admin", ip: BAD } },
+  { t: "02:02:00", login: { ok: true, user: "jo", ip: "203.0.113.67", vpn: true } },
+  { t: "02:05:00", change: { what: "account", ip: BAD } },
+  { t: "02:06:00", change: { what: "rules" } },
+  { t: "02:07:00", change: { what: "backup" } },
+  { t: "02:08:00", threat: { name: "Example.Exploit", src: BAD, dst: "10.0.0.10", blocked: false } },
+  { t: "02:09:00", threat: { name: "Example.Stopped", src: BAD, dst: "10.0.0.10", blocked: true } },
+];
+
+if (what === "formats") {
+  const all = {};
+  for (const w of WRITERS) {
+    const bytes = M[w]({ items: BUSY }), quiet = M[w]({ quiet: 3000 });
+    const r = R.read(bytes, where("x.log")), q = R.read(quiet, where("x.log"));
+    const view = R.look(bytes, where("x.log")).view({ limit: 1000, q: "10.0.0.5" });
+    all[w] = { what: r.what, records: r.records, from: r.from, to: r.to, events: brief(r), quiet: brief(q), quietRecords: q.records, seen: r.seen.filter((s) => /^(203\.0\.113\.66|198\.51\.100\.23)$/.test(s.ip)), mine: R.mine(bytes.subarray(0, 65536)) && R.mine(quiet.subarray(0, 65536)),
+      lists: r.lists.map((l) => l.title), found: view.total, secret: JSON.stringify([r, view, R.look(bytes, where("x.log")).view({ limit: 1000, offset: view.total })]).includes(S), everySecret: false };
+    const table = R.look(bytes, where("x.log")), total = table.view({}).total;
+    for (let at = 0; at < total; at += 1000) if (JSON.stringify(table.view({ limit: 1000, offset: at })).includes(S)) all[w].everySecret = true;
+  }
+  out(all);
+} else if (what === "signs") {
+  const read = (items, more) => brief(R.read(M.fortigate({ quiet: 0, items, ...(more || {}) }), where("fw.log")));
+  const pf = (items) => brief(R.read(M.pfsense({ quiet: 0, items }), where("filter.log")));
+  const cases = {
+    inRdp: pf([{ t: "01:00:00", src: BAD, dst: "10.0.0.5", dport: 3389, times: 5 }]),
+    inSsh: pf([{ src: BAD, dst: "10.0.0.5", dport: 22 }]),
+    inMany: pf(Array.from({ length: 14 }, (_, i) => ({ t: 3600 + i + Date.parse("2026-03-07") / 1000, src: `203.0.113.${i + 1}`, dst: "10.0.0.5", dport: 3389 }))),
+    inWeb: pf([{ src: BAD, dst: "10.0.0.10", dport: 443, times: 50 }, { src: BAD, dst: "10.0.0.11", dport: 25 }]),
+    inRefused: pf([{ src: BAD, dst: "10.0.0.5", dport: 3389, act: "block", times: 200 }]),
+    inFromInside: pf([{ src: "10.0.0.9", dst: "10.0.0.5", dport: 3389 }]),
+    inReply: pf([{ src: BAD, sport: 443, dst: "10.0.0.5", dport: 50123, flags: "SA" }]),
+    outRdp: pf([{ src: "10.0.0.5", dst: BAD, dport: 3389 }]),
+    outSsh: pf([{ src: "10.0.0.5", dst: BAD, dport: 22 }]),
+    outMany: pf([{ src: "10.0.0.5", dst: "203.0.113.1", dport: 445, hosts: 30 }]),
+    outRefused: pf([{ src: "10.0.0.5", dst: BAD, dport: 4444, act: "block" }]),
+    outWeb: pf([{ src: "10.0.0.5", dst: BAD, dport: 443, times: 5 }]),
+    outReply: pf([{ src: "10.0.0.10", sport: 443, dst: BAD, dport: 4444, flags: "SA" }]),
+    scanHosts: pf([{ src: "10.0.0.9", dst: "10.0.1.1", dport: 445, hosts: 120, act: "block" }]),
+    scanFew: pf([{ src: "10.0.0.9", dst: "10.0.1.1", dport: 445, hosts: 5, act: "block", times: 1 }, { src: "10.0.0.8", dst: "10.0.1.1", dport: 80, act: "block", times: 500 }]),
+    scanOutside: pf([{ src: BAD, dst: "203.0.113.1", dport: 1, ports: 500, act: "block" }]),
+    scanLate: pf(Array.from({ length: 60 }, (_, i) => ({ src: "10.0.0.9", sport: 50000 + i, dst: `198.51.100.${i + 1}`, dport: 443, act: "block", flags: "FA" }))),
+    big: read([{ src: "10.0.0.5", dst: BAD, dport: 443, sent: 3e9 }, { src: "10.0.0.6", dst: "198.51.100.1", dport: 443, sent: 2e6 }]),
+    bigSmaller: read([{ src: "10.0.0.5", dst: BAD, dport: 443, sent: 3e8 }]),
+    bigDownload: read([{ src: "10.0.0.5", dst: BAD, dport: 443, sent: 5000, rcvd: 4e9 }]),
+    bigSmall: read([{ src: "10.0.0.5", dst: BAD, dport: 443, sent: 5e7 }]),
+    bigAlike: read(Array.from({ length: 6 }, (_, i) => ({ src: "10.0.0.5", dst: `198.51.100.${i + 1}`, dport: 443, sent: 2e8 }))),
+    beat: pf([{ t: "01:00:00", src: "10.0.0.7", dst: BAD, dport: 443, times: 40, every: 300 }]),
+    beatUneven: pf(Array.from({ length: 40 }, (_, i) => ({ t: Date.parse("2026-03-07") / 1000 + i * 300 + (i * i * 137) % 250, src: "10.0.0.7", dst: BAD, dport: 443 }))),
+    beatShort: pf([{ src: "10.0.0.7", dst: BAD, dport: 443, times: 40, every: 60 }]),
+    beatNtp: pf([{ src: "10.0.0.7", dst: BAD, proto: "udp", dport: 123, times: 40, every: 300 }]),
+    beatShared: pf([7, 8, 9].map((n) => ({ t: "01:00:00", src: "10.0.0." + n, dst: BAD, dport: 443, times: 40, every: 300 }))),
+    loginInside: read([{ login: { ok: true, user: "admin", ip: "10.0.0.20" } }]),
+    loginOutside: read([{ login: { ok: true, user: "admin", ip: BAD } }]),
+    loginAfter: read([{ t: "02:00:00", login: { ok: false, user: "admin", ip: "10.0.0.20" }, times: 6 }, { t: "02:01:00", login: { ok: true, user: "admin", ip: "10.0.0.20" } }]),
+    loginTypo: read([{ t: "02:00:00", login: { ok: false, user: "admin", ip: "10.0.0.20" }, times: 2 }, { t: "02:01:00", login: { ok: true, user: "admin", ip: "10.0.0.20" } }]),
+    loginFailsOnly: read([{ login: { ok: false, user: "root", ip: BAD }, times: 500 }]),
+    loginGuessInside: read([{ login: { ok: false, user: "admin", ip: "10.0.0.20" }, times: 30 }]),
+    changedInside: read([{ change: { what: "rules" } }, { change: { what: "settings" } }]),
+    changedOutside: read([{ change: { what: "rules", ip: BAD } }]),
+    changedOff: read([{ change: { what: "logging-off" } }, { change: { what: "log-cleared" } }]),
+    changedNothing: brief(R.read(file('Mar 07 2026 10:00:00 asa1 : %ASA-5-111010: User \'admin\', running \'CLI\' from IP 10.0.0.20, executed \'show running-config\'', 'Mar 07 2026 10:01:00 asa1 : %ASA-5-111008: User \'admin\' executed the \'write memory\' command.', 'Mar 07 2026 10:02:00 asa1 : %ASA-5-111008: User \'enable_15\' executed the \'copy running-config startup-config\' command.'), where("asa.log"))),
+    vpnOk: read([{ login: { ok: true, user: "jo", ip: BAD, vpn: true } }]),
+    vpnAfter: read([{ t: "02:00:00", login: { ok: false, user: "jo", ip: BAD, vpn: true }, times: 9 }, { t: "02:01:00", login: { ok: true, user: "jo", ip: BAD, vpn: true } }]),
+    vpnFails: read([{ login: { ok: false, user: "jo", ip: BAD, vpn: true }, times: 90 }]),
+    threatThrough: read([{ threat: { name: "Example.Trojan", src: "10.0.0.5", dst: BAD, blocked: false } }]),
+    threatStopped: read([{ threat: { name: "Example.Trojan", src: BAD, dst: "10.0.0.5", blocked: true }, times: 30 }]),
+    threatMany: read(Array.from({ length: 25 }, (_, i) => ({ threat: { name: "Example." + i, src: BAD, dst: "10.0.0.5", blocked: true } }))),
+    threatNoise: read([{ threat: { name: "Example.Probe", src: BAD, dst: "10.0.0.5", blocked: false, severity: "info" } }]),
+  };
+  const ordinary = [];
+  for (let seed = 1; seed <= 6; seed++) for (const w of WRITERS) ordinary.push([seed, w, brief(R.read(M[w]({ seed, quiet: 2500 }), where("x.log")))]);
+  out({ cases, ordinary });
+} else if (what === "lines") {
+  const read = (lines, name, folder, modified) => { const r = R.read(file(...lines), where(name || "x.log", folder, modified)); return r && { what: r.what, records: r.records, from: r.from, to: r.to, events: brief(r), seen: r.seen, notes: r.notes, lists: r.lists, rows: R.look(file(...lines), where(name || "x.log", folder, modified)).view({ limit: 100, desc: false }).rows.map((x) => x.cells) }; };
+  const pf = "filterlog[1]: 5,,,1000000103,em0,match,";
+  out({
+    ipv6: read([`Mar  7 02:00:00 fw1 ${pf}pass,in,6,0x00,0x00000,64,TCP,6,40,2001:db8::66,fd00::5,50000,3389,0,S,1,,65535,,mss`]),
+    icmp: read([`Mar  7 02:00:00 fw1 ${pf}block,in,4,0x0,,64,1,0,DF,1,icmp,60,192.0.2.7,10.0.0.5,request,1,1`]),
+    bare: read([`Mar  7 02:00:00 filterlog: 5,,,1000000103,em0,match,pass,in,4,0x0,,64,1,0,DF,6,tcp,60,${BAD},10.0.0.5,50000,22,0,S,1,,65535,,mss`]),
+    newYear: read([`Dec 31 23:59:00 fw1 ${pf}pass,in,4,0x0,,64,1,0,DF,6,tcp,60,${BAD},10.0.0.5,50000,22,0,S,1,,65535,,mss`, `Jan  1 00:01:00 fw1 ${pf}pass,in,4,0x0,,64,1,0,DF,6,tcp,60,${BAD},10.0.0.5,50001,22,0,S,1,,65535,,mss`], "filter.log", "", Date.parse("2026-01-02T00:00:00Z") / 1000),
+    future: read([`Nov  3 10:00:00 fw1 ${pf}pass,in,4,0x0,,64,1,0,DF,6,tcp,60,${BAD},10.0.0.5,50000,22,0,S,1,,65535,,mss`], "filter.log", "", Date.parse("2026-03-02T00:00:00Z") / 1000),
+    unifi: read(["<4>1 2026-03-07T02:00:00+01:00 gw kernel - - - [WAN_IN-A-10000]IN=eth8 OUT=br0 SRC=203.0.113.66 DST=10.0.0.5 LEN=60 PROTO=TCP SPT=50000 DPT=445 SYN", "Mar  7 02:00:01 gw kernel: [WAN_LOCAL-default-D]IN=eth8 OUT= SRC=192.0.2.9 DST=203.0.113.1 LEN=40 PROTO=TCP SPT=40000 DPT=23 SYN"]),
+    unknownPrefix: read(["Mar  7 02:00:00 gw kernel: [ 5.000000] MYRULE IN=eth0 OUT= SRC=203.0.113.66 DST=10.0.0.5 LEN=60 PROTO=TCP SPT=50000 DPT=3389 SYN"]),
+    nftables: read(["2026-03-07T02:00:00.000000+00:00 gw kernel: nft-accept: IN=eth0 OUT= MAC=00:00:5e:00:53:01 SRC=203.0.113.66 DST=10.0.0.5 LEN=60 PROTO=TCP SPT=50000 DPT=5900 SYN"]),
+    asaMore: read(["<166>2026-03-07T02:00:00Z asa1 : %FTD-6-106100: access-list outside_in permitted tcp outside/203.0.113.66(50000) -> inside/10.0.0.5(3389) hit-cnt 1 first hit [0x0, 0x0]",
+      "<164>Mar 07 2026 02:00:01: %ASA-4-106001: Inbound TCP connection denied from 192.0.2.5/40000 to 10.0.0.5/23 flags SYN on interface outside",
+      "Mar 07 2026 02:00:02 asa1 : %ASA-6-302014: Teardown TCP connection 9 for outside:198.51.100.23/443 to inside:10.0.0.5/50000 duration 0:10:00 bytes 500000000 TCP FINs",
+      "Mar 07 2026 02:00:03 asa1 : %ASA-6-113019: Group = staff, Username = jo, IP = 203.0.113.67, Session disconnected. Session Type: SSL, Duration: 1h:00m:00s, Bytes xmt: 700000000, Bytes rcv: 1000, Reason: User Requested"]),
+    fortiEpoch: read([`<189>date=2026-03-07 time=03:00:00 devname="FG" logid="0000000013" type="traffic" subtype="forward" eventtime=1772848800000000000 tz="+0100" srcip=${BAD} srcport=50000 srcintfrole="wan" dstip=10.0.0.5 dstport=3389 proto=6 action="accept" sentbyte=100 rcvdbyte=200`]),
+    paloBack: read([`Mar  7 02:00:00 pa1 1,2026/03/07 02:00:00,000,THREAT,spyware,2561,2026/03/07 02:00:00,198.51.100.23,10.0.0.5,0.0.0.0,0.0.0.0,r,,,a,vsys1,u,t,e1,e2,d,1,1,1,443,50000,0,0,0x0,tcp,alert,"x, y",Example.C2,any,critical,server-to-client`,
+      "Mar  7 02:00:01 pa1 1,2026/03/07 02:00:01,000,THREAT,url,2561,2026/03/07 02:00:01,10.0.0.5,198.51.100.23,0.0.0.0,0.0.0.0,r,,,a,vsys1,t,u,e1,e2,d,1,1,1,50000,443,0,0,0x0,tcp,alert,example.com/,(9999),business,informational,client-to-server"]),
+    checkPipe: read(["time=1772848800|action=Accept|src=203.0.113.66|dst=10.0.0.5|service=3389|proto=6|product=VPN-1 & FireWall-1|origin=cp1"]),
+    sophosUtm: read([`2026:03:07-02:00:00 utm ulogd[1]: id="2001" severity="info" sys="SecureNet" sub="packetfilter" name="Packet accepted" action="accept" fwrule="1" srcip="${BAD}" dstip="10.0.0.5" proto="6" srcport="50000" dstport="1433"`]),
+    pfSystem: read([`Mar  7 01:59:00 pfSense check_reload_status: Syncing firewall`, `Mar  7 02:00:00 pfSense sshd[99]: Accepted keyboard-interactive/pam for admin from ${BAD} port 50000 ssh2`, "Mar  7 02:01:00 pfSense php-fpm[362]: /system_usermanager.php: Successfully created user helper",
+      `Mar  7 02:02:00 pfSense php-fpm[362]: /diag_backup.php: Configuration Change: admin@${BAD} (Local Database): Downloaded a backup`, "Mar  7 02:03:00 pfSense kernel: em0: link state changed to UP"], "system.log"),
+    userlog: read(["2026-03-07 02:00:00 [admin@203.0.113.66:useradd] helper(2000):nobody(65534):Helper:/home/helper:/bin/sh", "2026-03-07 02:00:01 [root:useradd] dhcpd(136):dhcpd(136):ISC DHCP daemon:/nonexistent:/usr/sbin/nologin", "2026-03-07 02:00:02 [root:usermod] admin(0):wheel(0):System Administrator:/root:/etc/rc.initial"], "userlog"),
+    opnsenseWeb: read([`<37>1 2026-03-07T02:00:00+00:00 OPNsense.example.com audit 1 - [meta] /index.php: Web GUI authentication error for 'root' from ${BAD}`, `<37>1 2026-03-07T02:00:05+00:00 OPNsense.example.com audit 1 - [meta] /index.php: Successful login for user 'root' from ${BAD}`]),
+    linuxAuth: R.read(file(`Mar  7 02:00:00 web sshd[99]: Accepted password for root from ${BAD} port 50000 ssh2`, "Mar  7 02:00:01 web CRON[1]: pam_unix(cron:session): session opened"), where("auth.log")),
+    newestFirst: read(["05", "04", "03"].map((h) => `date=2026-03-07 time=${h}:00:00 devname="FG" logid="0000000013" type="traffic" subtype="forward" tz="+0000" srcip=${BAD} srcport=5 dstip=10.0.0.5 dstport=3389 proto=6 action="accept"`)),
+  });
+} else if (what === "look") {
+  const bytes = M.pfsense({ quiet: 500, items: BUSY });
+  const table = R.look(bytes, where("filter.log"));
+  const v = (ask) => { const got = table.view(ask); return { total: got.total, rows: got.rows.slice(0, 5).map((r) => r.cells), columns: got.columns.map((c) => c.id), filters: got.filters.map((f) => f.id), more: got.rows[0] && got.rows[0].more.map((m) => m.label) }; };
+  const all = table.view({});
+  const counted = all.filters.flatMap((f) => f.options.filter((o) => table.view({ filters: { [f.id]: [o.value] }, limit: 1 }).total !== o.n).map((o) => [f.id, o.value]));
+  const circ = M.circular(bytes, 40000);
+  const c = R.read(circ, where("filter.log")), plain = R.read(bytes, where("filter.log"));
+  const used = M.circular(M.pfsense({ quiet: 20 }), 40000), empty = M.circular(new Uint8Array(0), 40000);
+  const windows = R.look(M.windows({ items: BUSY }), where("pfirewall.log")).view({ limit: 3 });
+  const wide = new Uint8Array(2 + bytes.length * 2); wide[0] = 0xff; wide[1] = 0xfe;
+  for (let i = 0; i < bytes.length; i++) wide[2 + i * 2] = bytes[i];
+  out({ all: v({}), oldest: v({ desc: false }), byPort: v({ sort: "port" }), bySrc: v({ sort: "src", desc: false }), refused: v({ filters: { action: ["2"] } }), rdp: v({ filters: { port: ["3389"], address: [BAD] } }), to: v({ filters: { dst: ["10.0.0.5"] } }), q: v({ q: "4444" }), none: v({ q: "nothing like this" }), paged: v({ offset: 5, limit: 2 }), counted,
+    circular: { records: c.records, whole: plain.records, newest: c.to === plain.to, inOrder: R.look(circ, where("filter.log")).view({ limit: 1000, desc: false }).rows.every((r, i, a) => !i || a[i - 1].cells[0] <= r.cells[0]), mine: R.mine(circ.subarray(0, 65536)), what: c.what },
+    used: R.read(used, where("filter.log")).records, empty: R.read(empty, where("filter.log")), emptyOther: R.read(empty, where("dhcpd.log")),
+    windows: windows.total, wide: R.read(wide, where("filter.log")).records, wideLook: R.look(wide, where("filter.log")).view({ limit: 1 }).total,
+    knows: ["logs\\filter.log", "c\\windows\\system32\\logfiles\\firewall\\pfirewall.log", "fortigate-2026.log", "ciscoasa.log", "asa.log", "fw\\ufw.log.1", "firewall.log", "filter_20260307.log", "var\\log\\syslog", "system.log", "database.log", "casablanca.log", "access.log", "microsoft-windows-windows firewall with advanced security%4firewall.evtx", "firewall.evtx"].map(R.knows) });
+} else if (what === "damaged") {
+  let seed = 5;
+  const random = (n) => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0, (seed >>> 8) % n), failed = [], uneven = [];
+  let runs = 0, slowest = 0;
+  const run = (name, bytes) => {
+    const start = Date.now();
+    try { R.mine(bytes.subarray(0, 65536)); R.read(bytes, where("x.log")); const l = R.look(bytes, where("x.log")); if (l) l.view({ limit: 200, q: "a", sort: "src" }); }
+    catch (e) { failed.push(name + ": " + e.message); }
+    runs++; slowest = Math.max(slowest, Date.now() - start);
+  };
+  const pieces = (bytes, next) => { const log = R.open(where("x.log")); for (let i = 0; i < bytes.length;) { const n = next(); const piece = bytes.slice(i, i + n); log.push(piece); piece.fill(0); i += n; } return JSON.stringify(log.end()); };
+  for (const w of WRITERS) {
+    const bytes = M[w]({ quiet: 150, items: BUSY });
+    for (let i = 0; i < 8; i++) run(w + " cut", bytes.subarray(random(bytes.length), bytes.length - random(bytes.length >> 1)));
+    for (let i = 0; i < 8; i++) { const b = bytes.slice(); for (let k = 0; k < 200; k++) b[random(b.length)] = random(256); run(w + " scrambled", b); }
+    for (const [kind, b] of [["plain", bytes], ["circular", M.circular(bytes, 30000)]]) {
+      const one = JSON.stringify(R.read(b, where("x.log")));
+      for (const [k, next] of [["7", () => 7], ["odd", () => 1 + random(300)], ["large", () => 5000 + random(90000)]]) if (pieces(b, next) !== one) uneven.push(`${w} ${kind} ${k}`);
+    }
+  }
+  run("random", Uint8Array.from({ length: 300000 }, () => random(256)));
+  run("nuls", new Uint8Array(511488));
+  for (const [a, b, c] of [[1, 0xffffffff, 80], [1, 0, 0xffffffff], [9, 80, 80]]) { const bad = M.circular(M.pfsense({ quiet: 5 }), 100); const view = new DataView(bad.buffer, 80); view.setUint32(4, a, true); view.setUint32(8, b, true); view.setUint32(12, c, true); run("footer", bad); }
+  const top = "Mar  7 02:00:00 fw1 ";
+  const HOSTILE = ["filterlog: " + "1".repeat(19000), "filterlog: " + "1,".repeat(9000), "%ASA-6-302013: Built inbound TCP connection 1 for " + "a:".repeat(9000), "%ASA-5-111008: User '" + "' executed '".repeat(1500), "IN= SRC=1 DST=2 " + "[".repeat(19000), "devname=" + "a.".repeat(9000), "type=" + "a".repeat(19000), "logid=" + '"\\'.repeat(9000),
+    "id=firewall sn=" + "a=".repeat(9000), 'product:"' + "a ".repeat(9000), 'msg_id="' + " Allow tcp".repeat(1800), "in:a out:".repeat(2000) + "proto ->", "password=".repeat(2000), "key ".repeat(4000) + "executed", "Successful login for user '".repeat(700), "sshd[".repeat(3800), ",TRAFFIC,".repeat(2000), "<" + "1".repeat(19000), " ".repeat(19000), '"'.repeat(19000), "://".repeat(6000), "Configuration Change: " + "a@".repeat(9000)];
+  for (const s of HOSTILE) run("hostile " + s.slice(0, 40), enc.encode((top + "check_reload_status: x\n") + (top + s + "\n").repeat(40)));
+  run("one line", enc.encode("filterlog: " + "x".repeat(3e6)));
+  out({ runs, failed, uneven, slowest });
+}
