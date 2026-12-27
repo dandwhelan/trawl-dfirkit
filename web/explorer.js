@@ -2145,7 +2145,7 @@ window.Explorer = (() => {
       ["links", "Files and drives that were opened", "Shortcuts and jump lists", "Recent, in each profile", "Which files, folders and drives were opened, including ones on USB drives and network shares."],
       ["tasks", "What is set to run by itself", "Scheduled tasks", "C:\\Windows\\System32\\Tasks", "What is set to run by itself, the command it runs and who set it up."],
       ["history", "Commands that were typed", "PowerShell history", "ConsoleHost_history.txt, in each profile", "The commands each account typed into PowerShell."],
-      ["browser", "What was downloaded and searched for", "Browser history", "the History file in each Chrome or Edge profile, and places.sqlite for Firefox", "What was downloaded and from where, the pages visited and what was searched for."],
+      ["browser", "What was downloaded and searched for", "Browser history", "the History file in each Chrome or Edge profile, places.sqlite for Firefox, and WebCacheV01.dat in each profile", "What was downloaded and from where, the pages visited and what was searched for. WebCacheV01.dat also has the files opened in File Explorer."],
       ["weblog", "Who asked this website for what", "Web server logs", "C:\\inetpub\\logs\\LogFiles for IIS, and the logs folder of Apache, nginx or Tomcat", "Every page asked for, from which address and when. Break-ins through a website, web shells and password guessing show here."],
       ["linux", "Who signed in to Linux or ESXi, and what they typed", "Linux and ESXi logs", "/var/log (auth.log or secure, and audit), .bash_history and .zsh_history in each home folder, and shell.log, auth.log, hostd.log and vobd.log on an ESXi host", "Sign-ins over SSH, commands run as root, commands typed into a shell, new accounts, and virtual machines being switched off."],
       ["live", "What was running when it was collected", "The machine as it was", "the Live folder, which Trawl's own collector writes", "Programs, connections, services and signed-in accounts at the moment of collection."],
@@ -2155,7 +2155,7 @@ window.Explorer = (() => {
     // The tool that opens each kind.
     const EVIDENCE_TOOL = { journal: "journal", prefetch: "prefetch", bin: "bin", registry: "remembered", srum: "network", logs: "logs", links: "opened", tasks: "starts", history: "lists", browser: "browser", tools: "remote", linux: "commands", weblog: "web", live: "live" };
     // The items of the collector's own list (collector/targets.json) behind each kind.
-    const LOOKED = { journal: ["journal"], prefetch: ["prefetch"], bin: ["recycle-bin"], registry: ["registry-system", "registry-users"], srum: ["srum"], ual: ["user-access"], logs: ["event-logs"], links: ["recent", "startup"], tasks: ["task-files"], history: ["powershell-history"], browser: ["chromium-history", "firefox-history"],
+    const LOOKED = { journal: ["journal"], prefetch: ["prefetch"], bin: ["recycle-bin"], registry: ["registry-system", "registry-users"], srum: ["srum"], ual: ["user-access"], logs: ["event-logs"], links: ["recent", "startup"], tasks: ["task-files"], history: ["powershell-history"], browser: ["chromium-history", "firefox-history", "web-cache"],
       weblog: ["iis-logs", "http-errors", "apache-logs", "nginx-logs", "tomcat-logs", "exchange-logs"] };
     const COLLECTOR = "https://github.com/dandwhelan/trawl-dfirkit/tree/main/collector";
     // What the collector found still set to run, for someone to look at before anything else.

@@ -7,6 +7,9 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-27", items: [
+    { kind: "new", name: "Internet Explorer and opened files", words: "Trawl now reads the history Windows keeps for Internet Explorer and File Explorer: pages, searches, downloads and the files an account opened, also on USB drives and shares." },
+    { kind: "new", name: "Programs fetched through the web cache", words: "A program or script that something fetched through Windows' own web cache is now a finding with the address it came from, even when no browser was used." },
+    { kind: "new", name: "Who opened the ransom note", words: "When a shortcut, a jump list or Windows' web history shows that an account opened a ransom note, that is now a finding of its own with the time." },
     { kind: "new", name: "When to look first", words: "Investigate now starts with up to three times where the strongest and most different findings are close together, and a press takes you there. The case report has the same times." },
     { kind: "new", name: "Traces that were wiped", words: "Prefetch files deleted all at once, a hosts file that blocks virus protection or sends a web address elsewhere, and tasks hidden under Windows' own folder are now findings." },
     { kind: "new", name: "Traces of help desk calls and fake jobs", words: "Investigate now knows files sent through ScreenConnect, programs named like an invitation, tunnels made with VS Code, hidden virtual machines and the folders fake recruiters' malware uses." },

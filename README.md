@@ -45,7 +45,7 @@ inside the tab, beside the file list:
 | Shortcuts and jump lists | `Recent` in each profile | Files, folders and drives that were opened, including ones on USB drives and network shares |
 | Scheduled tasks | `C:\Windows\System32\Tasks` | What is set to run by itself, its command, and who set it up |
 | PowerShell history | `ConsoleHost_history.txt` in each profile | The commands each account typed |
-| Browser history | `History` in any Chromium browser's profile (Chrome, Edge, Brave, Opera, Vivaldi and others), `places.sqlite` for Firefox and Tor | Downloads and where they came from, pages visited, searches |
+| Browser history | `History` in any Chromium browser's profile (Chrome, Edge, Brave, Opera, Vivaldi and others), `places.sqlite` for Firefox and Tor, `WebCacheV01.dat` for Internet Explorer and the old Edge | Downloads and where they came from, pages visited, searches. `WebCacheV01.dat` also has files opened in File Explorer and what programs fetched through Windows |
 | Web server logs | IIS and HTTPERR, Apache, nginx, Tomcat and Exchange, wherever each is installed | Web shells, attacks and whether they were answered, passwords guessed, and large amounts sent out through the site |
 | Linux and ESXi logs | `auth.log` or `secure`, `audit.log` and shell histories on Linux; `shell.log`, `auth.log`, `hostd.log` and `vobd.log` on VMware ESXi; older copies too, also as `.gz` | Who signed in over SSH and how many wrong tries came first, the commands each account typed, new accounts, logs and protection switched off, virtual machines stopped or encrypted |
 | Remote tool logs | AnyDesk, TeamViewer, Splashtop, Supremo, UltraViewer, Remote Utilities, Ammyy, LogMeIn, Action1, Level, Atera, RustDesk, RealVNC, TightVNC, UltraVNC, OpenSSH, ngrok, Cloudflare Tunnel, Tailscale | Who connected and when, files sent, commands run from the tool's console, tunnels opened |
@@ -211,6 +211,7 @@ library behind it. How far each has been checked:
 | User Access Logging | Windows' own database engine: every row the same, on databases it built with the tables the public write-ups describe | A database from a real server, so the real column types and layout are unconfirmed |
 | Shortcuts, jump lists, tasks | Made-up files in the real formats | Files from a live machine |
 | Browser history | Python's `sqlite3`: the same rows, on made-up files and two real profiles | Firefox and the less common browsers on a real machine |
+| Internet Explorer and opened files (`WebCacheV01.dat`) | Windows' own database engine on a made-up file, and ten files from five public training images. On NIST's, all 13 searches and the six files opened from the share and the CD have the times its answers give | What later versions of Windows write there |
 | Web server logs | Made-up logs in each format | A log from a real server; Exchange's layouts are from its documentation and may differ |
 | Remote tool logs and other text logs | Made-up logs in each format; every text file in one real collection opened | A real log from any remote tool. Several layouts come from partial descriptions, so a line may be missed. Logs of ScreenConnect, SimpleHelp, MeshAgent, Tactical RMM, NetSupport, GoTo and Radmin are named and can be opened, but not put on the time line |
 

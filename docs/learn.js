@@ -294,12 +294,12 @@
     },
     browser: {
       name: "Browser history",
-      what: "Chrome, Edge, Firefox and the browsers built on them (Brave, Opera, Vivaldi, Tor and others) each keep a small database of the pages a person visited and the files they downloaded.",
-      why: "It shows where a tool came from: the download, the site it was on and the minute it arrived. It also shows visits to file sharing and paste sites.",
+      what: "Chrome, Edge, Firefox and the browsers built on them (Brave, Opera, Vivaldi, Tor and others) each keep a small database of the pages a person visited and the files they downloaded. Windows keeps one too, WebCacheV01.dat: the history of Internet Explorer and the first Edge, and every file opened in File Explorer.",
+      why: "It shows where a tool came from: the download, the site it was on and the minute it arrived. It also shows visits to file sharing and paste sites. Windows' own one can name a document that was opened from a drive that is long gone.",
       cannot: "A private window leaves nothing here, and history can be cleared. A visit does not show what was typed or uploaded on the page.",
-      where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\History (Edge is alike; Firefox keeps places.sqlite)",
-      look: "Copy the History file and open it with Eric Zimmerman's SQLECmd, or any SQLite viewer. First read the downloads table, then the visits just before each download.",
-      more: [["SQLECmd", "https://github.com/EricZimmerman/SQLECmd"]]
+      where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\History (Edge is alike; Firefox keeps places.sqlite), and C:\\Users\\<name>\\AppData\\Local\\Microsoft\\Windows\\WebCache\\WebCacheV01.dat",
+      look: "Copy the History file and open it with Eric Zimmerman's SQLECmd, or any SQLite viewer. First read the downloads table, then the visits just before each download. NirSoft's BrowsingHistoryView and ESEDatabaseView open WebCacheV01.dat.",
+      more: [["SQLECmd", "https://github.com/EricZimmerman/SQLECmd"], ["ESEDatabaseView", "https://www.nirsoft.net/utils/ese_database_view.html"]]
     },
     weblog: {
       name: "Web server logs",

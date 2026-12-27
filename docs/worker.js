@@ -1501,7 +1501,7 @@ window.JEB_WORKER = function jebWorker() {
     ["links", /\.(?:lnk|automaticdestinations-ms|customdestinations-ms)$/],
     ["history", /(?:^|\\)consolehost_history\.txt$/],
     ["ual", /(?:^|\\)logfiles\\sum\\[^\\]+\.mdb$|^(?:current|systemidentity)\.mdb$|^\{[0-9a-f-]{36}\}\.mdb$/],
-    ["browser", /(?:^|\\)(?:(?:user data|opera software|ebwebview)\\(?:[^\\]+\\){1,3}history|places\.sqlite)$|^history$/],
+    ["browser", /(?:^|\\)(?:(?:user data|opera software|ebwebview)\\(?:[^\\]+\\){1,3}history|places\.sqlite)$|(?:^|\\)webcachev\d+\.dat$|^history$/],
     // IIS and the part of Windows below it, Apache, nginx and Tomcat wherever they are installed, Exchange, and a log by itself.
     ["weblog", new RegExp([/(?:^|\\)inetpub\\logs\\.*\.log$/, /(?:^|\\)system32\\logfiles\\(?:w3svc[^\\]*|httperr)\\[^\\]+\.log$/, /^(?:u_|n_|u_n)?(?:ex|in|nc)\d{6,8}(?:_x)?\.log$|^httperr\d+\.log$/,
       /(?:^|\\)(?:xampp|wamp\d*|apache[^\\]*|httpd[^\\]*|nginx[^\\]*|[^\\]*tomcat[^\\]*)\\(?:.*\\)?logs?\\[^\\]*(?:access|error|log)[^\\]*$/, /(?:^|\\)var\\log\\(?:apache2|httpd|nginx)\\[^\\]*log[^\\]*$/,
@@ -2003,7 +2003,7 @@ window.JEB_WORKER = function jebWorker() {
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "", bare: !!p && p.bare,
         detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), ref: text(e.ref, 60), began: e.first > 0 ? Math.floor(e.first) : 0,
         ...(e.apart >= 0 ? { apart: e.apart } : {}),
-        ...(s.kind === "links" && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
+        ...((s.kind === "links" || s.kind === "browser") && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
         ...(s.kind === "weblog" ? { path: s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0 } : s.kind === "linux" ? { path: s.path, sign: text(e.sign, 30) } : {}) });
     }
     for (const g of got.programs || []) {
@@ -2228,6 +2228,7 @@ window.JEB_WORKER = function jebWorker() {
     return m && !TOOL_NAMES.test((e.what + " " + e.detail.slice(0, 400) + " " + e.name).replace(/[_.\-]+/g, " ")) ? A.remoteWords.get(m[0]) : "";
   }
   const toolFile = (e) => TOOL_NAMES.test((e.name + " " + e.host).replace(/[_.\-]+/g, " "));
+  const CACHED_COPY = /^From \S+\. Kept in the web cache of /;
   const RUNS_OR_PACKS = /\.(?:exe|msi|msix|dll|scr|com|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|lnk|iso|img|vhd|vhdx|zip|7z|rar|cab|jar|py|appx|appinstaller)$/i;
   const SHARE_SITES = /(?:^|\.)(?:mega\.nz|mega\.io|transfer\.sh|gofile\.io|file\.io|anonfiles\.com|wetransfer\.com|we\.tl|pastebin\.com|paste\.ee|temp\.sh|catbox\.moe|pixeldrain\.com|sendspace\.com|mediafire\.com|dropmefiles\.com|filebin\.net|easyupload\.io|bashupload\.com|0x0\.st|oshi\.at|ufile\.io|krakenfiles\.com|workupload\.com|uguu\.se|send\.cm|filetransfer\.io|swisstransfer\.com|fromsmash\.com|termbin\.com|rentry\.co|privatebin\.net|webhook\.site|ngrok\.io|ngrok\.app|ngrok-free\.app|trycloudflare\.com|pinggy\.link|loca\.lt|serveo\.net|devtunnels\.ms|bublup\.com|tempsend\.com|transfert-my-files\.com|privatlab\.com|qaz\.im|tmpfiles\.org|bayfiles\.com|limewire\.com|share\.riseup\.net|pcloud\.com|backblazeb2\.com|wasabisys\.com|storjshare\.io|localhost\.run|lhr\.life|zrok\.io|bore\.pub|portmap\.io|playit\.gg|pinggy\.io)$/i;
   // Where Windows and the common updaters fetch their own files from. Not the parts of the same companies where
@@ -3117,11 +3118,16 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it is harmful. Some ordinary programs put a shortcut there when they are installed.",
       next: "Read what it runs and with which arguments. A script host, or a program in a user or temporary folder, comes first.",
       pick: (e) => e.kind === "shortcut" && /\\startup(?:$|,|\\)/i.test(e.from) && (e.from + " " + e.folder + "\\" + e.name) },
-    { id: "ev-opened-away", question: "devices", weight: 2, needs: "links", learn: "links", title: "A file was opened from a USB drive, disc or network share",
-      shows: "A shortcut or jump list on this machine points at a file on a removable drive, a CD or DVD, or another machine's share.",
+    { id: "ev-note-opened", question: "ran", weight: 3, needs: "links webcache", learn: "links", title: "Somebody opened a ransom note",
+      shows: "A shortcut, a jump list or Windows' own web history says that this account opened a file with the name of a ransom note. The record stays when the note itself is gone.",
+      cannot: "When the files were encrypted: the note was there before it was opened. An intruder often opens the first one to check it.",
+      next: "Look at which account opened it and how early. One opened within minutes of the first encrypted file is often the intruder's own session.",
+      pick: (e) => e.kind === "opened" && e.ransom && (e.who + " " + e.name).toLowerCase() },
+    { id: "ev-opened-away", question: "devices", weight: 2, needs: "links webcache", learn: "links", title: "A file was opened from a USB drive, disc or network share",
+      shows: "A shortcut, a jump list or Windows' own web history on this machine names a file on a removable drive, a CD or DVD, or another machine's share.",
       cannot: "That the file was copied. It shows the file was opened from there, with the drive's label and serial number.",
       next: "Match the drive's serial number to the USB drives in the registry. Sensitive names on a removable drive are worth a call.",
-      pick: (e) => e.kind === "opened" && (e.src === "links") && (/(?:removable drive|network share|cd or dvd)/i.test(e.detail) || isKnownUsbDrive(e)) && (e.folder + "\\" + e.name).toLowerCase() },
+      pick: (e) => e.kind === "opened" && (e.src === "links" || e.src === "browser") && (/(?:removable drive|network share|cd or dvd)/i.test(e.detail) || isKnownUsbDrive(e)) && (e.folder + "\\" + e.name).toLowerCase() },
     { id: "ev-browsed-away", question: "devices", weight: 2, needs: "registry", learn: "shellbags", title: "A folder on a USB drive or a network share was browsed",
       shows: "File Explorer remembers this account opening a folder that is not on the machine's own drive. It keeps the record after the drive is unplugged.",
       cannot: "Which files were opened or copied. Only the newest folder in each branch has the time it was opened.",
@@ -3182,11 +3188,16 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That the file was harmful, or that it was run.",
       next: "Find the file on the time line and see what ran in the minutes after it arrived.",
       pick: (e) => e.kind === "download" && e.src === "browser" && !toolFile(e) && /flagged as/.test(e.detail) && (e.folder + "\\" + e.name).toLowerCase() },
+    { id: "ev-web-cached", question: "ran", weight: 2, needs: "webcache", learn: "browser", title: "A program was fetched from a website and not saved",
+      shows: "Windows' web cache has a copy of a program, script or archive that is in no list of downloads. Somebody chose Run instead of Save, or a program fetched it: malware that brings in its next part leaves this too.",
+      cannot: "That it ran, or who asked for it. Some installers and older programs fetch their updates this way.",
+      next: "Read the address. Then look at what started in the minute after it, and look for the same file under another name.",
+      pick: (e) => e.kind === "download" && e.src === "browser" && CACHED_COPY.test(e.detail) && !toolFile(e) && !VENDOR_SITES.test(e.host) && (e.folder + "\\" + e.name).toLowerCase() },
     { id: "ev-download", question: "ran", weight: 1, needs: "browser", learn: "browser", title: "Programs, scripts or archives were downloaded",
       shows: "Browsers on this machine downloaded files of a kind that can run, or that pack other files inside them. This is the newest, and how many there are.",
       cannot: "That any was opened or run. Installers and updates are downloaded all the time.",
       next: "Read the list in the Toolkit, under Browser history. One that arrives minutes before a new program first runs is worth following.",
-      pick: (e) => e.kind === "download" && e.src === "browser" && !toolFile(e) && !/flagged as/.test(e.detail) && RUNS_OR_PACKS.test(e.name) && "downloads", many: "programs, scripts and archives were downloaded", tool: "browser" },
+      pick: (e) => e.kind === "download" && e.src === "browser" && !toolFile(e) && !CACHED_COPY.test(e.detail) && !/flagged as/.test(e.detail) && RUNS_OR_PACKS.test(e.name) && "downloads", many: "programs, scripts and archives were downloaded", tool: "browser" },
     { id: "ev-visit-share", question: "left", weight: 2, needs: "browser", learn: "browser", title: "A file sharing or paste site was visited",
       shows: "A browser on this machine went to a site made for passing files or text to someone else, often with no account.",
       cannot: "That anything was uploaded. History keeps the address of a page, not what was sent to it.",
@@ -3609,6 +3620,8 @@ window.JEB_WORKER = function jebWorker() {
   // Findings that are events: the same thing happening many times is one finding.
   function eventFindings(startId) {
     const X = E.more, have = new Set([...X.files.map((f) => f.kind), ...(E.journal ? ["journal"] : [])]), found = [], totals = {}, rules = [];
+    // Of the browsers' histories, only the one Windows keeps itself has the files that were opened.
+    if (X.files.some((f) => /^webcachev\d+\.dat$/i.test(f.name))) have.add("webcache");
     // A rule that goes by hashes is only offered when there was a list, and something to hold against it.
     const wanted = (r) => r.needs.split(" ").some((k) => have.has(k)) && (!r.byHash || (KNOWN.size > 0 && X.hashed > 0));
     for (const r of EV_RULES) {
@@ -3713,6 +3726,8 @@ window.JEB_WORKER = function jebWorker() {
     const user = /^users\\([^\\]+)\\/i.exec(s.folder + "\\") || (s.kind === "linux" ? /^(?:.*\\)?home\\([^\\]+)\\|^(?:.*\\)?(root)\\/i.exec(s.folder + "\\") : null), own = E.lnk.get((s.folder + "\\" + s.name).toLowerCase());
     s.user = user && !/^(?:public|default|default user|all users)$/i.test(user[1] || user[2]) ? user[1] || user[2] : "";
     const where = { path: s.path, folder: s.folder, name: s.name, size: s.size, user: s.user, created: own ? secondsOf(own[0]) || 0 : 0, modified: own ? secondsOf(own[1]) || 0 : 0 };
+    // Windows' own web history is the kind of database SRUM is, so the browser reader borrows what opens it.
+    if (s.kind === "browser" && READERS.srum && READERS.srum.database) where.ese = READERS.srum.database;
     // Most lines of a Linux log leave the year out, so the archive's own time for the file will do.
     if (s.kind === "linux" && !where.modified) where.modified = secondsOf(s.when) || 0;
     if (s.kind === "registry") {
@@ -3962,7 +3977,10 @@ window.JEB_WORKER = function jebWorker() {
       if (!hits) return;
       for (const i of hits) {
         const r = A.rules[i];
-        if (r.many || r.check || r.min_size || skips(r, low) || (r.outsideRx && r.outsideRx.test(path)) || (r.needs_folder && item.bare)) continue;
+        if (r.check || r.min_size || skips(r, low) || (r.outsideRx && r.outsideRx.test(path)) || (r.needs_folder && item.bare)) continue;
+        // One finding stands for every copy of a note, so an opening of one is an event of its own (ev-note-opened).
+        if (r.id === "ransom-note" && item.kind === "opened") item.ransom = true;
+        if (r.many) continue;
         const key = i + "|" + path + "\\" + low;
         let rows = [L.spots.get(key + "|0"), L.spots.get(key + "|1"), L.spots.get(key + "|j"), L.spots.get(key + "|x")].filter(Boolean);
         if (!rows.length && !folder) rows = sameName(i, low);

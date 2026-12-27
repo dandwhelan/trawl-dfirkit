@@ -98,6 +98,9 @@ can go and look for themselves.
 Keep at most 200,000 events from one file. When there are more, keep the newest
 and say how many were left out in `notes`.
 
+`WebCacheV01.dat` is a database like SRUM's, so the `browser` reader is given the `srum` reader's `database` as
+`where.ese` and reads no ESE of its own. Its cookies tables hold cookies in the clear: they are never opened.
+
 ## Opening one file: `look`
 
 The Toolkit page lets a person open one collected file and read it. A reader

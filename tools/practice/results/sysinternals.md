@@ -64,4 +64,6 @@ change did here, and nothing about how Trawl does on a machine it has not seen.
 - Steps 3 and 9 are findings now, so 6 of the 10 steps are found.
 - "When to look first" puts 15 November 2022, 21:17 to 21:19 first, which is the attack up to the wiped Prefetch files. It puts the day the
   image was built, in 2019, second.
-- Still no finding: steps 2, 6 and 10. Still not collected: step 5.
+- Step 5 is a finding too since Trawl reads `WebCacheV01.dat`: the program that was fetched, from which address, at 21:19:17. The
+  collector only takes that file with `-tool-settings`. With it 7 of the 10 steps are found, without it 6.
+- Still no finding: steps 2, 6 and 10.

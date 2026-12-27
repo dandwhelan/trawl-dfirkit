@@ -142,6 +142,7 @@ var rules = map[string]rule{
 	"activities":        {whole: true},
 	"chromium-history":  {whole: true},
 	"firefox-history":   {whole: true},
+	"web-cache":         {whole: true},
 	"wmi":               {whole: true},
 	"bits":              {whole: true},
 	"search-index":      {whole: true},

@@ -407,6 +407,11 @@ Frontend (`frontend/src/`):
   inside it, in `OWN_TIME`. A reader marks an event `local: true` when its
   time is local time; `orderMore` moves it by the time zone the registry gave
   (`E.more.zone`) and says so. Readers never show a password or key.
+- `WebCacheV01.dat` (Internet Explorer, the old Edge, and files opened in File Explorer) is read by the `browser` reader
+  (`webcache`) with the `srum` reader's `database`, handed over as `where.ese`. It has cookies in the clear: those tables
+  are never opened or shown, and the collector only takes the file with `-tool-settings`. A `file:///` line is an `opened`
+  event, a program in the `Content` cache that no download explains is `ev-web-cached`. The rules that can stand on this
+  file alone need the kind `webcache`. `python tools/evidence/make_srum.py --just WEBCACHE` makes its empty one again.
 - User Access Logging (`LogFiles\Sum\*.mdb`, Windows Server) is its own kind,
   `ual`, read by the `srum` reader because it is the same database format. It
   gives `server-access` events with the address in `host` and the first time

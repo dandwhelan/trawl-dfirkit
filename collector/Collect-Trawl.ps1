@@ -722,6 +722,15 @@ $script:CatalogueJson = @'
         "kind": "browser", "tools": "both", "switch": "", "server": false
       },
       {
+        "id": "web-cache",
+        "name": "History of Internet Explorer and File Explorer",
+        "where": [
+          "C:\\Users\\*\\AppData\\Local\\Microsoft\\Windows\\WebCache\\WebCacheV01.dat"
+        ],
+        "why": "Lists files opened in File Explorer and what programs fetched, but also holds cookies that can still sign in.",
+        "kind": "browser", "tools": "both", "switch": "-tool-settings", "server": false
+      },
+      {
         "id": "bookmarks",
         "name": "Bookmarks",
         "where": [
@@ -3489,8 +3498,8 @@ $script:SwitchNames = @{ '-secrets' = '-IncludeSecrets'; '-tool-settings' = '-In
 # What the list of paths cannot say, by item. The program has the same rules.
 $script:MustItems = @('prefetch', 'amcache', 'srum', 'event-logs', 'registry-system', 'registry-secrets', 'task-files')    # every Windows has these
 $script:WholeItems = @('amcache', 'srum', 'event-logs', 'registry-system', 'registry-secrets', 'registry-users', 'user-access', 'activities',
-    'chromium-history', 'firefox-history', 'wmi', 'bits', 'search-index')                                               # taken whatever their size
-$script:LockedItems = @('srum', 'user-access', 'activities', 'chromium-history', 'firefox-history', 'wmi', 'bits', 'device-log', 'firewall-log',
+    'chromium-history', 'firefox-history', 'web-cache', 'wmi', 'bits', 'search-index')                                               # taken whatever their size
+$script:LockedItems = @('srum', 'user-access', 'activities', 'chromium-history', 'firefox-history', 'web-cache', 'wmi', 'bits', 'device-log', 'firewall-log',
     'defender-log', 'anydesk', 'teamviewer', 'screenconnect', 'splashtop', 'rustdesk', 'dhcp-log', 'dns-log', 'gateway-log', 'sql-log', 'veeam-logs',
     'search-index', 'small-pictures', 'notepad-tabs')                                                                   # often held open by Windows or the tool
 $script:NoProgramItems = @('startup', 'policy-scripts', 'domain-scripts')                                               # programs in there are named, not copied

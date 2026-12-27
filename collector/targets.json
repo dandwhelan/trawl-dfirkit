@@ -531,6 +531,15 @@
         "kind": "browser", "tools": "both", "switch": "", "server": false
       },
       {
+        "id": "web-cache",
+        "name": "History of Internet Explorer and File Explorer",
+        "where": [
+          "C:\\Users\\*\\AppData\\Local\\Microsoft\\Windows\\WebCache\\WebCacheV01.dat"
+        ],
+        "why": "Lists files opened in File Explorer and what programs fetched, but also holds cookies that can still sign in.",
+        "kind": "browser", "tools": "both", "switch": "-tool-settings", "server": false
+      },
+      {
         "id": "bookmarks",
         "name": "Bookmarks",
         "where": [

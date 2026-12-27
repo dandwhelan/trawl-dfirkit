@@ -1803,7 +1803,7 @@ window.JEB_SAMPLE = (() => {
     // ---- shortcuts, and what the registry keeps of the same folders and files
     const target = (path) => (x.shares ? { target: "\\\\FS01\\" + path, share: "\\\\FS01\\" + path.split("\\")[0] } : { target: "C:\\Example Ltd\\" + path });
     const walk = (path) => { const [top, ...rest] = path.split("\\"); return x.shares ? ["Network", "\\\\FS01\\" + top, ...rest] : ["This PC", "C:\\", "Example Ltd", top, ...rest]; };
-    const jump = [], bags = new Map(), documents = new Map(), of = (map, who) => map.get(who) || map.set(who, []).get(who);
+    const jump = [], bags = new Map(), documents = new Map(), shown = new Map(), of = (map, who) => map.get(who) || map.set(who, []).get(who);
     for (const r of all) {
       if (!r.name.endsWith(".lnk")) continue;
       const name = r.name.slice(0, -4), t = seconds(r.created), folder = SHARED[name], who = r.folder.endsWith("\\Recent") ? r.folder.split("\\")[1] : "";
@@ -1815,6 +1815,7 @@ window.JEB_SAMPLE = (() => {
         const doc = (byName.get(name.toLowerCase()) || []).find((o) => o.folder.startsWith("Example Ltd\\")), path = doc ? doc.folder.slice(12) + "\\" + name : name.startsWith("passwords") ? "IT\\Admin\\" + name : "";
         to = { ...(path ? target(path) : { target: `C:\\${home(who)}\\Documents\\${name}.docx` }), size: doc ? Math.round(doc.bytes) : 31e3, created: doc ? seconds(doc.created) : t - 9e5, modified: doc ? seconds(doc.changed) : t - 9e5, accessed: t };
         if (path) jump.push({ ...to, who, path: to.target, t, count: 1, machine: "fs01" });
+        of(shown, who).push({ t, url: (to.target.startsWith("\\\\") ? "file:" : "file:///") + encodeURI(to.target.replaceAll("\\", "/")).replaceAll("#", "%23") });
       }
       if (to && links) put(r.folder, r.name, links.shortcut({ machine: "fs01", ...to }));
       if (!who || r.created < "2026-03-01") continue;
@@ -1916,6 +1917,10 @@ window.JEB_SAMPLE = (() => {
     if (srum) try {
       put(SYS + "\\sru", "SRUDB.dat", srum.database({ usage: inOrder(usage), connections: [{ t: ends, start: seconds("2026-03-01 07:01:00") }] }));
     } catch (e) { console.warn("The demo's SRUM database could not be written.", e); }
+    // Windows' own web history has the files each person opened in File Explorer, though nobody here uses Internet Explorer.
+    if (srum && srum.webcache) try {
+      for (const [who, files] of shown) put(local(who) + "\\Microsoft\\Windows\\WebCache", "WebCacheV01.dat", srum.webcache({ user: who, history: inOrder(files).slice(-srum.room.webcache.history) }));
+    } catch (e) { console.warn("The demo's web cache could not be written.", e); }
     // User Access Logging goes back to the start of the year, far longer than the event logs: the staff on every
     // working day, each from their own machine, and that machine's own account beside them.
     if (srum && srum.ual) try {
