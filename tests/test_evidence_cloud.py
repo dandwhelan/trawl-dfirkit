@@ -190,5 +190,29 @@ class CloudEvidence(unittest.TestCase):
         self.assertLess(out["seconds"], 30)
 
 
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class OtherServices(unittest.TestCase):
+    def test_each_service_in_its_own_layout(self):
+        got = node("services")
+        if got is None:
+            self.skipTest("Node is older than 20")
+        expected = {
+            "okta ordinary": [["low", "mfa-added"]], "okta reported": [["high", "reported"], ["medium", "mfa-off"]],
+            "github ordinary": [], "github protection off": [["medium", "made-public"], ["medium", "policy-off"]],
+            "duo ordinary": [], "duo fraud": [["high", "reported"]], "duo admin wrapper": [["medium", "mfa-off"]],
+            "auth0 ordinary": [], "auth0 leaked": [["medium", "leaked-password"]], "jumpcloud wipe": [["medium", "device-wiped"]],
+            "box shield": [["medium", "box-shield"]], "box ordinary": [], "slack ordinary": [], "slack export": [["medium", "search-export"]],
+            "gcp logging removed": [["high", "gcp-logging-off"]], "gcp ordinary": [], "azure role": [["low", "admin-role"]],
+            "azure records wrapper": [], "defender alert": [["high", "defender"]], "guardduty": [["high", "guardduty"]],
+            "exchange tracking": [], "okta token": [["medium", "app-credential"]],
+        }
+        for name, events in expected.items():
+            with self.subTest(name):
+                self.assertIsNotNone(got[name], "not recognised")
+                self.assertEqual(got[name]["events"], events)
+                self.assertGreater(got[name]["records"], 0)
+                self.assertNotIn("leak", got[name])
+
+
 if __name__ == "__main__":
     unittest.main()
