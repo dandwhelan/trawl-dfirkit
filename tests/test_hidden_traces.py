@@ -64,7 +64,7 @@ class HiddenTraces(unittest.TestCase):
 
     def test_what_reports_say_intruders_leave_on_the_disk(self):
         """Each rule with a file it is about, and beside it what an ordinary machine has. Python and the worker have to agree."""
-        user = "C:\\Users\\user1\\"
+        user, SHARE = "C:\\Users\\user1\\", "C:\\Program Files\\Common Files\\microsoft shared\\Web Server Extensions\\"
         cases = [
             ("guard-misplaced", "C:\\Users\\Public\\MsMpEng.exe"), ("guard-misplaced", user + "AppData\\Local\\X\\MpCmdRun.exe"),
             ("", "C:\\Program Files\\Windows Defender\\MsMpEng.exe"), ("", "C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18.26010.5-0\\MpCmdRun.exe"),
@@ -100,9 +100,13 @@ class HiddenTraces(unittest.TestCase):
             ("note-like", user + "Documents\\readme_you_ws_hacked.txt"), ("note-like", "C:\\Data\\HOW TO RECOVER MY DATA NOW.txt"), ("note-like", "D:\\Data\\instructions-unlock-files.hta"),
             ("", user + "Documents\\readme.txt"), ("", user + "Documents\\how to restore a chair.txt"), ("", user + "Documents\\encrypted.txt"), ("", "C:\\Program Files\\X\\README-encryption.txt"),
             ("screenconnect-sent", user + "Documents\\ConnectWiseControl\\Files\\tool.exe"), ("", user + "Documents\\Files\\tool.exe"),
+            ("sharepoint-shell", SHARE + "16\\TEMPLATE\\LAYOUTS\\spinstall0.aspx"), ("sharepoint-shell", SHARE + "15\\TEMPLATE\\LAYOUTS\\debug_dev.js"),
+            ("", SHARE + "16\\TEMPLATE\\LAYOUTS\\start.aspx"), ("", user + "Documents\\debug_dev.js"),
+            ("local-policy-script", "C:\\Windows\\System32\\GroupPolicy\\Machine\\Scripts\\Startup\\run.bat"), ("local-policy-script", "C:\\Windows\\System32\\GroupPolicy\\User\\Scripts\\Logon\\a.vbs"),
+            ("", "C:\\Windows\\System32\\GroupPolicy\\Machine\\Scripts\\scripts.ini"), ("", "C:\\Windows\\System32\\GroupPolicy\\Machine\\Registry.pol"),
             ("odd-program", "C:\\Windows\\Fonts\\a.exe"), ("odd-program", "C:\\Users\\Public\\a.jar"), ("", "C:\\Windows\\Fonts\\arial.ttf"),
         ]
-        ours = {"guard-misplaced", "misplaced", "misplaced-inside", "sysvol-program", "carried-runtime", "autoit-kept", "netsupport-kept", "memory-copy", "code-tunnel", "hidden-vm",
+        ours = {"sharepoint-shell", "local-policy-script", "guard-misplaced", "misplaced", "misplaced-inside", "sysvol-program", "carried-runtime", "autoit-kept", "netsupport-kept", "memory-copy", "code-tunnel", "hidden-vm",
                 "npm-worm", "fake-interview", "lure-name", "odd-program",
                 "lookalike", "borrowed-dll", "made-up-folder", "script-in-roaming", "odd-cache-file", "public-list", "note-like", "screenconnect-sent"}
         head = "EntryNumber,SequenceNumber,InUse,ParentEntryNumber,ParentSequenceNumber,ParentPath,FileName,Extension,FileSize,IsDirectory,IsAds,Created0x10,Created0x30,LastModified0x10,LastRecordChange0x10,LastAccess0x10\n"

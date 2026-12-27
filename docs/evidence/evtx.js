@@ -1025,6 +1025,7 @@
       const origin = (id) => origins.get(id) || origins.set(id, fileName + ", event " + id).get(id);
       function add(t, kind, made, id) {
         const e = { t, kind, what: made.what, who: String(made.who || "").slice(0, 300), path: String(made.path || "").slice(0, 2000), detail: flat(hide(made.detail)).slice(0, 300), from: origin(id) };
+        if (made.ref) e.ref = String(made.ref).slice(0, 60);
         if (made.command) {
           const said = plainly(made.command);
           e.command = said.text.slice(0, 4000);

@@ -214,7 +214,22 @@
         { sql: "CREATE TABLE moz_annos(id INTEGER PRIMARY KEY, place_id INTEGER NOT NULL, anno_attribute_id INTEGER, content LONGVARCHAR, flags INTEGER DEFAULT 0, expiration INTEGER DEFAULT 0, type INTEGER DEFAULT 0, dateAdded INTEGER DEFAULT 0, lastModified INTEGER DEFAULT 0)", rows: annos },
       ], options);
     }
-    return { chrome, firefox, sqlite };
+    // The part of a browser's settings that is about extensions. Each: { t, name, version, id, location, path, update, store, rights, sites, off }.
+    // ``location`` is Chrome's own number: 1 the store, 4 a folder, 6 another program, 7 a policy.
+    const STORE = "https://clients2.google.com/service/update2/crx", idOf = (name) => [...name].reduce((s, c) => (Math.imul(s, 31) + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, "0").repeat(4).replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16)));
+    const text = (value) => new TextEncoder().encode(JSON.stringify(value));
+    function settings(extensions) {
+      return text({ extensions: { settings: Object.fromEntries((extensions || []).map((x) => {
+        const id = x.id || idOf(x.name), location = x.location || 1;
+        return [id, { active_permissions: { api: x.rights || [], explicit_host: x.sites || [] }, first_install_time: String(chromeTime(x.t)), from_webstore: location !== 4 && x.store !== false, location, path: x.path || id + "\\" + (x.version || "1.0") + "_0", state: x.off ? 0 : 1,
+          // Chrome reads the manifest of one that was loaded from a folder from there, and keeps no copy.
+          ...(location === 4 ? {} : { manifest: { name: x.name, version: x.version || "1.0", update_url: x.update || (x.store === false ? undefined : STORE) } }) }];
+      })) } });
+    }
+    // Firefox's list: { t, name, version, id, from, foreign, rights, sites, off }.
+    const addons = (list) => text({ schemaVersion: 36, addons: (list || []).map((x) => ({ id: x.id || x.name.toLowerCase().replace(/\W+/g, "-") + "@example.test", version: x.version || "1.0", type: "extension", location: x.location || "app-profile", defaultLocale: { name: x.name },
+      installDate: Math.round(x.t * 1000), active: !x.off, foreignInstall: !!x.foreign, sourceURI: x.from === undefined ? "https://addons.mozilla.org/firefox/downloads/file/1/a.xpi" : x.from, userPermissions: { permissions: x.rights || [], origins: x.sites || [] } })) });
+    return { chrome, firefox, sqlite, settings, addons };
   }
   (root.TRAWL_MAKERS || (root.TRAWL_MAKERS = {})).browser = maker;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -384,7 +384,7 @@ Which sites were visited, and what was downloaded?
 | History of Firefox and its relatives | `C:\Users\*\AppData\Roaming\*\Profiles\*\places.sqlite`<br>`C:\Users\*\AppData\Roaming\*\Profiles\*\places.sqlite-wal`<br>`C:\Users\*\AppData\Roaming\*\*\Profiles\*\places.sqlite`<br>and 7 more | Sites, bookmarks and downloads from Firefox, LibreWolf, Waterfox, Zen, Pale Moon and Tor Browser. |
 | History of Internet Explorer and File Explorer **only with `-tool-settings` or `-IncludeToolSettings`** | `C:\Users\*\AppData\Local\Microsoft\Windows\WebCache\WebCacheV01.dat` | Lists files opened in File Explorer and what programs fetched, but also holds cookies that can still sign in. |
 | Bookmarks | `C:\Users\*\AppData\Local\*\User Data\*\Bookmarks`<br>`C:\Users\*\AppData\Local\*\*\User Data\*\Bookmarks`<br>`C:\Users\*\AppData\Local\*\*\*\User Data\*\Bookmarks`<br>and 4 more | Sites a person saved, which can include a file sharing or web mail account. |
-| Browser extensions | `C:\Users\*\AppData\Local\*\User Data\*\Extensions\*\*\manifest.json`<br>`C:\Users\*\AppData\Local\*\*\User Data\*\Extensions\*\*\manifest.json`<br>`C:\Users\*\AppData\Local\*\*\*\User Data\*\Extensions\*\*\manifest.json`<br>and 7 more | Says what each browser add-on is and what it is allowed to do, because a bad one can read every page. |
+| Browser extensions | `C:\Users\*\AppData\Local\*\User Data\*\Extensions\*\*\manifest.json`<br>`C:\Users\*\AppData\Local\*\*\User Data\*\Extensions\*\*\manifest.json`<br>`C:\Users\*\AppData\Local\*\*\*\User Data\*\Extensions\*\*\manifest.json`<br>and 13 more | Says what each browser add-on is and what it is allowed to do, because a bad one can read every page. |
 
 ### Remote access tools
 

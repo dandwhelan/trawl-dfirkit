@@ -252,7 +252,7 @@
       what: "Microsoft Defender, the antivirus built into Windows, logs what it detects and changes to its settings.",
       why: "It shows threats found, protection being turned off and folders excluded from scanning.",
       cannot: "A detection does not mean the threat was stopped, and silence does not mean the machine is clean. Other antivirus products keep their own records.",
-      where: "The Microsoft-Windows-Windows Defender Operational log",
+      where: "The Microsoft-Windows-Windows Defender Operational log, and one file for each detection in C:\\ProgramData\\Microsoft\\Windows Defender\\Scans\\History\\Service\\DetectionHistory",
       look: "Open the log in Event Viewer. First check 1116 (detected), 1117 (action taken), 5001 (real-time protection off) and 5007 (setting changed).",
       more: [["Defender event numbers, by Microsoft", "https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-microsoft-defender-antivirus"]]
     },
@@ -294,12 +294,20 @@
     },
     browser: {
       name: "Browser history",
-      what: "Chrome, Edge, Firefox and the browsers built on them (Brave, Opera, Vivaldi, Tor and others) each keep a small database of the pages a person visited and the files they downloaded. Windows keeps one too, WebCacheV01.dat: the history of Internet Explorer and the first Edge, and every file opened in File Explorer.",
+      what: "Chrome, Edge, Firefox and the browsers built on them (Brave, Opera, Vivaldi, Tor and others) each keep a small database of the pages a person visited and the files they downloaded. Windows keeps one too, WebCacheV01.dat: the history of Internet Explorer and the first Edge, and every file opened in File Explorer. The browser's settings file, Secure Preferences, says which extensions it has and where each came from.",
       why: "It shows where a tool came from: the download, the site it was on and the minute it arrived. It also shows visits to file sharing and paste sites. Windows' own one can name a document that was opened from a drive that is long gone.",
       cannot: "A private window leaves nothing here, and history can be cleared. A visit does not show what was typed or uploaded on the page.",
       where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\History (Edge is alike; Firefox keeps places.sqlite), and C:\\Users\\<name>\\AppData\\Local\\Microsoft\\Windows\\WebCache\\WebCacheV01.dat",
       look: "Copy the History file and open it with Eric Zimmerman's SQLECmd, or any SQLite viewer. First read the downloads table, then the visits just before each download. NirSoft's BrowsingHistoryView and ESEDatabaseView open WebCacheV01.dat.",
       more: [["SQLECmd", "https://github.com/EricZimmerman/SQLECmd"], ["ESEDatabaseView", "https://www.nirsoft.net/utils/ese_database_view.html"]]
+    },
+    extensions: {
+      name: "Browser extensions",
+      what: "A browser keeps a list of its extensions in its settings file: when each was added, where it came from and what it is allowed to do.",
+      why: "An extension starts with the browser and can read the pages, passwords and cookies of whoever is signed in. One that did not come from the browser's store was put there by hand, by a program or by a policy.",
+      cannot: "What it has done, or what is in its code. That is in the extension's own folder.",
+      where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Secure Preferences (Edge and Brave are alike; Firefox keeps extensions.json in its profile)",
+      look: "Open a copy of Secure Preferences in a text editor and look for the extension's ID under extensions, settings. On the running machine, chrome://extensions or edge://extensions shows the same list, and Load unpacked beside the ones loaded from a folder."
     },
     weblog: {
       name: "Web server logs",
@@ -400,7 +408,7 @@
       what: "WMI can be told to run something each time a set thing happens, such as at start-up. Such an order is called a subscription.",
       why: "It starts again after a restart and is in none of the usual start-up lists, so intruders use it to stay.",
       cannot: "That it is harmful: some makers' management tools use one too.",
-      where: "Microsoft-Windows-WMI-Activity/Operational event 5861, Sysmon 19 to 21, and System32\\wbem\\Repository",
+      where: "Microsoft-Windows-WMI-Activity/Operational event 5861, Sysmon 19 to 21, and System32\\wbem\\Repository\\OBJECTS.DATA",
       look: "Read the command or script in it. SCM Event Log Consumer is Windows' own."
     },
     "load-points": {

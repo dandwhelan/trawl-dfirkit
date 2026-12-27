@@ -778,8 +778,15 @@
       const h = x.h;
       for (const wow of BOTH) for (const k of h.subkeys(h.key(wow + CURRENT + "\\Image File Execution Options"), MOST.keys)) {
         const command = h.text(h.values(k), "Debugger");
-        if (command) x.event({ t: k.t, kind: "autostart", what: "Set to start in place of another program", path: program(command), command,
+        // With one of these in its place, which do nothing by themselves, the program named here never runs at all.
+        if (/^"?(?:(?:[a-z]:\\windows|%\w+%)\\(?:system32|syswow64)\\)?(?:systray|svchost|taskkill|conhost|dllhost|rundll32|where|find|sort|hostname|nul|null|blocked)(?:\.exe)?"?\s*$/i.test(command)) x.event({ t: k.t, kind: "cannot-start", what: "Set so that it cannot start", path: "", command: k.name,
+          detail: `${k.name} is never started: Windows starts ${command.slice(0, 80)} in its place, which does nothing. The time is when the ${k.name} key last changed`, from: x.from(k, "Debugger") });
+        else if (command) x.event({ t: k.t, kind: "autostart", what: "Set to start in place of another program", path: program(command), command,
           detail: `Starts whenever ${k.name} is started (its Debugger). The time is when the ${k.name} key last changed`, from: x.from(k, "Debugger") });
+        // How much memory to set aside for its first thread. Windows itself asks for 32 KB in places; 256 MB and more is there to make it fail.
+        const stack = h.int(h.values(k), "MinimumStackCommitInBytes") >>> 0;
+        if (stack >= 0x10000000) x.event({ t: k.t, kind: "cannot-start", what: "Set so that it cannot start", path: "", command: k.name,
+          detail: `${k.name} is asked to set aside ${Math.round(stack / 1e6).toLocaleString("en-GB")} MB before it starts. The time is when the ${k.name} key last changed`, from: x.from(k, "MinimumStackCommitInBytes") });
       }
       // The same trick at the other end: a program to start whenever another one closes.
       for (const wow of BOTH) for (const k of h.subkeys(h.key(wow + CURRENT + "\\SilentProcessExit"), MOST.keys)) {
@@ -794,7 +801,7 @@
         const v = h.values(k), name = h.text(v, "DisplayName"), version = h.text(v, "DisplayVersion"), maker = h.text(v, "Publisher"), day = /^(\d{4})(\d\d)(\d\d)$/.exec(h.text(v, "InstallDate"));
         if (!name) continue;
         const said = [name + (version && !name.includes(version) ? " " + version : ""), maker && "by " + maker, day && `install date ${day[1]}-${day[2]}-${day[3]}`].filter(Boolean).join(", ");
-        x.event({ t: k.t, kind: "installed", what: "Program installed or updated", who: x.who, path: h.text(v, "InstallLocation"), detail: said + ". The time is when its uninstall key last changed", from: x.from(k) });
+        x.event({ t: k.t, kind: "installed", what: "Program installed or updated", who: x.who, path: h.text(v, "InstallLocation"), detail: said + ". The time is when its uninstall key last changed", from: x.from(k), ...(h.int(v, "SystemComponent") === 1 ? { hidden: true } : {}) });
       }
     }
     // USB drives recorded by Windows Portable Devices: FriendlyName is the volume label or drive letter.
@@ -982,7 +989,7 @@
         if (value === "UserAuthentication" && h.int(h.values(h.key(x.ccs + "\\Control\\Terminal Server")), "fDenyTSConnections") !== 0) continue;
         if (n !== null && bad.includes(n)) weak(x, k, value, what, detail);
       }
-      if (!system) return legalNotice(x);
+      if (!system) { forcedExtensions(x); return legalNotice(x); }
       // Shares that open for somebody with no account. Windows leaves the list empty; old versions had two of their own.
       const server = h.key(x.ccs + "\\Services\\LanmanServer\\Parameters"), open = server ? h.strings(h.values(server).get("nullsessionshares")).filter((s) => !/^(?:COMCFG|DFS\$|\s*)$/i.test(s)) : [];
       if (open.length) weak(x, server, "NullSessionShares", "A shared folder opens for somebody with no account", "NullSessionShares has " + open.slice(0, 5).join(", "));
@@ -1000,6 +1007,22 @@
     const RANSOM_REACH = /\.onion\b|\btox\s?(?:id|chat)\b/i, RANSOM_ASKS = /\bransom|\bbitcoins?\b|\bbtc\b|\bpay(?:ment|ing)?\b|\b(?:be|get)\s+(?:leaked|published)\b/i;
     const OWN_NOTICE = /\bbitlocker\b|\b(?:by|contact|call|ask)\s+(?:the\s+|your\s+|our\s+)?(?:it|ict|company|administrators?|service\s?desk|help\s?desk|security\s+team)\b|\b(?:company|security|organi[sz]ation)(?:'s)?\s+policy\b/i;
     const isRansom = (said) => RANSOM_REACH.test(said) || (RANSOM_WORDS.test(said) && (RANSOM_ASKS.test(said) || (/\byour\b/i.test(said) && !OWN_NOTICE.test(said))));
+    // Extensions a policy puts into every browser here, each as "ID;address of its updates". A company does this with ones from the
+    // store, so only another address is told.
+    const STORE = /^https?:\/\/(?:clients\d*\.google\.com|edge\.microsoft\.com|extension-updates\.opera\.com)\//i;
+    function forcedExtensions(x) {
+      for (const [place, browser] of [["Google\\Chrome", "Chrome"], ["Microsoft\\Edge", "Edge"], ["BraveSoftware\\Brave", "Brave"], ["Chromium", "Chromium"]]) {
+        const k = x.h.key("Policies\\" + place + "\\ExtensionInstallForcelist");
+        if (!k) continue;
+        const vals = x.h.values(k);
+        for (const name of [...vals.keys()].slice(0, 200)) {
+          const [id, url] = x.h.text(vals, name).split(";").map((s) => s.trim());
+          if (!/^[a-p]{32}$/.test(id) || !url || STORE.test(url)) continue;
+          const host = (/^[a-z]+:\/\/([^/?#]+)/i.exec(url) || [0, url.slice(0, 80)])[1].replace(/^.*@/, "");
+          x.event({ t: k.t, kind: "extension", what: "A policy adds an extension to the browser", who: "", detail: `Kept up to date from ${host}, not from a store. In ${browser}, for everybody here; ID ${id}. The time is when the list last changed`, from: x.from(k, name) });
+        }
+      }
+    }
     function legalNotice(x) {
       const h = x.h;
       for (const place of ["Microsoft\\Windows\\CurrentVersion\\Policies\\System", "Microsoft\\Windows NT\\CurrentVersion\\Winlogon"]) {

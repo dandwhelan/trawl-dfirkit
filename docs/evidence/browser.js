@@ -631,11 +631,81 @@
     }
     const isCache = (bytes, where) => bytes.length > 8192 && bytes[4] === 0xef && bytes[5] === 0xcd && bytes[6] === 0xab && bytes[7] === 0x89 && typeof where.ese === "function";
 
+    // ---- extensions: the settings Chrome and its kind keep in JSON, and Firefox's extensions.json
+    // Both files have a person's own settings too. Only what they say of extensions is ever read.
+    const SETTINGS = /^(?:(?:secure )?preferences|extensions\.json)$/i, STORES = /^(?:clients\d*\.google\.com|edge\.microsoft\.com|extension-updates\.opera\.com|(?:[\w-]+\.)?addons\.mozilla\.org|addons\.cdn\.mozilla\.net)$/;
+    const EVERY = /^(?:<all_urls>|(?:\*|https?):\/\/\*\/\*?)$/;
+    const MAY = { debugger: "take over any page the way a developer's tools do", nativeMessaging: "talk to a program on this machine", proxy: "send the browser's traffic another way", cookies: "read cookies", history: "read the history", management: "switch other extensions off" };
+    const strings = (...lists) => lists.flat().filter((s) => typeof s === "string");
+    // What an extension is allowed to do, in words: the things a harmful one asks for.
+    function allowed(rights, sites) {
+      const all = new Set([...rights, ...sites]);
+      return [[...all].some((s) => EVERY.test(s)) && "read and change every page", ...Object.keys(MAY).filter((k) => all.has(k)).map((k) => MAY[k])].filter(Boolean);
+    }
+    function installed(bytes, where) {
+      if (!SETTINGS.test(where.name) || bytes.length > 64e6) return null;
+      let from = 0;
+      while (from < 8 && bytes[from] !== 0x7b) from++;
+      if (bytes[from] !== 0x7b) return null;
+      let all;
+      try { all = JSON.parse(new TextDecoder().decode(bytes.subarray(from))); } catch (e) { throw new Error("This settings file is damaged and could not be read."); }
+      const fox = /^extensions\.json$/i.test(where.name), own = browserOf(where, fox ? "firefox" : "chromium"), found = [], file = fox ? "extensions.json" : where.name;
+      if (fox) {
+        if (!Array.isArray(all.addons)) return null;
+        for (const a of all.addons) {
+          // Firefox's own parts are in the same list.
+          if (!a || a.type !== "extension" || /system|builtin/i.test(String(a.location || ""))) continue;
+          const rights = a.userPermissions || {}, host = hostOf(typeof a.sourceURI === "string" ? a.sourceURI : ""), id = short(tidy(String(a.id || "")), 80);
+          const how = STORES.test(host) ? "" : a.foreignInstall ? "put there by another program" : host ? "came from " + host : "added from a file";
+          found.push({ id, name: tidy((a.defaultLocale || {}).name) || id, version: tidy(String(a.version || "")), t: seconds(Number(a.installDate) * 1000 || 0, 0), how, path: "", off: a.active === false, may: allowed(strings(rights.permissions || []), strings(rights.origins || [])) });
+        }
+      } else {
+        const settings = (all.extensions || {}).settings;
+        for (const [id, v] of settings && typeof settings === "object" ? Object.entries(settings) : []) {
+          // 5 and 10 are parts of the browser. One without a place is only a note about an extension that is not there.
+          if (!/^[a-p]{32}$/.test(id) || !v || typeof v !== "object" || !v.location || v.location === 5 || v.location === 10) continue;
+          const m = v.manifest || {}, at = v.active_permissions || v.granted_permissions || {}, place = typeof v.path === "string" ? v.path : "", away = /^(?:[a-z]:\\|\\\\|\/)/i.test(place) ? place : "", host = hostOf(typeof m.update_url === "string" ? m.update_url : "");
+          const byHand = { 4: "loaded from a folder", 8: "loaded by the command that started the browser" }[v.location];
+          const how = byHand || (host ? !STORES.test(host) && "kept up to date from " + host : v.from_webstore !== true && !!v.manifest && "with no address for updates");
+          const set = v.disable_reasons, title = tidy(m.name);
+          found.push({ id, name: title && !/^__MSG_/.test(title) ? title : away.split(/[\\/]/).filter(Boolean).pop() || id, version: tidy(String(m.version || "")), t: seconds(BigInt(/^\d{1,18}$/.exec(v.first_install_time || v.install_time || "") || 0), -11644473600), how: how || "",
+            by: { 2: "another program", 3: "another program", 6: "another program or the browser itself", 7: "a policy", 9: "a policy" }[v.location] || "", path: away, off: v.state === 0 || (Array.isArray(set) ? set.length > 0 : !!set),
+            may: allowed(strings(m.permissions || [], at.api || []), strings(m.host_permissions || [], at.explicit_host || [], at.scriptable_host || [])) });
+        }
+      }
+      return { own, file, found: found.sort((a, b) => a.t - b.t) };
+    }
+    const calledIt = (x) => short(x.name, 100) + (x.version ? " " + short(x.version, 30) : "");
+    const origin = (x) => (x.how ? x.how + ", not from a store" : "from the browser's store") + (x.by ? ", put there by " + x.by : "");
+    function readExtensions({ own, file, found }, where) {
+      const out = { what: "Extensions of " + own.said, records: found.length }, at = own.name + (own.profile ? ", profile " + own.profile : ""), mark = { browser: own.name, profile: own.profile };
+      const saidOf = (x) => [capital(origin(x)), x.may.length && "It may " + x.may.join(", "), x.off && "Switched off"].filter(Boolean).join(". ");
+      out.events = found.filter((x) => x.t).slice(-KEEP_FEW).map((x) => ({ t: Math.floor(x.t), kind: "extension", what: "Added an extension to the browser", who: where.user, path: x.path, detail: `${calledIt(x)}. ${saidOf(x)}. In ${own.said}; ID ${x.id}`, from: file, ...mark }));
+      if (found.length) out.lists = [{ title: "Extensions in " + own.said, who: where.user, from: `${file}, ${at}`, t: Math.floor(found[found.length - 1].t), rows: [...found].reverse().slice(0, LISTED).map((x) => ({ text: calledIt(x), note: saidOf(x) })) }];
+      if (out.events.length) { out.from = out.events[0].t; out.to = out.events[out.events.length - 1].t; }
+      return out;
+    }
+    function lookExtensions({ own, file, found: rows }) {
+      const title = "Extensions of " + own.said, at = (i) => rows[i], view = grid({ n: rows.length, unit: "extensions", first: "t", time: (i) => at(i).t,
+        columns: [{ id: "t", label: "Added", type: "time", show: (i) => Math.floor(at(i).t) }, { id: "name", label: "Extension", type: "text", show: (i) => calledIt(at(i)) }, { id: "how", label: "Where from", type: "text", show: (i) => capital(origin(at(i))) },
+          { id: "may", label: "It may", type: "text", show: (i) => capital(at(i).may.join(", ")) }], filters: [{ id: "how", label: "Where from", of: (i) => (at(i).how ? "Not from a store" : "From a store") }],
+        has: (q) => (i) => [at(i).name, at(i).id, at(i).path, origin(at(i))].join("\n").toLowerCase().includes(q), more: (i) => { const x = at(i); return facts(["Extension", calledIt(x)], ["ID", x.id], ["Folder", x.path], ["Where from", capital(origin(x))], ["It may", x.may.join(", ")], ["Switched off", x.off && "Yes"], ["Read from", file]); } });
+      return { view(asking) { return { title, at: "", crumbs: [{ at: "", name: title }], ...view(asked(asking)), notes: ["Only what this file says of extensions is shown. It also holds a person's own settings."] }; } };
+    }
+    // What was asked for, made safe: every part is there and has the right shape.
+    function asked(asking) {
+      const a = asking || {}, given = a.filters && typeof a.filters === "object" ? a.filters : {}, filters = {}, whole = (v, usual) => (v !== null && v !== "" && v !== undefined && Number.isFinite(Number(v)) ? Math.max(0, Math.floor(Number(v))) : usual);
+      for (const id of Object.keys(given)) { const v = given[id]; filters[id] = (Array.isArray(v) ? v : v === null || v === undefined || v === "" ? [] : [v]).map(String); }
+      return { q: tidy(a.q), filters, sort: String(a.sort || ""), desc: a.desc !== false, offset: whole(a.offset, 0), limit: Math.min(MOST_ROWS, whole(a.limit, 200)) };
+    }
+
     // ---- for the page
     const NOT_THERE = "The address of this page could not be read", ELSEWHERE = " (on another device, copied by sync)";
     function read(bytes, given) {
       if (isCache(bytes, given || {})) { const cache = given.ese(bytes); return cache && readCache(cache, placeOf(given)); }
-      const where = placeOf(given), db = database(bytes);
+      const where = placeOf(given), added = installed(bytes, where);
+      if (added) return readExtensions(added, where);
+      const db = database(bytes);
       if (!db) return null;
       const kind = kindOf(db, where);
       if (!kind) return null;
@@ -783,9 +853,7 @@
       };
       const views = new Map(), open = (at) => { if (!views.has(at)) views.set(at, TOP[at][4]()); return views.get(at); };
       return { view(asking) {
-        const a = asking || {}, given = a.filters && typeof a.filters === "object" ? a.filters : {}, filters = {}, whole = (v, usual) => (v !== null && v !== "" && v !== undefined && Number.isFinite(Number(v)) ? Math.max(0, Math.floor(Number(v))) : usual);
-        for (const id of Object.keys(given)) { const v = given[id]; filters[id] = (Array.isArray(v) ? v : v === null || v === undefined || v === "" ? [] : [v]).map(String); }
-        const ask = { q: tidy(a.q), filters, sort: String(a.sort || ""), desc: a.desc !== false, offset: whole(a.offset, 0), limit: Math.min(MOST_ROWS, whole(a.limit, 200)) }, at = Object.hasOwn(TOP, String(a.at || "")) ? String(a.at) : "", crumbs = [{ at: "", name: title }];
+        const ask = asked(asking), wanted = String((asking || {}).at || ""), at = Object.hasOwn(TOP, wanted) ? wanted : "", crumbs = [{ at: "", name: title }];
         if (at) return { title, at, crumbs: [...crumbs, { at, name: TOP[at][0] }], ...open(at)(ask), notes: at === "cached" && !ask.q ? ["These were run without being saved, or were fetched by a program that is no browser."] : [] };
         return { title, at, crumbs, branches: Object.entries(TOP).map(([id, [name, rows, one, more]]) => ({ at: id, name, note: many(rows.length, one, more), t: rows.length ? Math.floor(rows[rows.length - 1].t) : 0 })), ...open("files")(ask), notes };
       } };
@@ -793,7 +861,9 @@
 
     function look(bytes, given) {
       if (isCache(bytes, given || {})) { const cache = given.ese(bytes); return cache && lookCache(cache); }
-      const where = placeOf(given), db = database(bytes);
+      const where = placeOf(given), added = installed(bytes, where);
+      if (added) return lookExtensions(added);
+      const db = database(bytes);
       if (!db) return null;
       const kind = kindOf(db, where);
       if (NEVER.some((name) => db.tables.has(name)) || (!kind && !db.tables.size)) return null;

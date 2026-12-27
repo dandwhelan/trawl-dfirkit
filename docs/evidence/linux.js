@@ -232,7 +232,7 @@
     const SIGNS = [
       // ---- VMware ESXi
       ["esxi-stop", "Switches virtual machines off by force", any(at("esxcli") + ".{0,120}\\bvm\\s{1,9}process\\s{1,9}kill\\b", at("vim-cmd") + ".{0,60}vmsvc/power\\.off\\b", at("kill|pkill|killall") + ".{0,80}\\bvmx", "\\bvmx\\w{0,9}\\b.{0,160}\\bxargs\\s{1,9}(?:-\\S{1,9}\\s{1,9}){0,3}kill\\b")],
-      ["esxi-encrypt", "Starts a program on the storage that holds the virtual machines", any(FIRST + "(?:" + TMP + "/\\S{1,200}|\\./\\S{1,100})\\s.{0,200}/vmfs/volumes"), /\/ghettovcb\.sh\s+(?:\S+\s+){0,4}-[afgm]\b/i],
+      ["esxi-encrypt", "Starts a program on the storage that holds the virtual machines", any(FIRST + "(?:" + TMP + "/\\S{1,200}|\\./\\S{1,100})\\s.{0,200}/vmfs/(?:volumes|\\s|$)"), /\/ghettovcb\.sh\s+(?:\S+\s+){0,4}-[afgm]\b/i],
       ["esxi-wipe", "Deletes virtual machines' disks", any(at("rm") + "[^;|]{0,300}\\.(?:vmdk|vmem|vmsn|vbk|vib|vrb)\\b", at("rm") + "\\s{1,9}(?:-\\S{1,9}\\s{1,9}){0,3}-\\w{0,5}r\\w{0,5}\\s[^;|]{0,200}/vmfs/volumes/", at("vmkfstools") + "\\s.{0,40}(?:-U|--deletevirtualdisk)\\b", at("dd") + "\\s.{0,200}\\bof=/(?:vmfs|dev/disks)/", at("find") + "\\s{1,9}/vmfs/volumes.{0,200}\\s-delete\\b")],
       ["esxi-snapshots", "Removes virtual machines' snapshots", any(at("vim-cmd") + ".{0,60}vmsvc/snapshot\\.remove")],
       ["esxi-package", "Lets in a package nobody has vouched for", any(at("esxcli") + ".{0,60}\\bsoftware\\s{1,9}acceptance\\s{1,9}set\\b.{0,60}community", at("esxcli") + ".{0,60}\\bsoftware\\s{1,9}(?:vib|component)\\s{1,9}(?:install|update|apply)\\b.{0,400}(?:--no-sig-check|--force|\\s-f\\b)")],

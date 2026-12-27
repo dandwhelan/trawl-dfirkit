@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-tue3SdHVqd09PdOsf5e7uDTp9EFrU1xFQKt7uOB5oSw=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-hqyzG5tv3xAwRoPYBf7H1ihgk9cgIAn2XAiePQvrUVQ=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-3lIVO82dA0wSenUtVk5ZNw/esD8bb0qaIxBQhaG5ThA='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tuWM48ILbfiP7YCf4IKZAVxCt/rJgD1VfMr3g7nwgYE=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-fsp2Pp36CiRQDg4mpLRXYrt6n7Kl0p0HLBoiHIpMITM=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-FwZkvTmgGTknG0R+nEnGMEmDx2oXwV9EDMBlrzrHSJw=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-3lIVO82dA0wSenUtVk5ZNw/esD8bb0qaIxBQhaG5ThA='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -2796,9 +2796,9 @@ window.Explorer = (() => {
     // it cannot say, where it lives and how to look at it yourself. One beside each kind, not one on every row,
     // and nothing a person needs is only in the card.
     const LEARN = source.learn || {};
-    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", linux: "nixlogs", weblog: "weblog", live: "collection" };
+    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", linux: "nixlogs", weblog: "weblog", defender: "defender", wmi: "wmi", live: "collection" };
     // What each kind of record is called on the filters of Investigate, in the order they are shown.
-    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", bin: "Recycle Bin", ual: "Server access", sigma: "Your rules" };
+    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", bin: "Recycle Bin", ual: "Server access", sigma: "Your rules" };
     const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^remote-other$/, "remote-tools"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
       [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^hosts-file$/, "hosts"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"], [/^ticket-file$/, "kerberos"], [/^domain-map$/, "directory"],
@@ -3073,7 +3073,7 @@ window.Explorer = (() => {
       chips.classList.add("near-kinds");
       const filter = el("input", { type: "search", placeholder: "Filter by name", ariaLabel: "Filter the list by name", value: inv.q, oninput: () => { clearTimeout(typing); typing = setTimeout(() => { inv.q = filter.value.trim(); paintNear(); }, 200); } });
       near.replaceChildren(el("div", { className: "near-top" }, nearTitle, explain("timeline"), ...(kinds.length ? [chips, filter] : [])), nearRows);
-      const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", amcache: "Amcache", logs: "Event log", srum: "SRUM", links: "Shortcut", tasks: "Task", history: "PowerShell", browser: "Browser", tools: "Tool log", linux: "Linux log", weblog: "Web log", ual: "Server access" };
+      const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", amcache: "Amcache", logs: "Event log", srum: "SRUM", links: "Shortcut", tasks: "Task", history: "PowerShell", browser: "Browser", tools: "Tool log", linux: "Linux log", weblog: "Web log", defender: "Defender", wmi: "WMI store", ual: "Server access" };
       const openedButton = el("button", { type: "button", className: "link", hidden: true }, "List the files last opened in this period");
       const keepButton = el("button", { type: "button", className: "link", hidden: true }, "Keep only findings from this period");
       const crumbs = el("nav", { className: "inv-crumbs", ariaLabel: "Where on the time line" });
@@ -3927,8 +3927,10 @@ window.Explorer = (() => {
       ["logs", "Sign-ins, services and cleared logs", "Event logs", "C:\\Windows\\System32\\winevt\\Logs", "Who signed in and from where, new services, tasks and accounts, PowerShell scripts, and logs being cleared."],
       ["links", "Files and drives that were opened", "Shortcuts and jump lists", "Recent, in each profile", "Which files, folders and drives were opened, including ones on USB drives and network shares."],
       ["tasks", "What is set to run by itself", "Scheduled tasks", "C:\\Windows\\System32\\Tasks", "What is set to run by itself, the command it runs and who set it up."],
+      ["wmi", "What WMI is told to run", "WMI store", "C:\\Windows\\System32\\wbem\\Repository\\OBJECTS.DATA", "Subscriptions: a command or script that runs whenever something set happens. They are in none of the usual start-up lists."],
+      ["defender", "What Defender found", "Defender's detection records", "C:\\ProgramData\\Microsoft\\Windows Defender\\Scans\\History\\Service\\DetectionHistory", "Each threat Defender named, the file, the account and what was done, also when its event log was cleared."],
       ["history", "Commands that were typed", "PowerShell history", "ConsoleHost_history.txt, in each profile", "The commands each account typed into PowerShell."],
-      ["browser", "What was downloaded and searched for", "Browser history", "the History file in each Chrome or Edge profile, places.sqlite for Firefox, and WebCacheV01.dat in each profile", "What was downloaded and from where, the pages visited and what was searched for. WebCacheV01.dat also has the files opened in File Explorer."],
+      ["browser", "What was downloaded and searched for", "Browser history", "the History file in each Chrome or Edge profile, places.sqlite for Firefox, WebCacheV01.dat in each profile, and Secure Preferences for the extensions", "What was downloaded and from where, the pages visited and what was searched for. WebCacheV01.dat also has the files opened in File Explorer, and Secure Preferences the extensions and where they came from."],
       ["weblog", "Who asked this website for what", "Web server logs", "C:\\inetpub\\logs\\LogFiles for IIS, and the logs folder of Apache, nginx or Tomcat", "Every page asked for, from which address and when. Break-ins through a website, web shells and password guessing show here."],
       ["linux", "Who signed in to Linux or ESXi, and what they typed", "Linux and ESXi logs", "/var/log (auth.log or secure, and audit), .bash_history and .zsh_history in each home folder, and shell.log, auth.log, hostd.log and vobd.log on an ESXi host", "Sign-ins over SSH, commands run as root, commands typed into a shell, new accounts, and virtual machines being switched off."],
       ["live", "What was running when it was collected", "The machine as it was", "the Live folder, which Trawl's own collector writes", "Programs, connections, services and signed-in accounts at the moment of collection."],
@@ -3936,10 +3938,10 @@ window.Explorer = (() => {
     ];
     const EVIDENCE_LEARN = { linux: "nixlogs", history: "powershell", tools: "remote-tools", live: "collection" };
     // The tool that opens each kind.
-    const EVIDENCE_TOOL = { journal: "journal", prefetch: "prefetch", bin: "bin", registry: "remembered", srum: "network", logs: "logs", links: "opened", tasks: "starts", history: "lists", browser: "browser", tools: "remote", linux: "commands", weblog: "web", live: "live" };
+    const EVIDENCE_TOOL = { journal: "journal", prefetch: "prefetch", bin: "bin", registry: "remembered", srum: "network", logs: "logs", links: "opened", tasks: "starts", history: "lists", browser: "browser", tools: "remote", linux: "commands", weblog: "web", defender: "caught", wmi: "starts", live: "live" };
     // The items of the collector's own list (collector/targets.json) behind each kind.
-    const LOOKED = { journal: ["journal"], prefetch: ["prefetch"], bin: ["recycle-bin"], registry: ["registry-system", "registry-users"], srum: ["srum"], ual: ["user-access"], logs: ["event-logs"], links: ["recent", "startup"], tasks: ["task-files"], history: ["powershell-history"], browser: ["chromium-history", "firefox-history", "web-cache"],
-      weblog: ["iis-logs", "http-errors", "apache-logs", "nginx-logs", "tomcat-logs", "exchange-logs"] };
+    const LOOKED = { journal: ["journal"], prefetch: ["prefetch"], bin: ["recycle-bin"], registry: ["registry-system", "registry-users"], srum: ["srum"], ual: ["user-access"], logs: ["event-logs"], links: ["recent", "startup"], tasks: ["task-files"], history: ["powershell-history"], browser: ["chromium-history", "firefox-history", "web-cache", "extensions"],
+      weblog: ["iis-logs", "http-errors", "apache-logs", "nginx-logs", "tomcat-logs", "exchange-logs"], defender: ["defender-history"], wmi: ["wmi"] };
     const COLLECTOR = "https://github.com/dandwhelan/trawl-dfirkit/tree/main/collector";
     // What the collector found still set to run, for someone to look at before anything else.
     // The collector's words for turning something off are shown only when they are one of its own sentences with a plain
@@ -6161,11 +6163,14 @@ window.JEB_WORKER = function jebWorker() {
     ["links", /\.(?:lnk|automaticdestinations-ms|customdestinations-ms)$/],
     ["history", /(?:^|\\)consolehost_history\.txt$/],
     ["ual", /(?:^|\\)logfiles\\sum\\[^\\]+\.mdb$|^(?:current|systemidentity)\.mdb$|^\{[0-9a-f-]{36}\}\.mdb$/],
-    ["browser", /(?:^|\\)(?:(?:user data|opera software|ebwebview)\\(?:[^\\]+\\){1,3}history|places\.sqlite)$|(?:^|\\)webcachev\d+\.dat$|^history$/],
+    ["browser", /(?:^|\\)(?:(?:user data|opera software|ebwebview)\\(?:[^\\]+\\){1,3}history|(?:user data|opera software)\\(?:[^\\]+\\){1,2}(?:secure )?preferences|places\.sqlite|profiles\\[^\\]+\\extensions\.json)$|(?:^|\\)webcachev\d+\.dat$|^history$/],
     // IIS and the part of Windows below it, Apache, nginx and Tomcat wherever they are installed, Exchange, and a log by itself.
     ["weblog", new RegExp([/(?:^|\\)inetpub\\logs\\.*\.log$/, /(?:^|\\)system32\\logfiles\\(?:w3svc[^\\]*|httperr)\\[^\\]+\.log$/, /^(?:u_|n_|u_n)?(?:ex|in|nc)\d{6,8}(?:_x)?\.log$|^httperr\d+\.log$/,
       /(?:^|\\)(?:xampp|wamp\d*|apache[^\\]*|httpd[^\\]*|nginx[^\\]*|[^\\]*tomcat[^\\]*)\\(?:.*\\)?logs?\\[^\\]*(?:access|error|log)[^\\]*$/, /(?:^|\\)var\\log\\(?:apache2|httpd|nginx)\\[^\\]*log[^\\]*$/,
       /(?:^|\\)exchange server\\v\d+\\logging\\(?:httpproxy|ecp|owa)\\.*\.log$/, /^(?:.*[._-])?(?:access|error)[._-]log(?:[._-][\w.-]+)?$|^(?:.*[._-])?access\.log[^\\]*$|^localhost_access_log.*\.txt$/].map((x) => x.source).join("|"))],
+    // One small file for each thing Defender found, named by a number, and the store WMI keeps its subscriptions in.
+    ["defender", /(?:^|\\)detectionhistory\\[^\\]{1,3}\\\{?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}?$/],
+    ["wmi", /(?:^|\\)wbem\\repository\\(?:fs\\)?objects\.data$|^objects\.data$/],
     // Linux and ESXi: shell histories, auth.log, secure, the audit log and the ESXi host's own logs. The reader keeps the list.
     ["linux", { test: (at) => { const reader = (self.TRAWL_READ || {}).linux; return !!(reader && reader.knows(at)); } }],
     ["tools", /(?:^|\\)(?:connection_trace\.txt|ad(?:_svc)?\.trace|connections_incoming\.txt|\.?rclone\.conf|setupapi\.dev(?:\.[0-9_]+)?\.log|known_hosts|(?:administrators_)?authorized_keys|recentservers\.xml|sitemanager\.xml|winscp\.ini|[^\\]+\.rdp)$|(?:^|\\)teamviewer[^\\]*\\connections\.txt$|^connections\.txt$|(?:^|\\)drivers\\etc\\hosts$|^hosts$/],
@@ -6531,13 +6536,13 @@ window.JEB_WORKER = function jebWorker() {
   // the worker as self.TRAWL_READ. A reader gives back plain facts, events and programs. What those mean for
   // Investigate is decided here, in one place, so every reader is held to the same rules.
   const READERS = self.TRAWL_READ || {};
-  const READER_OF = { registry: "registry", srum: "srum", ual: "srum", logs: "evtx", links: "links", tasks: "links", history: "links", browser: "browser", tools: "text", linux: "linux", weblog: "weblog", live: "text" };
-  const READ_ORDER = ["registry", "logs", "srum", "ual", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "live"];
-  const SAID_BY = { journal: "Change journal", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", browser: "Browser history", tools: "Tool logs and settings", linux: "Linux and ESXi logs", weblog: "Web server logs", live: "Running when collected" };
-  const READING = { registry: "the registry", srum: "SRUM", ual: "User Access Logging", logs: "the event logs", links: "shortcuts and jump lists", tasks: "scheduled tasks", history: "PowerShell history", browser: "browser history", tools: "tool logs and settings", linux: "Linux and ESXi logs", weblog: "web server logs", live: "what was running" };
+  const READER_OF = { registry: "registry", srum: "srum", ual: "srum", logs: "evtx", links: "links", tasks: "links", history: "links", browser: "browser", tools: "text", linux: "linux", weblog: "weblog", defender: "defender", wmi: "wmi", live: "text" };
+  const READ_ORDER = ["registry", "logs", "srum", "ual", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "defender", "wmi", "live"];
+  const SAID_BY = { journal: "Change journal", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", browser: "Browser history", tools: "Tool logs and settings", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", live: "Running when collected" };
+  const READING = { registry: "the registry", srum: "SRUM", ual: "User Access Logging", logs: "the event logs", links: "shortcuts and jump lists", tasks: "scheduled tasks", history: "PowerShell history", browser: "browser history", tools: "tool logs and settings", linux: "Linux and ESXi logs", weblog: "web server logs", defender: "what Defender found", wmi: "the WMI store", live: "what was running" };
   // Which kind of record something came from, for the filters on Investigate. Amcache is a registry hive with a name of its own.
   const chipOf = (e) => (e.src === "registry" && (e.by === "amcache" || /^amcache/i.test(e.from)) ? "amcache" : e.src);
-  const MOST_WHOLE = 768 * 1024 ** 2, MOST_EVENTS = 600000, SAID_A_FINDING = 40, MOST_SMALL = { links: 6000, tasks: 3000, history: 200, browser: 400, tools: 4000, linux: 2000, weblog: 4000 };
+  const MOST_WHOLE = 768 * 1024 ** 2, MOST_EVENTS = 600000, SAID_A_FINDING = 40, MOST_SMALL = { links: 6000, tasks: 3000, history: 200, browser: 400, tools: 4000, linux: 2000, weblog: 4000, defender: 4000, wmi: 8 };
   // The logs with something Trawl looks for. The rest are counted and left alone.
   const LOGS_READ = /^(?:security|system|application|windows powershell|msexchange management|microsoft-windows-(?:backup|(?:powershell|terminalservices-(?:localsessionmanager|remoteconnectionmanager|rdpclient|gateway)|windows defender|taskscheduler|bits-client|sysmon|wmi-activity|winrm|codeintegrity)(?:%4|%254|-)operational|windows firewall with advanced security(?:%4|%254|-)firewall|dnsserver(?:%4|%254|-)audit))\.evtx$/;
   // A log that filled up and was put aside whole is Archive-Security-2026-03-14-02-10-33-512.evtx. A busy server can have hundreds, so only the newest are read.
@@ -6661,7 +6666,7 @@ window.JEB_WORKER = function jebWorker() {
       if (!e || !(e.t > 0) || e.t > 4102444800) continue;
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "", bare: !!p && p.bare,
-        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), ref: text(e.ref, 60), began: e.first > 0 ? Math.floor(e.first) : 0,
+        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), ref: text(e.ref, 60), ...(e.hidden === true ? { hidden: true } : {}), began: e.first > 0 ? Math.floor(e.first) : 0,
         ...(e.apart >= 0 ? { apart: e.apart } : {}),
         ...((s.kind === "links" || s.kind === "browser") && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
         ...(s.kind === "weblog" ? { path: s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0 } : s.kind === "linux" ? { path: s.path, sign: text(e.sign, 30) } : {}) });
@@ -6748,6 +6753,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const x of [...X.files, ...X.machine]) { delete x.at; delete x.i; }
     X.events.sort((a, b) => a.t - b.t || side(a.kind, b.kind) || side(a.what, b.what) || side(a.name, b.name) || side(a.who, b.who) || side(a.detail, b.detail) || side(a.src, b.src) || side(a.from, b.from) || side(a.path || "", b.path || ""));
     joinLinux();
+    joinTwice();
     X.programs.sort((a, b) => a.last - b.last || side(a.by, b.by) || side(a.name, b.name) || side(a.folder, b.folder) || side(a.who, b.who));
     if (X.events.length > MOST_EVENTS) {
       // The oldest go. Failed sign-ins to Linux and ordinary commands go before the rest, as they do in one log.
@@ -6760,6 +6766,19 @@ window.JEB_WORKER = function jebWorker() {
     for (const e of X.events) if (e.src === "tasks" && e.kind === "task") { const x = E.tasks.get(e.from.split(",")[0].toLowerCase()); if (x) x.t = e.t; }
     X.loose = X.events.some((e) => e.loose);
     if (X.known.length) { X.all = X.events; showDrivers(); }
+  }
+
+  // Two records of one matter, each kept by another part of Windows. Defender writes a detection in its log and in a file of its own,
+  // with one number: the file only adds what the log no longer has. A WMI subscription in the store that the log has too is one finding.
+  function joinTwice() {
+    const X = E.more, told = new Map(), made = [], one = (e) => e.ref.toLowerCase() + e.what;
+    for (const e of X.events) if (e.src === "logs") { if (e.kind === "defender-found" && e.ref) told.set(one(e), e); else if (e.kind === "wmi") made.push(e); }
+    if (told.size) X.events = X.events.filter((e) => {
+      const said = e.src === "defender" && told.get(one(e)), hash = said && /SHA-256 [0-9a-f]{64}/.exec(e.detail);
+      if (hash && !said.detail.includes(hash[0])) { said.was = { detail: said.detail, ...said.was }; said.detail += ", " + hash[0]; } // the log does not have the file's hash
+      return !said;
+    });
+    for (const e of X.events) if (e.src === "wmi" && e.ref) { const same = made.find((x) => x.detail.includes('"' + e.ref + '"')); if (same) e.twin = (same.command || same.detail).slice(0, 160); }
   }
 
   // Linux and ESXi logs beside each other, once every event is in time order. The same line in two copies of a log is
@@ -6909,7 +6928,10 @@ window.JEB_WORKER = function jebWorker() {
   const RUNS_ANYTHING = /^(?:ssh|scp|sftp|msbuild|installutil|regasm|regsvcs|wmic|forfiles|pcalua|python\w*|node|deno|bun|java\w*|bash|wsl|conhost|scriptrunner|cdb|dnx|rcsi|hh|control|explorer|msdt|presentationhost|odbcconf|cmstp|ieexec|mavinject)(?:\.exe)?$/i;
   // What a harmless command line of a task or service does not have: an address, a script, or code.
   const ARGUMENT_WORTH = /https?:|\\\\[\w.$-]+\\|\b\d{1,3}(?:\.\d{1,3}){3}\b|\.(?:ps1|vbs|vbe|jse?|wsf|hta|bat|cmd|sct|py)\b|\s-(?:e|en|enc\w*|connect|R)\s|\\(?:users|programdata|temp|perflogs)\\[^\"]*\.(?:exe|dll|com|scr|cpl|ocx|xml)\b/i;
-  const usualTask = (e) => /^"?(?:c:\\windows|%windir%|%systemroot%)\\explorer\.exe"? \/nouaccheck$/i.test((e.command || "").trim()) || (USUAL_SERVICE.test(e.folder + "\\") || !!usualApp(e)) && !SCRIPTED.test(e.command || e.name) && !RUNS_ANYTHING.test(e.name) && !ARGUMENT_WORTH.test((e.command || "").replace(/^\s*(?:"[^"]*"|\S+)/, "")) && !toolFile(e);
+  // A folder in System32 that Windows did not make. An intruder with an administrator's rights can make one there and
+  // give it any name, so a task that starts something in it is not ordinary for where it is.
+  const MADE_INSIDE = /^windows\\(?:system32|syswow64)\\(?!(?:wbem|windowspowershell|oobe|sysprep|spool|driverstore|drivers|com|inetsrv|openssh|migwiz|migration|dism|macromed|speech(?:_onecore)?|f12|msdtc|perceptionsimulation|winbioplugins|restore|appv|appraiser|compattel|unp|servermanager\w*|ias|config\\systemprofile\\appdata\\local\\microsoft|mrt|dolbyaposvc|intel|nvidia\w*|amd\w*|rtcom|boot|setup|sru|networklist|mui|[a-z]{2,3}(?:-[a-z]{2,4}){1,2})(?:\\|$))[^\\]+/i;
+  const usualTask = (e) => /^"?(?:c:\\windows|%windir%|%systemroot%)\\explorer\.exe"? \/nouaccheck$/i.test((e.command || "").trim()) || (USUAL_SERVICE.test(e.folder + "\\") && !MADE_INSIDE.test(e.folder) || !!usualApp(e)) && !SCRIPTED.test(e.command || e.name) && !RUNS_ANYTHING.test(e.name) && !ARGUMENT_WORTH.test((e.command || "").replace(/^\s*(?:"[^"]*"|\S+)/, "")) && !toolFile(e);
   // A task worth a finding of its own: a script, a program out of its place, or one of the above given work to do.
   const oddTask = (e) => odd(e) || (!!e.name && (!!e.folder || /^\s*"?[a-z]:\\[^\\]+$/i.test(e.command || "")) && !USUAL_SERVICE.test(e.folder + "\\") && !usualApp(e)) || (RUNS_ANYTHING.test(e.name) && /\s\S/.test((e.command || "").trim().replace(/^(?:"[^"]*"|\S+)/, "")) );
   // A task kept among Windows' own, which runs something Windows did not bring: from a folder for data, from the web, as
@@ -7056,7 +7078,7 @@ window.JEB_WORKER = function jebWorker() {
   const guardDid = (g) => {
     const cases = new Map();
     for (const e of g.all) {
-      if (!/\bevent 111[6-9]\b/.test(e.from)) continue;
+      if (e.src !== "defender" && !/\bevent 111[6-9]\b/.test(e.from)) continue;
       const id = (e.ref || e.folder + "\\" + e.name).toLowerCase(), it = cases.get(id) || { did: "", failed: false }, m = /\baction: ([^,.]{1,40})/i.exec(e.detail);
       if (/could not act/.test(e.what)) it.failed = true;
       else if (GUARD_ACTED.test(e.what)) { it.did = m && !/^(?:not applicable|unknown|no action)$/i.test(m[1].trim()) ? m[1].trim().toLowerCase() : "acted"; it.failed = false; }
@@ -7124,7 +7146,7 @@ window.JEB_WORKER = function jebWorker() {
   // Commands the field notes name. Each is about what is done, not about which program does it, so a renamed copy counts.
   const TAKES_PASSWORDS = /\breg(?:\.exe)?"?\s+(?:save|export)\s+"?(?:hklm|hkey_local_machine)\\(?:sam|security|system)\b|\bntdsutil\b.{0,200}\bifm\b|\bcomsvcs(?:\.dll)?\b.{0,40}(?:minidump|#\+?0*24)|\bprocdump\w*(?:\.exe)?"?\s.{0,120}\blsass|\besentutl\b.{0,200}(?:\bntds\.dit|\\config\\(?:sam|system|security)\b)|harddiskvolumeshadowcopy\d*\\windows\\(?:ntds\\ntds\.dit|system32\\config\\(?:sam|system|security))|\b(?:sekurlsa|lsadump|kerberos|privilege|token|dpapi|vault)::\w|\brdrleakdiag\b.{0,120}\/fullmemdmp|\btttracer\b.{0,120}-dumpfull|\bwbadmin\b.{0,300}\bntds\.dit|\bdiskshadow(?:\.exe)?"?\s+[\/-]s\s+"?\S*\\(?:users|programdata|temp|perflogs)\\|\bfindstr\b.{0,120}\bcpassword\b|\binvoke-(?:mimikatz|kerberoast|dcsync)\b|\bget-adreplaccount\b/i;
   // Not SharePoint's own commands for its keys, the folder MachineKeys, or MachineKeySet, which is about certificates.
-  const MACHINE_KEY = /(?<!sp)machinekey(?!s(?!ection))|\bvalidationkey\b/i;
+  const MACHINE_KEY = /(?<!sp)machinekey(?!s(?!ection))|\bvalidationkey\b|\\asp\.net\\[\d.]{3,20}\\autogenkeys\b/i;
   const NO_RECOVERY = /\bvssadmin(?:\.exe)?"?\s+(?:delete\s+shadows|resize\s+shadowstorage)|\bshadowcopy\b.{0,120}\bdelete\b|win32_shadowcopy[^]{0,300}(?:\.delete\(|remove-(?:wmi|cim)(?:object|instance))|\bwbadmin(?:\.exe)?"?\s+delete\s+(?:catalog|systemstatebackup|backup)|\bbcdedit(?:\.exe)?"?\s.{0,120}(?:recoveryenabled\s+(?:no|off|false)|bootstatuspolicy\s+ignoreallfailures)|\breagentc(?:\.exe)?"?\s+\/disable|\bdisable-computerrestore\b/i;
   const STOPS_RECORDS = /\bwevtutil(?:\.exe)?"?\s+(?:cl|clear-log)\b|\bwevtutil(?:\.exe)?"?\s+(?:sl|set-log)\b.{0,160}\/e(?:nabled)?:false|\bclear-eventlog\b|\bauditpol(?:\.exe)?"?\s+.{0,120}(?:\/clear|\/remove|:disable)|\bfsutil(?:\.exe)?"?\s+usn\s+deletejournal|historysavestyle\s+savenothing|remove-item.{0,120}consolehost_history|(?:\bsc|\bnet1?)(?:\.exe)?"?\s+(?:stop|config)\s+"?(?:eventlog|sysmon)|\bfltmc(?:\.exe)?"?\s+unload\s+"?sysmon|\bsysmon(?:64)?(?:\.exe)?"?\s+[\/-]u\b|\blogman(?:\.exe)?"?\s+(?:stop|delete)\s+"?eventlog|\breg(?:\.exe)?"?\s+add\s.{0,60}\\control\\minint\b|\bremove-etwtraceprovider\b/i;
   const RUN_BOX = /^(?:powershell|pwsh|cmd|mshta|msiexec|curl|rundll32|regsvr32|wscript|cscript|finger|certutil|conhost|bitsadmin|ssh|forfiles|python\w*|node)(?:\.exe)?$/i;
@@ -7194,7 +7216,7 @@ window.JEB_WORKER = function jebWorker() {
   // Programs that answer strangers, and what none of them needs in order to do it: a shell, or a tool people type into one.
   // A page that is compiled when it is first asked for (csc, vbc, cvtres) is not among them. The second list are servers whose
   // ordinary add-ons do run commands, so there the command has to be one for looking round, fetching or signing in.
-  const SERVES = /started by (?:[^,]*\\)?(w3wp|nginx|umworkerprocess|wsusservice|sqlservr|mysqld)\.exe\b/i, SERVES_BUSY = /started by (?:[^,]*\\)?(httpd|php-cgi|(?:ws_)?tomcat[\w.]*|java|postgres|oracle)\.exe\b/i;
+  const SERVES = /started by (?:[^,]*\\)?(w3wp|nginx|umworkerprocess|wsusservice|sqlservr|mysqld|crushftp(?:service)?|gladinetcloudmonitor)\.exe\b|started by [a-z]:\\(?:[^,]*\\)?(lexicom|vltrader|harmony)\\(?:[^,]*\\)?javaw?\.exe\b/i, SERVES_BUSY = /started by (?:[^,]*\\)?(httpd|php-cgi|(?:ws_)?tomcat[\w.]*|javaw?|postgres|oracle|cbssvcx64)\.exe\b/i;
   const TYPED_TOOL = /^(?:cmd|powershell|pwsh|[cw]script|mshta|rundll32|regsvr32|msbuild|installutil|certutil|bitsadmin|curl|wmic|reg|net1?|whoami|hostname|ipconfig|systeminfo|tasklist|taskkill|netstat|nltest|quser|qwinsta|query|arp|route|nslookup|ping|schtasks|sc|vssadmin|wevtutil|findstr|icacls|ssh|ftp|tar|finger|dsquery|klist|cmdkey|bash|wsl)\.exe$/i;
   const LOOKS_ROUND = /\b(?:whoami|nltest|quser|qwinsta|systeminfo|cmdkey|klist|dsquery|net1?(?:\.exe)?"?\s+(?:user|group|localgroup)|certutil|bitsadmin|mshta|downloadstring|downloadfile|invoke-webrequest|iwr|iex)\b|\s-e(?:nc\w*|c)?\s+[a-z0-9+\/=]{20,}|\bcurl(?:\.exe)?"?\s.{0,200}https?:/i;
   // The accounts Windows itself makes for a web site or a database: nobody signs in with one, so whatever it types was typed through the server.
@@ -7203,7 +7225,7 @@ window.JEB_WORKER = function jebWorker() {
     if (e.kind === "powershell") return SITE_ACCOUNT.test(e.who) ? "w3wp" : "";
     if (e.kind !== "process") return "";
     const typed = TYPED_TOOL.test(e.name) || ODD_PLACE.test(e.folder + "\\"), by = SERVES.exec(e.detail), busy = by ? null : SERVES_BUSY.exec(e.detail);
-    if (by) return typed ? by[1].toLowerCase() : "";
+    if (by) return typed ? (by[1] || by[2]).toLowerCase() : "";
     if (busy) return typed && LOOKS_ROUND.test(e.name + " " + saidBy(e)) ? busy[1].toLowerCase() : "";
     return !typed ? "" : SITE_ACCOUNT.test(e.who) ? "w3wp" : BASE_ACCOUNT.test(e.who) ? "sqlservr" : "";
   };
@@ -7277,7 +7299,11 @@ window.JEB_WORKER = function jebWorker() {
     passwords: [
       [rx(REG_SET + setTo(String.raw`\buselogoncredential\b`, "1")), "It tells Windows to keep the password of everybody who signs in readable in memory."],
       [rx(String.raw`\b(?:esentutl|copy|xcopy|robocopy|copy-item|cp)\b.{0,300}\\(?:login data|logins\.json|key4\.db|network\\cookies)(?=["'\s]|$)`), "It copies the file a browser keeps saved passwords or signed-in sessions in."],
+      // Stealers start the browser on somebody's real profile with its developer's door open. A test does it on an empty one.
+      [rx(String.raw`--remote-debugging-(?:port|pipe)\b`, String.raw`--user-data-dir=.{0,120}\\(?:google\\chrome|microsoft\\edge|bravesoftware\\brave-browser)\\user data\b|--window-position=-\d{4,}`), "It starts the browser so that another program can control it, on a person's own profile or where nobody sees it. Cookies can be read that way."],
       [rx(String.raw`\bveeambackup\b`, String.raw`\bselect\b.{0,200}\bpassword\b.{0,200}\bcredentials\b`), "It reads the passwords the Veeam backup program has saved."],
+      [rx(String.raw`\bselect\b.{0,200}\bveeambackup\]?\.\[?dbo\]?\.\[?credentials\b`), "It reads the passwords the Veeam backup program has saved."],
+      [rx(String.raw`\breg(?:\.exe)?"?\s+(?:query|export|save)\s.{0,120}\\(?:simontatham\\putty\\sessions|martin prikryl\\winscp 2\\sessions|(?:orl|realvnc|tightvnc|tigervnc)\\(?:winvnc\w*|vncserver|server))\b`), "It reads what PuTTY, WinSCP or a VNC program has saved of the machines somebody signs in to, which can hold their passwords."],
       [rx(String.raw`\b(?:compress-archive|7z\w?|rar|winrar|tar|makecab)\b.{0,300}(?:\*\.(?:hiv|hive)\b|\bsam\.(?:hiv|hive|save?)\b|\b(?:system|security)\.(?:hiv|hive)\b)`), "It packs saved copies of the registry's password files."]],
     sends: [
       [(text) => /^(?:"[^"]{1,300}"|\S+)\s+(?:copy|copyto|sync|move)\s.{0,300}?\s"?[\w-]{2,40}:(?!\\|\/\/)/i.test(text) && /\s(?:--(?:transfers|max-age|min-age|max-size|copy-links|multi-thread-streams|no-check-certificate|bwlimit|config|ignore-existing|exclude|include|checkers|drive-\w+)\b|-q(?=\s|$)|-P(?=\s|$))/.test(text) && !/^rclone/i.test(calledBy(text)), "These are the words and switches of rclone, which copies to cloud storage, but the program goes by another name."],
@@ -7285,8 +7311,24 @@ window.JEB_WORKER = function jebWorker() {
     fetches: [
       [rx(String.raw`\b(?:irm|invoke-restmethod)\b(?!\s+(?:-(?:uri|usebasicparsing)\s+){0,2}["']?https:\/\/(?:community\.chocolatey\.org|dot\.net|builds\.dotnet\.microsoft\.com|get\.scoop\.sh)\/).{0,300}(?:\bout-file\b|\s-outfile\b|>).{0,200}\.(?:ps1|bat|cmd|vbs|js|hta)\b.{0,100}?(?:;|&&|\|)\s*(?:&|start\b|saps\b|start-process\b|powershell|pwsh)`), "It fetches a script, saves it and runs it."],
       [rx(String.raw`\bhttps?:\/\/(?:\d{8,10}|(?=[\da-fx.]{0,40}0x)(?:0x[\da-f]{1,8}|\d{1,3})(?:\.(?:0x[\da-f]{1,2}|\d{1,3})){0,3})(?=[:\/\s"']|$)|\b(?:irm|iwr|invoke-restmethod|curl|wget)(?:\.exe)?\s+["']?\d{8,10}\/`), "The address is written as one number or in hexadecimal, which hides where it goes."],
-      [rx(OPEN_PLACE + String.raw`[^"]{0,200}\\(?:node|php|pythonw?|deno|bun|javaw?|autoit3|luajit|lua)\.exe"?\s+(?:(?!-m\s)-\S+\s+(?:[\w.=]+\s+)?){0,6}"?` + OPEN_PLACE + String.raw`[^\s"]{1,200}\.(?:cfg|conf|txt|log|dat|tmp|ini|bin|png|jpg)"?(?=\s|$)`), "It runs a script that has the ending of a settings or text file."]],
+      [rx(OPEN_PLACE + String.raw`[^"]{0,200}\\(?:node|php|pythonw?|deno|bun|javaw?|autoit3|luajit|lua)\.exe"?\s+(?:(?!-m\s)-\S+\s+(?:[\w.=]+\s+)?){0,6}"?` + OPEN_PLACE + String.raw`[^\s"]{1,200}\.(?:cfg|conf|txt|log|dat|tmp|ini|bin|png|jpg)"?(?=\s|$)`), "It runs a script that has the ending of a settings or text file."],
+      [rx(String.raw`\bfor\s+\/r\b|\bget-childitem\b|\bgci\b|\bfindstr\b`, String.raw`\\user data\b|\\cache_data\b|\\firefox\\profiles\b`, String.raw`\(?["']?f_\*|\\cache_data\b|\\cache2\\entries\b`, String.raw`%~z\w|\.length\b|\b(?:copy|move|ren|copy-item|move-item|expand|start|call|iex)\b`), "It looks through the browser's cache for a file a web page had put there, so that nothing had to be downloaded."]],
+    loads: [ // one that sets it to start by itself is with ``stays``
+      [rx(String.raw`^(?!.{0,200}(?:\bschtasks\b|\breg(?:\.exe)?"?\s+add\b|\bsc(?:\.exe)?"?\s+(?:\\\\\S+\s+)?create\b))`, String.raw`\b(?:rundll32|regsvr32)(?:\.exe)?"?\s+(?:[\/-]\w+(?::\w*)?\s+){0,4}"?(?:[a-z]:\\(?:programdata|perflogs|temp|windows\\temp|windows\\tasks|users\\public|users\\[^\\"]{1,60}\\(?:downloads|desktop|documents|music|pictures|videos|appdata\\(?:roaming|local\\temp)))\\|%(?:public|programdata|allusersprofile|temp|tmp|appdata)%\\)`), "It has Windows' own program run code from a file that any account can put there."]],
+    forgets: [
+      [rx(String.raw`\bpsconsolereadline\]::clearhistory\b|\b(?:remove-item|rm|del|erase|clear-content|set-content)\b.{0,200}(?:\bhistorysavepath\b|\\consolehost_history\.txt\b)|\bset-psreadlineoption\b.{0,80}\bsavenothing\b`), "It empties or switches off the list PowerShell keeps of what was typed."],
+      [rx(String.raw`\breg(?:\.exe)?"?\s+delete\s.{0,200}\\(?:runmru|typedpaths|terminal server client\\(?:default|servers)|recentdocs|userassist)\b`), "It deletes Windows' own list of what this account ran, opened or connected to."]],
+    remotes: [
+      [rx(String.raw`\s--set-password\b`, String.raw`\banydesk\b|\becho\b`), "It gives AnyDesk a password, so that anybody who knows it can come in with nobody at the screen."],
+      [rx(String.raw`\banydesk[\w.-]{0,40}\.exe"?\s.{0,200}--install\b`, String.raw`--silent\b`), "It installs AnyDesk without showing anything."],
+      [rx(String.raw`\brustdesk[\w.-]{0,40}\.exe"?\s.{0,120}--(?:password|silent-install|install-service)\b`), "It sets up RustDesk to be reached with nobody at the screen."]],
+    gathers: [
+      // An archive of only the newer files, or only some kinds of file, in pieces. Backups take everything and need no pieces.
+      [rx(String.raw`^(?:"[^"]{1,300}"|\S+)\s+(?:a|m)\s`, String.raw`\s-t[nab]\d{1,5}[dhm]\b`, String.raw`\s-v\d{1,6}[kmgb]?\b|\s-n@?\*?\.?\w|\s-hp`), "It packs only files changed lately, in the way published reports have for files about to be taken."],
+      [rx(String.raw`^(?:"[^"]{1,300}"|\S+)\s+(?:a|m)\s`, String.raw`(?:\s-n\*\.\w{2,5}\b.{0,40}){2}`, String.raw`\s-(?:v\d{1,6}[kmgb]?|hp\S*|m0)\b`), "It packs only some kinds of document, in the way published reports have for files about to be taken."]],
   };
+  // Remote control by itself, and not a tunnel or a copying tool: ZeroTier's own installer hides its two parts this way.
+  const CONTROLS = /\b(?:anydesk|screenconnect|connectwise control|teamviewer|rustdesk|splashtop|netsupport|simplehelp|ultraviewer|supremo|remote utilities|dwagent|dwservice|aeroadmin|ammyy|hoptodesk|action1|mesh ?agent|atera|remotepc|todesk|awesun)\b/i;
   const heard = new WeakMap(); // what a command says, or nothing when a rule above has it already
   const unclaimed = (e) => {
     if (!isCommand(e) || e.src === "linux") return "";
@@ -7711,7 +7753,7 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Who did it, from the registry alone. Some software asks for an exclusion when it installs.",
       next: "See what is in the excluded place. Tools are often dropped into a folder right after it is excluded.",
       pick: (e) => (e.kind === "defender-off" || e.kind === "defender-exclusion" || (e.kind === "service-stopped" && !guarded(e))) && (e.what + " " + e.detail), calm: win7DefenderStop },
-    { id: "ev-defender-found", question: "ran", weight: 3, needs: "logs", learn: "defender", title: "Windows Defender found something",
+    { id: "ev-defender-found", question: "ran", weight: 3, needs: "logs defender", learn: "defender", title: "Windows Defender found something",
       shows: "Defender reported a threat by name, with the file it was in.",
       cannot: "That it was stopped, or that it was the only one. A tool that was caught is often followed by one that was not.",
       next: "Read the threat name and the path. Look at what was made in the same folder in the minutes around it.",
@@ -7838,6 +7880,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What was copied, or whether a copy finished. The time is when the settings were last changed.",
       next: "Note each place it names. Then see how much rclone sent in SRUM, and which folders were opened in the same hours.",
       pick: (e) => e.kind === "transfer-setup" && (e.who + " " + e.what + " " + e.detail) },
+    { id: "ev-extension", question: "persist", weight: 2, needs: "extensions registry", learn: "extensions", title: "A browser extension that is not from a store",
+      shows: "The browser's own settings, or a policy, have an extension that was loaded from a folder or is kept up to date from an address that is no store. An extension starts with the browser and can see the pages it is allowed to, with the person signed in to them.",
+      cannot: "What the extension does. People who write extensions load them from a folder, and some companies and security programs hand out their own.",
+      next: "Open the folder and read manifest.json and the scripts it names. Look at what else happened when it was added.",
+      pick: (e) => e.kind === "extension" && /not from a store/i.test(e.detail) && (e.who + " " + ((/\bID (\S+?)(?:\.|$)/.exec(e.detail) || [])[1] || e.detail)).toLowerCase() },
     { id: "ev-download-tool", question: "ran", weight: 3, needs: "browser", learn: "browser", title: "A remote access, copying or password tool was downloaded",
       shows: "A browser on this machine downloaded a file with the name of a known tool, or from that tool's own site.",
       cannot: "That it was run. A download is a file arriving, nothing more. IT staff download these tools too.",
@@ -7924,11 +7971,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Who was trying. A saved password that is out of date locks people out every day.",
       next: "Many accounts locked in the same hour means passwords were being guessed. Look at the computer it names.",
       pick: (e) => e.kind === "lockout" && ((/came from (.+)/.exec(e.detail) || [])[1] || "no computer given"), names: true },
-    { id: "ev-wmi", question: "persist", weight: 3, needs: "logs", learn: "wmi", title: "WMI was set to run something by itself",
+    { id: "ev-wmi", question: "persist", weight: 3, needs: "logs wmi", learn: "wmi", title: "WMI was set to run something by itself",
       shows: "A permanent WMI subscription: when something happens, Windows runs a command or a script, as SYSTEM, with no file in any start-up place. The two that come with Windows are left out.",
-      cannot: "Who made it, in Windows' own log. A few management products use these.",
+      cannot: "Who made it, in Windows' own log. The WMI store does not show that it is still in place: a deleted one can be left in it. A few management products use these.",
       next: "Read the command. Then look on the machine with Autoruns, WMI tab: a subscription still there runs again.",
-      pick: (e) => e.kind === "wmi" && (e.command || e.detail).slice(0, 160) },
+      pick: (e) => e.kind === "wmi" && (e.twin || (e.command || e.detail).slice(0, 160)) },
     { id: "ev-task-deleted", question: "traces", weight: 2, needs: "logs", learn: "tasks", title: "A scheduled task was deleted",
       shows: "A task outside Windows' own folder was taken away. An intruder's tool often makes a task, runs it once and deletes it to hide it.",
       cannot: "What it did. That is in the record of it being made, if the log still has it.",
@@ -8185,6 +8232,36 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it is harmful, or that it is still there. Updaters of some ordinary software are set up the same way.",
       next: "Find the file it names and check when it arrived. Then see whether the task, service or entry still exists.",
       pick: does("stays"), sum: inWords("stays") },
+    { id: "ev-loaded-command", question: "ran", weight: 2, needs: "logs", learn: "process", title: "A program library was run from a folder for data",
+      shows: "Rundll32 or regsvr32, which come with Windows, were told to run a file from ProgramData, a temporary folder or somebody's own folders. Harmful code often comes as a library, because the list of running programs then only shows Windows' own name.",
+      cannot: "That the file is harmful. A few installers and printer programs do the same.",
+      next: "Find the file and check who signed it and when it arrived. Then look at what started the command.",
+      pick: does("loads"), sum: inWords("loads") },
+    { id: "ev-forget-command", question: "traces", weight: 2, needs: "logs", learn: "powershell", title: "A command cleared the record of what somebody typed or opened",
+      shows: "A command here empties a list Windows keeps for the person at the keyboard: what was typed into PowerShell or the Run box, or which machines were reached with Remote Desktop.",
+      cannot: "What was in it. A few people clear the list after they typed a password by mistake.",
+      next: "Look at what the same account did in the hour before. The event logs, Prefetch and the change journal are not touched by this.",
+      pick: does("forgets"), sum: inWords("forgets") },
+    { id: "ev-remote-command", question: "remote", weight: 2, needs: "logs", learn: "remote-tools", title: "A command set up remote control with nobody at the screen",
+      shows: "A command here installs a remote control program silently or gives it a password of its own. Whoever knows the password can come in at any time, and changing the password of a Windows account does not stop them.",
+      cannot: "Who did it. Support firms set up the machines they look after with the same commands.",
+      next: "Ask whether the IT team did this. If not, take the program off, and read its own log for who connected and when.",
+      pick: does("remotes"), sum: inWords("remotes") },
+    { id: "ev-gather-command", question: "left", weight: 2, needs: "logs", learn: "process", title: "A command packed chosen files into an archive",
+      shows: "A command here makes an archive of only some files, by their age or their kind, and in pieces or with a password. That is how files are got ready to be taken.",
+      cannot: "That the archive left this machine. Some people make their own backups this way.",
+      next: "Read which folder it packed and where the archive was written. Then look for what was sent in the hours after.",
+      pick: does("gathers"), sum: inWords("gathers") },
+    { id: "ev-cannot-start", question: "traces", weight: 3, needs: "registry", learn: "autostart", title: "A program was set up so that it cannot start",
+      shows: "The registry makes this program fail each time it is started: it asks for far more memory than there is, or names another program that does nothing in its place. Ransomware crews do this to virus protection and backup programs.",
+      cannot: "Who set it, or since when it failed. The time is when the key was last changed.",
+      next: "Check whether the program it names has been silent since then. Take the value away on the running machine once it has been written down.",
+      pick: (e) => e.kind === "cannot-start" && e.detail.split(". ")[0].toLowerCase() },
+    { id: "ev-hidden-remote", question: "remote", weight: 2, needs: "registry", learn: "remote-tools", title: "A remote control program is kept off the list of installed programs",
+      shows: "This program is installed, but marked so that Settings and Control Panel do not show it. Whoever looks there for something to take off will not find it.",
+      cannot: "That it was hidden on purpose. Some installers mark a program like this because a bigger one brought it.",
+      next: "Ask whether the IT team put it there. If not, read its own log for who connected and when, and take it off from its folder.",
+      pick: (e) => e.kind === "installed" && e.hidden && (CONTROLS.test(e.detail) || remoteName(e)) && "hidden " + (e.detail || e.name) },
     { id: "ev-sent-here", question: "remote", weight: 2, needs: "logs", learn: "service-installed", title: "Commands were run here from another computer",
       shows: "PsExec, or a tool like it, put a small service on this machine, and that service started what is listed here for somebody at another computer.",
       cannot: "Which computer. The network sign-in in the Security log in the same second has its address. IT teams use PsExec too.",
@@ -8279,7 +8356,8 @@ window.JEB_WORKER = function jebWorker() {
 
   // Findings that are events: the same thing happening many times is one finding.
   function eventFindings(startId) {
-    const X = E.more, have = new Set([...X.files.map((f) => f.kind), ...(E.journal ? ["journal"] : [])]), found = [], totals = {}, rules = [];
+    // A browser's settings say which extensions it has, and nothing of the pages it was on.
+    const X = E.more, have = new Set([...X.files.map((f) => (/^(?:(?:secure )?preferences|extensions\.json)$/i.test(f.name) ? "extensions" : f.kind)), ...(E.journal ? ["journal"] : [])]), found = [], totals = {}, rules = [];
     // Of the browsers' histories, only the one Windows keeps itself has the files that were opened.
     if (X.files.some((f) => /^webcachev\d+\.dat$/i.test(f.name))) have.add("webcache");
     // A rule that goes by hashes is only offered when there was a list, and something to hold against it.
@@ -8536,7 +8614,7 @@ window.JEB_WORKER = function jebWorker() {
     }
 
     // The files with a reader of their own, the registry first: it has the names of the accounts.
-    const given = { links: 0, tasks: 0, history: 0, browser: 0, tools: 0, linux: 0, weblog: 0 };
+    const given = { links: 0, tasks: 0, history: 0, browser: 0, tools: 0, linux: 0, weblog: 0, defender: 0, wmi: 0 };
     let saying = "";
     // By the time in their names, the newest first. All but the first few are left.
     const aside = new Set(sources.filter((s) => s.kind === "logs" && s.size && PUT_ASIDE.test(s.name.toLowerCase()) && LOGS_READ.test(logName(s.name)))
@@ -8704,7 +8782,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // For a kind of record that was not collected: how many of its files the drive's own file list has. So the page
   // can say "there are none on this drive" and not only "not here". Deleted files do not count.
-  const ON_DRIVE = { prefetch: ["prefetch"], bin: ["bin"], registry: ["registry"], srum: ["srum"], ual: ["ual"], logs: ["logs"], links: ["links"], tasks: ["tasks"], history: ["history"], browser: ["browser"], tools: ["tools"], linux: ["linux"], weblog: ["weblog"] };
+  const ON_DRIVE = { prefetch: ["prefetch"], bin: ["bin"], registry: ["registry"], srum: ["srum"], ual: ["ual"], logs: ["logs"], links: ["links"], tasks: ["tasks"], history: ["history"], browser: ["browser"], tools: ["tools"], linux: ["linux"], weblog: ["weblog"], defender: ["defender"], wmi: ["wmi"] };
   function onDrive() {
     if (E.drive || !FORMATS[E.index] || !L || !L.sorted) return E.drive;
     const missing = new Set(Object.keys(ON_DRIVE).filter((k) => !(E.kinds.get(k) || {}).files)), out = {};
@@ -8735,7 +8813,7 @@ window.JEB_WORKER = function jebWorker() {
     if (!E) return { ready: false };
     const kind = (k) => E.kinds.get(k) || { files: 0, read: 0, bytes: 0 }, j = E.journal;
     return { ready: true, index: FORMATS[E.index] || "", files: [...E.kinds.values()].reduce((n, k) => n + k.files, 0), failed: E.failed,
-      kinds: Object.fromEntries(["index", "journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "live", "other"].map((k) => [k, kind(k)])),
+      kinds: Object.fromEntries(["index", "journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "defender", "wmi", "live", "other"].map((k) => [k, kind(k)])),
       readers: Object.fromEntries(Object.entries(READER_OF).map(([k, id]) => [k, !!READERS[id]])),
       more: { files: E.more.files.map((f) => ({ ...f, from: stampOf(f.from), to: stampOf(f.to) })), machine: E.more.machine, dropped: E.more.dropped,
         lists: E.more.lists.map((l) => ({ ...l, t: stampOf(l.t) })), events: E.more.events.length, programs: E.more.programs.length },
@@ -8869,9 +8947,10 @@ window.JEB_WORKER = function jebWorker() {
   const programTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.programs.filter(wanted), cols, facets, time: (g) => g.last || g.first, sort: cols[0][0], text: (g) => [pathAnd(g.folder, g.name), g.who, ...g.facts.map((f) => f.value)].join("\n"),
     more: (g) => [...g.facts, { label: "Sent", value: g.sent, type: "size" }, { label: "Received", value: g.received, type: "size" }, { label: "Read in", value: g.from }], way: (g) => ({ folder: g.folder, name: g.name, t: g.last || g.first }), ...more });
   // The tool that shows an event best.
-  const toolOf = (e) => (e.kind === "known-driver" ? (e.src === "registry" ? "amcache" : "logs") : isCommand(e) ? "commands" : SIGNED.has(e.kind) ? "signins" : DRIVES.has(e.kind) ? "drives" : e.src === "tasks" || e.kind === "service" || e.kind === "autostart" ? "starts" : isOpened(e) ? "opened" : e.kind === "network-use" ? "network" : e.src === "browser" ? "browser" : e.src === "tools" ? "remote" : e.src === "weblog" ? "web" : e.src === "journal" ? "journal" : e.src === "logs" ? "logs" : "");
+  const toolOf = (e) => (e.kind === "known-driver" ? (e.src === "registry" ? "amcache" : "logs") : isCommand(e) ? "commands" : SIGNED.has(e.kind) ? "signins" : isGuard(e) ? "caught" : e.src === "wmi" ? "starts" : DRIVES.has(e.kind) ? "drives" : e.src === "tasks" || e.kind === "service" || e.kind === "autostart" ? "starts" : isOpened(e) ? "opened" : e.kind === "network-use" ? "network" : e.src === "browser" ? "browser" : e.src === "tools" ? "remote" : e.src === "weblog" ? "web" : e.src === "journal" ? "journal" : e.src === "logs" ? "logs" : "");
   const factOf = (g, label) => { const f = g.facts.find((x) => x.label === label); return f ? f.value : ""; };
 
+  const isGuard = (e) => /^defender-/.test(e.kind);
   const SIGNED = new Set(["logon", "logon-failed", "logoff", "rdp-in", "rdp-out", "server-access", "account", "group", "explicit-logon", "lockout", "computer-account", "ticket", "gateway", "remote-shell", "service-account"]);
   const DRIVES = new Set(["usb", "share", "share-file", "device", "volume", "mounted"]);
   // The tools, in the order they are shown. ``rows`` counts without building the table; ``made`` is what a collection
@@ -8924,7 +9003,7 @@ window.JEB_WORKER = function jebWorker() {
       n: () => count(E.more.events, (e) => e.src === "logs" || isNoted(e)), table: () => eventTable((e) => e.src === "logs" || isNoted(e), [eventCells.t, eventCells.what, eventCells.file, eventCells.who, eventCells.detail], [["log", "Log", (e) => e.from.split(", ")[0].replace(/\.evtx$/i, "").replace(/%4/g, "/")], eventFacets.what, eventFacets.who]) },
     { id: "remote", group: "Who was here", name: "Remote control tools", what: "Sessions, tunnels and file transfers from the logs of AnyDesk, TeamViewer and some 20 other tools, and where copying tools were set up to send to.", unit: "records", learn: "remote-tools", made: "log from a remote control or copying tool", kinds: ["tools"],
       n: () => count(E.more.events, isRemote), table: () => eventTable(isRemote, [eventCells.t, eventCells.what, eventCells.host, eventCells.who, eventCells.detail], [eventFacets.what, eventFacets.from]) },
-    { id: "browser", group: "In and out", name: "Browser history", what: "Pages visited, files downloaded and words searched for, in every browser that was collected.", unit: "records", learn: "browser", made: "browser history file", kinds: ["browser"],
+    { id: "browser", group: "In and out", name: "Browser history", what: "Pages visited, files downloaded, words searched for and extensions added, in every browser that was collected, and the files Windows' own web history has.", unit: "records", learn: "browser", made: "browser history file", kinds: ["browser"],
       n: () => count(E.more.events, (e) => e.src === "browser"), table: () => eventTable((e) => e.src === "browser", [eventCells.t, eventCells.what, ["page", "Page, file or search", "text", (e) => (e.name ? e.name + ". " : "") + e.detail], ["host", "Site", "text", (e) => e.host], eventCells.who, ["browser", "Browser", "text", (e) => e.browser]],
         [["kind", "Kind", (e) => e.what], ["browser", "Browser", (e) => e.browser], ["who", "Account", (e) => e.who], ["profile", "Profile", (e) => e.profile], ["host", "Site", (e) => e.host]]) },
     { id: "network", group: "In and out", name: "Data sent by each program", what: "How much each program sent and received over the last month or two, from SRUM.", unit: "programs", learn: "srum", made: "SRUDB.dat", kinds: ["srum"],
@@ -8937,7 +9016,9 @@ window.JEB_WORKER = function jebWorker() {
     { id: "web", group: "In and out", name: "Web server logs", what: "Requests worth reading from the logs of IIS, Apache, nginx or Tomcat. Each log can be opened whole.", unit: "records", learn: "weblog", made: "web server log", kinds: ["weblog"],
       n: () => count(E.more.events, (e) => e.src === "weblog"), table: () => eventTable((e) => e.src === "weblog", [eventCells.t, eventCells.what, ["page", "Page", "path", (e) => e.page], ["host", "From", "text", (e) => e.host], ["times", "Requests", "number", (e) => e.times], eventCells.detail], [["kind", "Kind", (e) => WEB_SIGNS[e.kind] || e.what], ["host", "From", (e) => e.host], ["level", "Weight", (e) => ({ high: "Look at first", medium: "Worth a look" })[e.level] || "Usual on the internet"]],
         { text: (e) => [e.what, e.page, e.host, e.who, e.detail].join("\n"), way: (e) => ({ t: e.t, mark: e.level === "high" ? "Look at this first" : e.level === "medium" ? "Worth a look" : "", ...(E.byPath.has(e.path) && opens(E.byPath.get(e.path)) ? { open: e.path } : {}) }) }) },
-    { id: "starts", group: "Set to start", name: "Starts by itself", what: "Services, sign-in programs, start-up shortcuts and scheduled tasks, in one list.", unit: "entries", learn: "autostart", made: "registry hives or scheduled tasks", kinds: ["tasks"],
+    { id: "caught", group: "What ran", name: "What Defender found", what: "Every threat Defender named, what it did about it, and each time it was switched off or told to skip something.", unit: "records", learn: "defender", made: "Defender's event log or its detection records", kinds: ["defender"],
+      n: () => count(E.more.events, isGuard), table: () => eventTable(isGuard, [eventCells.t, eventCells.what, ["file", "File", "path", (e) => pathAnd(e.folder, e.name)], eventCells.detail, eventCells.who], [["what", "What happened", (e) => e.what], ["who", "Account", (e) => e.who], ["from", "Read from", (e) => SAID_BY[e.src] || e.src]]) },
+    { id: "starts", group: "Set to start", name: "Starts by itself", what: "Services, sign-in programs, start-up shortcuts, scheduled tasks and WMI subscriptions, in one list.", unit: "entries", learn: "autostart", made: "registry hives or scheduled tasks", kinds: ["tasks"],
       n: () => startRows().length, table: () => ({ rows: startRows(), sort: "t", time: (r) => r.t, text: (r) => [r.kind, r.name, r.command, r.path, r.who, r.detail].join("\n"), cols: [["t", "Set up or changed", "time", (r) => r.t], ["kind", "Kind", "text", (r) => r.kind], ["name", "Name", "text", (r) => r.name], ["command", "Runs", "code", (r) => r.command || r.path], ["who", "As", "text", (r) => r.who]],
         facets: [["kind", "Kind", (r) => r.kind], ["place", "Runs from", (r) => placeName(r.path)], ["odd", "Worth a look", (r) => (r.odd ? "A script, or an unusual folder" : "Usual")]], more: (r) => [{ label: "Program", value: r.path }, { label: "More", value: r.detail }, { label: "Read in", value: r.from }],
         way: (r) => { const cut = r.path.lastIndexOf("\\"); return { t: r.t, folder: r.path.slice(0, Math.max(0, cut)), name: r.path.slice(cut + 1), mark: r.odd ? "It runs a script, or a program from an unusual folder" : "", ...(E.byPath.has(r.open) ? { open: r.open } : {}) }; } }) },
@@ -9004,14 +9085,14 @@ window.JEB_WORKER = function jebWorker() {
     if (E.starts) return E.starts;
     const out = [];
     for (const e of E.more.events) {
-      const kind = e.kind === "autostart" ? "Starts at sign-in" : e.kind === "service" ? (/driver/i.test(e.what) ? "Driver" : "Service") : e.kind === "shortcut" && /\\startup(?:$|,|\\)/i.test(e.from) ? "Startup folder" : "";
-      if (kind) out.push({ t: e.t, kind, name: (/^Named "([^"]*)"/.exec(e.detail) || /^([^:.;]{1,80}):/.exec(e.detail) || ["", e.name])[1], command: e.command, path: whole(e.folder, e.name), who: e.who, detail: e.detail, from: e.from, odd: kind === "Service" || kind === "Driver" ? oddService(e) : odd(e), open: "" });
+      const kind = e.kind === "autostart" ? "Starts at sign-in" : e.kind === "service" ? (/driver/i.test(e.what) ? "Driver" : "Service") : e.kind === "shortcut" && /\\startup(?:$|,|\\)/i.test(e.from) ? "Startup folder" : e.kind === "wmi" && !e.twin ? "WMI subscription" : "";
+      if (kind) out.push({ t: e.t, kind, name: (/^Named "([^"]*)"/.exec(e.detail) || /^([^:.;]{1,80}):/.exec(e.detail) || ["", e.name])[1], command: e.command, path: whole(e.folder, e.name), who: e.who, detail: e.detail, from: e.from, odd: kind === "Service" || kind === "Driver" ? oddService(e) : kind === "WMI subscription" || odd(e), open: "" });
     }
     for (const x of E.tasks.values()) out.push({ t: x.t, kind: "Scheduled task", name: x.task, command: x.command, path: whole(x.folder, x.name), who: x.runsAs || x.who, detail: x.detail, from: x.from, odd: !x.handler && odd(x), open: x.path });
     return (E.starts = out);
   }
   // The files of the collection, each of which can be opened.
-  const KIND_NAMES = { index: "File list", journal: "Change journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcut or jump list", tasks: "Scheduled task", history: "PowerShell history", browser: "Browser history", tools: "Tool log or settings", linux: "Linux or ESXi log", weblog: "Web server log", live: "Running when collected", other: "Other" };
+  const KIND_NAMES = { index: "File list", journal: "Change journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcut or jump list", tasks: "Scheduled task", history: "PowerShell history", browser: "Browser history", tools: "Tool log or settings", linux: "Linux or ESXi log", weblog: "Web server log", defender: "Defender's record", wmi: "WMI store", live: "Running when collected", other: "Other" };
   const fileTable = (wanted) => ({ rows: E.sources.filter(wanted), sort: "path", desc: false, text: (s) => s.path, cols: [["name", "File", "text", (s) => s.name], ["kind", "Kind", "text", (s) => KIND_NAMES[s.kind] || s.kind], ["size", "Size", "size", (s) => s.size], ["path", "Where it was", "path", (s) => whole(s.folder, s.name)]],
     facets: [["kind", "Kind", (s) => s.kind, (k) => KIND_NAMES[k] || k], ["type", "Type", (s) => typeOf(s.name)]], more: (s) => [{ label: "In the collection", value: s.path }], way: (s) => ({ folder: s.folder, name: s.name, ...(opens(s) ? { open: s.path } : {}) }) });
 
@@ -9076,7 +9157,7 @@ window.JEB_WORKER = function jebWorker() {
     const TOOLS = TOOLKIT.filter((t) => !t.ref || !OFF.has("notes"));
     const shown = ({ id, group, name, what, unit, learn, made, ref }) => ({ id, group, name, what, unit, learn, made, ...(ref ? { ref } : {}) });
     // The kinds of file each tool draws on. When some were read, an empty tool means there were none, not that they are missing.
-    const FROM = { signins: "logs linux", remembered: "registry", commands: "logs linux", amcache: "registry", logs: "logs", remote: "tools", browser: "browser", network: "srum", drives: "registry tools logs", opened: "links registry", web: "weblog", starts: "registry tasks", lists: "registry history linux", machine: "registry linux", bin: "bin" };
+    const FROM = { signins: "logs linux", remembered: "registry", commands: "logs linux", amcache: "registry", logs: "logs", remote: "tools", browser: "browser", network: "srum", drives: "registry tools logs", opened: "links registry", web: "weblog", starts: "registry tasks wmi", lists: "registry history linux", machine: "registry linux", bin: "bin" };
     const why = (t) => (t.id === "bin" && drive.bin && !drive.bin.n && !(E.kinds.get("linux") || {}).read ? "The Recycle Bin was empty." : t.id === "web" && drive.weblog && !drive.weblog.n ? "There are none on this drive." : (FROM[t.id] || "").split(" ").some((k) => k && (E.kinds.get(k) || {}).read) && (t.id !== "amcache" || E.sources.some((s) => t.from.test(s.name))) ? "Looked, and there were none." : "");
     if (!E) return { ready: false, tools: TOOLS.map((t) => ({ ...shown(t), n: t.ref ? t.n() : 0, files: [] })) };
     const used = new Set(E.more.files.filter((f) => f.events || f.records).map((f) => f.path)), drive = onDrive() || {}; // the files with something in them first
@@ -10225,7 +10306,7 @@ window.JEB_WORKER = function jebWorker() {
       // What was read besides the file list, and the journal's changes on each day.
       const read = (kind) => E.more.files.some((f) => f.kind === kind);
       const has = E ? { journal: !!E.journal, prefetch: E.prefetch.length > 0, bin: E.bin.length > 0, paths: L.dirs.f.length > 6 || L.dirs.lost.size > 0,
-        ...(mine.found.length ? { sigma: true } : {}), registry: read("registry"), logs: read("logs"), srum: read("srum"), amcache: E.more.programs.some((g) => g.by === "amcache"), links: read("links"), tasks: read("tasks"), weblog: read("weblog"), live: read("live"), history: read("history"), browser: read("browser"), tools: read("tools"), linux: read("linux"), ual: read("ual") } : null;
+        ...(mine.found.length ? { sigma: true } : {}), registry: read("registry"), logs: read("logs"), srum: read("srum"), amcache: E.more.programs.some((g) => g.by === "amcache"), links: read("links"), tasks: read("tasks"), weblog: read("weblog"), defender: read("defender"), wmi: read("wmi"), live: read("live"), history: read("history"), browser: read("browser"), tools: read("tools"), linux: read("linux"), ual: read("ual") } : null;
       const changes = E && E.journal ? [...E.journal.days].sort((a, b) => a[0] - b[0]).map(([day, n]) => [stampOf(day * 86400).slice(0, 10), n]) : [];
       const nix = onNix();
       L.mine = mine;
@@ -10700,7 +10781,7 @@ window.JEB_WORKER = function jebWorker() {
   // last. Every record shown has a short reference, and a claim may only name one that was given out. The tools only
   // read: nothing here changes a finding, a mark, a tick or a file.
   const AI_MOST = 16000, AI_FIRST = 60000, AI_EVENTS = 150, AI_ROWS = 60;
-  const AI_KINDS = ["journal", "prefetch", "bin", "registry", "amcache", "logs", "srum", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "ual", "live"];
+  const AI_KINDS = ["journal", "prefetch", "bin", "registry", "amcache", "logs", "srum", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "defender", "wmi", "ual", "live"];
   const AI_STRENGTH = ["", "collect", "worth a look", "look at first"];
   // What each tool is given. "?" may be null; s a string, n a whole number, b true or false, a a list of strings.
   const AI_ARGS = { findings: { question: "s?", strength: "s", contains: "s?", from: "s?", to: "s?", skip: "n" }, finding: { ref: "s" }, events: { from: "s", to: "s", contains: "s?", kinds: "a?", skip: "n" },

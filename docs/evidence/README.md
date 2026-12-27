@@ -100,6 +100,7 @@ and say how many were left out in `notes`.
 
 `WebCacheV01.dat` is a database like SRUM's, so the `browser` reader is given the `srum` reader's `database` as
 `where.ese` and reads no ESE of its own. Its cookies tables hold cookies in the clear: they are never opened.
+The same reader takes a browser's settings (`Secure Preferences`, `Preferences`, Firefox's `extensions.json`), and only what they say of extensions.
 
 ## Opening one file: `look`
 

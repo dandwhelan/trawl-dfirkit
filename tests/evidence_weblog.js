@@ -72,6 +72,7 @@ const ATTACKS = [
   ["traversal", { page: "/cgi-bin/.%2e/.%2e/.%2e/a" }], ["traversal", { page: "/a.php", query: "file=../../../../etc/passwd" }], ["traversal", { page: "/a%252e%252e%252fb" }], ["traversal", { page: "/a.php", query: "page=php://filter/x" }],
   ["sql", { page: "/a.php", query: "id=1'+OR+'1'='1" }], ["sql", { page: "/a.php", query: "id=1+UNION+ALL+SELECT+NULL,NULL" }], ["sql", { page: "/a.php", query: "id=1%3BWAITFOR+DELAY+'0:0:5'" }], ["sql", { page: "/a.php", query: "id=1+and+sleep(5)" }],
   ["command", { page: "/api/run", query: "x=1%3Bcat+/tmp/a" }], ["command", { page: "/ping", query: "host=192.0.2.1%26%26whoami" }], ["script", { page: "/a.php", query: "x=%3Cscript%3Ea" }],
+  ["file-server", { page: "/management/CommitPage.aspx" }], ["file-server", { page: "/management/admindatabase.aspx" }], ["file-server", { method: "POST", page: "/goanywhere/lic/accept/00000000-0000-4000-8000-000000000001" }],
   ["private-files", { page: "/.env" }], ["private-files", { page: "/.git/config" }], ["private-files", { page: "/wp-config.php.bak" }],
 ];
 // Ordinary requests that look a little like one. None may give an event.
@@ -80,6 +81,7 @@ const HARMLESS = [
   { page: "/login.aspx", query: "ReturnUrl=..%2Fhome.aspx" }, { page: "/a.php", query: "id=5&sort=dir&cmd=login" }, { page: "/a.php", query: "note=select+a+date;+then+save" }, { method: "POST", page: "/_layouts/15/ToolPane.aspx", query: "DisplayMode=Edit", user: "EXAMPLE\\s.sample", referer: "https://www.example.com/sites/a/" },
   { page: "/style..css" }, { page: "/a/../b.css" }, { page: "/environment" }, { page: "/a.php", query: "text=100%25+sure" }, { page: "/a.php", query: "price=$%7Bamount%7D" }, { page: "/a.aspx", query: "__VIEWSTATE=%2FwEPDwUK" }, { page: "/docs/the-shell.html" }, { page: "/a.php", query: "a=1&id=2&ls=3" }, { page: "/moveitisapi/moveitisapi.dll", query: "action=capa" }, { page: "/api/list", query: "public=true" }, { page: "/search", query: "jql=project%3D'A'+and+status%3D'Open'" }, { page: "/a.php", query: "note=wait;+update+me+soon" },
   { page: "/server-status", query: "auto", ip: "127.0.0.1" }, { page: "/list", query: "%24filter=Name+eq+'x'+and+Price+lt+5" }, { page: "/a.php", query: "path=../../b" }, { page: "/shell" },
+  { page: "/management/dashboard.aspx" }, { page: "/goanywhere/auth/Login.xhtml" }, { page: "/a.php", query: "t=5" },
 ];
 
 if (what === "formats") {

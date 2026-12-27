@@ -412,6 +412,9 @@ Frontend (`frontend/src/`):
   are never opened or shown, and the collector only takes the file with `-tool-settings`. A `file:///` line is an `opened`
   event, a program in the `Content` cache that no download explains is `ev-web-cached`. The rules that can stand on this
   file alone need the kind `webcache`. `python tools/evidence/make_srum.py --just WEBCACHE` makes its empty one again.
+- Extensions are read from the browsers' settings (`installed` in the browser reader), which hold a person's own settings too: only
+  the extensions may be read or shown. "not from a store" in an event's detail is what `ev-extension` goes by. A settings file
+  counts as the kind `extensions` for the rules and not as `browser`, because it says nothing of the pages somebody was on.
 - User Access Logging (`LogFiles\Sum\*.mdb`, Windows Server) is its own kind,
   `ual`, read by the `srum` reader because it is the same database format. It
   gives `server-access` events with the address in `host` and the first time
@@ -622,6 +625,10 @@ Frontend (`frontend/src/`):
   `ROUTES`, and tells the worker with `knows(folder\name)`: a new remote tool's
   log needs an entry there and nothing in `LATER`. A log with no year or a
   settings file with no time needs its name in `ownTime`.
+- Defender's detection records are the kind `defender` (one small file for each detection, `ref` is its number) and WMI's
+  `OBJECTS.DATA` the kind `wmi`. `joinTwice` in the worker keeps what the event logs say as well to one: the log's event
+  stays, so that no key moves, and only takes over the file's hash. The WMI file cannot say whether a subscription was
+  deleted, so nothing may say that one is still in place. `tests/test_evidence_defender_wmi.py`.
 - Web server logs are the kind `weblog` (`docs/evidence/weblog.js`). Events
   have `page` (a web address, so it is never run through the file rules),
   `level` and `sign`; the rules are `ev-web-*`. Ordinary scanning is one calm

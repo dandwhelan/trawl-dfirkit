@@ -278,6 +278,7 @@ window.JEB_SAMPLE = (() => {
       left(x) {
         const tool = "C:\\Users\\Public\\rclone.exe", conf = `C:\\${home(J)}\\.config\\rclone\\rclone.conf`;
         pasted(x, 3);
+        x.extension(J, { id: "abcdefghijklmnopabcdefghijklmnop", name: "SafeSearch Helper", version: "1.2", t: at(3, "14:07:52"), location: 6, update: "https://files.example.net/updates.xml", rights: ["cookies", "webRequest"], sites: ["<all_urls>"] });
         x.user(J).hand.push("cmd.exe", "powershell.exe", "rclone.exe");
         looked(x, J, 4, "21:10");
         x.visit(J, at(5, "22:27:40"), "https://rclone.org/downloads/", "Rclone downloads");
@@ -685,6 +686,7 @@ window.JEB_SAMPLE = (() => {
         const pub = "C:\\Users\\Public\\", any = "C:\\Program Files (x86)\\AnyDesk\\AnyDesk.exe", support = "C:\\Program Files (x86)\\ScreenConnect Client (a1b2c3d4e5f6a7b8)\\";
         const conf = `C:\\${home(J)}\\.config\\rclone\\rclone.conf`, mega = `C:\\${local(J)}\\MEGAsync\\`, update = `C:\\${roam(J)}\\update.exe`, intel = "C:\\ProgramData\\Intel\\svchost.exe", java = "C:\\ProgramData\\Oracle\\Java\\jusched.exe", python = `C:\\${local(J)}\\WPy64-31180\\python\\pythonw.exe`;
         pasted(x, 2);
+        x.extension(J, { id: "abcdefghijklmnopabcdefghijklmnop", name: "SafeSearch Helper", version: "1.2", t: at(2, "14:01:20"), location: 6, update: "https://files.example.net/updates.xml", rights: ["cookies", "webRequest"], sites: ["<all_urls>"] });
         x.user(J).hand.push("cmd.exe", "powershell.exe", "anydesk.exe", "adfind.exe", "sharphound.exe", "mimikatz.exe", "mstsc.exe", "ngrok.exe", "7z.exe", "winrar.exe", "megasync.exe", "rclone.exe");
         x.user(A).hand.push("winscp.exe");
         // Wednesday 4 March: AnyDesk. The first call is turned away, the second let in.
@@ -1597,7 +1599,7 @@ window.JEB_SAMPLE = (() => {
     const windows = { SubjectUserSid: sid(SIDS.SYSTEM), SubjectUserName: "FS01$", SubjectDomainName: "EXAMPLE", SubjectLogonId: hex64(0x3e7) };
     const audit = (id, t, data) => event("Security", { id, t, provider: AUDIT, level: 0, data });
 
-    const system = {}, software = {}, sam = {}, users = new Map(), webs = new Map(), typedIn = new Map(), usage = [], startup = new Map(), devices = [], services = [], still = [];
+    const system = {}, software = {}, sam = {}, users = new Map(), webs = new Map(), added = [], typedIn = new Map(), usage = [], startup = new Map(), devices = [], services = [], still = [];
     let wiped = 0;
     // What the collector would say is still set to run: what a story left first, and the ordinary ones after it.
     const REMOTE = /anydesk|screenconnect|atera/i, HIDDEN = /^(?:C:\\(?:ProgramData|Users|Windows\\Temp)\\)/i;
@@ -1746,6 +1748,8 @@ window.JEB_SAMPLE = (() => {
       },
       web(who) { if (!webs.has(who)) webs.set(who, { visits: [], searches: [], downloads: [] }); return webs.get(who); },
       visit(who, t, url, title) { x.web(who).visits.push({ t, url, title }); },
+      // One that came with a policy or a program, and is kept up to date from the intruder's own address.
+      extension(who, given) { added.push([who, given]); },
       search(who, t, term) { const url = "https://search.example.com/?q=" + encodeURIComponent(term); x.web(who).searches.push({ t, term, url }); x.visit(who, t, url, term + " - Search"); },
       got(who, t, url, size, danger = 0, name = url.split("/").pop()) { x.web(who).downloads.push({ t, path: `C:\\${home(who)}\\Downloads\\${name}`, url, size, danger, end: t + 6 }); },
       // ---- what went out. SRUM has a row for each hour, so an amount is shared out by how much of the hour it had.
@@ -1908,6 +1912,8 @@ window.JEB_SAMPLE = (() => {
     const own = (name, content) => out.push({ file: new File([content], name.split("/").pop()), path: name });
     own("collection.json", JSON.stringify({ tool: "trawl-collect", version: "made up", startedUtc: stampOf(ends).replace(" ", "T") + "Z", elevated: true, files: [], looked: [], notCollected: [], errors: [], notes: [] }));
     own("Live/persistence.csv", [["Rank", "Kind", "Name", "Runs", "Where", "Account", "SetUpUtc", "Signed", "Running", "Why", "TurnOff"], ...still.sort((a, b) => (a[0] === "first" ? 0 : 1) - (b[0] === "first" ? 0 : 1) || (a[6] < b[6] ? -1 : 1))].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n");
+    if (browser && browser.settings) for (const who of webs.keys()) put(local(who) + "\\Google\\Chrome\\User Data\\Default", "Secure Preferences", browser.settings([
+      { id: "ponmlkjihgfedcbaponmlkjihgfedcba", name: "Example Notes", version: "3.0", t: seconds("2023-08-08 10:00:00"), rights: ["storage"] }, ...added.filter(([one]) => one === who).map(([, x]) => x)]));
     if (browser) for (const [who, web] of webs) put(local(who) + "\\Google\\Chrome\\User Data\\Default", "History", browser.chrome({ visits: inOrder(web.visits), searches: inOrder(web.searches), downloads: inOrder(web.downloads) }));
     if (text) {
       put("Program Files\\TeamViewer", "Connections_incoming.txt", text.teamviewerIn(inOrder(x.viewer)));

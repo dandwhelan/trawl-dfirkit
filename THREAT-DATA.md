@@ -143,6 +143,16 @@ looks at a command that no older rule has, so a mark on an older finding still f
 | `ev-prefetch-wiped`, `ev-task-hidden` | Prefetch files deleted all at once, and a task hidden under Windows' own folder |
 | `ev-hosts-blocked`, `ev-hosts-sent` | Virus protection's addresses blocked in the hosts file, and a web address sent elsewhere |
 | `ev-ransom-message`, `ev-safe-remote` | A ransom message before sign-in, and remote control set to work in Safe Mode |
+| `ev-loaded-command`, `ev-forget-command` | A library run by rundll32 or regsvr32 from a folder for data, and the list of what was typed emptied |
+| `ev-remote-command`, `ev-hidden-remote` | AnyDesk or RustDesk set up for use with nobody there, and a remote control program kept off the list of installed programs |
+| `ev-gather-command` | An archive of only the newer files, or of only some kinds of document |
+| `ev-cannot-start` | A program the registry makes fail each time it is started |
+| `sharepoint-shell`, `local-policy-script` | ToolShell's pages on SharePoint, and a script in the machine's own policy folder |
+
+The last five rows, and the addresses used against Triofox, CentreStack and GoAnywhere in web server logs, are from
+reports of 2025 and 2026 by [Huntress](https://www.huntress.com/blog), [Microsoft](https://www.microsoft.com/en-us/security/blog/),
+[Sophos](https://www.sophos.com/en-us/blog), [Arctic Wolf](https://arcticwolf.com/resources/blog/), [Google](https://cloud.google.com/blog/topics/threat-intelligence/),
+[Kaspersky](https://securelist.com/) and [The DFIR Report](https://thedfirreport.com/). Facts only, no text.
 
 #### Files from incident reports
 

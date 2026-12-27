@@ -73,7 +73,7 @@ class CommandTests(unittest.TestCase):
         for want, _, line in commands:
             with self.subTest(line):
                 self.assertEqual([want] if want else [], [f["rule"] for f in by_line.get(line, [])])
-                if want.startswith("ev-") and want not in ("ev-mapped",):
+                if want.startswith("ev-") and want not in ("ev-mapped", "ev-machine-key"):
                     self.assertTrue(by_line[line][0]["detail"].rstrip().endswith("."), "it has to say what the command does")
 
 

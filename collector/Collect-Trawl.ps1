@@ -758,10 +758,16 @@ $script:CatalogueJson = @'
           "C:\\Users\\*\\AppData\\Roaming\\Opera Software\\*\\*\\Extensions\\*\\*\\manifest.json",
           "C:\\Users\\*\\AppData\\Roaming\\*\\Profiles\\*\\extensions.json",
           "C:\\Users\\*\\AppData\\Roaming\\*\\*\\Profiles\\*\\extensions.json",
-          "C:\\Users\\*\\AppData\\Local\\Packages\\*\\LocalCache\\Roaming\\Mozilla\\Firefox\\Profiles\\*\\extensions.json"
+          "C:\\Users\\*\\AppData\\Local\\Packages\\*\\LocalCache\\Roaming\\Mozilla\\Firefox\\Profiles\\*\\extensions.json",
+          "C:\\Users\\*\\AppData\\Local\\*\\User Data\\*\\Secure Preferences",
+          "C:\\Users\\*\\AppData\\Local\\*\\*\\User Data\\*\\Secure Preferences",
+          "C:\\Users\\*\\AppData\\Local\\*\\User Data\\*\\Preferences",
+          "C:\\Users\\*\\AppData\\Local\\*\\*\\User Data\\*\\Preferences",
+          "C:\\Users\\*\\AppData\\Roaming\\Opera Software\\*\\Secure Preferences",
+          "C:\\Users\\*\\AppData\\Roaming\\Opera Software\\*\\Preferences"
         ],
         "why": "Says what each browser add-on is and what it is allowed to do, because a bad one can read every page.",
-        "kind": "", "tools": "both", "switch": "", "server": false
+        "kind": "browser", "tools": "both", "switch": "", "server": false
       }
     ]
   },
@@ -1238,7 +1244,7 @@ $script:CatalogueJson = @'
           "C:\\Windows\\System32\\wbem\\Repository\\MAPPING*.MAP"
         ],
         "why": "Windows can be told to run something whenever an event happens, and that is written only here.",
-        "kind": "", "tools": "both", "switch": "", "server": false
+        "kind": "wmi", "tools": "both", "switch": "", "server": false
       },
       {
         "id": "policy-scripts",
@@ -1303,7 +1309,7 @@ $script:CatalogueJson = @'
         "name": "Microsoft Defender detections",
         "where": ["C:\\ProgramData\\Microsoft\\Windows Defender\\Scans\\History\\Service\\DetectionHistory\\**"],
         "why": "One record for each thing Defender caught; the caught files themselves are not taken.",
-        "kind": "", "tools": "both", "switch": "", "server": false
+        "kind": "defender", "tools": "both", "switch": "", "server": false
       },
       {
         "id": "veeam-logs",

@@ -1016,6 +1016,21 @@ RULES = [
           "Collect it. Search for the names and addresses in the other findings.", many=True,
           names=("dns.log", "microsoft-windows-dnsserver%4audit.evtx", "microsoft-windows-dnsserver%4analytical.etl"),
           where=("in/windows/system32/dns", "under/windows/system32/winevt/logs")),
+    _rule("sharepoint-shell", "remote", "Page that attackers left on a SharePoint server",
+          "A page with a name that the attacks on SharePoint of 2025 used (ToolShell) is where SharePoint keeps its own pages. "
+          "Theirs gave out the server's machine keys, and with those anybody can come back after the hole is closed.",
+          "Whether the keys were taken. The web server's log shows whether the page was asked for.",
+          "Collect the page. Look for its name in the IIS logs, install the updates, and then make new machine keys.",
+          weight=3, clock="created", names=("debug_dev.js",), starts=("spinstall",), ends=_PAGES,
+          where=("in/web server extensions/*/template/layouts",)),
+    _rule("local-policy-script", "persist", "Script that Windows runs at start-up or sign-in by its own policy",
+          "A script in this machine's own policy folder. Windows runs it when it starts, or when somebody signs in, and it is in "
+          "none of the usual start-up lists. In a company the scripts come from the domain and are not kept here.",
+          "That it is harmful, or that the policy still names it.",
+          "Read the script, and scripts.ini in the folder above it, which says what is run.", weight=2, clock="created",
+          ends=(".vbs", ".vbe", ".js", ".jse", ".wsf", ".ps1", ".bat", ".cmd", ".exe", ".hta"),
+          where=tuple(f"under/windows/{s}/grouppolicy/{w}/scripts/{d}" for s in ("system32", "syswow64")
+                      for w, d in (("machine", "startup"), ("machine", "shutdown"), ("user", "logon"), ("user", "logoff")))),
     _rule("gpo-tasks", "persist", "Group Policy that makes a scheduled task or runs a script on every computer",
           "A Group Policy on this domain controller makes a task or runs a script on each computer it reaches. "
           "Ransomware crews use one to start their program everywhere at once.",

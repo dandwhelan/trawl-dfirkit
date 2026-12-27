@@ -100,6 +100,9 @@ const SERVED = [
   [true, BASE, SYS + "cmd.exe", "\"cmd.exe\" /c dir c:\\inetpub", SQL], [true, BASE, SYS + "WindowsPowerShell\\v1.0\\powershell.exe", "powershell -c get-process", by], [false, BASE, "C:\\Program Files\\Microsoft SQL Server\\fdlauncher.exe", "fdlauncher.exe -s MSSQL16", SQL],
   [true, TOMCAT, SYS + "cmd.exe", "cmd /c net user support /add", machine], [true, TOMCAT, SYS + "cmd.exe", "cmd /c curl -o a.txt https://files.example/a", machine], [false, TOMCAT, SYS + "cmd.exe", "cmd /c wkhtmltopdf report.html report.pdf", machine],
   [false, PG, SYS + "cmd.exe", "cmd.exe /c copy \"pg_wal\\0001\" \"E:\\archive\\0001\"", machine], [false, "C:\\Tools\\not-w3wp.exe", SYS + "cmd.exe", "cmd /c echo not the server", by],
+  // File transfer and sharing servers.
+  [true, "C:\\CrushFTP\\crushftpservice.exe", SYS + "cmd.exe", "cmd /c dir c:\\crushftp", machine], [true, "C:\\Program Files (x86)\\Gladinet Cloud Enterprise\\GladinetCloudMonitor.exe", SYS + "cmd.exe", "cmd /c ver > c:\\a.txt", machine],
+  [true, "C:\\Harmony\\jre\\bin\\javaw.exe", SYS + "WindowsPowerShell\\v1.0\\powershell.exe", "powershell -NonInteractive -c get-date", machine], [false, "C:\\Program Files\\Reports\\jre\\bin\\javaw.exe", SYS + "cmd.exe", "cmd /c nightly-report.bat", machine],
 ];
 const says = {}, bytesOf = (cases, commands = []) => evtx.log({ channel: cases[0][1], computer: "DC01.example.test", events: cases.map(([, , id, provider, data, who], i) => ({ id, t: T + CASES.indexOf(cases[i]) * 60, provider: provider || cases[0][1].split("/")[0], sid: who || "S-1-5-18", data }))
   .concat(commands.map(([, name, line], i) => ({ id: 4688, t: T + (i + 10) * 86400, provider: "Security", sid: "S-1-5-18", data: ran(SYS + name, line) }))) }); // a day apart, so that nothing else is near
@@ -131,6 +134,11 @@ const hives = {
     "Microsoft\\Windows NT\\CurrentVersion\\SilentProcessExit\\notepad.exe": { t: at(3), values: { MonitorProcess: "C:\\ProgramData\\a.exe", ReportingMode: 1 } },
     "Microsoft\\Windows NT\\CurrentVersion\\Windows": { t: at(8), values: { AppInit_DLLs: "C:\\ProgramData\\init.dll", LoadAppInit_DLLs: 1 } }, "Wow6432Node\\Microsoft\\Windows NT\\CurrentVersion\\Windows": { values: { AppInit_DLLs: "", LoadAppInit_DLLs: 0 } },
     "Microsoft\\Active Setup\\Installed Components\\{a0000001}": { t: at(8), values: { StubPath: "C:\\Users\\Public\\setup.exe" } }, "Microsoft\\Active Setup\\Installed Components\\{a0000002}": { values: { StubPath: "C:\\Windows\\System32\\Rundll32.exe C:\\Windows\\System32\\mscories.dll,Install" } }, "Microsoft\\Active Setup\\Installed Components\\{a0000003}": { values: { StubPath: "\"C:\\Program Files\\Google\\Chrome\\Application\\1.2.3\\Installer\\chrmstp.exe\" --configure-user-settings" } },
+    "Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\guard.exe": { t: at(3), values: { MinimumStackCommitInBytes: 0x88888888 } }, "Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\svchost.exe": { t: at(3), values: { MinimumStackCommitInBytes: 0x8000 } },
+    "Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\backup.exe": { t: at(3), values: { Debugger: "systray.exe" } },
+    "Microsoft\\Windows\\CurrentVersion\\Uninstall\\One": { t: at(3), values: { DisplayName: "AnyDesk", SystemComponent: 1 } }, "Microsoft\\Windows\\CurrentVersion\\Uninstall\\Two": { t: at(3), values: { DisplayName: "TeamViewer Host" } }, "Microsoft\\Windows\\CurrentVersion\\Uninstall\\Three": { t: at(3), values: { DisplayName: "Example Runtime", SystemComponent: 1 } },
+    "Microsoft\\Windows\\CurrentVersion\\Uninstall\\Four": { t: at(3), values: { DisplayName: "ZeroTier One", SystemComponent: 1 } },
+    "Microsoft\\Windows\\CurrentVersion\\Policies\\Google": { values: {} }, "Policies\\Google\\Chrome\\ExtensionInstallForcelist": { t: at(3), values: { 1: "aaaabbbbccccddddeeeeffffgggghhhh;https://updates.example.net/x.xml", 2: "bbbbbbbbccccddddeeeeffffgggghhhh;https://clients2.google.com/service/update2/crx" } },
     "Microsoft\\NetSh": { t: at(8), values: { 2: "ifmon.dll", 4: "newhelper.dll", a: "C:\\ProgramData\\netsh.dll" } },
     "Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList": { t: at(8), values: { support: 0, "b.example": 1 } },
     "Microsoft\\Windows\\CurrentVersion\\Policies\\System": { t: at(8), values: { EnableLUA: 1, LocalAccountTokenFilterPolicy: 1, legalnoticecaption: "Read this", legalnoticetext: "All of your files have been encrypted." } }, "Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging": { values: { EnableScriptBlockLogging: 1 } } }],
@@ -169,7 +177,7 @@ global.postMessage = (d) => {
   if (!d.id) return;
   if (d.error) stop(d.error);
   const found = d.result.findings.filter((f) => !f.event || !COMMANDS.some(([, , line]) => line === f.event.command)).map((f) => [f.rule, f.name || "", f.calm || "", f.count || 1]);
-  const told = d.result.findings.filter((f) => f.rule === "ev-server-command").map((f) => [f.event.what, f.names.map((n) => n.split("  ").slice(2).join("  "))]);
+  const told = d.result.findings.filter((f) => f.rule === "ev-server-command").map((f) => [f.event.what, f.names.length ? f.names.map((n) => n.split("  ").slice(2).join("  ")) : [f.event.command]]);
   const served = { told, want: SERVED.filter(([yes]) => yes).map(([, , , line]) => line), not: SERVED.filter(([yes]) => !yes).map(([, , , line]) => line) };
   const commands = COMMANDS.map(([want, , line]) => [want, line, d.result.findings.filter((f) => f.event && f.event.command === line).map((f) => f.rule)]);
   process.stdout.write(JSON.stringify({ says, registry, quiet, found, commands, served }), () => process.exit(0));

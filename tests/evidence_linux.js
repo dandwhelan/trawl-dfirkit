@@ -28,7 +28,7 @@ const TELL = {
  "spawn": ["python3 -c 'import pty; pty.spawn(\"/bin/bash\")'","find . -exec /bin/sh \\; -quit","awk 'BEGIN {system(\"/bin/sh\")}'","vim -c ':!/bin/sh'","script -qc /bin/bash /dev/null"],
  "backdated": ["touch -r /bin/ls /usr/lib/systemd/system/x.service","touch -d '2019-01-01' /usr/bin/.x","touch -t 202001010000 /etc/systemd/system/x.service"],
  "esxi-stop": ["esxcli vm process kill --type=force --world-id=12345","vim-cmd vmsvc/power.off 12","esxcli --formatter=csv --format-param=fields==\"WorldID,DisplayName\" vm process list | awk -F ',' '{system(\"esxcli vm process kill -t force -w \" $1)}'","ps | grep vmx | awk '{print $2}' | xargs kill -9","pkill -9 vmx-"],
- "esxi-encrypt": ["./ghettovcb_enc /vmfs/volumes/ds1","/tmp/encrypt /vmfs/volumes/datastore1 20","nohup ./enc -p /vmfs/volumes/ &","./locker --path /vmfs/volumes"],
+ "esxi-encrypt": ["./ghettovcb_enc /vmfs/volumes/ds1","/tmp/encrypt /vmfs/volumes/datastore1 20","nohup ./enc -p /vmfs/volumes/ &","./locker --path /vmfs/volumes","./encryptor /vmfs/ -m 10"],
  "esxi-wipe": ["rm -rf /vmfs/volumes/backup/vm01","rm -f /vmfs/volumes/ds1/vm/vm.vmdk","vmkfstools -U /vmfs/volumes/ds1/x.vmdk"],
  "esxi-snapshots": ["vim-cmd vmsvc/snapshot.removeall 4","for i in $(vim-cmd vmsvc/getallvms | awk '{print $1}'); do vim-cmd vmsvc/snapshot.removeall $i; done"],
  "esxi-package": ["esxcli software acceptance set --level=CommunitySupported","esxcli software vib install -v /tmp/x.vib --no-sig-check","esxcli software vib install --force -d /tmp/a.zip"],

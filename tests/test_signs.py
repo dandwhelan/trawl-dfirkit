@@ -114,7 +114,12 @@ class SignTests(unittest.TestCase):
             ("plain-passwords", "WDigest's UseLogonCredential is 1"),
             ("hidden-account", "SpecialAccounts\\UserList has it as 0"),
             ("records-off", "The key MiniNt is there"), ("records-off", "AmsiEnable is 0"),
+            ("cannot-start", "guard"), ("cannot-start", "backup"), ("installed", "AnyDesk"), ("installed", "TeamViewer Host"), ("installed", "Example Runtime"), ("installed", "ZeroTier One"),
+            ("extension", "Kept up to date from updates"),  # and not the one from the browser's own store
         }, said)
+        found = [rule for rule, *_ in self.got["found"]]
+        # Only the remote control program is told as hidden, not the runtime a bigger installer brought or a tunnel whose own installer does this.
+        self.assertEqual([2, 1, 1], [found.count(rule) for rule in ("ev-cannot-start", "ev-hidden-remote", "ev-extension")])
 
     def test_what_every_windows_has_gives_nothing(self):
         self.assertEqual([], self.got["quiet"])
@@ -130,7 +135,7 @@ class SignTests(unittest.TestCase):
         """A shell started by a web server or a database is told, one finding for each server. Pages being compiled, and what
         such servers start in ordinary life, are not."""
         served = self.got["served"]
-        self.assertEqual(["2 commands started by a server program"] * 2 + ["3 commands started by a server program"], sorted(what for what, _ in served["told"]))
+        self.assertEqual(["2 commands started by a server program"] * 2 + ["3 commands started by a server program"] + ["Program started"] * 3, sorted(what for what, _ in served["told"]))
         self.assertEqual(sorted(served["want"]), sorted(line for _, lines in served["told"] for line in lines))
         self.assertGreater(len(served["not"]), 6)
 
