@@ -261,7 +261,7 @@ class LinuxSigns(unittest.TestCase):
         self.assertEqual({
             "system": [("root", "/dev/shm/.k/helper", "crontab, line 5")],
             "dropped": [("sam", "/home/sam/.cfg/helper", "job, line 3"), ("sam", "", "job, line 4")],
-            "own": [], "service": [("svc", "/usr/bin/python3", "agent.service, line 7")], "honest": [],
+            "own": [], "service": [("svc", "/usr/bin/python3", "agent.service, line 7")], "renamed": [("root", "/usr/bin/helper", "cluster.service, line 5")], "honest": [],
             "boot": [("root", "/tmp/helper", "rc.local, line 3")], "preload": [("", "/lib/libexample.so", "ld.so.preload, line 2")], "undated": [], "empty": [],
         }, told)
         self.assertEqual({T + 86400}, {e["t"] for one in got["read"].values() for e in one.get("events", [])}, "the file's last change")
@@ -269,6 +269,9 @@ class LinuxSigns(unittest.TestCase):
         self.assertEqual(hidden + ". It runs at every start. The time is when the file last changed", first["detail"])
         self.assertIn("It runs at */5 * * * *.", second["detail"])
         self.assertTrue(got["read"]["service"]["events"][0]["detail"].startswith(tmp))
+        self.assertTrue(got["read"]["renamed"]["events"][0]["detail"].startswith("Waits on a port and gives a shell to whoever connects"))
+        self.assertEqual(["/opt/app/bin/app", "/etc/app.yml", "/bin/kill"], [r["path"] for r in got["read"]["honest"]["asRoot"]], "what root is made to run")
+        self.assertNotIn("asRoot", got["read"]["service"], "an account of its own")
         listed = {name: [(row["text"].split("  ")[0], bool(row["note"])) for row in one["lists"][0]["rows"]] for name, one in got["read"].items() if one.get("lists")}
         self.assertEqual([("0 3 * * *", False), ("30 2 * * 0", False), ("0 4 * * *", False)], listed["own"], "everything is listed")
         self.assertEqual([("* * * * *", True)], listed["undated"])
@@ -749,6 +752,56 @@ class LinuxLogsTogether(unittest.TestCase):
 
     def su(self, t, words):
         return f"{datetime.fromtimestamp(t, timezone.utc):%b %d %H:%M:%S} web01 su[{t % 9999}]: {words}"
+
+    def log(self, *words):
+        """auth.log, a line each second. The machine starts first."""
+        return [f"{datetime.fromtimestamp(T + i, timezone.utc):%b %d %H:%M:%S} web01 {w}" for i, w in enumerate(words)]
+
+    def test_root_with_nothing_that_says_how(self):
+        start = ("systemd-logind[900]: New seat seat0.", "sshd[950]: Server listening on 0.0.0.0 port 22.", "sshd[950]: Server listening on :: port 22.")
+        came = ("sshd[990]: Accepted publickey for sam from 10.0.0.4 port 40936 ssh2: RSA SHA256:x", "sshd[990]: pam_unix(sshd:session): session opened for user sam by (uid=0)", "CRON[991]: pam_unix(cron:session): session opened for user root by (uid=0)")
+        root = ("sudo:     root : TTY=pts/0 ; PWD=/home/sam/temp ; USER=root ; COMMAND=/bin/systemctl enable a.service", "sudo: pam_unix(sudo:session): session opened for user root by sam(uid=0)", "sudo: pam_unix(sudo:session): session closed for user root")
+
+        def told(*words):
+            return [(rule, who) for rule, who, _ in self.found(self.opened(("x/var/log/auth.log", self.log(*words)))) if rule == "ev-nix-root-nowhere"]
+        yes = [("ev-nix-root-nowhere", "sam")]
+        cases = {
+            "a hole": ((*start, *came, *root), yes), "said once": ((*start, *came, *root, *root), yes),
+            "the newer words": ((*start, *came, root[0], "sudo: pam_unix(sudo:session): session opened for user root(uid=0) by sam(uid=0)"), yes),
+            "sudo before the last start": (("sudo:      sam : TTY=pts/0 ; PWD=/home/sam ; USER=root ; COMMAND=/bin/bash", *start, *came, *root), yes),
+            "sudo -i": ((*start, *came, "sudo:      sam : TTY=pts/0 ; PWD=/home/sam ; USER=root ; COMMAND=/bin/bash", "sudo: pam_unix(sudo:session): session opened for user root by sam(uid=0)", *root), []),
+            "su": ((*start, *came, "su[999]: Successful su for root by sam", *root), []),
+            "pkexec": ((*start, *came, "pkexec: pam_unix(polkit-1:session): session opened for user root by (uid=1000)", *root), []),
+            "root over SSH": ((*start, "sshd[995]: Accepted password for root from 10.0.0.4 port 40937 ssh2", *came, *root), []),
+            "root at the machine": ((*start, "login[995]: pam_unix(login:session): session opened for user root by LOGIN(uid=0)", *came, *root), []),
+            "the start is not in the log": ((*came, *root), []), "only sshd began again": ((*start[1:], *came, *root), []),
+            "root's own session": ((*start, *came, root[0], "sudo: pam_unix(sudo:session): session opened for user root by root(uid=0)"), []),
+            "a job": ((*start, *came, "sudo:     root : TTY=unknown ; PWD=/ ; USER=root ; COMMAND=/bin/true", "sudo: pam_unix(sudo:session): session opened for user root by (uid=0)"), []),
+        }
+        for (name, (_, want)), got in zip(cases.items(), self.each(lambda case: told(*case), [words for words, _ in cases.values()])):
+            self.assertEqual(want, got, name)
+
+    def test_a_file_root_starts_that_is_somebody_elses(self):
+        def told(owner, mode, path="/usr/local/app/bin/job.php", user="root"):
+            body = [f"0|{path}|12|{mode}|{owner}|{owner}|586|{T}|{T}|{T}|{T}", f"0|/etc/systemd/system/a.service|13|-rw-r--r--|0|0|240|{T}|{T}|{T}|{T}", f"0|/usr/bin/env|14|-rwxr-xr-x|0|0|240|{T}|{T}|{T}|{T}"]
+            got = self.opened(("x/bodyfile/bodyfile.txt", body), ("x/[root]/etc/systemd/system/a.service", ["[Service]", "User=" + user, f"ExecStart=/usr/bin/env php {path}"]))
+            return [f["event"]["detail"].split(".")[0] for f in got["findings"] if f["rule"] == "ev-nix-root-starts"]
+        cases = (((1000, "-rw-rw-r--"), ["It belongs to account number 1000 and not to root"]), ((33, "-rwxr-xr-x"), ["It belongs to account number 33 and not to root"]), ((0, "-rw-rw-rw-"), ["Every account may change it"]),
+                 ((0, "-rw-r--r--"), []), ((1000, "-rw-r--r--", "/home/sam/job.php"), []), ((1000, "-rw-r--r--", "/usr/local/app/bin/job.php", "sam"), []), ((1000, "-rw-r--r--", "/usr/local/app/notes.txt"), []))
+        for (case, want), got in zip(cases, self.each(lambda case: told(*case), [case for case, _ in cases])):
+            self.assertEqual(want, got, case)
+
+    def test_a_new_account_says_when_it_first_came_in(self):
+        made = "useradd[900]: new user: name=ada, UID=1001, GID=1001, home=/home/ada, shell=/bin/bash"
+        came = "sshd[990]: Accepted password for ada from {} port 40936 ssh2"
+
+        def told(*words):
+            return [f["event"]["detail"].split(". ")[1:-1] for f in self.opened(("x/var/log/auth.log", self.log(*words)))["findings"] if f["rule"] == "ev-account"]
+        quiet = ["CRON[991]: x"] * 240
+        cases = (((made, *quiet, came.format("203.0.113.66"), came.format("10.0.0.4")), [["4 minutes later it signed in from 203.0.113.66"]]), ((made, came.format("10.0.0.4")), [["Less than a minute later it signed in from 10.0.0.4"]]),
+                 ((made, came.format("127.0.0.1")), [[]]), ((came.format("10.0.0.4"), made), [[]]), ((made, came.format("10.0.0.4").replace("ada", "sam")), [[]]))
+        for (case, want), got in zip(cases, self.each(lambda case: told(*case), [case for case, _ in cases])):
+            self.assertEqual(want, got, case[-1])
 
     def test_a_web_servers_account_that_becomes_somebody_else(self):
         def told(*words):

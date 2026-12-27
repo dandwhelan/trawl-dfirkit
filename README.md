@@ -285,7 +285,8 @@ HijackLibs and the Ransomware Tool Matrix in December 2026. It now also finds:
   Sysmon's log even when somebody renamed them
 - **Linux servers and ESXi hosts**: commands that hand out a shell, clear a log, mine
   cryptocurrency, or stop and encrypt virtual machines; a web server's own account
-  that becomes somebody else; and data sent out in the names a computer asked for
+  that becomes somebody else; somebody who was root when nothing says how; and data
+  sent out in the names a computer asked for
 - **Protection and records switched off**: by a command or a setting, by a driver
   Windows objected to, and what Defender stopped by behaviour
 
@@ -339,8 +340,8 @@ yourself" asks a few questions. It is also in Help and on the start page.
 There are rules for Linux, NAS and ESXi too: guessed SSH passwords, commands that
 download and run something, miners, rootkits, cron jobs and services, SSH keys, and
 virtual machines switched off or encrypted. The ESXi ones were only tested on
-made-up logs. The Linux ones were tried on two public sets of attacked servers as
-well. Many Linux logs give the machine's own local time. With `/etc/localtime` or
+made-up logs. The Linux ones were tried on three public sets of attacked servers
+as well. Many Linux logs give the machine's own local time. With `/etc/localtime` or
 `/etc/timezone` in the collection Trawl turns it into UTC. Without, their findings
 can be hours away from the others, and each one says so.
 

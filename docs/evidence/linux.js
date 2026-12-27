@@ -233,6 +233,7 @@
     const LEAVES = /^\s{0,9}(?:sudo\s{1,9})?(?:pkill|killall|kill|[pef]?grep|find|locate|which|whereis|rm|ps|ls|apt(?:-get)?|yum|dnf|man|systemctl\s{1,9}(?:stop|disable|status))\b/i; // looking for a thing, or removing it, is not running it
     // curl ... | python3 -m json.tool: what was fetched is read by a program written on the line, and not run.
     const ONLY_READS = "(?:(?<=sh)|(?!\\s{1,9}-\\w{0,3}[cemnpr]\\s(?![^|]{0,400}(?:\\b(?:exec|eval|system|popen|subprocess|spawn|child_process)\\b|`))))";
+    const ANY_NAME = FIRST + "(?!\\S{0,100}(?:term(?:inal)?(?:[-.]\\w{1,20})?|rxvt\\S{0,20}|konsole|kitty|alacritty|screen|tmux|ssh|su|sudo|runuser|docker|podman|kubectl)\\s)[^\\s;&|]{1,200}(?=\\s)", WITH_SHELL = "\\s(?:-[nvkulzr46]{0,6}e|--exec|--sh-exec)[\\s=]{1,3}[\"']?" + SH + "(?=[\\s;&|)\"']|$)";
     const SIGNS = [
       // ---- VMware ESXi
       ["esxi-stop", "Switches virtual machines off by force", any(at("esxcli") + ".{0,120}\\bvm\\s{1,9}process\\s{1,9}kill\\b", at("vim-cmd") + ".{0,60}vmsvc/power\\.off\\b", at("kill|pkill|killall") + ".{0,80}\\bvmx", "\\bvmx\\w{0,9}\\b.{0,160}\\bxargs\\s{1,9}(?:-\\S{1,9}\\s{1,9}){0,3}kill\\b")],
@@ -245,14 +246,18 @@
         at("esxcli") + ".{0,60}\\bsystem\\s{1,9}auditrecords\\s{1,9}(?:local|remote)\\s{1,9}disable\\b", "/etc/init\\.d/(?:vmsyslogd|firewall)\\s{1,9}stop\\b", "vimsvc/auth/lockdown_mode_exit")],
       ["esxi-note", "Writes over the page the ESXi host shows to whoever signs in", any(INTO + "/usr/lib/vmware/hostd/docroot/\\S{0,100}\\.html?\\b", at("cp|mv") + "\\s[^;|&]{0,300}\\s/usr/lib/vmware/hostd/docroot/\\S{0,100}\\.html?\\b")],
       // ---- a way in, or a program from outside
-      ["reverse", "Hands a shell to another machine", any(">&\\s{0,3}/dev/(?:tcp|udp)/(?!localhost|127\\.)", SH + "\\s{1,9}-i.{0,40}/dev/(?:tcp|udp)/", "\\d<>\\s{0,3}/dev/(?:tcp|udp)/(?!localhost|127\\.|\\$)", at("nc|ncat|netcat|nc\\.\\w{1,12}") + "[^;|]{0,200}\\s-(?:e|c|\\w{0,6}e)\\s{0,3}[\"']?" + SH + "\\b",
+      // By what it is told and not by what it is called: a copy of netcat can have any name. Listening on a port with a
+      // shell behind it, or an address and a port with one. Windows on a desktop also take "-e" and a shell.
+      ["reverse", "Waits on a port and gives a shell to whoever connects", any(ANY_NAME + "(?=.{0,200}?\\s(?:-[nvkuptzr46]{0,6}l[nvkuptzr46]{0,6}|--listen)(?=\\s|\\d))(?=.{0,200}?(?:\\s|\\s-[nvkulzr46]{0,6}p)\\d{2,5}(?=\\s|$)).{0,200}?" + WITH_SHELL)],
+      ["reverse", "Hands a shell to another machine", any(ANY_NAME + "(?=.{0,200}?\\s(?:\\d{1,3}\\.){3}\\d{1,3}\\s{1,9}\\d{2,5}(?=\\s|$)).{0,200}?" + WITH_SHELL, ">&\\s{0,3}/dev/(?:tcp|udp)/(?!localhost|127\\.)", SH + "\\s{1,9}-i.{0,40}/dev/(?:tcp|udp)/", "\\d<>\\s{0,3}/dev/(?:tcp|udp)/(?!localhost|127\\.|\\$)", at("nc|ncat|netcat|nc\\.\\w{1,12}") + "[^;|]{0,200}\\s-(?:e|c|\\w{0,6}e)\\s{0,3}[\"']?" + SH + "\\b",
         "\\bmk(?:fifo|nod)\\b.{0,300}\\b(?:nc|ncat|netcat|telnet|s_client)\\b", at("python[\\d.]{0,5}") + ".{0,40}\\s-c\\b(?=.{0,600}\\bsocket\\b).{0,600}(?:dup2|pty\\.spawn|subprocess)", at("perl") + ".{0,20}\\s-\\w{0,5}e(?=.{0,600}\\bsocket\\b).{0,600}(?:exec|fdopen)", at("php\\d{0,2}") + ".{0,20}\\s-r.{0,300}\\bfsockopen\\b", at("ruby") + ".{0,20}\\s-\\w{0,6}.{0,300}\\btcpsocket\\b",
         at("socat") + "(?=.{0,300}\\bexec:).{0,300}\\b(?:tcp|udp|openssl)", "\\bs_client\\b.{0,200}\\|\\s{0,9}" + SH + "\\b", at("telnet") + "\\s.{0,200}\\|\\s{0,9}" + SH + "\\b", "/inet/(?:tcp|udp)/0/")],
       ["coded", "Turns coded text back into commands and runs it", any("\\bbase64\\s{1,9}(?:-d|-di|--decode)\\b.{0,400}\\|\\s{0,9}" + SUDO + RUN + "\\b", SH + "\\s{1,9}-\\w{0,3}c\\s.{0,600}\\bbase64\\s{1,9}(?:-d|-di|--decode)\\b", "\\beval\\b.{0,600}\\bbase64\\s{1,9}(?:-d|-di|--decode)\\b", "\\bexec\\(.{0,120}b64decode", "\\bxxd\\s{1,9}(?:-\\w{1,4}\\s{1,9}){0,3}-r\\b.{0,300}\\|\\s{0,9}" + SUDO + RUN + "\\b", "\\bopenssl\\s.{0,100}\\s-d\\b.{0,200}\\|\\s{0,9}" + SUDO + RUN + "\\b", "\\bpython[\\d.]{0,5}\\s{1,9}-c\\b(?=.{0,600}(?:\\b(?:exec|eval|system|popen|subprocess)\\b|\\|\\s{0,9}" + SUDO + RUN + "\\b)).{0,300}(?:b64decode|fromhex)\\(")],
       ["coded", "Turns coded text into a page the web server runs", any("\\bbase64\\s{1,9}(?:-d|-di|--decode)\\b.{0,400}" + INTO + "[\"']?\\S{0,200}\\.(?:php\\d?|phtml|jspx?|aspx?|ashx|war)\\b")],
       ["miner", "Mines cryptocurrency", any("\\bstratum\\d?\\+(?:tcp|udp|ssl|tls)://", "(?:^|[\\s/])xmrig\\b", "--donate-level\\b", "\\s--nicehash\\b", "--algo[=\\s](?:rx/|cn/|cryptonight|randomx)", "\\b(?:kinsing|kdevtmpfsi|kthreaddk)\\b", "\\b(?:minexmr|supportxmr|moneroocean|c3pool|hashvault|nanopool|2miners|xmrpool)\\.(?:com|org|pro|stream|eu)\\b"), LEAVES],
       ["tool", "Names a known attack tool", any(OPEN + "(?:" + TOOLS + ")(?:\\.sh|\\.py|\\.pl)?(?=[\\s;&|)`\"']|$)", "\\bgsocket\\.io/"), LEAVES],
-      ["tool", "Names a file by a number, as the public attacks on Exploit-DB are", any(OPEN + "(?!(?:19|20)\\d\\d\\.)(?:\\d{5}\\.(?:c|cc|cpp|py|pl|rb|sh)|\\d{4}\\.c)(?=[\\s;&|)`\"']|$)", "\\bexploit-db\\.com/(?:download|raw|exploits)/\\d", at("searchsploit") + "\\s")],
+      ["tool", "Names a file by a number, as the public attacks on Exploit-DB are", any(OPEN + "(?!(?:19|20)\\d\\d\\.)(?:\\d{5}\\.(?:c|cc|cpp|py|pl|rb|sh)|\\d{4}\\.c)(?=[\\s;&|)`\"']|$)", "\\bexploit-db\\.com/(?:download|raw|exploits)/\\d", at("searchsploit") + "\\s",
+        FIRST + "\\./\\d{5}" + SHUT, at("chmod") + "\\s{1,9}(?:[ugoa]{0,3}\\+[rw]{0,2}x|0?7\\d\\d)\\s{1,9}(?:\\./)?\\d{5}" + SHUT, at("gcc|cc|clang|g\\+\\+") + "\\s(?:.{0,200}\\s)?-o\\s{0,3}(?:\\./)?\\d{5}" + SHUT)],
       ["fetch-run", "Downloads something and runs it in one go", any(at("curl|wget|fetch|lwp-download") + "[^|]{0,600}\\|\\s{0,9}" + SUDO + "(?:env\\s.{0,60})?" + RUN + "\\b" + ONLY_READS, SH + "\\s{1,9}(?:-\\w{1,6}\\s{1,9}){0,2}(?:<\\(|[\"']?\\$\\(|[\"']?`)\\s{0,9}(?:curl|wget)\\b", at("curl|wget") + ".{0,400}(?:;|&&)\\s{0,9}" + SUDO + "chmod\\s.{0,200}(?:;|&&|&)\\s{0,9}(?:(?:sudo|nohup)\\s{1,9}){0,2}(?:\\./|" + TMP + "/|" + SH + "\\s)", "\\beval\\s.{0,20}\\b(?:curl|wget)\\b", "\\bexec\\(.{0,80}urlopen")],
       // ---- hiding, and switching things off
       ["wipe", "Wipes the machine", any(at("rm") + "\\s[^;|&]{0,100}--no-preserve-root\\b", at("dd") + "\\s(?=[^;|&]{0,200}\\bif=/dev/(?:zero|u?random)\\b)[^;|&]{0,200}\\bof=/dev/(?:[sv]da|xvda|nvme0n1)" + SHUT)],
@@ -267,6 +272,7 @@
       ["guard", "Switches off a protection of the kernel, or the journal", any("\\brandomize_va_space\\s{0,3}=\\s{0,3}0\\b", "\\bStorage=none\\b.{0,200}journald\\.conf")],
       ["backdated", "Gives a file a time that is not its own", any(at("touch") + "\\s(?:.{0,60}\\s)?(?:-\\w{0,4}r|--reference)[\\s=]{0,3}(?:/usr)?/(?:s?bin|etc|lib)/", at("touch") + "\\s(?:.{0,60}\\s)?(?:-\\w{0,4}[tdr]|--date|--reference)[\\s=].{0,100}\\s/(?:etc|usr|s?bin|lib|boot)/")],
       ["history", "Switches off or empties the shell's history", any("\\bunset\\s{1,9}(?:\\w{1,20}\\s{1,9}){0,4}HIST(?:FILE|SIZE)\\b", "\\bHISTFILE=(?:[\"']?/dev/null|\"\"|''|\\s|;|$)", "\\bHIST(?:FILE)?SIZE=0(?!\\d)", "\\bhistory\\s{1,9}-\\w{0,3}c\\w{0,3}\\b", "\\bset\\s{1,9}\\+o\\s{1,9}history\\b", "\\bshopt\\s{1,9}-\\w{0,3}u\\w{0,3}\\s{1,9}history\\b", at("rm|shred|unlink|truncate|srm|wipe") + "\\s(?:[^\\s;|&]{1,80}\\s{1,9}){0,6}" + HISTORY, "(?:^|[^>])>\\|?\\s{0,9}" + HISTORY, at("ln") + "\\s{1,9}-\\S{1,9}\\s{1,9}/dev/(?:null|zero)\\s{1,9}" + HISTORY, at("chattr") + "\\s{1,9}\\+\\w{1,3}\\s{1,9}" + HISTORY)],
+      ["history", "Opens the shell's history in an editor", any(at(EDITS) + "\\s[^;|&]{0,100}" + HISTORY)],
       // ---- staying
       ["root", "Gives an account the rights of root", any(CMD("useradd|usermod|adduser") + "(?:\\s.{0,200})?\\s(?:-\\w{0,6}u|--uid)[\\s=]{0,3}0" + SHUT, CMD("usermod|useradd") + "(?:\\s.{0,200})?\\s(?:-\\w{0,5}G|--groups)[\\s=]{1,9}\\S{0,80}\\b(?:sudo|wheel|root|admin|docker|lxd)\\b", CMD("adduser") + "\\s{1,9}[\\w.-]{1,60}\\s{1,9}(?:sudo|wheel|root|admin|docker|lxd)" + SHUT, at("gpasswd") + "\\s{1,9}-a\\s{1,9}\\S{1,60}\\s{1,9}(?:sudo|wheel|root|admin|docker|lxd)" + SHUT, ":0:0:.{0,300}" + INTO + "/etc/passwd\\b", "\\bNOPASSWD\\b.{0,300}" + INTO + "/etc/sudoers", INTO + "/etc/(?:passwd|shadow|sudoers)",
         at("esxcli") + ".{0,60}\\bsystem\\s{1,9}permission\\s{1,9}set\\b.{0,200}\\badmin\\b", at("vim-cmd") + ".{0,60}vimsvc/auth/entity_permission_add\\b.{0,200}\\badmin\\b")],
@@ -494,9 +500,11 @@
     function starts(where, way) {
       const events = keeper(), rows = [], t = sane(where.modified) ? where.modified : 0, own = way === "cron" && /(?:spool\\cron|\\crontabs)/i.test("\\" + where.folder) ? where.name : "";
       let n = 0, total = 0, begun = 0, held = "", user = "root", later = [];
+      const asRoot = []; // the files root is made to run, which the worker holds beside the file list: who may change them
       const put = (raw, who, when, what, at) => {
         total++;
         const c = told(raw), odd = FROM_TMP.test(raw) ? "Runs from a folder anyone can write to" : FROM_HIDDEN.test(raw) ? "Runs from a hidden folder" : "", tells = TELLS_HERE.test(c.sign) ? c.note : "";
+        if (who === "root" && t && asRoot.length < 2000) for (const m of [...raw.slice(0, 1000).matchAll(/(?:^|[\s;&|("'])(\/[^\s;&|<>"'`$()*]{2,300})/g)].slice(0, 6)) asRoot.push({ t, path: m[1], command: c.command, from: `${where.name}, line ${at}` });
         const note = way === "preload" ? (PI_LIBRARY.test(raw) ? "" : "Every program on this machine loads this library") : [tells, odd && !/anyone can write to/.test(tells) ? odd : ""].filter(Boolean).join("; ");
         if (rows.length < MOST.rows) rows.push({ text: cut(`${when ? when + "  " : ""}${who && way !== "preload" ? who + "  " : ""}${c.command}`, 499), note });
         if (note && t) events.add({ t, kind: "setting", what, who, path: way === "preload" ? raw : programOf(c.command, who === "root" ? "/root" : who ? "/home/" + who : ""), command: way === "preload" ? "" : c.command, decoded: c.decoded, sign: "set",
@@ -527,6 +535,7 @@
           const out = { what: { cron: "Scheduled jobs (cron)", unit: "systemd service", rc: "Start-up script", preload: "Libraries every program loads" }[way], records: total, notes: [] };
           if (!total) { out.notes.push("Nothing is set to run in this file."); return out; }
           finish(out, events.done(() => true));
+          if (asRoot.length) out.asRoot = asRoot;
           if (!t) out.notes.push("When the file last changed is not known, so nothing in it is on the time line.");
           out.lists = [{ title: SET_TO_START, who: own || (way === "unit" ? user : ""), from: source(where), t, rows }];
           return out;
@@ -603,6 +612,29 @@
       // The same thing written twice, as vobd does, is one event.
       const twice = (s, key) => { const t = s.t || s.mo * 2678400 + s.d * 86400 + s.h * 3600 + s.mi * 60 + s.s, old = said.get(key); said.set(key, t); if (said.size > 5000) said.clear(); return old !== undefined && Math.abs(t - old) <= 5; };
       const remember = (set, key) => { if (set.size > 50000) set.clear(); set.add(key); };
+      // Somebody can only be root because of something, and this log has it: sudo, su, pkexec or a sign-in as root. When
+      // sudo is used by root, in a person's session, and nothing since the machine started says how, a hole was used.
+      // ``rise`` is what is known since the start. Only a start in this very file counts: systemd-logind and sshd both
+      // begin, a few lines apart. Their times do not help, for the first lines of a start can be hours out.
+      let rise = null, seat = 0, listens = 0;
+      function rising(s, prog, msg) {
+        if (prog === "systemd-logind" && /^New seat seat0\b/.test(msg)) seat = n; else if (prog === "sshd" && /^Server listening on /.test(msg)) listens = n; else if (!rise) return;
+        else {
+          let g;
+          if (prog === "sudo" && (g = /^\s*root : (?=.{0,600}\bTTY=(?:pts\/|tty)\d)(?:.{0,600}\bPWD=([^;]{1,300}?) ;)?(?=.{0,600}\bUSER=root ;).{0,900}?\bCOMMAND=(.*)$/.exec(msg))) { rise.as = { in: tidy(g[1], 200), c: told(g[2], true) }; return; }
+          if (prog === "sudo" && rise.as && (g = /^pam_unix\(sudo(?:-i)?:session\): session opened for user root(?:\(uid=0\))? by ([^\s()]{1,100})\(uid=0\)/.exec(msg))) {
+            if (g[1] !== "root" && g[1] !== "LOGIN") {
+              put(s, { kind: "root-nowhere", what: "Was root, and nothing says how", who: tidy(g[1], 100), path: programOf(rise.as.c.command, ""), command: rise.as.c.command, decoded: "", sign: "", detail: `Already root when it used sudo${rise.as.in ? " in " + rise.as.in : ""}. Since the machine started, this log has no sudo, su or sign-in that made anybody root` });
+              rise = null;
+            } else rise.as = null;
+            return;
+          }
+          if (prog === "sudo" && /^\s*root : /.test(msg)) return; // a job of root's own
+          if ((prog === "sudo" && /\bCOMMAND=/.test(msg)) || /^(?:su|doas|pkexec|runuser|polkit\S{0,30})$/.test(prog) || (!/^(?:cron|crond|atd|anacron|sudo|sshd)$/i.test(prog) && /\broot\b/i.test(msg)) || (/^sshd/.test(prog) && /^Accepted .{0,60} for root |session opened for user root\b/.test(msg))) rise = null;
+          return;
+        }
+        if (seat && listens && Math.abs(seat - listens) <= 40) { rise = { as: null }; seat = listens = 0; }
+      }
       function ssh(s, pid, msg) {
         let g, times = 1;
         if ((g = /^message repeated (\d{1,6}) times: \[ ?(.*)\]\s*$/.exec(msg))) { times = Math.min(200, +g[1]); msg = g[2]; }
@@ -697,6 +729,7 @@
           const [, host, whole, pid = "", msg] = m, prog = whole.slice(whole.lastIndexOf("/") + 1);
           if (host && !/^(?:info|warning|error|verbose|panic|trivia|No|Db|In|Wa|Er)$/.test(host)) { if (hosts.has(host) || hosts.size < 200) hosts.set(host, (hosts.get(host) || 0) + 1); }
           let g;
+          rising(s, prog, msg);
           if (/^sshd(?:-session|-auth)?$/i.test(prog)) ssh(s, pid, msg);
           else if (prog === "sudo") sudo(s, msg);
           else if (prog === "su") su(s, pid, msg);
@@ -1078,7 +1111,7 @@
 
     // ---- what vim remembers: ~/.viminfo has the files it opened last, and what was typed after ":"
     // Since version 8 most of it has a time. An intruder who empties the shell's history often leaves this file.
-    const VIM_LIST = "Opened or typed in vim", SIGN_INS = /^\/(?:var\/(?:run\/)?log\/(?:lastlog|wtmp|btmp|faillog)|(?:var\/)?run\/utmp)$/;
+    const VIM_LIST = "Opened or typed in vim", SIGN_INS = /^\/(?:var\/(?:run\/)?log\/(?:lastlog|wtmp|btmp|faillog)|(?:var\/)?run\/utmp)$/, KEPT = /\/(?:\.\w{0,4}sh_history|fish_history)$/;
     function vim(where) {
       const files = new Map(), typed = new Map(), home = where.user === "root" ? "/root" : where.user ? "/home/" + where.user : "";
       let n = 0, part = "", marked = "", is = false;
@@ -1089,7 +1122,7 @@
       };
       const colon = (raw, t) => { if (typed.size < 5000 || typed.has(raw)) { const old = typed.get(raw); if (!old || t > old.t) typed.set(raw, { raw, t, n: old ? old.n : n }); } };
       const words = (raw) => { try { return JSON.parse(raw); } catch (e) { return raw.slice(1, -1); } }; // vim's own quoting is close to JSON's
-      const whyFile = (path) => (SIGN_INS.test(path) ? "Linux's own record of sign-ins. It is no text, so nobody reads it in vim" : /^\/etc\/(?:passwd|shadow|gshadow|group|sudoers(?:\.d\/.{1,80})?)$/.test(path) ? "The list of accounts, or of who may act as root" : "");
+      const whyFile = (path) => (SIGN_INS.test(path) ? "Linux's own record of sign-ins. It is no text, so nobody reads it in vim" : KEPT.test(path) ? "The shell's own history, where lines can be taken out by hand" : /^\/etc\/(?:passwd|shadow|gshadow|group|sudoers(?:\.d\/.{1,80})?)$/.test(path) ? "The list of accounts, or of who may act as root" : "");
       const whyTyped = (raw) => (/^:.{0,60}\/[^\/]{0,60}\b(?:\d{1,3}\\?\.){3}\d{1,3}\b/.test(raw) && /^:\s{0,3}(?:%|\d|[.$,]|g|v)/.test(raw) ? "Changes or deletes the lines with an address in them" : /^:\s{0,3}(?:set\s{1,3}shell=.{0,40}sh\b|!\s{0,3}(?:\/\S{0,30}\/)?(?:ba|z|da|k)?sh\s*$|(?:py3?|lua|perl|ruby)\s.{0,80}(?:os\.(?:system|exec)|pty))/.test(raw) ? "Opens a shell from inside vim" : "");
       return {
         line(line) {
@@ -1110,7 +1143,7 @@
           for (const f of files.values()) {
             const note = whyFile(f.path);
             rows.push({ text: cut(f.path, 499), note });
-            if (f.t) events.add({ t: f.t, kind: "opened", what: "Opened in vim", who: where.user, path: f.path, command: "", decoded: "", sign: SIGN_INS.test(f.path) ? "logs" : "", detail: note, from: `${where.name}, line ${f.n}` });
+            if (f.t) events.add({ t: f.t, kind: "opened", what: "Opened in vim", who: where.user, path: f.path, command: "", decoded: "", sign: SIGN_INS.test(f.path) ? "logs" : KEPT.test(f.path) ? "history" : "", detail: note, from: `${where.name}, line ${f.n}` });
           }
           for (const c of typed.values()) if (!/^:(?:w?q?!?|x|wqa?!?|qa!?|e!?|n|noh|\d+|\$|set?(?: \S+)?)$/.test(c.raw)) {
             const note = whyTyped(c.raw), text = clean(c.raw);

@@ -423,6 +423,8 @@ RULES = {
     "ev-sysmon-reg-persist": ("T1547.001", "T1098"),
     "ev-served-linux": ("T1190", "T1505.003", "T1059.004"),
     "ev-served-switch": ("T1078",),
+    "ev-nix-root-nowhere": ("T1068",),
+    "ev-nix-root-starts": ("T1053.003", "T1543.002"),
     "ev-sent-command": ("T1048", "T1567"),
     "ev-mail-command": ("T1114.002", "T1098.002"),
     "ev-dns-plugin": ("T1505",),

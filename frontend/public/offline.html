@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-jAQHWei2tRBmcdY8u43D5vWcRY93oQ+uAP1Nm6NBQ/k=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-aXMUozXWl1rezM0T/eu3fwUBFeKIxD8D+y5lDviRpXc=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-VmmDxM6kvTwxh5tatJO9CS//MRdTln9veeTK2KvkAQY='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-jAQHWei2tRBmcdY8u43D5vWcRY93oQ+uAP1Nm6NBQ/k=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-ghSKUrwr0padG5qZMqQRuyrvN3ohnFi/T94fH7Dhcs8=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-VmmDxM6kvTwxh5tatJO9CS//MRdTln9veeTK2KvkAQY='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5632,6 +5632,11 @@ window.JEB_WORKER = function jebWorker() {
     };
   }
 
+  // [kit
+  // Files somebody other than root may change, for "Root starts a file that another account may change" (rootStarts). People's own
+  // folders are left out: what lies there is always theirs.
+  const SCRIPT_FILE = /\.(?:sh|bash|php\d?|phar|py|pl|rb|js|jar|lua)$/i, OWN_PLACES = /^\/(?:home|tmp|var\/tmp|dev|proc|sys|run|snap|media|mnt|var\/lib\/(?:docker|containerd|lxcfs|kubelet))\//;
+  // kit]
   // A bodyfile: the list of every file that UAC, fls and MFTECmd write. OPEN.bodyRow has what each part of a line is.
   function bodyReader(includeDeleted) {
     return {
@@ -5643,6 +5648,7 @@ window.JEB_WORKER = function jebWorker() {
         if (r.folder) { if (includeDeleted || !r.gone) folderIndex(full); return; }
         const cut = full.lastIndexOf("\\"), folder = cut < 0 ? "" : full.slice(0, cut), name = full.slice(cut + 1);
         // [kit
+        if (E && (r.owner > 0 || r.open) && !r.gone && !r.link && E.theirs.size < 200000 && (r.runs || SCRIPT_FILE.test(r.path)) && !OWN_PLACES.test(r.path)) E.theirs.set(r.path, r.open ? "Every account may change it" : `It belongs to account number ${r.owner} and not to root`);
         const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed, runs: r.runs, link: r.link };
         if (r.gone && !includeDeleted) { if (A) spot(-1, folder, name, r.size, r.modified, more); }
         else addFile(folder, name, r.size, r.modified, "", more);
@@ -6203,7 +6209,7 @@ window.JEB_WORKER = function jebWorker() {
   const MADE = 1, GONE = 2, NAMED = 4, WAS = 8, WROTE = 16, TIMES = 32, FOLDER = 128;
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
-    bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null,
+    bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null, asRoot: [], theirs: new Map(),
     more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), portable: new Set(), dropped: 0, zone: null, clock: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
@@ -6717,6 +6723,7 @@ window.JEB_WORKER = function jebWorker() {
     if (got.zone && Number.isFinite(got.zone.bias) && Math.abs(got.zone.bias) <= 900) X.zone = { bias: Math.round(got.zone.bias), name: text(got.zone.name, 80) };
     // On Linux several files say it, and /etc/localtime is what programs go by.
     if (s.kind === "linux" && got.zone) { const zone = nixClock(got.zone); if (zone && (!X.clock || zone.rank < X.clock.rank || (zone.rank === X.clock.rank && at < X.clock.at))) X.clock = { ...zone, at }; }
+    for (const r of got.asRoot || []) if (r && r.t > 0 && E.asRoot.length < 20000) E.asRoot.push({ t: Math.floor(r.t), path: text(r.path, 300), command: text(r.command, 4000), from: text(r.from, 200), at: s.path });
     for (const f of got.machine || []) {
       if (X.machine.length >= 300 || !f || X.machine.some((m) => m.label === f.label && m.value === f.value)) continue;
       X.machine.push({ at, i: X.machine.length, label: text(f.label, 80), value: text(f.value, 300), from: text(f.from, 200) });
@@ -6792,10 +6799,24 @@ window.JEB_WORKER = function jebWorker() {
     return { name: String(zone.name || "").slice(0, 80), rank: +zone.rank || 0, utc: (t) => t - ahead(t - ahead(t)) };
   }
 
+  // What a Linux machine starts by itself as root, held beside the file list: a file that another account may change is a way
+  // for that account to be root, and a place for somebody who has it to stay.
+  function rootStarts() {
+    const side = (a, b) => (a < b ? -1 : a > b ? 1 : 0), told = new Set();
+    for (const r of E.theirs.size ? E.asRoot.sort((a, b) => side(a.path, b.path) || a.t - b.t || side(a.from, b.from)) : []) {
+      const whose = E.theirs.get(r.path), p = whose && !told.has(r.path) && tidy(r.path, "");
+      if (!p || !p.name) continue;
+      told.add(r.path);
+      E.more.events.push({ t: r.t, src: "linux", kind: "root-starts", what: "Root starts a file that another account may change", who: "", folder: p.folder, name: p.name, bare: false, detail: `${whose}. The time is when ${r.from.split(",")[0]}, which starts it, last changed`,
+        from: r.from, command: r.command, decoded: "", browser: "", profile: "", sent: 0, received: 0, local: false, host: "", ref: "", began: 0, path: r.at, sign: "" });
+    }
+  }
+
   // After every file is read: account numbers become names, a program's last run becomes an event, and the
   // events go in time order.
   function orderMore() {
     const X = E.more;
+    rootStarts();
     // The key of a finding is made from its events' words, and must stay what it was before the logs were asked for
     // names. So what they changed is kept in ``was``.
     const named = (it) => {
@@ -7141,12 +7162,13 @@ window.JEB_WORKER = function jebWorker() {
   const partOf = (e) => (e.src === "linux" ? (createdIdx || buildCreatedIndex(E.more.events)).one.get(e.self || e) : undefined);
   function toldTogether(e, g) {
     // Every part of every time it was done, so that a group with rights is never left out for a newer line without one.
-    const parts = g.all.filter((x) => partOf(x)), groups = parts.filter((x) => x.kind === "group"), says = [], made = e.kind === "account";
-    if (!parts.length) return null;
+    const parts = g.all.filter((x) => partOf(x)), groups = parts.filter((x) => x.kind === "group"), says = [], made = e.kind === "account", came = (createdIdx || buildCreatedIndex(E.more.events)).cameIn.get(e.self || e);
+    if (!parts.length && !came) return null;
     const named = (list) => { const all = [...new Set(list.map((x) => x.what.replace(/^Put in (?:the group )?/, "").replace(EXTRA_RIGHTS, "")))].sort(); return all.length > 12 ? `${all.slice(0, 12).join(", ")} and ${all.length - 12} more` : all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}` : all[0]; };
     const extra = groups.filter((x) => EXTRA_RIGHTS.test(x.what)), others = groups.filter((x) => !EXTRA_RIGHTS.test(x.what)), rights = extra.length && named(extra);
     if (groups.length) says.push((made ? "As it was made it was put in " : "The same command put it in ") + [rights && `${rights}, which ${/ and /.test(rights) ? "give" : "gives"} extra rights`, others.length && named(others)].filter(Boolean).join(", and in "));
     if (parts.some((x) => x.kind === "account")) says.push("Its password was set within a minute");
+    if (came) { const m = Math.round((came.t - e.t) / 60), h = Math.round(m / 60); says.push(`${m < 1 ? "Less than a minute" : m < 90 ? `${m} ${m === 1 ? "minute" : "minutes"}` : `${h} hours`} later it signed in from ${came.host}`); }
     return { ...(made && extra.length && e.what === "Account made" ? { what: "Account made, with extra rights" } : {}),
       detail: e.detail.replace(/(?=\. (?:This is the machine's|Written in the machine's)|$)/, () => (e.detail ? ". " : "") + says.join(". ")) };
   }
@@ -7163,7 +7185,14 @@ window.JEB_WORKER = function jebWorker() {
       else if (name) { let l = noSid.get(name); if (!l) noSid.set(name, l = []); l.push(entry); }
       if (name) { let l = byName.get(name); if (!l) byName.set(name, l = []); l.push(entry); }
     }
-    return { bySid, byName, noSid, krbtgt, one };
+    // On Linux: the first time an account that was just made came in from another machine.
+    const cameIn = new Map(), making = new Map();
+    for (const e of events) { // in time order
+      if (e.src !== "linux") continue;
+      if (e.kind === "account" && ACCOUNT_MADE.test(e.what)) making.set(e.who, e);
+      else if (e.kind === "logon" && !e.again && e.host && !LOOPBACK.test(e.host) && making.has(e.who)) { const made = making.get(e.who); making.delete(e.who); if (e.t - made.t <= 86400 && !e.loose === !made.loose) cameIn.set(made, e); }
+    }
+    return { bySid, byName, noSid, krbtgt, one, cameIn };
   }
   // Active Directory promotes a new domain as ANONYMOUS LOGON, creating krbtgt and filling the built-in groups within seconds.
   const nearKrbtgt = (t) => (createdIdx || buildCreatedIndex(E.more.events)).krbtgt.some((k) => Math.abs(t - k) <= 600);
@@ -7672,8 +7701,18 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "How they came to the password. The site's own settings files and a password used twice are the usual ways.",
       next: "Change that password everywhere it was used. Read the web server's log just before this minute, then what the other account ran after it.",
       pick: (e) => e.src === "linux" && e.kind === "explicit-logon" && SITE_ON_NIX.test(e.who) && (e.who.toLowerCase() + " " + e.what.toLowerCase()) },
+    { id: "ev-nix-root-nowhere", question: "ran", weight: 3, needs: "linux", learn: "nixlogs", title: "Somebody was root, and nothing says how",
+      shows: "Sudo was used by root inside a person's session, and since the machine started the log has no sudo, su or sign-in that made anybody root. A program that uses a hole in the system leaves exactly this.",
+      cannot: "Which hole it was. A line taken out of the log, or a program that gives root in a way of its own, looks the same.",
+      next: "Read what this account ran and copied here just before, and look for programs left in its home folder and in /tmp. Everything done after this was done as root.",
+      pick: (e) => e.src === "linux" && e.kind === "root-nowhere" && "root " + e.who },
+    { id: "ev-nix-root-starts", question: "persist", weight: 2, needs: "linux", learn: "nixlogs", title: "Root starts a file that another account may change",
+      shows: "The machine starts this file by itself with the rights of root, and the file belongs to another account, or everyone may change it. Whoever has that account can put commands in it that run as root.",
+      cannot: "That anybody did. Programs are often set up like this by mistake.",
+      next: "Open the file and read what it does. Hold the day it last changed against the other findings, then give it to root.",
+      pick: (e) => e.src === "linux" && e.kind === "root-starts" && e.folder + "\\" + e.name },
     { id: "ev-nix-reverse", question: "remote", weight: 3, needs: "linux", learn: "shellhistory", title: "A command handed a shell to another machine",
-      shows: "A command joined a shell to a network connection going out (a reverse shell). Whoever is at the other end can type commands here, and a firewall that only looks at what comes in lets it through.",
+      shows: "A command joined a shell to a network connection. Most go out to somebody who waits (a reverse shell), which a firewall that only looks at what comes in lets through. Some wait on a port here for whoever connects. Either way the other end can type commands on this machine.",
       cannot: "That it connected. Testers use the same lines, and so do lessons on security.",
       next: "Note the address and port and look for them in every other record. Read what the same account did just before and after.",
       pick: did("reverse") },
@@ -7727,8 +7766,8 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What was in it. A person short of disk space can do this without meaning harm.",
       next: "Compare the log with others for the same hours: the audit log, the journal, and any copy sent to another machine. Look at what happened just before.",
       pick: did("logs") },
-    { id: "ev-nix-history", question: "traces", weight: 2, needs: "linux", learn: "shellhistory", title: "The shell's history was switched off or emptied",
-      shows: "A command stopped the shell from writing down what is typed, or deleted what it had written.",
+    { id: "ev-nix-history", question: "traces", weight: 2, needs: "linux", learn: "shellhistory", title: "The shell's history was switched off, emptied or edited",
+      shows: "A command stopped the shell from writing down what is typed, deleted what it had written, or opened that file in an editor, where single lines can be taken out.",
       cannot: "What was typed. Some people do this out of habit, or because they typed a password.",
       next: "Look at the same account in the audit log and auth.log, which do not depend on the history.",
       pick: did("history") },

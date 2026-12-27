@@ -659,6 +659,11 @@ Frontend (`frontend/src/`):
   joins the web server's log to the sign-ins by address (`wentFurther`), only for an account that had never come from there before.
   A time nobody could turn into UTC is marked `loose`, and nothing may call it UTC. The hiding patterns are the text reader's (tested), with
   `MORE_HIDE` for Linux.
+- A program is known by what it is told, not by its name: `ANY_NAME` with `WITH_SHELL` in `docs/evidence/linux.js` is netcat called anything.
+  `rising` there says when somebody was root and the log has nothing that made them so. It only speaks when the start of the machine is
+  in the same file, and anything that could have made somebody root silences it until the next start: keep it that careful.
+  `rootStarts` in the worker holds what root starts (`asRoot`) beside whose each file is in the bodyfile (`E.theirs`, `owner` and `open`
+  from `bodyRow`). Files under `/home` are left out.
 - What one command on Linux did to an account is one finding: `byOneCommand` in the worker goes by `ref` (the program and its
   number, which the reader gives each account event), and a password set within a minute of the account being made belongs to
   it. The finding keeps the key of the line it is named after. A later command always stays a finding of its own, and the
