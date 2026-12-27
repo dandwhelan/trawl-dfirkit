@@ -1,30 +1,39 @@
-// Reads the logs and support files of storage boxes: Synology DSM, QNAP QTS, Netgear ReadyNAS, TrueNAS and NetApp ONTAP.
+// Reads the logs and support files of storage boxes and backup servers: Synology DSM, QNAP QTS, Netgear ReadyNAS,
+// TrueNAS, NetApp ONTAP, Dell PowerScale (Isilon), Pure Storage FlashArray and Veeam Backup and Replication.
 // The SQLite logs (Synology's /var/log/synolog, QNAP's event.log and conn.log), logs exported as CSV or HTML, the
 // syslog lines of ReadyNAS, TrueNAS and NetApp, what QNAP runs at start (autorun.sh, crontab), and the few settings
 // files that say which box it is. Plain Linux logs in the same bundles (auth.log, messages) stay with linux.js.
 // docs/evidence/README.md has the contract.
 //
-// What is confirmed from documentation and what is not. The vendors document little, so a name that could not be
-// confirmed is matched loosely, by what is in it.
-//   Synology: the database names and the table "logs". .SYNOSYSDB has id, time, level, username, msg, and .SYNOCONNDB
-//     also user, uid, ip, protocol, token, useragent (support.gen.uk/kb/faq.php?id=251). .SMBXFERDB has id, time, ip,
-//     username, cmd, filesize, filename, isdir (a table definition printed on the Synology forum). The words DSM
-//     writes in ``msg`` and ``cmd`` are not documented. etc.defaults/VERSION and synoinfo.conf (upnpmodelname).
-//   QNAP: NASLOG_EVENT with event_id, event_type (0 information, 1 warning, 2 error), event_desc, event_date,
-//     event_time, event_user, event_ip (github.com/TheCatLady/docker-qnap-pushover). NASLOG_CONN with conn_id, its
-//     other columns are not documented. The numbers for connection type and action are QNAP's own
-//     (docs.qnap.com, QTS 4.2, System Logs). The "conn log: Users: ..., Action: ..." syslog line (Cyderes parser).
-//   ReadyNAS: the bundle is System_log-<host>.zip (kb.netgear.com 23106). readynasd writes the journal. Its wording
-//     for accounts and snapshots is from community posts and is matched loosely.
-//   NetApp: audit lines are parts joined by " :: " ending in Pending or Success (kb.netapp.com).
-//   TrueNAS: audit records have aid, addr, user, time, svc, event, event_data, success (truenas.com auditing docs).
-//     The "@cee:{"TNAUDIT": ...}" wrapping in syslog is not confirmed.
+// Which wording is confirmed, by which address, and which is a guess. A guess is matched loosely, by what is in it.
+//   Synology database names and the table "logs": support.gen.uk/kb/faq.php?id=251, and the queries in
+//     github.com/u2giants/synology-monitor (apps/nas-api/internal/activity/activity.go: .SMBXFERDB and .DSMFMXFERDB
+//     have time, username, cmd, filesize, filename, isdir; cmd is read, write, create, rename, move, delete, upload, copy).
+//   Synology syslog wording (sign-ins, blocked addresses, accounts, groups, shares, packages, WinFileService Event):
+//     github.com/calebyourison/simple_template_log_parser (template_workflows_templates_synology.py).
+//   QNAP NASLOG_EVENT columns: github.com/TheCatLady/docker-qnap-pushover. The numbers for connection type and action:
+//     docs.qnap.com, QTS 4.2, System Logs. The other columns of NASLOG_CONN are a guess.
+//   QNAP "conn log:" and "event log:" syslog lines: the Cyderes parser notes and the sample lines of Sophos and Wazuh
+//     integrations. Checked against Elastic's qnap_nas samples.
+//   ReadyNAS: the bundle is System_log-<host>.zip (kb.netgear.com 23106). The wording of readynasd is a guess.
+//   NetApp audit parts joined by " :: ": kb.netapp.com and github.com/UK-Cyber-Defence/wazuh
+//     (decoders/netapp_ontap_decoders.xml). EMS header: docs.netapp.com/us-en/ontap-ems-9181.
+//   TrueNAS "@cee:{"TNAUDIT": ...}", its fields and event_data: github.com/truenas/samba
+//     (source3/modules/vfs_truenas_audit.c and auth/auth_log.c).
+//   PowerScale "audit_protocol" lines of parts joined by "|": two posts on dell.com/community (conversations/isilon,
+//     "audit with syslog" and "smb log formatting"). Dell does not document the layout, so parts are found by what they are.
+//   Pure Storage "purity.audit" and "purity.alert": the field patterns of github.com/PureStorage-Connect/LogInsight-ContentPack.
+//     The words around the command are a guess. No real line was found.
+//   Veeam: helpcenter.veeam.com/docs/vbr/events (one page for each instanceId). Checked against Elastic's veeam samples.
+//   Not read by their own names here, because no public sample was found: Asustor, WD My Cloud, Buffalo, Dell Unity,
+//     HPE 3PAR, Primera and MSA.
 //
 // Times. A number of seconds is UTC. A date and a time with no zone are the box's own time: the event says
 // ``local: true`` and the worker moves it when it knows the zone.
 //
 // SQLite is not read here. ``where.sqlite(bytes)`` gives [{ name, columns, rows }] or null, each row an array in the
-// order of ``columns`` (or an object by column name).
+// order of ``columns`` (or an object by column name). When ``where.wal`` holds the bytes of the -wal file beside a
+// database, its committed pages are put over the database first, so that the newest rows are there.
 //
 // No password, hash, key, token or cookie is ever returned.
 (function (root) {
@@ -111,7 +120,7 @@
     // ---- what is gathered while a file is read
     function gathered(where) {
       return { where, records: 0, from: 0, to: 0, matters: new Map(), left: 0, fails: new Map(), signs: [], ops: new Map(), seen: new Map(),
-        machine: new Map(), accounts: new Map(), computers: new Set(), lists: [], notes: new Set(), disk: 0, noyear: 0 };
+        machine: new Map(), accounts: new Map(), computers: new Set(), lists: [], notes: new Set(), disk: 0, noyear: 0, own: 0, undated: 0, restores: [] };
     }
     function fact(G, label, value, from) {
       value = safe(value, 120);
@@ -269,7 +278,7 @@
     const GONE = "\\b(?:delet(?:ed|e|ing)|remov(?:ed|e|ing)|destroy(?:ed)?|wiped?|formatted)\\b";
     // "Deleted files from volume 1" deletes no volume, so nothing may stand between that says where from.
     const DESTROYED = [new RegExp(GONE + "(?:(?!\\b(?:from|on|in|files?|user)\\b).){0,50}?" + THING, "i"), new RegExp(THING + "(?:(?!\\b(?:files?|user)\\b).){0,90}?" + GONE, "i")];
-    function message(G, at, text, who, ip, from, via) {
+    function message(G, at, text, who, ip, from, via, box) {
       const s = tidy(text, 2000);
       if (!s) return;
       who = safe(who === "---" || /^system$/i.test(who || "") ? "" : who, 80);
@@ -283,7 +292,7 @@
         matter(G, kind + "|" + key + "|" + who + "|" + ip, at, { kind, what, who, host: ip, path: "", detail: shown, sign, level: ip && outside(ip) && level === "medium" ? "high" : level, from, ...extra });
       };
       // sign-ins
-      const bad = /\bfail(?:ed|ure)? to (?:log ?in|sign ?in)\b|\b(?:log ?in|sign-?in|authentication|password) fail|\bfailed (?:password|log ?in|sign ?in|publickey)\b|\bincorrect password\b|\bwrong password\b/i.test(s);
+      const bad = /\bfail(?:ed|ure)? to (?:log ?in|sign ?in|connect via)\b|\b(?:log ?in|sign-?in|authentication|password) fail|\bfailed (?:password|log ?in|sign ?in|publickey)\b|\bincorrect password\b|\bwrong password\b/i.test(s);
       const good = !bad && /\b(?:logged in|signed in|log ?in succe\w+|successfully (?:log|sign)\w* ?(?:in)?|accepted (?:password|publickey)|accessed the shared folder)\b|\blogin success\b/i.test(s);
       if (bad || good) {
         const user = named || (/\b(?:for(?: invalid user| illegal user)?|user)\s{1,3}(?!from\b)[\["']?([\w.$@\\-]{1,64})/i.exec(s) || [])[1] || who;
@@ -291,6 +300,17 @@
         signedIn(G, at, good, user, ip, /^(?:password|otp|passkey)$/i.test(proto) ? "" : proto, from);
         return;
       }
+      // an address the box shut out by itself, after too many wrong passwords
+      const blocked = /\bhost \[([^\]]{1,60})\] was blocked\b/i.exec(s);
+      if (blocked) {
+        ip = address(blocked[1]) || ip;
+        if (ip && outside(ip)) saw(G, ip, at.t, "Blocked for wrong passwords");
+        return void matter(G, "blocked|" + ip, at, { kind: "nas-guess", what: "An address was blocked for too many wrong passwords", who: "", host: ip, path: "", detail: shown, sign: "guessing", level: "low", from });
+      }
+      // passwords and names of accounts
+      const changed = new RegExp("\\bpassword of (?:the )?user\\s{0,3}" + NAME, "i").exec(s) || new RegExp("\\buser\\s{0,3}" + NAME + "\\s{0,3}was renamed\\b", "i").exec(s);
+      if (changed) return add("nas-account", changed[1] + "-changed", "An account was changed", "changed", "medium", { detail: `The account ${safe(changed[1], 64)}. ${shown}` });
+      if (who && /\bempty recycle bin of shared folder\b/i.test(s)) return add("nas-destroyed", "bin", "The recycle bin of a share was emptied", "destroyed", "medium");
       // logs cleared
       if ((/\blogs?\b.{0,40}\b(?:cleared|erased|emptied|wiped)\b/i.test(s) || /\b(?:cleared|erased|emptied|wiped|deleted all)\b.{0,30}\blogs?\b/i.test(s)) && !AUTO.test(s) && !/\b(?:old|archiv)/i.test(s)) return add("nas-logs-cleared", "logs", "Logs were cleared", "cleared", "high");
       // antivirus finds
@@ -300,11 +320,13 @@
       const what = DESTROYED[0].exec(s) || DESTROYED[1].exec(s);
       if (what && !/\b(?:usb|external|eject\w*|unmount\w*|failed|unable|cannot|could not|notification)\b/i.test(s)) {
         if (AUTO.test(s)) return;
+        // A QNAP line with no account and no address is the box itself, which deletes old snapshots as it goes.
+        if (box && /snapshot/i.test(what[1])) { G.own++; return; }
         const word = /snapshot/i.test(what[1]) ? "Snapshots were deleted" : /backup/i.test(what[1]) ? "A backup was deleted" : "A volume or storage pool was deleted";
         return add("nas-destroyed", word, word, "destroyed", "high", { level: "high" });
       }
       // accounts and administrator rights
-      const admins = /\b(?:added|joined|assigned|moved)\b.{0,80}\b(?:to|into)\b.{0,20}\badministrators?\b|\badministrators?\b.{0,20}\bgroup\b.{0,40}\b(?:added|joined)\b|\b(?:granted|given)\b.{0,30}\badmin(?:istrator)? (?:rights?|privileges?)/i.test(s);
+      const admins = /\b(?:added|joined|assigned|moved)\b.{0,80}\b(?:to|into)\b.{0,20}\badministrators?\b|\badministrators?\b.{0,20}\bgroup\b.{0,40}\b(?:added|joined)\b|\bwas added (?:to )?(?:the )?group \[administrators\]|\b(?:granted|given)\b.{0,30}\badmin(?:istrator)? (?:rights?|privileges?)/i.test(s);
       if (admins && !/\bremoved\b/i.test(s)) {
         const user = (new RegExp("\\b(?:user|account|member)\\s{0,3}" + NAME, "i").exec(s) || /\b(?:user|added)\s{1,3}(?!to\b)["']?([\w.$@-]{2,64})/i.exec(s) || [])[1] || "";
         return add("nas-admin", user, "An account was given administrator rights", "rights", "medium", { path: "", detail: shown });
@@ -393,7 +415,7 @@
         if (outside(ip)) saw(G, ip, t, "Used the box");
         if (!r.msg) return;
       }
-      message(G, r.at, r.msg, r.user, r.ip, from, /^\d*$/.test(proto) ? "" : proto);
+      message(G, r.at, r.msg, r.user, r.ip, from, /^\d*$/.test(proto) ? "" : proto, r.box);
     }
 
     // ---- columns: the names that could be confirmed, then anything that says the same
@@ -431,7 +453,7 @@
       const ip = address((FIND_IP.exec(mid) || [""])[0]), user = safe(who.slice(who.lastIndexOf(":") + 1), 80), proto = (/:(ssh|ontapi|http|console|rest)\b/i.exec(parts[1]) || [])[1] || "";
       if (!G.from || at.t < G.from) G.from = at.t;
       if (at.t > G.to) G.to = at.t;
-      if (/^logging in$/i.test(command)) { signedIn(G, at, !/error|fail/i.test(status), user, ip, proto, from); return true; }
+      if (/^(?:logging in|login attempt)$/i.test(command)) { signedIn(G, at, !/error|fail/i.test(status), user, ip, proto, from); return true; }
       if (/authentication fail|login fail/i.test(status + " " + command)) { signedIn(G, at, false, user, ip, proto, from); return true; }
       if (!/^success/i.test(status)) return true;
       if (outside(ip)) saw(G, ip, at.t, "Ran commands on the storage system");
@@ -483,6 +505,9 @@
       const dst = data.dst_file && (data.dst_file.path || data.dst_file.name);
       if (event === "UNLINK") return moved(G, at, "delete", user, ip, file, proto, from);
       if (event === "RENAME") return moved(G, at, "rename", user, ip, dst || file, proto, from);
+      // Samba calls every opening of a file CREATE. Only one that can make or replace the file is a write.
+      const disposition = String((data.parameters && data.parameters.CreateDisposition) || "");
+      if (/^(?:OPEN|OPEN_IF)$/i.test(disposition)) { if (outside(ip)) saw(G, ip, at.t, "Opened files"); return; }
       if (event === "CREATE" || event === "CREATE_OPEN" || event === "WRITE") return moved(G, at, "write", user, ip, file, proto, from);
       if (event !== "METHOD_CALL") return;
       const method = String(data.method || ""), about = safe(data.description || method + " " + JSON.stringify(data.params || []).slice(0, 200), 300);
@@ -495,6 +520,105 @@
       else if (/^(?:ssh\.update|service\.(?:start|control))/i.test(method) && /ssh/i.test(about)) add("nas-guard-off", "SSH was switched on", "ssh-on", "medium");
       else if (/^(?:cronjob|initshutdownscript)\.(?:create|update)/i.test(method)) add("nas-task", "A task was set to run by itself", "made", "medium");
       else if (/^audit\.(?:update|delete)/i.test(method)) add("nas-logs-cleared", "Logging was switched off or changed", "cleared", "medium");
+    }
+
+    // ---- Dell PowerScale (Isilon) protocol audit
+    // After "audit_protocol" come parts joined by "|". Their places differ between versions, so each is known by what it is.
+    const ONEFS_OP = /^(?:OPEN|CLOSE|CREATE|DELETE|RENAME|READ|WRITE|SET_SECURITY|GET_SECURITY|LOGON|LOGOFF|TREE_CONNECT)$/;
+    function onefs(G, line, from) {
+      const m = /audit_protocol(?:\[\d{1,10}\]:?| \d{1,10} - -)?\s{0,3}(.*)$/.exec(line);
+      if (!m) return;
+      const parts = m[1].split("|").slice(0, 40), k = parts.findIndex((p) => ONEFS_OP.test(p));
+      if (k < 0) return;
+      const head = line.replace(/^<\d{1,3}>(?:1 )?/, ""), at = stamp(head, G.where.modified) || stamp(line, G.where.modified);
+      if (!at) return;
+      G.records++;
+      if (!G.from || at.t < G.from) G.from = at.t;
+      if (at.t > G.to) G.to = at.t;
+      const node = /^\S{1,40}\s+(\S{1,80}?)(?:\(id\d+\))?\s+audit_protocol/.exec(head);
+      if (node) G.computers.add(node[1]);
+      const ip = address(parts.slice(0, k).find((p) => address(p)) || ""), user = safe(parts[0].trim(), 80), op = parts[k], ok = /^SUCCESS/i.test(parts[k + 1] || "");
+      const paths = parts.slice(k + 2).filter((p) => /^\/ifs\//i.test(p));
+      const proto = parts.slice(0, k).find((p) => /^(?:SMB|NFS|HDFS|S3|FTP|HTTP)$/i.test(p)) || "";
+      if (op === "LOGON") return signedIn(G, at, ok, user, ip, proto, from);
+      if (!ok) return;
+      if (ip && outside(ip)) saw(G, ip, at.t, "Used the storage system");
+      if (op === "DELETE" && paths.length) return moved(G, at, "delete", user, ip, paths[paths.length - 1], proto, from);
+      if (op === "RENAME" && paths.length) return moved(G, at, "rename", user, ip, paths[paths.length - 1], proto, from);
+      if ((op === "CREATE" || (op === "OPEN" && parts.some((p) => /^(?:CREATED|OVERWRITTEN|SUPERSEDED)$/.test(p)))) && paths.length)
+        return moved(G, at, "write", user, ip, paths[paths.length - 1], proto, from);
+    }
+
+    // ---- Pure Storage FlashArray
+    function pure(G, line, from) {
+      const m = /\bpurity\.(audit|alert)\b[:\[\]\d]{0,20}\s*(.*)$/i.exec(line);
+      if (!m) return;
+      const at = stamp(line.replace(/^<\d{1,3}>(?:1 )?/, ""), G.where.modified) || stamp(line, G.where.modified);
+      if (!at) return;
+      G.records++;
+      if (!G.from || at.t < G.from) G.from = at.t;
+      if (at.t > G.to) G.to = at.t;
+      const array = /\s([\w-]{1,60}?)-ct[01]\s+purity/.exec(line);
+      if (array) { G.computers.add(array[1]); fact(G, "Maker", "Pure Storage"); }
+      const text = m[2], user = safe((/\bUser:?\s{0,3}'?([\w.@\\-]{1,64})/i.exec(text) || [])[1] || "", 80), ip = address((/\bLocation:?\s{0,3}'?([\da-f.:]{3,45})/i.exec(text) || [])[1]);
+      if (m[1].toLowerCase() === "alert") return;
+      const c = /\bpure(vol|snap|pgroup|admin|host|hgroup|array|pod|dir|fs|bucket|dns|ds|subnet)\b[ \w-]{0,200}/i.exec(text);
+      if (!c) return;
+      const command = safe(c[0], 300), thing = c[1].toLowerCase();
+      const add = (kind, what, sign, level) => { if (ip && outside(ip)) saw(G, ip, at.t, what); matter(G, `${kind}|${what}|${user}|${ip}`, at, { kind, what, who: user, host: ip, path: "", command, detail: command, sign, level, from }); };
+      if (/\b(?:destroy|eradicate)\b/i.test(command)) add("nas-destroyed", /snap/i.test(command) ? "Snapshots were deleted" : "A volume or protection group was deleted", "destroyed", "high");
+      else if (/safemode|eradication/i.test(command) && /\b(?:disable|setattr)\b/i.test(command)) add("nas-guard-off", "A protection was switched off", "protection-off", "high");
+      else if (thing === "admin" && /\bcreate\b/i.test(command)) add("nas-account", "An account was made", "made", "medium");
+      else if (thing === "admin" && /\bdelete\b/i.test(command)) add("nas-account", "An account was deleted", "deleted", "medium");
+      else if (thing === "admin" && /\bsetattr\b/i.test(command)) add("nas-account", "An account was changed", "changed", "medium");
+    }
+
+    // ---- Veeam Backup and Replication
+    // [categoryId=0 instanceId=NNN Name="value" ... Description="..."], with or without a syslog header in front.
+    function veeam(G, line, from) {
+      const m = /\[categoryId=\d{1,3} instanceId=(\d{1,6}) /.exec(line);
+      if (!m) return;
+      const id = +m[1];
+      const value = (k) => (new RegExp("\\b" + k + '="([^"]{0,300})"').exec(line) || [])[1] || "";
+      const text = (/\bDescription="(.{0,1500}?)"\s{0,3}\]\s*$/.exec(line) || /\bDescription="([^"]{0,1500})/.exec(line) || [])[1] || "";
+      const head = line.slice(0, m.index).replace(/\[origin[^\]]{0,200}\]\s*$/, "").replace(/^\s*<\d{1,3}>(?:1 )?/, "");
+      let at = stamp(head, G.where.modified);
+      const dated = !!at;
+      if (!at) { if (!G.where.modified) { G.undated++; return; } at = { t: G.where.modified, local: false }; G.undated++; }
+      G.records++;
+      if (!G.from || at.t < G.from) G.from = at.t;
+      if (at.t > G.to) G.to = at.t;
+      fact(G, "Maker", "Veeam");
+      const server = value("VbrHostName");
+      if (server) G.computers.add(safe(server, 80));
+      const version = value("VbrVersion");
+      if (version) fact(G, "System software", "Veeam Backup and Replication " + version);
+      const by = value("UserName") || value("InitiatorName") || (/\bfullName="([^"]{1,80})"/.exec(line) || [])[1] || (/\b(?:by|for) (?:user )?([\w .-]{1,40}\\[\w.$@-]{1,64})/.exec(text) || [])[1] || "";
+      const person = safe(by, 80), auto = !by || /(?:^|\\)(?:system|network service|local service)$/i.test(by);
+      const ip = address(value("SourceIpAddress") || value("IpAddress") || value("Endpoint"));
+      const note = safe(text, 300) + (dated ? "" : " The line gives no time, so this is when the file last changed.");
+      const add = (kind, what, sign, level) => { if (ip && outside(ip)) saw(G, ip, at.t, what); matter(G, `${kind}|${what}|${person}|${ip}`, at, { kind, what, who: person, host: /^(?:127\.|::1$)/.test(ip) ? "" : ip, path: "", detail: note, sign, level, from }); };
+      if (id === 44001 || id === 44002 || id === 40205) return signedIn(G, at, false, person || "", ip, "Veeam", from);
+      if (id === 40210) { if (!auto && G.restores.length < MOST.rows) G.restores.push({ text: safe(text, 300), note: "" }); return; }
+      if (id === 41600 || id === 42220) return add("nas-malware", id === 41600 ? "Veeam found signs of malware in a backup" : "A restore point was marked as infected", "found", "high");
+      if (id === 41800) return add("nas-destroyed", "An attempt to delete a backup was refused", "destroyed", "medium");
+      if (id === 41810) return add("nas-guard-off", "An attempt to change a protected object was refused", "protection-off", "medium");
+      if (id === 42230 || id === 42260 || id === 42280) return add("nas-guard-off", "Something was marked clean or left out of malware scans", "protection-off", "medium");
+      if (/\b(?:multi-factor authentication|four-eyes authori[sz]ation)\b/i.test(text) && /\bdisabled?\b/i.test(text))
+        return add("nas-guard-off", /four/i.test(text) ? "Approval by a second person was switched off" : "Multi-factor sign-in was switched off", "protection-off", "high");
+      if (id === 24080) return add("nas-guard-off", "All licences were removed", "protection-off", "medium");
+      if (/\bjob\b.{0,120}\bhas been disabled\b/i.test(text)) return add("nas-guard-off", "A backup job was switched off", "protection-off", "medium");
+      if (/\b(?:has|have) been (?:deleted|removed)\b|\bwas (?:deleted|removed)\b/i.test(text)) {
+        if (/^user or group\b|^custom user role\b/i.test(text)) return add("nas-account", "An account was deleted", "deleted", "medium");
+        if (/^encryption password\b/i.test(text)) return add("nas-guard-off", "An encryption password was deleted", "protection-off", "medium");
+        // Old restore points go by themselves, so one is told only when a person is named.
+        if (/restore point/i.test(text)) return auto ? undefined : add("nas-destroyed", "Restore points were deleted by hand", "destroyed", "high");
+        if (/^(?:backup repository|scale-out|object storage|backup\b(?! proxy))/i.test(text)) return add("nas-destroyed", "A backup or a backup repository was deleted", "destroyed", "high");
+        if (/\bjob\b|^protection group\b|^tape media pool\b/i.test(text)) return add("nas-destroyed", "A backup job was deleted", "destroyed", "medium");
+        return;
+      }
+      if (id === 31200) return add("nas-account", "An account or group was given a role on the backup server", "made", "medium");
+      if (id === 36011) return add("nas-account", "A recovery token was made", "made", "low");
     }
 
     // ---- lines of text
@@ -533,6 +657,10 @@
       if (/^(?:smart_history|disk_info|volume|status)\.log$/.test(name)) return "disks";
       const first = head.slice(0, 20000);
       if (/TNAUDIT/.test(first)) return "truenas";
+      if (/\binstanceId=\d{1,6} [^\n]{0,4000}?\b(?:VbrHostName|VbrVersion)=|\bVeeam_MP\b|\benterpriseId="31023"/.test(first)) return "veeam";
+      if (/\baudit_protocol\b[^\n]{0,400}\|(?:OPEN|CLOSE|CREATE|DELETE|RENAME|READ|WRITE|LOGON|LOGOFF|TREE_CONNECT|SET_SECURITY|GET_SECURITY)\|/.test(first)) return "onefs";
+      if (/\bpurity\.(?:audit|alert)\b/.test(first)) return "pure";
+      if (/\bWinFileService Event: [^\n]{0,600}, Path: |\bConnection: User \[[^\]\n]{1,80}\] from \[/.test(first)) return "lines";
       if (/\[kern_audit:\w+:\d+\]| :: \w[\w-]{0,40}:(?:ssh|ontapi|http|console) :: /.test(first)) return "ontap";
       if (/\[[\w.-]{1,64}:[a-z][\w]{1,30}(?:\.\w{1,40}){1,6}:(?:emergency|alert|critical|error|err|warning|notice|informational|info|debug)\]/i.test(first)) return "ems";
       if (/^\s*(?:<!doctype html|<html|<table|<meta)/i.test(first) && /<t[dh][\s>]/i.test(head)) return VENDOR_NAME.test(name) || NAS_WORDS.test(first) ? "html" : "";
@@ -542,14 +670,14 @@
         if (got && got.length >= 3 && got.length <= 30 && got.every((c) => c.length < 40) && headerOf(got))
           return VENDOR_NAME.test(name) || NAS_WORDS.test(line) || NAS_WORDS.test(first) ? "csv" : "";
       }
-      if (/(?:conn|event) log: Users: /.test(first)) return "syslog";
+      if (/(?:conn|event) log: Users: |\bq[u]?logd\[\d+\]: (?:conn|event) log: /.test(first)) return "syslog";
       if (/^(?:systemd-journal|readynasd)\.log$/.test(name) || /\breadynasd\[\d+\]/.test(first)) return "syslog";
       if (/malware[ _-]?remover/.test(at)) return "lines";
       if (/(?:synolog|synology)\w*\[?\d*\]?:? .{0,40}User \[/i.test(first) || (VENDOR_NAME.test(name) && /User \[|\bNAS\b/.test(first))) return "lines";
       return "";
     }
     const WHAT = { autorun: "QNAP start-up script (autorun.sh)", cron: "QNAP scheduled jobs", task: "Synology scheduled task", synology: "Synology settings", qnap: "QNAP settings", disks: "Storage box disk report",
-      truenas: "TrueNAS audit log", ontap: "NetApp audit log", ems: "NetApp event log (EMS)", html: "Storage box log saved as a web page", csv: "Storage box log saved as CSV", syslog: "Storage box system log", lines: "Storage box log" };
+      veeam: "Veeam backup server log", onefs: "Dell PowerScale audit log", pure: "Pure Storage log", truenas: "TrueNAS audit log", ontap: "NetApp audit log", ems: "NetApp event log (EMS)", html: "Storage box log saved as a web page", csv: "Storage box log saved as CSV", syslog: "Storage box system log", lines: "Storage box log" };
 
     // ---- settings files
     const SETTING = /^\s*([\w .-]{1,60}?)\s*=\s*"?([^"\r\n]{0,200})"?\s*$/;
@@ -584,16 +712,29 @@
       const state = { header: null, sep: ",", held: "", rows: [], n: 0 };
       const from = G.where.name;
       function plain(line) {
+        // Some senders put two records on one line.
+        const next = line.search(/(?!^)<\d{1,3}>[A-Z][a-z]{2} {1,2}\d{1,2} \d\d:/);
+        if (next > 0) { const tail = line.slice(next); plain(line.slice(0, next)); plain(tail); return; }
         const at = stamp(line, G.where.modified);
         if (!at) { if (/^\s*(?:<\d+>)?[A-Z][a-z]{2} {1,2}\d{1,2} \d\d:/.test(line)) G.noyear++; return; }
         let rest = line.slice(at.after).trim(), prog = "";
+        // Synology: "host WinFileService Event: delete, Path: ..., User: ..., IP: ..."
+        const w = /^(\S{1,80})\s+WinFileService Event: ([\w ]{1,30}), Path: (.*?), File\/Folder: [^,]{0,20}, Size: [^,]{0,30}, User: (.*?), IP: (\S{1,60})\s*$/.exec(rest);
+        if (w) { G.computers.add(w[1]); fact(G, "Maker", "Synology"); return record(G, { at, user: w[4], ip: w[5], proto: "SMB", action: w[2], res: w[3], msg: "" }, from); }
+        // Synology: "host System SYSTEM:\tmessage", where the tab can arrive written as #011
+        const y = /^(\S{1,80}) [A-Za-z][\w ]{1,30}? ([\w.$@\\-]{1,64}):(?:#011|\t)\s*(.*)$/.exec(rest);
+        if (y) { G.computers.add(y[1]); return record(G, { at, user: y[2], ip: "", proto: "", action: "", res: "", msg: y[3] }, from); }
         const m = /^(\S{1,80})\s+([\w.\/-]{1,60})(?:\[\d{1,10}\])?:\s?(.*)$/.exec(rest);
         if (m) { G.computers.add(m[1]); prog = m[2]; rest = m[3]; }
         if (/^kernel$/i.test(prog)) return;
         const q = /^(conn|event) log: (.*)$/.exec(rest);
         if (q) {
-          const of = (k) => (new RegExp("(?:^|, )" + k + ": (.*?)(?=, [A-Z][A-Za-z ]{2,20}: |$)").exec(q[2]) || [])[1] || "";
-          return record(G, { at, user: of("Users"), ip: of("Source IP"), proto: of("Connection type"), action: of("Action"), res: of("Accessed resources"), msg: of("Content") }, from);
+          // What the event says comes last and can hold commas and colons of its own.
+          const c = q[2].indexOf(", Content: "), parts = c < 0 ? q[2] : q[2].slice(0, c);
+          const of = (k) => (new RegExp("(?:^|, )" + k + ": (.*?)(?=, (?:Source IP|Computer name|Connection type|Accessed resources|Action|Application|Category): |$)").exec(parts) || [])[1] || "";
+          const user = of("Users"), ip = of("Source IP");
+          fact(G, "Maker", "QNAP");
+          return record(G, { at, user, ip, proto: of("Connection type"), action: of("Action"), res: of("Accessed resources"), msg: c < 0 ? "" : q[2].slice(c + 11), box: user === "---" && ip === "---" }, from);
         }
         const version = /\bReadyNAS ?OS (?:version )?(\d+\.\d+\.\d+)/i.exec(rest);
         if (version) fact(G, "System software", "ReadyNASOS " + version[1]);
@@ -641,6 +782,9 @@
           else if (way === "autorun" || way === "cron") startLine(G, line, way === "cron" ? "cron" : "autorun", state.rows);
           else if (way === "task") { const m = /^(cmd|cmd64|owner|name|state)=(.*)$/.exec(line.trim()); if (m) state[m[1]] = m[2]; }
           else if (way === "synology" || way === "qnap") setting(G, way, line, state);
+          else if (way === "veeam") veeam(G, line, from);
+          else if (way === "onefs") onefs(G, line, from);
+          else if (way === "pure") pure(G, line, from);
           else if (way === "truenas") { if (line.includes("TNAUDIT")) truenas(G, line, from); }
           else if (way === "ontap") { if (!ontapAudit(G, line, from)) ontapEms(G, line, from); }
           else if (way === "ems") { if (!ontapEms(G, line, from)) ontapAudit(G, line, from); }
@@ -658,6 +802,7 @@
             if (!command && state.cmd64) try { command = new TextDecoder().decode(Uint8Array.from(atob(state.cmd64.trim()), (c) => c.charCodeAt(0))); } catch (e) { G.notes.add("The task's command could not be read."); }
             for (const line of command.split(/\r?\n|\\n/).slice(0, 200)) startLine(G, line, "task", state.rows);
           }
+          if (G.restores.length) G.lists.push({ title: "Restores that people started", who: "", from, t: G.to, rows: G.restores });
           if (state.rows.length) G.lists.push({ title: way === "autorun" ? "What autorun.sh runs" : way === "cron" ? "What the box runs on a schedule" : "What the task runs", who: state.owner || "", from, t: G.where.modified, rows: state.rows });
           if ((way === "autorun") && state.rows.length) {
             if (G.where.modified && !G.matters.size) matter(G, "autorun", { t: G.where.modified, local: false }, { kind: "nas-task", what: "The box has a start-up script (autorun.sh)", who: "", host: "", path: "", detail: "QNAP boxes have none unless somebody made one. The time is when the file last changed.", sign: "autorun-there", level: "low", from });
@@ -689,8 +834,31 @@
       if (typeof where.sqlite !== "function") return null;
       try { return where.sqlite(bytes); } catch (e) { throw new Error("This database is damaged and could not be read."); }
     }
+    // The -wal file holds pages that are newer than the database. Only those up to the last commit, written since the
+    // file was last started again (their salts match its header), are put over the database.
+    function withWal(db, wal) {
+      if (!wal || !wal.length || wal.length < 32) return db;
+      const word = (b, i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+      const page = word(wal, 8), magic = word(wal, 0);
+      if ((magic !== 0x377f0682 && magic !== 0x377f0683) || page < 512 || page > 65536 || page & (page - 1) || page !== (((db[16] << 8) | db[17]) === 1 ? 65536 : (db[16] << 8) | db[17])) return db;
+      const found = [];
+      let commit = 0, size = 0;
+      for (let at = 32; at + 24 + page <= wal.length; at += 24 + page) {
+        if (word(wal, at + 8) !== word(wal, 16) || word(wal, at + 12) !== word(wal, 20)) break;
+        const n = word(wal, at);
+        if (!n || n > 2 ** 21) break;
+        found.push([n, at + 24]);
+        if (word(wal, at + 4)) { commit = found.length; size = word(wal, at + 4); }
+      }
+      if (!commit || size * page > MOST.held) return db;
+      const out = new Uint8Array(size * page);
+      out.set(db.subarray(0, out.length));
+      for (const [n, at] of found.slice(0, commit)) if (n <= size) out.set(wal.subarray(at, at + page), (n - 1) * page);
+      return out;
+    }
     function database(G, bytes, given) {
-      const logs = logTables(tablesOf(bytes, given), G.where.name);
+      const whole = withWal(bytes, given.wal);
+      const logs = logTables(tablesOf(whole, given), G.where.name);
       if (!logs.length) return "";
       fact(G, "Maker", logs[0].vendor);
       for (const { t, what } of logs) {
@@ -698,7 +866,7 @@
         for (const r of t.rows || []) { const got = cellsOfRow(t, r); row(G, c, (i) => (got[i] === undefined || got[i] === null || typeof got[i] === "object" ? "" : got[i]), from); }
         if (c.time < 0 && c.date < 0) G.notes.add(`The table ${t.name} of ${what} has no column of times that is known, so nothing was read from it.`);
       }
-      if (bytes[19] === 2) G.notes.add("The newest rows of this database can be in a second file ending -wal, which is not read here.");
+      if (bytes[19] === 2 && !(given.wal && given.wal.length)) G.notes.add("The newest rows of this database can be in a second file ending -wal, which is not read here.");
       return logs[0].what;
     }
 
@@ -713,6 +881,8 @@
         return e;
       });
       if (G.disk) G.notes.add(`${count(G.disk)} lines say a disk or a volume had trouble. That is no sign of an attack, but it can explain missing files.`);
+      if (G.own) G.notes.add(`${count(G.own)} lines say the box deleted old snapshots by itself. They are not counted as an attack.`);
+      if (G.undated) G.notes.add(`${count(G.undated)} lines give no time of their own.`);
       if (G.noyear) G.notes.add("Some lines give no year and the file has no date, so they could not be put in time.");
       if (G.left) G.notes.add(`Only ${count(MOST.matters)} separate matters are kept: ${count(G.left)} more lines were left out.`);
       if (events.some((e) => e.local)) G.notes.add("Some times are the box's own local time, so they can be hours away from UTC.");
@@ -796,7 +966,7 @@
     function read(bytes, given) {
       const where = placed(given);
       if (!bytes || !bytes.length) return null;
-      const into = open({ ...where, sqlite: given && given.sqlite });
+      const into = open({ ...where, sqlite: given && given.sqlite, wal: given && given.wal });
       into.push(bytes);
       return into.end();
     }
@@ -816,7 +986,7 @@
       const where = placed(given);
       if (!bytes || !bytes.length) return null;
       if (isDatabase(bytes.subarray(0, 200))) {
-        const logs = logTables(tablesOf(bytes, given || {}), where.name);
+        const logs = logTables(tablesOf(withWal(bytes, given && given.wal), given || {}), where.name);
         if (!logs.length) return null;
         const views = logs.map(({ t, what }) => {
           const c = columnsIn(t.columns), times = new Set([c.time].filter((i) => i >= 0));
@@ -855,6 +1025,36 @@
       return viewOf(title, [{ id: "n", label: "Line", type: "number" }, { id: "text", label: "Text", type: "text" }], lines.slice(0, MOST.view).map((l, i) => [i + 1, safe(l, 2000)]).filter((r) => r[1]), shut);
     }
 
+    // ---- is a file of one of these, by what is in it
+    // Only words that no other product writes. ``head`` is the first part of the file.
+    const MINE = [
+      /\bq[u]?logd\[\d+\]: (?:conn|event) log: /,
+      /\b(?:conn|event) log: Users: [^\n]{0,200}, Source IP: /,
+      /\breadynasd\[\d+\]: /,
+      /@cee:\{"TNAUDIT"/,
+      /\[kern_audit:\w+:\d+\] \S+ :: /,
+      /\baudit_protocol(?:\[\d+\]:?| \d+ - -)? ?S-1-[\d-]+\|/,
+      /\baudit_protocol\b[^\n]{0,200}\|(?:OPEN|CLOSE|CREATE|DELETE|RENAME|LOGON|TREE_CONNECT)\|/,
+      /-ct[01]\s+purity\.(?:audit|alert)\b/,
+      /\bWinFileService Event: [^\n]{0,600}, Path: [^\n]{0,2000}, User: /,
+      /\bConnection: User \[[^\]\n]{1,80}\] from \[/,
+      /\[categoryId=\d+ instanceId=\d+ [^\n]{0,4000}?\b(?:VbrHostName|VbrVersion)="/,
+      /\bVeeam_MP\b[^\n]{0,400}\[categoryId=/,
+    ];
+    function mine(head) {
+      if (!head || !head.length) return false;
+      const some = head.subarray(0, 65536);
+      if (isDatabase(some.subarray(0, 200))) return /CREATE TABLE NASLOG_(?:EVENT|CONN)\b|CREATE TABLE "?logs"? ?\([^)]{0,600}\bfilesize\b[^)]{0,200}\bisdir\b/i.test(new TextDecoder("latin1").decode(some));
+      const text = new TextDecoder(encodingOf(some)).decode(some);
+      // A document of JSON is some other tool's copy of a log, and a file full of zero bytes is not text.
+      if (/^\uFEFF?\s*\{\s*"/.test(text) || (text.match(/\0/g) || []).length > 8) return false;
+      const lines = text.split("\n", 600).join("\n");
+      if (MINE.some((rx) => rx.test(lines))) return true;
+      // NetApp's event lines are plain brackets, so several of them have to be there.
+      const ems = lines.match(/\[[\w.-]{1,64}:[a-z]\w{1,30}(?:\.\w{1,40}){1,6}:(?:emergency|alert|error|notice|informational|debug)\]:/g);
+      return !!ems && ems.length >= 3;
+    }
+
     // ---- which files are these boxes'
     const KNOWN = [
       /(?:^|\\)\.(?:synoconndb|synosysdb|smbxferdb|ftpxferdb|afpxferdb|dsmfmxferdb|davxferdb|tftpxferdb)$/,
@@ -868,7 +1068,8 @@
       /(?:^|\\)(?:synolog|synology|qulog|qnap|readynas)[^\\]*\.(?:csv|html?)$/,
       /malware[ _-]?remover[^\\]*(?:\\[^\\]+){0,3}\.log$/,
     ];
-    const knows = (at) => { const s = String(at).toLowerCase().replace(/\//g, "\\"); return !/\.gz$/.test(s) && KNOWN.some((rx) => rx.test(s)); };
+    // A log that was packed when it was put aside (audit-mlog-txt.1.gz) keeps its name. The worker unpacks it.
+    const knows = (at) => { const s = String(at).toLowerCase().replace(/\//g, "\\").replace(/\.(?:gz|bz2|xz)$/, ""); return KNOWN.some((rx) => rx.test(s)); };
     // What kind of support file an opened archive is, from the paths in it.
     function bundle(names) {
       const all = (names || []).slice(0, 200000).map((n) => String(n).toLowerCase().replace(/\//g, "\\"));
@@ -880,7 +1081,7 @@
       if (has(/(?:^|\\)mroot\\etc\\log\\|(?:^|\\)(?:ems-log-file|audit-mlog)[^\\]*$/)) return "NetApp log collection";
       return "";
     }
-    return { read, open, look, knows, bundle, hide };
+    return { read, open, look, mine, knows, bundle, hide };
   }
   (root.TRAWL_READERS || (root.TRAWL_READERS = {})).nas = reader;
 })(typeof window !== "undefined" ? window : globalThis);
