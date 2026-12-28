@@ -87,6 +87,33 @@ class Case(unittest.TestCase):
         return {k: v["read"] for k, v in evidence["kinds"].items() if v["read"]}
 
 
+class NobodysFiles(Case):
+    """Files among the system's own whose owner no account has: what is left when root unpacks somebody else's tools there."""
+    PASSWD = "root:x:0:0:root:/root:/bin/bash\nbin:x:1:1:bin:/bin:/sbin/nologin\nsam:x:1000:1000::/home/sam:/bin/bash\n"
+
+    def rows(self, passwd: str = PASSWD, owner: int = 1010, where: str = "/usr/share/example", mode: str = "-rwxr-xr-x"):
+        row = "0|{}|{}|{}|{}|100|5000|1773190000|1773190000|1773190000|0\n"
+        body = "".join(row.format(name, 100 + i, *more) for i, (name, more) in enumerate([
+            ("/usr/bin/ls", ("-rwxr-xr-x", 0)), ("/usr/bin/crontab", ("-rwxr-sr-x", 0)), ("/etc/passwd", ("-rw-r--r--", 0)), ("/home/sam/run.sh", ("-rwxr-xr-x", 1000)),
+            (where + "/one", (mode, owner)), (where + "/two", (mode, owner)), (where + "/read.me", ("-rw-r--r--", owner))]))
+        _, (found,) = self.open({"case.zip": zipped({"bodyfile/bodyfile.txt": body.encode(), "[root]/etc/passwd": passwd.encode(), "[root]/var/log/auth.log": sshd()})}, [["findings"]])
+        return [f["event"]["detail"] for f in found["findings"] if f["rule"] == "ev-nix-stranger"]
+
+    def test_an_owner_nobody_has(self):
+        said = self.rows()
+        self.assertEqual(len(said), 1)
+        self.assertIn("3 files belong to account number 1010", said[0])
+        self.assertIn("2 of them can be run", said[0])
+
+    def test_ordinary_owners(self):
+        self.assertEqual(self.rows(owner=1000), [])  # an account of this machine
+        self.assertEqual(self.rows(where="/usr/local/example"), [])  # what somebody put there for themselves
+        self.assertEqual(self.rows(where="/opt/example"), [])
+        self.assertEqual(self.rows(mode="-rw-r--r--"), [])  # nothing that runs
+        self.assertEqual(self.rows(owner=1200500), [])  # an account of a domain
+        self.assertEqual(self.rows(passwd=self.PASSWD + "+::::::\n"), [])  # accounts from somewhere else
+
+
 class LogsByThemselves(Case):
     def test_a_firewall_log_by_itself_is_a_case(self):
         summary, (evidence, found) = self.open({"gate.txt": firewall()}, [["evidence"], ["findings"]])
@@ -96,6 +123,26 @@ class LogsByThemselves(Case):
         mine = [f for f in found["findings"] if f["rule"] == "ev-fw-in"]
         self.assertEqual(len(mine), 1, [f["rule"] for f in found["findings"]])
         self.assertEqual(mine[0]["event"]["host"], FAR)
+
+    def test_a_sensors_log_by_itself_is_a_case(self):
+        line = "03/11/2026-01:%02d:07.000001  [**] [1:%d:3] %s [**] [Classification: %s] [Priority: %d] {TCP} %s:%d -> %s:%d\n"
+        log = "".join(line % (i, 2100366, "ICMP PING Example", "Misc activity", 3, "198.51.100.7", 4000 + i, NEAR, 80) for i in range(12))
+        log += line % (30, 2100498, "GPL ATTACK_RESPONSE id check returned root", "Potentially Bad Traffic", 2, NEAR, 80, FAR, 40123)
+        for name in ("fast.log", "guard.txt"):
+            with self.subTest(name):
+                _, (evidence, found, kit, table) = self.open({name: log.encode()}, [["evidence"], ["findings"], ["toolkit"], ["tool", {"tool": "sensor"}]])
+                self.assertEqual(self.kinds(evidence), {"sensor": 1})
+                high = [f for f in found["findings"] if f["rule"] == "ev-sensor-broke-in"]
+                self.assertEqual([f["event"]["host"] for f in high], [FAR])
+                self.assertEqual({t["id"]: t["n"] for t in kit["tools"]}["sensor"], table["total"])
+                self.assertGreater(table["total"], 1)
+
+    def test_a_proxys_log_is_known_by_its_folder(self):
+        """Apache's log has the same name."""
+        squid = "".join(f"17732{i:05d}.123    45 {NEAR} TCP_MISS/200 1500 GET http://shop.example/a{i} - HIER_DIRECT/{FAR} text/html\n" for i in range(30)).encode()
+        web = "".join(f'{FAR} - - [11/Mar/2026:01:{i:02d}:07 +0000] "GET /a{i}.html HTTP/1.1" 200 512 "-" "Example/1.0"\n' for i in range(30)).encode()
+        _, (evidence,) = self.open({"case.zip": zipped({"var/log/squid/access.log": squid, "var/log/apache2/access.log": web, "var/log/auth.log": sshd()})}, [["evidence"]])
+        self.assertEqual(self.kinds(evidence), {"sensor": 1, "weblog": 1, "linux": 1})
 
     def test_a_log_nobody_knows_is_a_table(self):
         summary, (evidence, kit, table) = self.open({"jobs.log": odd_log()}, [["evidence"], ["toolkit"], ["look", {"path": "jobs.log"}]])

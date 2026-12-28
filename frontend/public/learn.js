@@ -336,6 +336,15 @@
       look: "Read the administrators and VPN accounts first and ask somebody who knows the network about each one. Then the rules from the internet. Compare with an older backup if there is one.",
       more: []
     },
+    sensor: {
+      name: "Sensor, proxy and name server logs",
+      what: "An intrusion sensor (Snort, Suricata, Zeek) watches the network and notes what matches its rules or every connection it sees. A web proxy notes each request, and a name server each name asked for.",
+      why: "They see the traffic from outside each machine. They can show what called out, what was fetched and where data went, even when the machine's own records are gone.",
+      cannot: "Anything that did not pass the sensor, or what was inside encrypted traffic. An alert is a match to a rule and not proof of a break-in.",
+      where: "On the sensor, proxy or server itself, or on the log server they send to. Suricata: /var/log/suricata/eve.json. Zeek: /opt/zeek/logs. Squid: /var/log/squid/access.log. Windows DNS: the debug log, when it is switched on",
+      look: "Start with the alerts marked high. Then pick one inside machine and read everything it did around that time.",
+      more: [["Suricata's eve.json", "https://docs.suricata.io/en/latest/output/eve/eve-json-format.html"], ["Zeek's logs", "https://docs.zeek.org/en/master/logs/index.html"]],
+    },
     nas: {
       name: "Logs of a storage box (NAS or SAN)",
       what: "A storage box keeps its own logs of who signed in, what was changed in its settings and, when switched on, which files were read, written, renamed and deleted. Synology and QNAP keep them in small databases and can export them. Netgear, TrueNAS and NetApp write lines of text. A support file (Synology's debug.dat, QNAP's diagnostic file, ReadyNAS's Download Logs) packs many of them together.",
