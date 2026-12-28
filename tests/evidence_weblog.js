@@ -4,6 +4,7 @@
 //        node evidence_weblog.js <repo> signs     each kind of event, and ordinary traffic that must give none
 //        node evidence_weblog.js <repo> sent      an error log that keeps everything visitors sent
 //        node evidence_weblog.js <repo> more    HAProxy, JSON and ModSecurity's audit log, and mine()
+//        node evidence_weblog.js <repo> front   what stands in front of a web server
 //        node evidence_weblog.js <repo> look      the log viewer
 //        node evidence_weblog.js <repo> damaged   cut short, scrambled and hostile files, and pieces of every size
 //        node evidence_weblog.js <repo> large     60 MB logs
@@ -161,6 +162,75 @@ if (what === "formats") {
     binary: Uint8Array.from({ length: 4000 }, (_, i) => i % 7),
   };
   for (const [name, bytes] of Object.entries(OTHERS)) out.not[name] = R.mine(bytes);
+  console.log(JSON.stringify(out));
+} else if (what === "front") {
+  // One request in each layout of what stands in front of a web server. a: { ip, method, page, query, status, refused }.
+  const j = (o) => JSON.stringify(o), when = "2026-03-07T03:12:00Z", clf = "07/Mar/2026:03:12:00 +0000", UA = "Mozilla/5.0 (Windows NT 10.0)", q = (a) => (a.query ? "?" + a.query : "");
+  const CF = "date time x-edge-location sc-bytes c-ip cs-method cs(Host) cs-uri-stem sc-status cs(Referer) cs(User-Agent) cs-uri-query cs(Cookie) x-edge-result-type time-taken x-edge-detailed-result-type x-forwarded-for";
+  const AZ = "/SUBSCRIPTIONS/00000000-0000-4000-8000-000000000001/RESOURCEGROUPS/WEB/PROVIDERS/MICROSOFT.NETWORK/APPLICATIONGATEWAYS/GW";
+  const azure = (category, properties) => j({ time: when, resourceId: AZ, category, properties });
+  const haAt = "07/Mar/2026:03:12:00.123";
+  const LAYOUTS = {
+    cloudfront: (a) => ["2026-03-07", "03:12:00", "LHR50-C1", "512", a.ip, a.method, "d111.cloudfront.net", a.page, a.refused ? "403" : a.status, "-", UA.replace(/ /g, "%20"), a.query || "-", "id=" + S, a.refused ? "Error" : "Miss", "0.250", a.refused ? "ClientGeoBlocked" : "Miss", "-"].join("\t"),
+    cloudfrontJson: (a) => j({ date: "2026-03-07", time: "03:12:00", "x-edge-location": "LHR50-C1", "sc-bytes": "512", "c-ip": a.ip, "cs-method": a.method, "cs-uri-stem": a.page, "cs-uri-query": a.query || "-", "sc-status": String(a.refused ? 403 : a.status), "cs(User-Agent)": UA.replace(/ /g, "%20"), "cs(Cookie)": "id=" + S, "time-taken": "0.250", "x-edge-result-type": a.refused ? "Error" : "Miss", "x-edge-detailed-result-type": a.refused ? "InvalidRequestBlocked" : "Miss" }),
+    alb: (a) => `https 2026-03-07T03:12:00.186641Z app/web-lb/50dc6c495c0c9188 ${a.ip}:51000 ${a.refused ? "-" : "10.0.0.5:80"} 0.001 0.249 0.000 ${a.refused ? 403 : a.status} ${a.refused ? "-" : a.status} 100 512 "${a.method} https://www.example.com:443${a.page}${q(a)} HTTP/1.1" "${UA}" ECDHE-RSA-AES128-GCM-SHA256 TLSv1.2 arn:aws:elasticloadbalancing:eu-west-2:000000000000:targetgroup/web/73e2 "Root=1-1" "www.example.com" "-" 0 2026-03-07T03:11:59.000000Z "${a.refused ? "waf" : "waf,forward"}" "-" "-" "10.0.0.5:80" "200" "-" "-"`,
+    classic: (a) => `2026-03-07T03:12:00.945958Z web-lb ${a.ip}:2817 ${a.refused ? "-" : "10.0.0.1:80"} 0.000073 0.001048 0.000057 ${a.refused ? 403 : a.status} ${a.refused ? "-" : a.status} 0 512 "${a.method} http://www.example.com:80${a.page}${q(a)} HTTP/1.1" "${UA}" - -`,
+    s3: (a) => `${"a1".repeat(32)} files-example [${clf}] ${a.ip} - 3E57427F3EXAMPLE REST.GET.OBJECT key "${a.method} /files-example${a.page}${q(a)} HTTP/1.1" ${a.refused ? "403 AccessDenied" : a.status + " -"} 512 512 250 30 "-" "${UA}" - hostid SigV4 ECDHE-RSA-AES128-GCM-SHA256 AuthHeader files-example.s3.eu-west-2.amazonaws.com TLSv1.2`,
+    apigateway: (a) => j({ requestId: "r1", ip: a.ip, requestTime: clf, httpMethod: a.method, path: "/prod" + a.page, resourcePath: "/{proxy+}", status: String(a.refused ? 403 : a.status), protocol: "HTTP/1.1", responseLength: "512", ...(a.refused ? { wafResponseCode: "WAF_BLOCK" } : {}) }),
+    awswaf: (a) => j({ timestamp: (T) * 1000, formatVersion: 1, webaclId: "arn:aws:wafv2:eu-west-2:000000000000:regional/webacl/web/1", terminatingRuleId: a.refused ? "block-bad" : "Default_Action", action: a.refused ? "BLOCK" : "ALLOW", httpRequest: { clientIp: a.ip, country: "GB", headers: [{ name: "Host", value: "www.example.com" }, { name: "User-Agent", value: UA }, { name: "Cookie", value: "id=" + S }, { name: "Authorization", value: "Basic " + S }], uri: a.page, args: a.query || "", httpMethod: a.method }, terminatingRuleMatchDetails: [{ matchedData: [S] }] }),
+    cloudflare: (a) => j({ ClientIP: a.ip, ClientRequestHost: "www.example.com", ClientRequestMethod: a.method, ClientRequestURI: a.page + q(a), EdgeResponseStatus: a.refused ? 403 : a.status, EdgeResponseBytes: 512, EdgeStartTimestamp: T * 1e9, ClientRequestUserAgent: UA, SecurityAction: a.refused ? "block" : "", Cookies: { id: S } }),
+    cloudflareFirewall: (a) => j({ Action: a.refused ? "managed_challenge" : "log", ClientIP: a.ip, ClientRequestHost: "www.example.com", ClientRequestMethod: a.method, ClientRequestPath: a.page, ClientRequestQuery: q(a), ClientRequestUserAgent: UA, Datetime: when, EdgeResponseStatus: a.refused ? 403 : a.status, MatchIndex: 0, RayID: "1", RuleID: "r1", Source: "firewallManaged" }),
+    agw: (a) => azure("ApplicationGatewayAccessLog", { clientIP: a.ip, httpMethod: a.method, requestUri: a.page, requestQuery: a.query || "", userAgent: UA, httpStatus: a.refused ? 403 : a.status, sentBytes: 512, timeTaken: 1 }),
+    agwWaf: (a) => azure("ApplicationGatewayFirewallLog", { clientIp: a.ip, requestUri: a.page + q(a), ruleId: "949110", message: "Inbound score exceeded", action: a.refused ? "Blocked" : "Detected", details: { data: "Cookie: " + S } }),
+    afd: (a) => azure("FrontDoorAccessLog", { clientIp: a.ip, httpMethod: a.method, requestUri: "https://www.example.com:443" + a.page + q(a), httpStatusCode: String(a.refused ? 403 : a.status), responseBytes: "512", timeTaken: "0.250", userAgent: UA, errorInfo: a.refused ? "RestrictedIP" : "NoError" }),
+    afdWaf: (a) => azure("FrontDoorWebApplicationFirewallLog", { clientIP: a.ip, requestUri: "https://www.example.com:443" + a.page + q(a), ruleName: "rule1", action: a.refused ? "Block" : "Log", details: { matches: [{ matchVariableValue: S }] } }),
+    appservice: (a) => azure("AppServiceHTTPLogs", { CIp: a.ip, CsMethod: a.method, CsHost: "www.example.com", CsUriStem: a.page, CsUriQuery: a.query || "", ScStatus: a.refused ? 403 : a.status, ScBytes: 512, TimeTaken: 250, UserAgent: UA, Cookie: "id=" + S }),
+    gcp: (a) => j({ httpRequest: { requestMethod: a.method, requestUrl: "https://www.example.com" + a.page + q(a), status: a.refused ? 403 : a.status, responseSize: "512", userAgent: UA, remoteIp: a.ip, latency: "0.25s" }, resource: { type: "http_load_balancer" }, jsonPayload: { statusDetails: a.refused ? "denied_by_security_policy" : "response_sent_by_backend" }, timestamp: when }),
+    akamai: (a) => j({ reqTimeSec: String(T), cliIP: a.ip, reqHost: "www.example.com", reqMethod: a.method, reqPath: a.page.slice(1), queryStr: a.query || "", statusCode: String(a.refused ? 403 : a.status), bytes: "512", UA: "Mozilla%2F5.0+%28Windows+NT+10.0%29", securityRules: a.refused ? "pol1||rule9" : "pol1||" }),
+    envoy: (a) => `[2026-03-07T03:12:00.000Z] "${a.method} ${a.page}${q(a)} HTTP/1.1" ${a.refused ? 403 : a.status} ${a.refused ? "UAEX" : "-"} 0 512 250 ${a.refused ? "-" : "12"} "${a.ip}" "${UA}" "r1" "www.example.com" "10.0.0.5:80"`,
+    istio: (a) => `[2026-03-07T03:12:00.000Z] "${a.method} ${a.page}${q(a)} HTTP/1.1" ${a.refused ? 403 : a.status} - ${a.refused ? "rbac_access_denied_matched_policy[none]" : "via_upstream"} - "-" 0 512 250 12 "-" "${UA}" "r1" "www.example.com" "10.0.0.5:80" inbound|80|| 127.0.0.6:4000 10.0.0.5:80 ${a.ip}:5000 - default`,
+    envoyJson: (a) => j({ start_time: "2026-03-07T03:12:00.000Z", method: a.method, path: a.page + q(a), response_code: a.refused ? 403 : a.status, response_flags: a.refused ? "UAEX" : "-", bytes_sent: 512, duration: 250, user_agent: UA, x_forwarded_for: null, downstream_remote_address: a.ip + ":5000" }),
+    traefikRefused: (a) => j({ ClientHost: a.ip, RequestMethod: a.method, RequestPath: a.page + q(a), DownstreamStatus: a.refused ? 403 : a.status, OriginStatus: a.refused ? 0 : a.status, DownstreamContentSize: 512, StartUTC: when, "request_User-Agent": UA }),
+    ingress: (a) => `${a.ip} - - [${clf}] "${a.method} ${a.page}${q(a)} HTTP/1.1" ${a.refused ? 403 : a.status} 512 "-" "${UA}" 89 0.001 [default-web-80] [] ${a.refused ? "- - - -" : "10.0.0.5:80 512 0.001 " + a.status} 529a007902362a5f51385a5fa7049884`,
+    haproxyRefused: (a) => `${a.ip}:40000 [${haAt}] front~ back/${a.refused ? "<NOSRV>" : "web1"} 0/0/1/2/13 ${a.refused ? 403 : a.status} 512 - - ${a.refused ? "PR--" : "----"} 1/1/0/0/0 0/0 "${a.method} ${a.page}${q(a)} HTTP/1.1"`,
+  };
+  const ordinary = Array.from({ length: 30 }, (_, i) => ({ ip: "192.0.2." + (1 + (i % 6)), method: "GET", page: ["/", "/style.css", "/about.html"][i % 3], status: 200 }));
+  const attack = { ip: OUT, method: "GET", page: "/.env", query: "token=" + S, status: 200 };
+  const out = { layouts: {}, secrets: [] };
+  for (const [name, make] of Object.entries(LAYOUTS)) {
+    const head = name === "cloudfront" ? ["#Version: 1.0", "#Fields: " + CF] : [];
+    const log = (rows) => file(...head, ...rows.map(make)), where = place("thing.7", "logs");
+    const run = (rows) => { const b = log(rows), r = R.read(b, where), v = R.look(b, where).view({ limit: 1000 }); if (j([r, v]).includes(S)) out.secrets.push(name); return { r, v, b }; };
+    const answered = run([...ordinary, attack]), refused = run([...ordinary, { ...attack, refused: true }]), quiet = run(ordinary);
+    const one = answered.v.rows.find((x) => x.cells[1] === OUT), cell = (id) => one.cells[answered.v.columns.findIndex((c) => c.id === id)];
+    const pieces = R.open(where);
+    for (let i = 0; i < answered.b.length; i += 61) pieces.push(answered.b.subarray(i, i + 61));
+    const events = (x) => x.r.events.map((e) => [e.kind, e.sign, e.level, e.host, e.count]);
+    out.layouts[name] = { mine: R.mine(answered.b), what: answered.r.what, records: answered.r.records, row: [cell("t") - T, cell("host"), cell("method"), cell("page"), String(cell("answer")).slice(0, 3)], sent: cell("sent"),
+      stop: (refused.v.rows.find((x) => x.cells[1] === OUT).more.find((m) => m.label === "Refused in front of the server") || {}).value || "", answered: events(answered), refused: events(refused), quiet: events(quiet),
+      notes: refused.r.notes, even: j(pieces.end()) === j(answered.r) };
+  }
+  // Azure's {"records": [...]}, on one line or spread over many, in pieces of any size.
+  const records = [...ordinary, attack].map((a) => JSON.parse(LAYOUTS.agw(a)));
+  out.wrapped = [JSON.stringify({ records }), JSON.stringify({ records }, null, 2)].map((text) => {
+    const b = enc.encode(text), where = place("PT1H.json", "logs"), r = R.read(b, where), w = R.open(where);
+    for (let i = 0; i < b.length; i += 7) w.push(b.subarray(i, i + 7));
+    return { mine: R.mine(b), what: r.what, records: r.records, events: r.events.map((e) => [e.kind, e.sign, e.level]), even: j(w.end()) === j(r), rows: R.look(b, where).view({}).total };
+  });
+  const tcp = file(...Array.from({ length: 5 }, (_, i) => `Mar  7 03:12:00 lb01 haproxy[100]: ${OUT}:4000${i} [${haAt}] front back/db1 0/0/5007 212 -- 0/0/0/0/3 0/0`)), t = R.read(tcp, place("haproxy.log"));
+  out.tcp = { mine: R.mine(tcp), records: t.records, events: t.events.length, notes: t.notes };
+  // Rules that only took note of a request are not requests of their own.
+  const noted = R.read(file(...[1, 2, 3].map(() => azure("ApplicationGatewayFirewallLog", { clientIp: OUT, requestUri: "/.env", action: "Matched" })), LAYOUTS.agwWaf({ ...attack, refused: true })), place("thing.7"));
+  out.noted = [noted.records, noted.notes];
+  out.not = {
+    azureAudit: R.mine(file(azure("AuditLogs", { activityDisplayName: "Add user" }))),
+    azureActivity: R.mine(file(JSON.stringify({ records: [{ time: when, resourceId: AZ, category: "Administrative", operationName: "x", callerIpAddress: OUT, properties: {} }] }))),
+    cloudtrail: R.mine(file(j({ Records: [{ eventVersion: "1.08", eventTime: when, eventSource: "s3.amazonaws.com", sourceIPAddress: OUT }] }))),
+    gcpAudit: R.mine(file(j({ protoPayload: { methodName: "x" }, resource: { type: "gcs_bucket" }, timestamp: when }))),
+    squid: R.mine(file(`1772853120.123    12 ${OUT} TCP_MISS/200 512 GET http://www.example.com/ - HIER_DIRECT/192.0.2.1 text/html`)),
+    proxyNcsa: R.mine(file(`${OUT} - - [${clf}] "CONNECT www.example.com:443 HTTP/1.1" 200 512`)),
+    gatewayHttp: R.mine(file(j({ Action: "allow", SourceIP: OUT, URL: "https://www.example.com/", HTTPMethod: "GET", Datetime: when }))),
+  };
   console.log(JSON.stringify(out));
 } else if (what === "sent") {
   require(path.resolve(root, "docs", "evidence", "linux.js"));

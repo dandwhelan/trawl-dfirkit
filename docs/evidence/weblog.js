@@ -2,6 +2,9 @@
 // HTTPERR), Apache, nginx and Tomcat (common, combined, with the site's name in front, and error logs), and
 // Exchange's HttpProxy, ECP and OWA logs, HAProxy's HTTP log, JSON access logs (nginx, Caddy, Traefik) and
 // ModSecurity's audit log (its sections, its JSON and the older audit_log). docs/evidence/README.md has the contract.
+// And what stands in front of a web server: AWS (CloudFront, the load balancers, S3, API Gateway, WAF), Cloudflare,
+// Azure (Application Gateway, Front Door, App Service), Google Cloud's load balancer, Envoy and Istio, Akamai
+// DataStream 2, each as its maker describes it. A request that was refused there never counts as answered.
 //
 //   TRAWL_READERS.weblog().read(bytes, where)    the whole result
 //   TRAWL_READERS.weblog().open(where)           { push(bytes), end() } for a log too large to hold whole
@@ -128,7 +131,7 @@
 
     // ---- the layouts. Each has parse(line, r), which fills in r and says whether the line could be read, and
     // more(line, r), everything on the line as [name, value].
-    const record = () => ({ t: 0, host: "", method: "", page: "", query: "", status: 0, sent: 0, took: 0, ua: "", ref: "", user: "", via: "", said: "", level: "", body: "", gone: false, forged: false });
+    const record = () => ({ t: 0, host: "", method: "", page: "", query: "", status: 0, sent: 0, took: 0, ua: "", ref: "", user: "", via: "", said: "", level: "", body: "", gone: false, forged: false, stop: "" });
     const dash = (s) => (s === "-" || s === undefined ? "" : s);
 
     const W3C = { host: ["c-ip"], method: ["cs-method"], page: ["cs-uri-stem"], whole: ["cs-uri"], query: ["cs-uri-query"], status: ["sc-status"], sent: ["sc-bytes"], took: ["time-taken"], ua: ["cs(user-agent)"], ref: ["cs(referer)"],
@@ -138,7 +141,8 @@
       const names = fields.map((n) => n.toLowerCase()), at = {}, f = new Array(names.length), day = days(/^(\d{4})-(\d\d)-(\d\d)$/, [1, 2, 3]);
       for (const k of Object.keys(W3C)) at[k] = W3C[k].reduce((found, n) => (found >= 0 ? found : names.indexOf(n)), -1);
       const dateAt = names.indexOf("date"), timeAt = names.indexOf("time"), fixed = date ? day(date) : 0;
-      const layout = { sort: at.reason >= 0 ? "httperr" : "w3c", names: names.join(" "), sent: at.sent >= 0, took: at.took >= 0, ua: at.ua >= 0, ref: at.ref >= 0, user: at.user >= 0, via: at.via >= 0, sep: " ",
+      const front = names.includes("x-edge-location"), why = names.indexOf("x-edge-detailed-result-type"), result = names.indexOf("x-edge-result-type");
+      const layout = { sort: at.reason >= 0 ? "httperr" : "w3c", front, cased: front, names: names.join(" "), sent: at.sent >= 0, took: at.took >= 0, ua: at.ua >= 0, ref: at.ref >= 0, user: at.user >= 0, via: at.via >= 0, sep: " ",
         cut(line) {
           let i = 0, a = 0;
           for (; i < f.length; i++) {
@@ -169,6 +173,8 @@
           r.level = at.reason >= 0 ? dash(f[at.reason]) : "";
           r.via = "";
           if (at.via >= 0 && f[at.via] !== "-") { const a = forwarded(f[at.via]); if (a && INSIDE.test(r.host)) { r.via = r.host; r.host = a; } }
+          // CloudFront writes seconds where IIS writes milliseconds, and the visitor's program with %20 for a space.
+          if (front) { r.took = Math.round(r.took * 1000); r.ua = plain(r.ua); r.stop = cloudFront(f[why], f[result]); }
           return r.host.length < 60;
         },
         more(line) { return layout.cut(line) ? fields.map((n, i) => [n, f[i]]) : []; } };
@@ -345,13 +351,105 @@
       return layout;
     }
 
+    // ---- what stands in front of a web server
+    const cloudFront = (why, result) => (/^(?:ClientGeoBlocked|InvalidRequestBlocked)$/.test(why) || result === "LimitExceeded" ? "CloudFront" : "");
+    // A whole web address, or only its path, into r.
+    function address(url, r) {
+      const u = url.replace(/^[a-z][a-z0-9+.-]{0,20}:\/\/[^/?]*/i, "") || (url ? "/" : ""), q = u.indexOf("?");
+      r.page = q < 0 ? u : u.slice(0, q); r.query = q < 0 ? "" : u.slice(q + 1);
+    }
+    const clear = (r) => { r.ua = r.ref = r.user = r.via = r.level = r.method = r.page = r.query = ""; r.status = r.sent = r.took = 0; };
+    // AWS's Application and Classic load balancers. The Classic one has no kind of listener in front.
+    const AWSLB = /^(?:(?:https?|h2|grpcs|wss?) )?(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)(?:\.\d{1,9})?Z (\S{1,300}) (\S{1,60}):\d{1,5} (\S{1,60}) (?:-1|[\d.]{1,20}) (-1|[\d.]{1,20}) (?:-1|[\d.]{1,20}) (\d{3}|-) (?:\d{3}|-) \d{1,15} (\d{1,15}) "([^"\\]*(?:\\.[^"\\]*)*)" "([^"\\]*(?:\\.[^"\\]*)*)"(.*)$/;
+    function awslb() {
+      const day = days(/^(\d{4})-(\d\d)-(\d\d)$/, [1, 2, 3]);
+      // cipher, protocol, target group, "trace", "domain", "certificate", rule, when it came, "actions", "redirect"
+      const rest = (s) => s.match(/"[^"]{0,4000}"|[^\s"]{1,4000}/g) || [], bared = (s) => dash(String(s || "").replace(/^"|"$/g, ""));
+      const layout = { sort: "awslb", names: "awslb", sent: true, took: true, ua: true, ref: false, user: false, via: false, left: 0,
+        parse(line, r) {
+          const m = AWSLB.exec(line);
+          // A network load balancer's lines, and connections that are not web requests.
+          if (!m) { if (!/^(?:tls|tcp) /.test(line)) return false; layout.left++; return null; }
+          const start = day(m[1]), s = clock(m[2], 0), ask = m[9];
+          if (!start || s < 0) return false;
+          if (m[7] === "-" || ask.startsWith("- - ")) { layout.left++; return null; }
+          clear(r);
+          r.t = start + s; r.host = m[4].replace(/^\[|\]$/g, ""); r.status = +m[7]; r.sent = +m[8]; r.took = Math.max(0, Math.round(+m[6] * 1000)); r.ua = dash(m[10]);
+          asked(ask, r); if (r.method === "-") r.method = ""; address(r.page + (r.query ? "?" + r.query : ""), r);
+          // "waf" last is a request the firewall turned away, and a fixed response is the balancer's own answer.
+          const acts = bared(rest(m[11])[8]).split(",");
+          r.stop = acts[acts.length - 1] === "waf" ? "AWS WAF, at the load balancer" : acts.includes("fixed-response") ? "the load balancer, with an answer of its own" : "";
+          return true;
+        },
+        more(line) {
+          const m = AWSLB.exec(line);
+          if (!m) return [];
+          const x = rest(m[11]);
+          return [["Load balancer", m[3]], ["Server used", dash(m[5])], ["cs-host", bared(x[4])], ["What the balancer did", bared(x[8])], ["cs(Referer)", ""], ["Sent on to", bared(x[9])]];
+        } };
+      return layout;
+    }
+    // S3's server access log: owner, bucket, [time], address, who, request number, operation, key, "request", answer, ...
+    const S3 = /^\S{1,100} (\S{1,100}) \[(\d\d\/[A-Za-z]{3}\/\d{4}):(\d\d:\d\d:\d\d) ([+-])(\d\d)(\d\d)\] (\S{1,60}) (\S{1,600}) \S{1,100} ((?:[A-Z0-9]{1,30}\.){1,4}[A-Z_]{1,60}) \S{1,4000} (?:"([^"\\]*(?:\\.[^"\\]*)*)"|-) (\d{3}|-) (\S{1,80}) (\d{1,18}|-) (?:\d{1,18}|-) (\d{1,12}|-) (?:\d{1,12}|-) (?:"([^"]{0,4000})"|-) (?:"([^"\\]*(?:\\.[^"\\]*)*)"|-)/;
+    function s3() {
+      const day = days(/^(\d\d)\/([a-z]{3})\/(\d{4})$/i, [3, 2, 1]);
+      const layout = { sort: "s3", names: "s3", sent: true, took: true, ua: true, ref: true, user: true, via: false, left: 0,
+        parse(line, r) {
+          const m = S3.exec(line);
+          if (!m) return false;
+          const start = day(m[2]), s = clock(m[3], 0);
+          if (!start || s < 0) return false;
+          // What S3 does by itself, such as deleting old objects, has no request.
+          if (m[10] === undefined) { layout.left++; return null; }
+          clear(r);
+          r.t = start + s - (m[4] === "+" ? 1 : -1) * (m[5] * 3600 + m[6] * 60);
+          r.host = dash(m[7]); r.user = dash(m[8]); r.status = +m[11] || 0; r.sent = +m[13] || 0; r.took = +m[14] || 0; r.ref = dash(m[15] || ""); r.ua = dash(m[16] || "");
+          asked(m[10], r); address(r.page + (r.query ? "?" + r.query : ""), r);
+          return true;
+        },
+        more(line) { const m = S3.exec(line); return m ? [["Bucket", m[1]], ["What S3 was asked to do", m[9]], ["Error", dash(m[12])]] : []; } };
+      return layout;
+    }
+    // Envoy and Istio by default. Istio has three more things before the byte counts, and more after.
+    const ENVOY = /^(?:ACCESS )?\[(\d{4}-\d\d-\d\dT[\d:.]{8,18}Z)\] "([^"]{0,8000})" (\d{1,3}) (\S{1,60}) (?:(\S{1,300}) \S{1,300} "[^"]{0,2000}" )?\d{1,15} (\d{1,15}) (\d{1,12}) (?:\d{1,12}|-) "([^"]{0,2000})" "([^"]{0,4000})" "[^"]{0,200}" "([^"]{0,500})" "([^"]{0,200})"(.{0,2000})$/;
+    // Envoy's flags for a request it answered itself, which no server behind it saw.
+    const OWN_ANSWER = /(?:^|,)(?:UAEX|RL|RLSE|NR|NC|UH|UO|IH|DPE|FI|OM|DO|UDO|LH)(?:,|$)/;
+    const envoyStop = (flags, details) => (OWN_ANSWER.test(flags) || /^rbac_access_denied/.test(details) ? "Envoy" : "");
+    // The visitor is the last outside address it passed on, or else whoever connected to it.
+    function behind(r, xff, direct) {
+      const a = forwarded(xff), b = bare(dash(direct));
+      r.host = a || b; r.via = a && b && a !== b ? b : "";
+    }
+    function envoy() {
+      const layout = { sort: "envoy", names: "envoy", sent: true, took: true, ua: true, ref: false, user: false, via: false, left: 0,
+        parse(line, r) {
+          const m = ENVOY.exec(line);
+          if (!m) return false;
+          clear(r);
+          if (!when(m[1], r, layout)) return false;
+          // A connection that is not a web request is written with dashes.
+          if (m[2].startsWith("- ")) { layout.left++; return null; }
+          asked(m[2], r); r.status = +m[3]; r.sent = +m[6]; r.took = +m[7]; r.ua = dash(m[9]);
+          // Istio's tail: cluster, its own two addresses, the visitor's, the name asked for, the route.
+          behind(r, m[8], m[5] === undefined ? "" : m[12].trim().split(" ")[3]);
+          if (r.via) layout.via = true;
+          r.stop = envoyStop(m[4], m[5] || "");
+          return true;
+        },
+        more(line) { const m = ENVOY.exec(line); return m ? [["cs-host", m[10]], ["Envoy's flags", dash(m[4])], ["Why it answered so", dash(m[5] || "")], ["Server used", dash(m[11])]] : []; } };
+      return layout;
+    }
+
     // ---- HAProxy's HTTP log, with what syslog puts in front of it or without.
+    // And its log of plain connections, which has no request in it.
+    const HAPROXY_TCP = /^(?:.{0,200}?\bhaproxy(?:\[\d{1,10}\])?: )?[0-9a-fA-F.:]{1,45}:\d{1,5} \[\d\d\/[A-Za-z]{3}\/\d{4}:[\d:.]{8,15}\] \S{1,200} \S{1,200} (?:-?\d{1,12}\/){2}\+?-?\d{1,12} \+?\d{1,15} [\w-]{2} (?:\d{1,9}\/){4}\+?\d{1,9} \d{1,9}\/\d{1,9}\s*$/;
     const HAPROXY = /^(?:.{0,200}?\bhaproxy(?:\[\d{1,10}\])?: )?([0-9a-fA-F.:]{1,45}|-|unix):(\d{1,5}|-) \[(\d\d\/[A-Za-z]{3}\/\d{4}):(\d\d:\d\d:\d\d)(?:\.\d{1,6})?\] (\S{1,200}) (\S{1,200})(?: [^\s\/]{1,200})? ((?:[+-]?\d{1,12}\/){4}\+?\d{1,12}) (-1|\d{1,3}) \+?(\d{1,15}) (\S{1,400}) (\S{1,400}) ([\w-]{4}) ((?:\d{1,9}\/){4}\+?\d{1,9}) (\d{1,9}\/\d{1,9})(?: (\{[^"]{0,4000}\}))?(?: "([^"]{0,8000})"?)?/;
     function haproxy() {
       const day = days(/^(\d\d)\/([a-z]{3})\/(\d{4})$/i, [3, 2, 1]);
-      const layout = { sort: "haproxy", names: "haproxy", sent: true, took: true, ua: false, ref: false, user: false, via: false, local: true, left: 0,
+      const layout = { sort: "haproxy", names: "haproxy", sent: true, took: true, ua: false, ref: false, user: false, via: false, local: true, left: 0, tcp: 0,
         parse(line, r) {
           const m = HAPROXY.exec(line);
+          if (!m && HAPROXY_TCP.test(line)) { layout.tcp++; return null; }
           // Connections that are not web requests, and what HAProxy says about itself.
           if (!m || m[16] === undefined) { if (!m && !/haproxy|^\S{1,60}:\d{1,5} \[/.test(line)) return false; layout.left++; return null; }
           const start = day(m[3]), s = clock(m[4], 0);
@@ -369,6 +467,8 @@
             r.page = q < 0 ? url : url.slice(0, q); r.query = q < 0 ? "" : url.slice(q + 1);
           }
           r.ua = r.ref = r.user = r.via = r.level = "";
+          // "<NOSRV>": the request ended before any server got it.
+          r.stop = m[6].endsWith("/<NOSRV>") ? "HAProxy, before any server" : "";
           return true;
         },
         more(line) {
@@ -384,7 +484,7 @@
     // Sets r.t, and marks the layout when a time says no time zone.
     function when(v, r, layout) {
       r.t = 0;
-      if (typeof v === "number" || /^\d{9,13}(?:\.\d+)?$/.test(v)) { const n = +v; r.t = Math.floor(n > 1e11 ? n / 1000 : n); return r.t > 0 && r.t < 4102444800; }
+      if (typeof v === "number" || /^(?:\d{9,13}(?:\.\d+)?|\d{19})$/.test(v)) { const n = +v; r.t = Math.floor(n > 1e17 ? n / 1e9 : n > 1e11 ? n / 1000 : n); return r.t > 0 && r.t < 4102444800; }
       if (typeof v !== "string") return false;
       let m = STAMPED.exec(v), day = 0, s = -1, zone = 0;
       if (m) {
@@ -433,9 +533,134 @@
     const text = (v) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
     const pick = (o, names) => { for (const n of names) if (o[n] !== undefined && o[n] !== null && o[n] !== "") return o[n]; };
     const NGINX_TIME = ["time_iso8601", "@timestamp", "timestamp", "time_local", "time", "ts", "msec"];
+    // The keys of an object in small letters: Azure's own documents and its files do not agree on the capitals.
+    const lower = (o) => { const out = {}; if (o && typeof o === "object") for (const k of Object.keys(o)) out[k.toLowerCase()] = o[k]; return out; };
+    const AZURE = { applicationgatewayaccesslog: "agw", applicationgatewayfirewalllog: "agw-waf", frontdooraccesslog: "afd", frontdoorwebapplicationfirewalllog: "afd-waf", appservicehttplogs: "appservice" };
+    // Which of the things in front of a server a line is, or "". Each is known by fields only it has.
+    function frontKind(o) {
+      const h = o.httpRequest;
+      if (h && typeof h === "object") {
+        if (typeof h.clientIp === "string" && o.action !== undefined && (o.webaclId !== undefined || o.terminatingRuleId !== undefined)) return "awswaf";
+        return h.requestUrl && (/load_balancer|lb_rule/.test((o.resource || {}).type) || /LoadBalancerLogEntry/.test((o.jsonPayload || {})["@type"])) ? "gcp" : "";
+      }
+      if (typeof o.category === "string" && o.properties && typeof o.properties === "object") return AZURE[o.category.toLowerCase()] || "";
+      if (typeof o.ClientIP === "string" && o.ClientRequestMethod !== undefined && o.EdgeResponseStatus !== undefined && (o.EdgeStartTimestamp !== undefined || o.Datetime !== undefined)) return "cloudflare";
+      if (o["x-edge-location"] !== undefined && o["c-ip"] !== undefined && o["sc-status"] !== undefined) return "cloudfront";
+      if (o.cliIP !== undefined && o.reqPath !== undefined && o.statusCode !== undefined && o.reqTimeSec !== undefined) return "akamai";
+      if (o.start_time !== undefined && o.response_flags !== undefined && o.method !== undefined && o.response_code !== undefined) return "envoy";
+      if (o.requestId !== undefined && o.requestTime !== undefined && o.status !== undefined && o.httpMethod !== undefined && (o.ip !== undefined || o.sourceIp !== undefined)) return "apigateway";
+      return "";
+    }
+    const FRONT = { cloudfront: "CloudFront log", awswaf: "AWS WAF log", apigateway: "API Gateway access log", cloudflare: "Cloudflare log", agw: "Azure Application Gateway access log", "agw-waf": "Azure Application Gateway firewall log",
+      afd: "Azure Front Door access log", "afd-waf": "Azure Front Door firewall log", appservice: "Azure App Service web log", gcp: "Google Cloud load balancer log", akamai: "Akamai log", envoy: "Envoy access log, in JSON" };
+    // Logs of a firewall alone: they say what it did with a request, not how the server answered one it let through.
+    const FIREWALL = /^(?:awswaf|agw-waf|afd-waf)$/;
+    // Cloudflare's actions that stop a request, whichever way they are spelt. A challenge that was passed is not one.
+    const STOPS = /^(?:block|challenge|jschallenge|managedchallenge|connectionclose|forceconnectionclose)$/;
+    const headerOf = (list, name) => text(((Array.isArray(list) ? list : []).find((x) => x && String(x.name).toLowerCase() === name) || {}).value);
+    // Fills r from one of them. Gives null for a record that is not a request of its own.
+    function front(o, kind, r, layout) {
+      clear(r);
+      r.body = ""; r.stop = "";
+      const p = lower(o.properties), at = (v) => when(v, r, layout), whole = (path, query) => address(text(path) + (query && query !== "-" ? (String(query).startsWith("?") ? "" : "?") + query : ""), r);
+      if (kind === "cloudfront") {
+        const g = (a, b) => dash(text(o[a] !== undefined ? o[a] : o[b]));
+        if (!at(o.date && o.time ? o.date + "T" + o.time + "Z" : pick(o, ["timestamp", "timestamp(ms)"]))) return false;
+        r.host = g("c-ip"); r.method = g("cs-method"); whole(g("cs-uri-stem"), g("cs-uri-query"));
+        r.status = +o["sc-status"] || 0; r.sent = +o["sc-bytes"] || 0; r.took = Math.round((+o["time-taken"] || 0) * 1000);
+        r.ua = plain(g("cs(User-Agent)", "cs-user-agent")); r.ref = g("cs(Referer)", "cs-referer");
+        r.stop = cloudFront(g("x-edge-detailed-result-type"), g("x-edge-result-type"));
+      } else if (kind === "awswaf") {
+        const h = o.httpRequest, action = String(o.action).toUpperCase();
+        if (!at(o.timestamp)) return false;
+        r.host = text(h.clientIp); r.method = text(h.httpMethod); whole(h.uri, h.args);
+        r.ua = headerOf(h.headers, "user-agent"); r.ref = headerOf(h.headers, "referer");
+        r.status = +o.responseCodeSent || 0;
+        if (action === "BLOCK" || action === "CAPTCHA" || action === "CHALLENGE") { r.stop = "AWS WAF"; r.status = r.status || 403; }
+      } else if (kind === "apigateway") {
+        if (!at(o.requestTime)) return false;
+        r.host = text(o.ip || o.sourceIp); r.method = text(o.httpMethod);
+        // The usual format has the route, such as /pets/{id}, and not the address that was asked for.
+        if (!o.path) layout.routes = true;
+        address(text(o.path || o.resourcePath || String(o.routeKey || "").split(" ").pop()), r);
+        r.status = +o.status || 0; r.sent = +o.responseLength || 0; r.ua = dash(text(o.userAgent)); r.user = dash(text(o.user));
+        if (o.wafResponseCode === "WAF_BLOCK") r.stop = "AWS WAF, at API Gateway";
+      } else if (kind === "cloudflare") {
+        // A firewall event is written for each rule a request matched, the last one with number 0. An earlier one that
+        // did not stop the request is not a request of its own.
+        const stops = STOPS.test(String(o.Action || o.SecurityAction || "").toLowerCase().replace(/_/g, ""));
+        if (+o.MatchIndex > 0 && !stops) return null;
+        if (!at(o.EdgeStartTimestamp !== undefined ? o.EdgeStartTimestamp : o.Datetime)) return false;
+        r.host = text(o.ClientIP); r.method = text(o.ClientRequestMethod);
+        if (o.ClientRequestURI) address(text(o.ClientRequestURI), r); else whole(o.ClientRequestPath, o.ClientRequestQuery);
+        r.status = +o.EdgeResponseStatus || 0; r.sent = +o.EdgeResponseBytes || 0;
+        r.ua = dash(text(o.ClientRequestUserAgent)); r.ref = dash(text(o.ClientRequestReferer));
+        if (stops) r.stop = "Cloudflare's firewall";
+      } else if (kind === "agw") {
+        if (!at(pick(o, ["time", "timeStamp", "timestamp"]))) return false;
+        r.host = bare(text(p.clientip)); r.method = text(p.httpmethod);
+        // The older gateway puts notes of its own where the query belongs.
+        const query = text(p.requestquery);
+        if (p.originalrequesturiwithargs) address(text(p.originalrequesturiwithargs), r); else whole(p.requesturi, /^X-AzureApplicationGateway/.test(query) ? "" : query);
+        r.status = +p.httpstatus || 0; r.sent = +p.sentbytes || 0; r.ua = dash(text(p.useragent)).replace(/\+/g, " ");
+      } else if (kind === "agw-waf" || kind === "afd-waf") {
+        const action = text(p.action).toLowerCase();
+        // Rules that only take note: the line with the decision comes after them.
+        if (/^(?:matched|anomalyscoring|logandscore)$/.test(action)) return null;
+        if (!at(pick(o, ["time", "timeStamp", "timestamp"]))) return false;
+        r.host = bare(text(p.clientip)); address(text(p.requesturi), r);
+        if (/^(?:blocked|block|jschallengeblock|jschallengeissued)$/.test(action)) { r.stop = "the web application firewall"; r.status = 403; }
+      } else if (kind === "afd") {
+        if (!at(pick(o, ["time", "timeStamp", "timestamp"]))) return false;
+        r.host = bare(text(p.clientip)); r.method = text(p.httpmethod); address(text(p.requesturi), r);
+        r.status = +p.httpstatuscode || 0; r.sent = +p.responsebytes || 0; r.took = Math.round((+p.timetaken || 0) * 1000);
+        r.ua = dash(text(p.useragent)); r.ref = dash(text(p.referrer || p.referer));
+        if (/^(?:ClientGeoBlocked|RestrictedIP)$/.test(p.errorinfo)) r.stop = "Azure Front Door";
+      } else if (kind === "appservice") {
+        if (!at(pick(o, ["time", "timeStamp", "timestamp"]))) return false;
+        r.host = bare(text(p.cip)); r.method = text(p.csmethod); whole(p.csuristem, p.csuriquery);
+        r.status = +p.scstatus || 0; r.sent = +p.scbytes || 0; r.took = +p.timetaken || 0;
+        r.ua = dash(text(p.useragent)); r.ref = dash(text(p.referer)); r.user = dash(text(p.csusername));
+      } else if (kind === "gcp") {
+        const h = o.httpRequest, j = o.jsonPayload || {};
+        if (!at(o.timestamp)) return false;
+        r.host = bare(text(h.remoteIp)); r.method = text(h.requestMethod); address(text(h.requestUrl), r);
+        r.status = +h.status || 0; r.sent = +h.responseSize || 0; r.took = Math.round((parseFloat(h.latency) || 0) * 1000);
+        r.ua = dash(text(h.userAgent)); r.ref = dash(text(h.referer));
+        if (/^(?:body_)?(?:denied|throttled|banned)_by_/.test(j.statusDetails) || (j.enforcedSecurityPolicy || {}).outcome === "DENY" || (j.enforcedEdgeSecurityPolicy || {}).outcome === "DENY") r.stop = "Google Cloud's load balancer (Cloud Armor)";
+      } else if (kind === "akamai") {
+        if (!at(o.reqTimeSec)) return false;
+        r.host = text(o.cliIP); r.method = text(o.reqMethod); whole("/" + text(o.reqPath).replace(/^\//, ""), o.queryStr);
+        r.status = +o.statusCode || 0; r.sent = +o.bytes || 0; r.ua = plain(dash(text(o.UA)), true); r.ref = plain(dash(text(o.referer)));
+        // "policy|rules that only warned|rule that refused"
+        if (String(o.securityRules || "").split("|")[2]) r.stop = "Akamai's firewall";
+      } else {
+        if (!at(o.start_time)) return false;
+        r.method = text(o.method); address(text(o.path), r);
+        r.status = +o.response_code || 0; r.sent = +o.bytes_sent || 0; r.took = +o.duration || 0; r.ua = dash(text(o.user_agent));
+        behind(r, text(o.x_forwarded_for), text(o.downstream_remote_address));
+        r.stop = envoyStop(String(o.response_flags), text(o.response_code_details));
+      }
+      return r.host.length < 60 && r.status >= 0 && r.status < 1000;
+    }
+    // What the table shows of one, picked by name: a firewall's own notes can quote a cookie or a password.
+    function frontMore(o, kind) {
+      const p = lower(o.properties), h = o.httpRequest || {}, j = o.jsonPayload || {};
+      const rows = kind === "awswaf" ? [["Rule that decided", o.terminatingRuleId], ["What the firewall did", o.action], ["cs-host", headerOf(h.headers, "host")], ["Country", h.country], ["Web ACL", o.webaclId]]
+        : kind === "cloudflare" ? [["cs-host", o.ClientRequestHost], ["What the firewall did", o.Action || o.SecurityAction], ["Rule that decided", o.RuleID || o.SecurityRuleID], ["Server behind answered", o.OriginResponseStatus], ["Country", o.ClientCountry]]
+        : /^a(?:gw|fd)|^appservice$/.test(kind) ? [["cs-host", p.originalhost || p.host || p.hostname || p.cshost], ["What the firewall did", p.action], ["Rule that decided", p.ruleid || p.rulename], ["What the firewall said", p.message], ["Server behind answered", p.serverstatus], ["Error", p.errorinfo || p.error_info]]
+        : kind === "gcp" ? [["Why it answered so", j.statusDetails], ["Security policy", (j.enforcedSecurityPolicy || {}).name], ["Server's address", h.serverIp]]
+        : kind === "apigateway" ? [["Route", o.resourcePath || o.routeKey], ["cs-host", o.domainName]]
+        : kind === "cloudfront" ? [["cs-host", o["x-host-header"]], ["What CloudFront did", o["x-edge-detailed-result-type"] || o["x-edge-result-type"]]]
+        : kind === "akamai" ? [["cs-host", o.reqHost], ["Akamai's security rules", o.securityRules], ["Error", o.errorCode]]
+        : [["cs-host", o.authority], ["Envoy's flags", o.response_flags], ["Why it answered so", o.response_code_details], ["Server used", o.upstream_host]];
+      return rows.map(([name, v]) => [name, text(v)]);
+    }
     // Which program's JSON a line is, or "".
     function jsonKind(o) {
       if (!o || typeof o !== "object") return "";
+      const first = frontKind(o);
+      if (first) return first;
       const t = o.transaction, q = o.request;
       if (t && typeof t === "object") return t.request && t.request.uri !== undefined && t.client_ip !== undefined ? "modsec3" : q && typeof q.request_line === "string" && t.remote_address !== undefined ? "modsec2" : "";
       if (q && typeof q === "object") return typeof q.uri === "string" && typeof q.method === "string" && (q.remote_ip !== undefined || q.remote_addr !== undefined) && o.status !== undefined ? "caddy" : "";
@@ -449,6 +674,7 @@
       function fill(o, kind, r) {
         r.ua = r.ref = r.user = r.via = r.level = r.body = "";
         r.sent = r.took = r.status = 0;
+        if (FRONT[kind]) { const got = front(o, kind, r, layout); if (got === null) layout.again++; return got; }
         if (kind === "modsec2" || kind === "modsec3") {
           const t = o.transaction, q = kind === "modsec2" ? o.request : t.request, a = (kind === "modsec2" ? o.response : t.response) || {};
           if (!when(kind === "modsec2" ? t.time : t.time_stamp, r, layout)) return false;
@@ -477,6 +703,8 @@
           r.status = +o.DownstreamStatus || 0; r.sent = +o.DownstreamContentSize || 0; r.took = Math.round((+o.Duration || 0) / 1e6);
           r.ua = dash(text(o["request_User-Agent"])); r.ref = dash(text(o.request_Referer)); r.user = dash(text(o.ClientUsername));
           passedOn(r, text(o["request_X-Forwarded-For"]));
+          // 0 from the server behind: Traefik answered by itself.
+          if (o.OriginStatus === 0) r.stop = "Traefik, without asking the server";
         } else {
           if (!when(pick(o, NGINX_TIME), r, layout)) return false;
           r.host = text(pick(o, ["remote_addr", "remote_ip", "client_ip", "clientip", "remoteaddr"]));
@@ -496,7 +724,7 @@
         }
         return r.host.length < 60 && r.status >= 0 && r.status < 1000;
       }
-      const layout = { sort: "json", names: "json", sent: true, took: true, ua: true, ref: true, user: true, via: false, long: MOST.carry, left: 0, kind: "",
+      const layout = { sort: "json", names: "json", sent: true, took: true, ua: true, ref: true, user: true, via: false, long: MOST.carry, left: 0, again: 0, routes: false, kind: "",
         parse(line, r) {
           const o = object(line);
           if (!o) return false;
@@ -504,13 +732,15 @@
           // What a program says about itself is not a request.
           if (!kind) { layout.left++; return null; }
           if (!layout.kind) layout.kind = kind;
-          if (!fill(o, kind, r)) return false;
+          const got = fill(o, kind, r);
+          if (!got) return got;
           if (r.via) layout.via = true;
           return true;
         },
         more(line, r) {
           const o = object(line), kind = jsonKind(o), out = [];
           if (!kind) return out;
+          if (FRONT[kind]) return frontMore(o, kind);
           if (/^modsec/.test(kind)) {
             const q = kind === "modsec2" ? o.request : o.transaction.request;
             for (const [k, v] of headersOf(q.headers)) out.push(["Header " + k, headerShown(k, v)]);
@@ -605,7 +835,7 @@
       function give(r) {
         if (!layout.began) return null;
         if (!ready) { layout.bad++; return null; }
-        r.said = r.level = r.via = ""; r.gone = r.forged = false; r.took = 0;
+        r.said = r.level = r.via = r.stop = ""; r.gone = r.forged = false; r.took = 0;
         r.t = one.t; r.host = one.host; r.status = one.status; r.sent = one.sent;
         if (old) { r.method = one.method; r.page = one.page; r.query = one.query; r.user = one.user; }
         else { asked(request, r); r.user = ""; }
@@ -656,11 +886,15 @@
       if (!rows.length) return null;
       if (/^DateTime,/i.test(rows[0]) && /,UrlStem,/i.test(rows[0])) return exchange(rows[0].split(","), "HttpProxy Logs");
       const enough = named ? 0.1 : 0.5;
+      // These patterns are narrow enough that fewer of the lines have to match: a balancer's log holds other listeners too.
+      if (share(rows, AWSLB) >= (named ? 0.1 : 0.25)) return awslb();
+      if (share(rows, S3) >= enough) return s3();
+      if (share(rows, ENVOY) >= enough) return envoy();
       if (share(rows, NCSA) >= enough) return ncsa();
       if (share(rows, NATIVE) >= enough) return native();
       if (share(rows, APACHE_ERROR) >= enough / 2) return errors(false);
       if (share(rows, NGINX_ERROR) >= enough / 2) return errors(true);
-      return guess(rows) || (share(rows, HAPROXY) >= enough && rows.some((l) => (HAPROXY.exec(l) || [])[16] !== undefined) ? haproxy() : null) || (isJson(rows, enough) ? json() : null);
+      return guess(rows) || ((share(rows, HAPROXY) >= enough && rows.some((l) => (HAPROXY.exec(l) || [])[16] !== undefined)) || share(rows, HAPROXY_TCP) >= enough ? haproxy() : null) || (isJson(rows, enough) ? json() : null);
     }
     function isJson(rows, enough) {
       let n = 0;
@@ -676,11 +910,12 @@
       let bytes = head.subarray(0, MOST.head);
       const width = widths(bytes);
       if (!width && !isText(bytes)) return "";
-      const all = new TextDecoder(width || "utf-8").decode(bytes).replace(/^\ufeff/, "");
+      let all = new TextDecoder(width || "utf-8").decode(bytes).replace(/^\ufeff/, "");
+      if (WRAPPED.test(all)) all = new TextDecoder().decode(unwrapper()(new TextEncoder().encode(all)));
       let layout = null;
       try { layout = recognise(all, { name: "", folder: "" }); } catch (x) { return ""; }
       if (!layout) return "";
-      if (layout.sort === "w3c" || layout.sort === "httperr") return PROXY_FIELDS.test(layout.names) ? "" : "iis";
+      if (layout.sort === "w3c" || layout.sort === "httperr") return PROXY_FIELDS.test(layout.names) ? "" : layout.front ? "cloudfront" : "iis";
       if (layout.sort === "errors") return "error";
       if (layout.sort === "audit") return "modsecurity";
       if (layout.sort !== "ncsa") return layout.sort;
@@ -710,7 +945,11 @@
     function nameOf(layout, where) {
       const at = (where.folder + "\\" + where.name).toLowerCase();
       const server = /nginx/.test(at) ? "nginx" : /tomcat|catalina|localhost_access/.test(at) ? "Tomcat" : /apache|httpd|xampp|wamp/.test(at) ? "Apache" : "";
-      if (layout.sort === "w3c") return "IIS web server log";
+      if (layout.sort === "w3c") return layout.front ? "CloudFront log" : "IIS web server log";
+      if (layout.sort === "awslb") return "AWS load balancer log";
+      if (layout.sort === "s3") return "AWS S3 access log";
+      if (layout.sort === "envoy") return "Envoy or Istio access log";
+      if (layout.sort === "json" && FRONT[layout.kind]) return FRONT[layout.kind];
       if (layout.sort === "httperr") return "Log of requests Windows turned away before the web site saw them (HTTPERR)";
       if (layout.sort === "native") return "IIS web server log, in its older layout";
       if (layout.sort === "exchange") return "Exchange web log (" + tidy(layout.kind || "HttpProxy", 40).replace(/\s*Logs?$/i, "") + ")";
@@ -764,6 +1003,29 @@
       for (let i = 0; i < n; i += 2) { if (!b[i]) even++; if (!b[i + 1]) odd++; }
       return n >= 16 && odd > n * 0.4 && !even ? "utf-16le" : n >= 16 && even > n * 0.4 && !odd ? "utf-16be" : "";
     }
+    // Azure's {"records":[...]}: each record is put on a line of its own, whatever pieces the file comes in.
+    const WRAPPED = /^\ufeff?\s{0,100}\{\s{0,100}"records"\s{0,100}:\s{0,100}\[/;
+    function unwrapper() {
+      let depth = 0, inside = false, escaped = false;
+      return (b) => {
+        const out = new Uint8Array(b.length * 2);
+        let n = 0;
+        for (let i = 0; i < b.length; i++) {
+          const c = b[i] === 10 || b[i] === 13 ? 32 : b[i];
+          if (inside) {
+            if (escaped) escaped = false; else if (c === 92) escaped = true; else if (c === 34) inside = false;
+          } else if (c === 34) inside = true;
+          else if (c === 123 || c === 91) depth++;
+          else if (c === 125 || c === 93) {
+            if (--depth >= 2) { out[n++] = c; if (depth === 2) out[n++] = 10; }
+            continue;
+          }
+          if (depth >= 3) out[n++] = c;
+        }
+        return out.subarray(0, n);
+      };
+    }
+    const WRAPPING = 'The file holds its records inside "records": [...]. Each record is counted as a line.';
     function isText(b) {
       const n = Math.min(b.length, 8192);
       let bad = 0;
@@ -870,7 +1132,7 @@
       const ran = { n: 0, home: 0, ips: new Set(), sizes: new Map(), first: 0, last: 0, line: 0, page: "", ip: null };
       // From Apache's error log: what its shell complained of when it ran as if it were a page, and what was sent to it.
       const shell = { n: 0, ips: new Set(), said: new Map(), first: 0, last: 0, line: 0, page: "", ip: null }, asks = new Map(), given = new Map();
-      let sentMore = 0;
+      let sentMore = 0, stopped = 0;
       let n = 0, from = 0, to = 0, ipId = 0, pageId = 0, agentCount = 0, refs = 0, prunedIps = 0, prunedPages = 0;
 
       // When there are too many of something, the ones seen least and with nothing against them go first.
@@ -886,7 +1148,7 @@
         return ip;
       }
       // Layouts whose page names tell capital letters apart.
-      const cased = () => /^(?:ncsa|json|haproxy|audit)$/.test(layoutOf().sort);
+      const cased = () => layoutOf().cased || /^(?:ncsa|json|haproxy|audit|awslb|s3|envoy)$/.test(layoutOf().sort);
       function newPage(path) {
         // IIS takes /Login.aspx and /login.aspx as one page.
         const low = path.toLowerCase(), same = !cased() && low !== path ? pages.get(low) : null;
@@ -1066,6 +1328,9 @@
 
       function see(r, line) {
         n++;
+        // What was refused in front of the server is counted as not allowed, whatever it was answered with there.
+        const real = r.status;
+        if (r.stop) { stopped++; if (!(real >= 300 && real < 500)) r.status = 403; }
         const t = r.t, s = r.status;
         if (t) { if (t < from || !from) from = t; if (t > to) to = t; }
         const ip = ips.get(r.host) || newIp(r.host), page = pages.get(r.page) || newPage(r.page);
@@ -1075,7 +1340,7 @@
         ip.sent += r.sent;
         if (r.ref) refs++;
         page.n++;
-        const key = r.level || s;
+        const key = r.level || real;
         answers.set(key, (answers.get(key) || 0) + 1);
         const good = s >= 200 && s < 300, gone = s === 404 || s === 403 || s === 410 || r.gone;
         if (page.kind === KIND.look && (good || s === 304)) ip.assets++;
@@ -1092,7 +1357,7 @@
             h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12;
             if (h & 32) ip.bits |= 1 << (h & 31); else ip.bits2 |= 1 << (h & 31);
           }
-          if (!page.ok) page.missed++;
+          if (!page.ok && !r.stop) page.missed++;
         }
         let sign = page.sign || (r.query ? querySign(r.query) : 0) || agent.sign || (page.special ? together(page, r, agent) : 0);
         if (!sign && (strange(r.ref) || strange(r.user) || strange(r.said))) sign = SIGN.log4shell;
@@ -1114,7 +1379,7 @@
           if (ran.sizes.size < 1000 || ran.sizes.has(r.sent)) ran.sizes.set(r.sent, (ran.sizes.get(r.sent) || 0) + 1);
         }
         const signIn = page.signIn && r.method === "POST";
-        if (signIn) signedIn(ip, page, r, line);
+        if (signIn) { if (!r.stop) signedIn(ip, page, r, line); }
         else if (page.signIn && ip.login && /(?:^|&)reason=2(?:&|$)/.test(r.query)) ip.login.wrong++;   // Outlook on the web says so this way
         if (r.sent >= 1e7 && good) {
           let b = large.get(page);
@@ -1126,6 +1391,7 @@
           }
         }
         now.ip = ip; now.page = page; now.sign = sign; now.signIn = signIn; now.gone = gone;
+        r.status = real;
       }
 
       // ---- what it comes to
@@ -1332,6 +1598,7 @@
             if (ev) { const m = mark(o.ip); m.big = m.big || new Map(); m.big.set(o.id, ev); }
           }
         }
+        if (stopped) notes.push(`${plural(stopped, "request")} ${stopped === 1 ? "was" : "were"} refused or answered by what stands in front of the server, and did not reach it.`);
         if (left.length) notes.push(...left);
         events.sort((a, b) => a.t - b.t || a.first - b.first || (a.host < b.host ? -1 : a.host > b.host ? 1 : 0) || (a.what < b.what ? -1 : 1));
 
@@ -1390,7 +1657,7 @@
           if (c === 35 || (c === 0xfeff && text.charCodeAt(a + 1) === 35)) { comment(text.slice(c === 35 ? a : a + 1, Math.min(stop, a + 8000)), start); continue; }
           const line = text.slice(c === 0xfeff ? a + 1 : a, stop);
           if (!tabs) { tabs = true; if (line.indexOf(" ") < 0 && line.indexOf("\t") > 0) layout.sep = "\t"; }
-          r.said = r.level = r.body = ""; r.gone = r.forged = false;
+          r.said = r.level = r.body = r.stop = ""; r.gone = r.forged = false;
           const got = line.length <= (layout.long || MOST.line) && layout.parse(line, r);
           if (got === null) continue;
           if (got) {
@@ -1429,6 +1696,10 @@
           if (layout.block && layout.flush(r)) whole();
           mix();
           if (layout.bad) odd += layout.bad;
+          if (layout.tcp) notes.push(`${plural(layout.tcp, "line")} ${layout.tcp === 1 ? "is a connection" : "are connections"} with no web request in ${layout.tcp === 1 ? "it" : "them"}, counted here and not read further.`);
+          if (layout.again) notes.push(`${plural(layout.again, "line")} ${layout.again === 1 ? "is a rule" : "are rules"} that only took note of a request, and ${layout.again === 1 ? "is" : "are"} not counted as ${layout.again === 1 ? "a request of its own" : "requests of their own"}.`);
+          if (FIREWALL.test(first.kind)) notes.push("This is a firewall's log: it does not say how the server answered a request that was let through.");
+          if (layout.routes) notes.push("Some lines give only the route, such as /pets/{id}, and not the address that was asked for, so an attack in the address cannot be seen in them.");
           if (layout.left) notes.push(`${plural(layout.left, "line")} ${layout.left === 1 ? "is" : "are"} not about a web request and ${layout.left === 1 ? "was" : "were"} passed over.`);
           const flags = { ...first, ...any, sort: first.sort }, file = where.name || "web log", what = nameOf(first, where);
           if (first.local) notes.push("This log is written in the server's own local time and does not say which time zone, so its times can be hours away from UTC.");
@@ -1459,16 +1730,22 @@
 
     function start(given, each) {
       const where = placed(given);
-      let held = [], have = 0, log = null, dead = false, wide = null;
+      let held = [], have = 0, log = null, dead = false, wide = null, unwrap = null;
       const encoder = new TextEncoder();
-      const pass = (b) => log.push(wide ? encoder.encode(wide.decode(b, { stream: true })) : b);
+      const pass = (b) => {
+        if (wide) b = encoder.encode(wide.decode(b, { stream: true }));
+        if (!unwrap) { log.push(b); return; }
+        for (let i = 0; i < b.length; i += MOST.block) log.push(unwrap(b.subarray(i, i + MOST.block)));
+      };
       function begin() {
         let head = held.length === 1 ? held[0] : new Uint8Array(have);
         if (held.length !== 1) { let at = 0; for (const b of held) { head.set(b, at); at += b.length; } }
         held = [];
         const width = widths(head);
         if (width) wide = new TextDecoder(width);
-        const layout = chosen(width ? encoder.encode(new TextDecoder(width).decode(head.subarray(0, MOST.head))) : head, where);
+        let first = width ? encoder.encode(new TextDecoder(width).decode(head.subarray(0, MOST.head))) : head.subarray(0, MOST.head);
+        if (WRAPPED.test(new TextDecoder().decode(first.subarray(0, 400)))) { first = unwrapper()(first); unwrap = unwrapper(); }
+        const layout = chosen(first, where);
         if (!layout) { dead = true; return; }
         log = reading(where, layout, each);
         pass(head);
@@ -1484,7 +1761,9 @@
         end() {
           if (!log && !dead && have) begin();
           if (!log) return null;
-          return log.end();
+          const got = log.end();
+          if (got && unwrap) got.result.notes.push(WRAPPING);
+          return got;
         },
       };
     }
@@ -1510,6 +1789,8 @@
       const width = widths(bytes);
       if (width) bytes = new TextEncoder().encode(new TextDecoder(width).decode(bytes));
       const file = placed(given);
+      const wrapped = WRAPPED.test(new TextDecoder().decode(bytes.subarray(0, 400)));
+      if (wrapped) bytes = unwrapper()(bytes);
       // One entry for each line, in columns of numbers: an object for each of millions of lines would not fit.
       let room = Math.max(1024, Math.min(bytes.length >> 6, 1 << 22)), n = 0;
       const col = { at: Float64Array, line: Uint32Array, t: Float64Array, sent: Float64Array, took: Float64Array, answer: Uint16Array, method: Uint8Array, kind: Uint8Array, ip: Uint32Array, page: Uint32Array, sign: Uint8Array, flags: Uint8Array };
@@ -1539,6 +1820,7 @@
       const got = log.end();
       if (!got) return null;
       const { result, marks, any } = got, says = got.layout.says;
+      if (wrapped) result.notes.push(WRAPPING);
       parts.unshift({ row: 0, layout: got.layout });
 
       // Which requests are behind an event. 0 is none.
@@ -1587,7 +1869,7 @@
       }
       function rowOf(row) {
         const line = textOf(row), layout = layoutAt(row), more = [], add = (label, value, most) => { const v = tidy(value, most || 4000); if (v && v !== "-") more.push({ label, value: v }); };
-        r.said = r.level = r.body = ""; r.gone = r.forged = false;
+        r.said = r.level = r.body = r.stop = ""; r.gone = r.forged = false;
         const read = col.flags[row] & 12 ? null : again(row, layout);
         if (!read) {
           let text = maskText(tidy(line, 4000));
@@ -1601,6 +1883,7 @@
         const cell = { t: r.t, host: tidy(r.host, 60), method: tidy(r.method, 40), page: tidy(says ? said : url), answer: answerLabel(r.level && !r.status ? r.level : r.status) + (r.level && r.status ? `, ${answerWords(r.level)}` : ""), sent: r.sent, took: r.took, ua: readable(r.ua) };
         if (says) cell.answer = r.level ? answerLabel(r.level) : "";
         if (e) add("Marked", `${e.what}. ${e.detail}`, 1000);
+        if (r.stop) add("Refused in front of the server", r.stop);
         if (says) add("Message", said); else if (url.length > MOST.cell) add("Whole address", url);
         if (r.query) {
           const list = maskQuery(short).split("&");
