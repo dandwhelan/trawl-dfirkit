@@ -9,7 +9,7 @@
 
 Open <https://dandwhelan.github.io/trawl-dfirkit/> and drop in a collection (a zip or folder from Trawl's own collector, KAPE, CyLR or Velociraptor, or a `.tar.gz` from UAC) or a file list such as an `$MFT`. Trawl reads what the machine recorded, puts it on one time line, says what each record shows and what it cannot, and writes the report. Everything is read inside the tab and nothing is uploaded.
 
-![Findings on a time line, one row for each question, with a checklist](screenshots/investigate.jpg)
+![The time line over every finding in the order things happened, with the checklist kept open](screenshots/investigate.jpg)
 
 Every screenshot on this page uses made-up data. To try it without any of your own, press **Open this break-in** on the start page.
 
