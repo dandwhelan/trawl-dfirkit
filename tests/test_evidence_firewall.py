@@ -259,6 +259,86 @@ class FirewallLayouts(unittest.TestCase):
         self.assertFalse(got["secret"])
 
 
+# The later makes, one line of each layout: what it is, then what became of it, from, to, the port it went to,
+# the port it came from and the account. Every line is at 02:10 on 7 March 2026.
+NG, VG, SS, CG, UTM = "Netgear", "DrayTek Vigor", "Stormshield", "Barracuda CloudGen", "Sophos"
+A, IN = "203.0.113.66", "10.0.0.5"
+FIELDS = {
+    "netgear-let-in": (NG, "Let through", A, IN, 3389, 4444, ""), "netgear-long-date": (NG, "Let through", A, IN, 3389, 4444, ""),
+    "netgear-day-first": (NG, "Let through", A, IN, 3389, 4444, ""), "netgear-dos": (NG, "Refused", A, "", 0, 443, ""),
+    "netgear-dos-colon": (NG, "Refused", A, "", 0, 443, ""), "netgear-login": (NG, "Signed in", "192.168.1.11", "", 0, 0, ""),
+    "netgear-bad-login": (NG, "Wrong password", A, "", 0, 0, ""), "netgear-dhcp": (NG, "Other", "192.168.1.3", "", 0, 0, ""),
+    "netgear-syslog": (NG, "Signed in", "192.168.1.13", "", 0, 0, ""),
+    "draytek-filter": (VG, "Let through", A, IN, 3389, 4444, ""), "draytek-no-ports": (VG, "Refused", IN, A, 0, 0, ""),
+    "draytek-ipf": (VG, "Refused", A, IN, 500, 0, ""), "draytek-user": (VG, "Not said", IN, A, 80, 64281, ""),
+    "draytek-vpn-up": (VG, "Signed in", A, "", 0, 0, "backup"), "draytek-vpn-fail": (VG, "Wrong password", A, "", 0, 0, "backup"),
+    "draytek-portal-fail": (VG, "Wrong password", A, "", 0, 0, ""),
+    "stormshield-filter": (SS, "Let through", A, IN, 3389, 4444, ""), "stormshield-no-id": (SS, "Refused", A, IN, 3389, 4444, ""),
+    "stormshield-auth": (SS, "Signed in", A, "", 0, 0, "backup"), "stormshield-xvpn": (SS, "Signed in", A, "", 0, 0, "backup"),
+    "stormshield-server": (SS, "Changed", A, "", 0, 0, "admin"),
+    "cloudgen-names": (CG, "Let through", A, IN, 3389, 4444, ""), "cloudgen-values": (CG, "Refused", A, IN, 3389, 4444, ""),
+    "cloudgen-no-action": (CG, "Not said", A, IN, 3389, 4444, ""), "cloudgen-login": (CG, "Signed in", A, "", 0, 0, "backup"),
+    "cloudgen-denied": (CG, "Wrong password", A, "", 0, 0, ""),
+    "utm-filter": (UTM, "Refused", A, IN, 3389, 4444, ""), "utm-aua-ok": (UTM, "Signed in", A, "", 0, 0, "backup"),
+    "utm-aua-fail": (UTM, "Wrong password", A, "", 0, 0, "backup"),
+}
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class FirewallLaterMakes(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.out = node("more")
+
+    def test_known_by_their_first_lines(self):
+        want = {"netgear": NG, "draytek": VG, "stormshield": SS, "barracuda": CG, "barracuda-values": CG, "sophosutm": UTM}
+        self.assertEqual({k: f"Firewall log ({v})" for k, v in want.items()}, {k: v["what"] for k, v in self.out["makes"].items()})
+        for name, r in self.out["makes"].items():
+            self.assertTrue(r["mine"], name)
+
+    def test_a_story_and_an_ordinary_day(self):
+        for name, r in self.out["makes"].items():
+            with self.subTest(name):
+                got = {(e["kind"], e["sign"]): e for e in r["events"]}
+                self.assertEqual(("high", BAD), (got[("fw-in", "rdp")]["level"], got[("fw-in", "rdp")]["host"]))
+                self.assertEqual(at("2026-03-07T01:00:00"), got[("fw-in", "rdp")]["t"])
+                # DrayTek's documents give no line for a sign-in to the router itself, only for its VPN.
+                if name != "draytek":
+                    after = next(e for e in r["events"] if (e["kind"], e["sign"], e["host"]) == ("fw-login", "after-tries", BAD))
+                    # Netgear's lines name no account.
+                    self.assertEqual(("high", BAD, "" if name == "netgear" else "backup"), (after["level"], after["host"], after["who"]))
+                if name not in ("netgear", "barracuda", "barracuda-values"):
+                    vpn = got[("fw-vpn", "after-tries")]
+                    self.assertEqual(("high", "203.0.113.67", "jo"), (vpn["level"], vpn["host"], vpn["who"]))
+                for events in r["ordinary"]:
+                    self.assertEqual([], [e for e in events if e["level"] != "low"])
+                    self.assertFalse([e for e in events if e["kind"] != "fw-login"])
+                self.assertGreaterEqual(r["records"], 1500)
+
+    def test_every_layout_field_by_field(self):
+        for name, (kind, action, src, dst, port, sport, user) in FIELDS.items():
+            with self.subTest(name):
+                got = self.out["fields"][name]
+                self.assertEqual(f"Firewall log ({kind})", got["what"])
+                self.assertEqual([at("2026-03-07T02:10:00"), action, src, dst, port], got["cells"])
+                self.assertEqual((sport, user), (got["sport"], got["user"]))
+
+    def test_citrix_day_or_month_first(self):
+        c = self.out["citrix"]
+        self.assertEqual((at("2026-03-10T10:00:00"), at("2026-03-17T10:00:00"), []), (c["settled"]["from"], c["settled"]["to"], c["settled"]["notes"]))
+        self.assertEqual((at("2026-03-10T10:00:00"), at("2026-03-17T10:00:00"), []), (c["monthFirst"]["from"], c["monthFirst"]["to"], c["monthFirst"]["notes"]))
+        # Read day first these go forwards: 12 January, 1 February, 2 March.
+        self.assertEqual((at("2026-01-12T10:00:00"), at("2026-03-02T10:00:00")), (c["byOrder"]["from"], c["byOrder"]["to"]))
+        self.assertIn("Day first is taken", c["byOrder"]["notes"][0])
+        self.assertEqual(at("2026-03-04T10:00:00"), c["unsettled"]["from"])
+        self.assertIn("nothing in it says which", c["unsettled"]["notes"][0])
+        self.assertEqual([], c["oneReading"]["notes"])
+
+    def test_other_makes_and_secrets(self):
+        self.assertEqual("Firewall log (SonicWall)", self.out["sonic"])
+        self.assertEqual([False, False, False], self.out["secret"])
+
+
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class FirewallDamaged(unittest.TestCase):
     def test_nothing_fails_hangs_or_depends_on_the_pieces(self):

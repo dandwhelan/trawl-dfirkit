@@ -4,6 +4,7 @@
 //        node evidence_firewall.js <repo> signs     each kind of event, beside what must give none
 //        node evidence_firewall.js <repo> lines     lines written out by hand, in the shapes the makers do not write
 //        node evidence_firewall.js <repo> look      the log viewer
+//        node evidence_firewall.js <repo> more      the later makes: a story, an ordinary day, lines read back
 //        node evidence_firewall.js <repo> damaged   cut short, scrambled and hostile files, and pieces of every size
 const path = require("path");
 const [root, what] = process.argv.slice(2);
@@ -67,7 +68,73 @@ const LAYOUTS = [
   ["sophos-proxy", [`2026:03:01-10:00:00 utm httpproxy[1]: id="0001" sys="SecureWeb" sub="http" action="block" method="GET" srcip="${I}" dstip="${O}" url="http://example.com/"`]],
 ];
 
-if (what === "layouts") {
+const MORE = ["netgear", "draytek", "stormshield", "barracuda", "sophosutm"];
+// One line of each layout of the later makes: [name, line].
+const R5 = "10.0.0.5";
+const FIELDS = [
+  ["netgear-let-in", `[LAN access from remote] from ${O}:4444 to ${R5}:3389, Saturday, Mar 07,2026 02:10:00`],
+  ["netgear-long-date", `[LAN access from remote] from ${O}:4444 to ${R5}:3389, Saturday, March 7, 2026 02:10:00`],
+  ["netgear-day-first", `[LAN Access from Remote] from ${O}:4444 to ${R5}:3389 , Saturday, 07 Mar 2026 02:10:00`],
+  ["netgear-dos", `[DoS Attack: ACK Scan] from source: ${O}, port 443, Saturday, Mar 07,2026 02:10:00`],
+  ["netgear-dos-colon", `[DoS attack: RST Scan] from source: ${O}:443 Saturday, March 07,2026 02:10:00`],
+  ["netgear-login", `[admin login] from source 192.168.1.11, Saturday, Mar 07,2026 02:10:00`],
+  ["netgear-bad-login", `[remote login failure] from source ${O}, Saturday, Mar 07,2026 02:10:00`],
+  ["netgear-dhcp", `[DHCP IP: (192.168.1.3)] to MAC address 00:00:5e:00:53:01, Saturday, Mar 07,2026 02:10:00`],
+  ["netgear-syslog", `<14>Mar  7 02:10:00 R7000 user.info syslog: [admin login] from source 192.168.1.13`],
+  ["draytek-filter", `<134>Mar  7 02:10:00 Vigor: [FILTER][Pass][WAN->LAN/RT, 44:06:54 ][@S:R=2:2, ${O}:4444->${R5}:3389][TCP][HLen=20, TLen=52, Flag=S, Seq=1, Ack=0, Win=64240]`],
+  ["draytek-no-ports", `<134>Mar  7 02:10:00 DrayTek: [FILTER][Block][LAN/RT/VPN->WAN, 0:10:22 ][@S:R=2:2, ${R5}->${O}][ICMP][HLen=20, TLen=60, Type=8, Code=0]`],
+  ["draytek-ipf", `Mar  7 02:10:00 Vigor: [IPF-unknown] BLOCK src ip ${O} mac 00:00:5e:00:53:01 dst ip ${R5} proto udp DPT=500, skbmark=10000002/0`],
+  ["draytek-user", `<150>Mar  7 02:10:00 Vigor: Local User (MAC=00-00-5E-00-53-01): ${R5}:64281 -> ${O}:80 (TCP)Web`],
+  ["draytek-vpn-up", `<134>Mar  7 02:10:00 Vigor: [H2L][UP][IPsec][@1:backup from ${O}]`],
+  ["draytek-vpn-fail", `Mar  7 02:10:00 Vigor: [PPTP][Radius/LDAP][0:backup][@${O}] Radius authentication fail`],
+  ["draytek-portal-fail", `Mar  7 02:10:00 Vigor: [SSL]Portal login fail from IP ${O}!`],
+  ["stormshield-filter", `id=firewall time="2026-03-07 03:10:00" fw="SN000EXAMPLE" tz=+0100 startime="2026-03-07 03:10:00" pri=5 ipproto=tcp src=${O} srcport=4444 dst=${R5} dstport=3389 action=pass logtype="filter"`],
+  ["stormshield-no-id", `time="2026-03-07 02:10:00" fw="SN000EXAMPLE" tz=+0000 startime="2026-03-07 02:10:00" ipproto=tcp src=${O} srcport=4444 dst=${R5} dstport=3389 action=block logtype="connection"`],
+  ["stormshield-auth", `id=firewall time="2026-03-07 02:10:00" fw="SN000EXAMPLE" tz=+0000 startime="2026-03-07 02:10:00" src=${O} user="backup" msg="SSH authentication success on the firewall" logtype="auth"`],
+  ["stormshield-xvpn", `id=firewall time="2026-03-07 02:10:00" fw="SN000EXAMPLE" tz=+0000 startime="2026-03-07 02:10:00" user="backup" src=${O} msg="SSL VPN tunnel opened" logtype="xvpn"`],
+  ["stormshield-server", `id=firewall time="2026-03-07 02:10:00" fw="SN000EXAMPLE" tz=+0000 startime="2026-03-07 02:10:00" error=0 user="admin" address=${O} sessionid=5 msg="CONFIG FILTER ACTIVATE" logtype="server"`],
+  ["cloudgen-names", `<14>2026-03-07T02:10:00+00:00 cgf1 cgf1/box_Firewall_Activity: Info cgf1 Allow: type=IFWD|proto=TCP|srcIF=p1|srcIP=${O}|srcPort=4444|srcMAC=00:00:5e:00:53:01|dstIP=${R5}|dstPort=3389|dstService=rdp|dstIF=p2|rule=RDP|info=|srcNAT=|dstNAT=|duration=0|count=1|receivedBytes=0|sentBytes=0`],
+  ["cloudgen-values", `2026 03 07 03:10:00 +01:00 Info     cgf1 Block: FWD|TCP|p1|${O}|4444|00:00:5e:00:53:01|${R5}|3389|rdp|p2|BLOCKALL|0|||0|1|0|0|0|0||||||`],
+  ["cloudgen-no-action", `<14>2026-03-07T02:10:00+00:00 cgf1 cgf1/FW_Activity: Info cgf1 type=FWD|proto=TCP|srcIF=p7|srcIP=${O}|srcPort=4444|srcMAC=00:00:5e:00:53:01|dstIP=${R5}|dstPort=3389|dstService=rdp|dstIF=p1|rule=x`],
+  ["cloudgen-login", `<14>2026-03-07T02:10:00+00:00 cgf1 cgf1/box_Auth: Info cgf1 boxconfig[100]: Login backup from ${O} : Allowed.`],
+  ["cloudgen-denied", `<14>2026-03-07T02:10:00+00:00 cgf1 cgf1/box_Auth: Security cgf1 LOGIN ATTEMPT: Login from ${O}: Denied: Firewall Rule MGMT`],
+  ["utm-filter", `2026:03:07-02:10:00 utm ulogd[100]: id="2001" severity="info" sys="SecureNet" sub="packetfilter" name="Packet dropped" action="drop" fwrule="60001" srcip="${O}" dstip="${R5}" proto="6" srcport="4444" dstport="3389"`],
+  ["utm-aua-ok", `2026:03:07-02:10:00 utm aua[100]: id="3004" severity="info" sys="System" sub="auth" name="Authentication successful" srcip="${O}" host="" user="backup" caller="webadmin" engine="local"`],
+  ["utm-aua-fail", `2026:03:07-02:10:00 utm aua[100]: id="3005" severity="warn" sys="System" sub="auth" name="Authentication failed" srcip="${O}" host="" user="backup" caller="webadmin" reason="DENIED"`],
+];
+const citrixLine = (date, user, ip) => `<134> ${date}:10:00:00 GMT NS1 0-PPE-0 : default AAA LOGIN_FAILED 1 0 : User ${user} - Client_ip ${ip} - Failure_reason "bad"`;
+
+if (what === "more") {
+  const story = [
+    { t: "01:00:00", src: BAD, dst: "10.0.0.5", dport: 3389 },
+    { t: "02:00:00", login: { ok: false, user: "backup", ip: BAD }, times: 8 },
+    { t: "02:01:00", login: { ok: true, user: "backup", ip: BAD } },
+    { t: "02:02:00", login: { ok: false, user: "jo", ip: "203.0.113.67", vpn: true }, times: 8 },
+    { t: "02:03:00", login: { ok: true, user: "jo", ip: "203.0.113.67", vpn: true } },
+  ];
+  const makes = {};
+  for (const [name, w, extra] of [["netgear", "netgear"], ["draytek", "draytek"], ["stormshield", "stormshield"], ["barracuda", "barracuda"], ["barracuda-values", "barracuda", { values: true }], ["sophosutm", "sophosutm"]]) {
+    const bytes = M[w]({ items: story, ...extra }), r = R.read(bytes, where("x.log")), ordinary = [];
+    for (let seed = 1; seed <= 4; seed++) ordinary.push(brief(R.read(M[w]({ seed, quiet: 2500, ...extra }), where("x.log"))));
+    makes[name] = { what: r.what, events: brief(r), mine: R.mine(bytes.subarray(0, 65536)) && R.mine(M[w]({ quiet: 300, ...extra }).subarray(0, 65536)), ordinary, records: R.read(M[w]({ quiet: 2500, ...extra }), where("x.log")).records };
+  }
+  const fields = {};
+  for (const [name, line] of FIELDS) {
+    const bytes = file(line), r = R.read(bytes, where("x.log")), row = r && R.look(bytes, where("x.log")).view({ limit: 1 }).rows[0];
+    const extra = row && Object.fromEntries(row.more.map((m) => [m.label, m.value]));
+    fields[name] = r && { what: r.what, cells: row.cells.slice(0, 5), sport: +(extra["Port it came from"] || 0), user: extra.Account || "", mine: R.mine(file(line, line, line)) };
+  }
+  const citrix = {};
+  const ask = (name, ...lines) => { const r = R.read(file(...lines), where("ns.log")); citrix[name] = { from: r.from, to: r.to, notes: r.notes.filter((n) => /day first/i.test(n)) }; };
+  ask("settled", citrixLine("10/03/2026", "a", BAD), citrixLine("17/03/2026", "a", BAD));
+  ask("monthFirst", citrixLine("03/10/2026", "a", BAD), citrixLine("03/17/2026", "a", BAD));
+  ask("byOrder", citrixLine("12/01/2026", "a", BAD), citrixLine("01/02/2026", "a", BAD), citrixLine("02/03/2026", "a", BAD));
+  ask("unsettled", citrixLine("03/04/2026", "a", BAD), citrixLine("03/05/2026", "a", BAD));
+  ask("oneReading", citrixLine("03/03/2026", "a", BAD));
+  const sonic = `id=firewall sn=000000000000 time="2026-03-07 02:10:00 UTC" fw=203.0.113.1 pri=6 c=262144 m=537 msg="Connection Closed" src=${O}:4444:X1 dst=${R5}:3389:X0 proto=tcp/3389`;
+  const secret = [`id=firewall time="2026-03-07 02:10:00" fw="SN1" tz=+0000 startime="x" error=0 user="admin" address=${O} msg="CONFIG BACKUP password=${S}" logtype="server"`, `Mar  7 02:10:00 Vigor: ## XAuth DBG : Verify Username/Password : backup/${S} ifno = 19`, `[admin login] from source 192.168.1.1 password=${S}, Saturday, Mar 07,2026 02:10:00`];
+  out({ makes, fields, citrix, sonic: R.read(file(sonic), where("x.log")).what, secret: secret.map((l) => { const r = R.read(file(l), where("x.log")); return !!r && JSON.stringify([r, R.look(file(l), where("x.log")).view({ limit: 9 })]).includes(S); }) });
+} else if (what === "layouts") {
   const all = {};
   for (const [name, lines] of LAYOUTS) {
     const bytes = file(...lines), r = R.read(bytes, where("x.log"));
@@ -195,7 +262,7 @@ if (what === "layouts") {
     runs++; slowest = Math.max(slowest, Date.now() - start);
   };
   const pieces = (bytes, next) => { const log = R.open(where("x.log")); for (let i = 0; i < bytes.length;) { const n = next(); const piece = bytes.slice(i, i + n); log.push(piece); piece.fill(0); i += n; } return JSON.stringify(log.end()); };
-  for (const w of WRITERS) {
+  for (const w of [...WRITERS, ...MORE]) {
     const bytes = M[w]({ quiet: 150, items: BUSY });
     for (let i = 0; i < 8; i++) run(w + " cut", bytes.subarray(random(bytes.length), bytes.length - random(bytes.length >> 1)));
     for (let i = 0; i < 8; i++) { const b = bytes.slice(); for (let k = 0; k < 200; k++) b[random(b.length)] = random(256); run(w + " scrambled", b); }
@@ -209,7 +276,8 @@ if (what === "layouts") {
   for (const [a, b, c] of [[1, 0xffffffff, 80], [1, 0, 0xffffffff], [9, 80, 80]]) { const bad = M.circular(M.pfsense({ quiet: 5 }), 100); const view = new DataView(bad.buffer, 80); view.setUint32(4, a, true); view.setUint32(8, b, true); view.setUint32(12, c, true); run("footer", bad); }
   const top = "Mar  7 02:00:00 fw1 ";
   const HOSTILE = ["filterlog: " + "1".repeat(19000), "filterlog: " + "1,".repeat(9000), "%ASA-6-302013: Built inbound TCP connection 1 for " + "a:".repeat(9000), "%ASA-5-111008: User '" + "' executed '".repeat(1500), "IN= SRC=1 DST=2 " + "[".repeat(19000), "devname=" + "a.".repeat(9000), "type=" + "a".repeat(19000), "logid=" + '"\\'.repeat(9000),
-    "id=firewall sn=" + "a=".repeat(9000), 'product:"' + "a ".repeat(9000), 'msg_id="' + " Allow tcp".repeat(1800), "in:a out:".repeat(2000) + "proto ->", "password=".repeat(2000), "key ".repeat(4000) + "executed", "Successful login for user '".repeat(700), "sshd[".repeat(3800), ",TRAFFIC,".repeat(2000), "<" + "1".repeat(19000), " ".repeat(19000), '"'.repeat(19000), "://".repeat(6000), "Configuration Change: " + "a@".repeat(9000)];
+    "id=firewall sn=" + "a=".repeat(9000), 'product:"' + "a ".repeat(9000), 'msg_id="' + " Allow tcp".repeat(1800), "in:a out:".repeat(2000) + "proto ->", "password=".repeat(2000), "key ".repeat(4000) + "executed", "Successful login for user '".repeat(700), "sshd[".repeat(3800), ",TRAFFIC,".repeat(2000), "<" + "1".repeat(19000), " ".repeat(19000), '"'.repeat(19000), "://".repeat(6000), "Configuration Change: " + "a@".repeat(9000),
+    "[DoS attack: ".repeat(1400), "[LAN access from remote] from " + "1:".repeat(9000), "[admin login] " + "Mar 1 ".repeat(3000), "[FILTER][Block][".repeat(1200), "[CSM][Block]" + "[@S:R=1:1, ".repeat(1600), "[PPTP] [1:".repeat(1800), "Allow: type=LIN|".repeat(1200), "LOGIN ATTEMPT: ".repeat(1200), "-PPE-1 " + "01/01/2026:00:00:00 ".repeat(900), 'fw="x" tz=+0000 startime="x" logtype="'.repeat(500)];
   for (const s of HOSTILE) run("hostile " + s.slice(0, 40), enc.encode((top + "check_reload_status: x\n") + (top + s + "\n").repeat(40)));
   run("one line", enc.encode("filterlog: " + "x".repeat(3e6)));
   out({ runs, failed, uneven, slowest });

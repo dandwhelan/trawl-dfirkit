@@ -1,6 +1,7 @@
 // Reads firewall logs and says who was let in, what got out, and what was done to the firewall itself: pfSense and
 // OPNsense (filterlog, their circular files, sign-ins and accounts), iptables, nftables, UFW and UniFi (kernel lines),
-// FortiGate, Cisco ASA and FTD, Palo Alto, Check Point, SonicWall, Sophos, WatchGuard, MikroTik and Windows Firewall.
+// FortiGate, Cisco ASA and FTD, Palo Alto, Check Point, SonicWall, Sophos (XG and UTM), WatchGuard, MikroTik, Windows
+// Firewall, Netgear routers, DrayTek Vigor, Stormshield, Barracuda CloudGen and Citrix ADC, among others.
 // docs/evidence/README.md has the contract.
 //
 //   TRAWL_READERS.firewall().read(bytes, where)    the whole result
@@ -195,7 +196,32 @@
       return out;
     }
 
-    function parser() {
+    // Citrix writes a date day first or month first. `dayFirst` is what the whole file says; a number over 12 settles a
+    // line, else the order in which the lines never go back in time, else month first, which is said.
+    const PPE_DATE = /(\d\d)\/(\d\d)\/(\d{4}):(\d\d):(\d\d):(\d\d)(?: GMT)? +\S{1,64} \d{1,4}-PPE-/g;
+    function dateOrder(b) {
+      const latin = new TextDecoder("latin1"), STEP = 1 << 20;
+      let firstOver = false, secondOver = false, either = false, md = true, dm = true, lastMd = 0, lastDm = 0;
+      for (let a = 0; a < b.length; a += STEP) {
+        const part = latin.decode(b.subarray(a, a + STEP + 300));
+        if (part.indexOf("-PPE-") < 0) continue;
+        PPE_DATE.lastIndex = 0;
+        for (let m = PPE_DATE.exec(part); m && m.index < STEP; m = PPE_DATE.exec(part)) {
+          const one = +m[1], two = +m[2], at = +m[3] * 1e10 + +m[4] * 1e4 + +m[5] * 100 + +m[6];
+          if (one > 12) firstOver = true; else if (two > 12) secondOver = true; else if (one !== two) either = true;
+          const x = at + one * 1e8 + two * 1e6, y = at + two * 1e8 + one * 1e6;
+          if (x < lastMd) md = false;
+          if (y < lastDm) dm = false;
+          lastMd = x; lastDm = y;
+        }
+      }
+      if (firstOver || secondOver) return { dayFirst: firstOver && !secondOver, note: "" };
+      if (!either) return { dayFirst: false, note: "" };
+      if (md !== dm) return { dayFirst: dm, note: `The dates in this log could be read day first or month first. ${dm ? "Day" : "Month"} first is taken, because only then do the lines never go back in time.` };
+      return { dayFirst: false, note: "The dates in this log could be read day first or month first, and nothing in it says which. Month first is taken, which is how the firewall writes them unless told otherwise." };
+    }
+
+    function parser(dayFirst) {
       const clock = years(), conns = new Map();
       let windows = null, box = false;
       // The time at the start of a line, as syslog writes it.
@@ -523,8 +549,8 @@
       // Citrix ADC and NetScaler.
       const CITRIX = /(\d\d)\/(\d\d)\/(\d{4}):(\d\d):(\d\d):(\d\d)( GMT)? +(\S{1,64}) (\d+-PPE-\d+) : (?:\S+ )?(\w{1,20}) (\w{1,40}) /;
       function citrix(line, m, r) {
-        // The box writes month/day/year unless it was told otherwise.
-        const first = +m[1], second = +m[2], month = first > 12 ? second : first, day = first > 12 ? first : second;
+        // The box writes month/day/year unless it was told otherwise. A number over 12 settles a line; else the file does.
+        const first = +m[1], second = +m[2], dmy = first > 12 || (second <= 12 && dayFirst), month = dmy ? second : first, day = dmy ? first : second;
         r.t = time(+m[3], month - 1, day, +m[4], +m[5], +m[6]); r.local = !m[7];
         return citrixSaid(line.slice(m.index + m[0].length), m[10], m[11], r);
       }
@@ -554,16 +580,145 @@
         r.user = tidy(k.logon_user, 100); r.msg = tidy(mask([k.status, k.service, k.app_name, k.msg].filter(Boolean).join(" ")), 200);
         return "FortiClient";
       }
+      // The fields are the ones Stormshield's "Description of audit logs" gives.
       function stormshield(line, r) {
         const k = pairs(line);
         if (!written(r, `${k.time || ""}${k.tz || ""}`)) head(line, r);
-        r.msg = tidy(mask([k.logtype, k.action, k.msg].filter(Boolean).join(" ")), 300);
-        if (k.src && k.dst) {
-          if (k.logtype === "alarm") { const stopped = k.action === "block"; named(k, r, 0); const src = r.src, dst = r.dst, sport = r.sport, dport = r.dport; threat(r, k.msg, stopped, k.pri === "1" ? "medium" : "low"); r.src = src; r.dst = dst; r.sport = sport; r.dport = dport; }
+        const kind = k.logtype || "", said = k.msg || "";
+        r.msg = tidy(mask([kind, k.action, said, kind === "web" ? k.arg : ""].filter(Boolean).join(" ")), 300);
+        const bad = +k.error > 0 || /fail|denied|bad password/i.test(said);
+        if (kind === "auth" && k.user) {
+          if (/enrol/i.test(said)) { r.user = tidy(k.user, 100); r.src = address(k.src); }
+          else {
+            const vpn = /vpn|ssl|pptp|ipsec/i.test(`${k.method || ""} ${said}`) && !/\bSSH\b/.test(said);
+            login(r, !bad, k.user, k.src, /\bSSH\b/.test(said) ? "SSH" : vpn ? "the VPN" : "the network", vpn);
+          }
+        } else if (kind === "xvpn" && k.user && (bad || /tunnel (?:opened|created)/i.test(said))) login(r, !bad, k.user, k.src, "the VPN", true);
+        else if (kind === "server") {
+          // The administration log: who ran which command, from which address, and whether it worked.
+          r.src = address(k.address || k.src); r.user = tidy(k.user, 100);
+          if (!(+k.error > 0) && /^CONFIG (?:FILTER|NAT|SLOT) ACTIVATE\b/i.test(said)) change(r, "rules", k.user, k.address, tidy(mask(said, true), 200));
+          else if (!(+k.error > 0) && /^CONFIG BACKUP\b/i.test(said)) change(r, "backup", k.user, k.address, tidy(mask(said, true), 200));
+        } else if (k.src && k.dst && kind !== "vpn" && kind !== "xvpn") {
+          if (kind === "alarm") { const stopped = k.action === "block"; named(k, r, 0); const src = r.src, dst = r.dst, sport = r.sport, dport = r.dport; threat(r, said, stopped, k.pri === "1" ? "medium" : "low"); r.src = src; r.dst = dst; r.sport = sport; r.dport = dport; }
           else if (named(k, r, verdict(k.action || ""))) { r.sent = bytesOf(k.sent); r.rcvd = bytesOf(k.rcvd); r.rule = k.ruleid ? "rule " + k.ruleid : ""; }
-        } else if (k.user && /auth/i.test(`${k.logtype} ${k.msg}`)) login(r, !/fail|error|denied/i.test(`${k.error || ""} ${k.msg || ""}`), k.user, k.src, "the network");
-        else r.src = address(k.src);
+        } else { r.src = address(k.src); r.dst = address(k.dst); r.user = tidy(k.user, 100); }
         return "Stormshield";
+      }
+
+      // ---- Netgear home and small business routers. "[what] words, Wednesday, Jun 01,2022 01:33:15": the router's own time.
+      const NG = /\[(DoS attack|LAN access from remote|(?:admin|remote) login(?: failure)?|DHCP IP|UPnP set event|Internet (?:dis)?connected|site (?:allowed|blocked)|service blocked|WLAN access (?:rejected|denied|allowed)|Access Control|Time synchronized with NTP server|Dynamic DNS|email (?:sent|failed)|Log Cleared|Initialized, firmware version)(?=[\]: ,])([^\]]{0,200})\]/i;
+      const NG_MD = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]{0,6}[ .\-]{1,3}(\d{1,2})[ ,\-]{1,3}(\d{4})\b/i, NG_DM = /\b(\d{1,2})[ \-]{1,3}(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]{0,6}[ .,\-]{1,3}(\d{4})\b/i;
+      const NG_AT = /\b(\d{1,2}):(\d\d):(\d\d)\b(?![:.\-]?[0-9a-f])/gi;
+      const NG_FROM = new RegExp("\\bfrom(?: source)?:? *(" + IPANY + "?)(?::(\\d{1,5})(?![\\d.])| *, *port:? *(\\d{1,5}))?(?=[ ,]|$)", "i");
+      const NG_TO = new RegExp("\\bto (" + IPANY + "?):(\\d{1,5})(?![\\d.])", "i");
+      const month = (name) => MONTHS[name[0].toUpperCase() + name.slice(1, 3).toLowerCase()];
+      function netgear(line, m, r) {
+        const tail = line.slice(m.index + m[0].length), tag = m[1].toLowerCase();
+        const md = NG_MD.exec(tail), dm = md ? null : NG_DM.exec(tail);
+        let at = null;
+        NG_AT.lastIndex = 0;
+        for (let g = NG_AT.exec(tail), n = 0; g && n < 20; g = NG_AT.exec(tail), n++) at = g;
+        if ((md || dm) && at) { r.t = time(+(md || dm)[3], month(md ? md[1] : dm[2]), +(md ? md[2] : dm[1]), +at[1], +at[2], +at[3]); r.local = true; }
+        else head(line, r);
+        r.msg = tidy(mask(line.slice(m.index)), 300);
+        const from = NG_FROM.exec(tail), src = from ? address(from[1].replace(/[:.]+$/, "")) : "", at_port = from ? from[2] || from[3] : 0;
+        if (tag === "lan access from remote") {
+          const to = NG_TO.exec(tail);
+          if (to && conn(r, 1, src, at_port, to[1], to[2], "")) r.dir = "in";
+        } else if (tag === "dos attack") {
+          // Mostly false alarms: an address the router turned away, and no more than that.
+          if (src) { r.sort = "conn"; r.act = 2; r.src = src; r.sport = port(at_port); }
+        } else if (/ login/.test(tag)) {
+          login(r, !/failure/.test(tag), "", src, /^remote/.test(tag) ? "remote management" : "management");
+        } else if (tag === "log cleared") change(r, "log-cleared", "", src, "The log was cleared");
+        else if (tag === "dhcp ip") r.src = address((/\(?([\d.]{7,15})\)?/.exec(m[2]) || [])[1]);
+        else r.src = src;
+        return "Netgear";
+      }
+
+      // ---- DrayTek Vigor: the filter's lines, the user access log and VPN sign-ins.
+      const HOSTPORT = "(" + IPANY + "?)(?::(\\d{1,5}))?";
+      const VG = {
+        filter: new RegExp("\\[FILTER\\]\\[(Block|Pass)\\]\\[([^,\\]]{1,40})(?:, *[\\d:]{1,12} *)?\\]\\[@S:R=(\\d{1,4}:\\d{1,4}), *" + HOSTPORT + "->" + HOSTPORT + "\\]\\[(\\w{1,8})\\]"),
+        csm: new RegExp("\\[CSM\\w{0,8}\\]\\[Block\\].{0,120}?\\[@S:R=(\\d{1,4}:\\d{1,4}), *" + HOSTPORT + "->"),
+        ipf: new RegExp("\\[((?:IPF|URLF)-[^\\]]{0,60}|FILTER)\\] (PASS|BLOCK) src ip (" + IPANY + ")(?: mac [\\w:]{1,20})? dst ip (" + IPANY + ") proto (\\w{1,8})(?: DPT=(\\d{0,5}))?", "i"),
+        user: new RegExp("Local User \\(MAC=[^)]{0,30}\\): *" + HOSTPORT + " -> " + HOSTPORT + "(?: \\((TCP|UDP)\\))?"),
+        tunnel: new RegExp("\\[H2L\\]\\[(UP|DOWN)\\]\\[([^\\]]{1,30})\\]\\[@(?:\\d{1,4}:)?([^\\]]{0,100}?)(?: from (" + IPANY + "))?\\]"),
+        radius: new RegExp("\\[(PPTP|L2TP|SSL|IPsec)\\].{0,40}?\\[\\d{1,4}:([^\\]]{0,100})\\]\\[@(" + IPANY + ")\\] .{0,40}?authentication fail", "i"),
+        portal: new RegExp("\\[SSL\\] ?Portal login fail from IP (" + IPANY + ")", "i"),
+        entry: /Incoming Call Failed : No Such Entry for (\S{1,100})/,
+      };
+      const DRAYTEK = /\[(?:FILTER|IPF-|CSM|H2L\]|PPTP\]|L2TP\]|SSL\]|IPsec\])|Local User \(MAC=|Incoming Call Failed : /;
+      function draytek(line, r) {
+        let g;
+        if ((g = VG.filter.exec(line))) {
+          const proto = g[8].toLowerCase(), flags = /Flag=([A-Z]{1,8})/.exec(line);
+          if (conn(r, g[1] === "Pass" ? 1 : 2, g[4], g[5], g[6], g[7], proto)) {
+            r.packet = true; r.rule = "filter " + g[3]; r.dir = /^WAN->/.test(g[2]) ? "in" : /->WAN$/.test(g[2]) ? "out" : "";
+            if (proto === "tcp" && flags) r.syn = flags[1] === "S" ? 1 : 0;
+          }
+        } else if ((g = VG.ipf.exec(line))) {
+          if (conn(r, g[2].toUpperCase() === "PASS" ? 1 : 2, g[3], 0, g[4], g[6], g[5].toLowerCase())) { r.packet = true; r.rule = g[1]; }
+        } else if ((g = VG.user.exec(line))) {
+          // The router's note that a machine went to an address. It does not say what the filter made of it.
+          if (conn(r, 0, g[1], g[2], g[3], g[4], (g[5] || "").toLowerCase())) r.dir = "out";
+        } else if ((g = VG.tunnel.exec(line))) {
+          if (g[1] === "UP") login(r, true, g[3], g[4], "the VPN", true); else { r.src = address(g[4]); r.user = tidy(g[3], 100); }
+        } else if ((g = VG.radius.exec(line))) login(r, false, g[2], g[3], "the VPN", true);
+        else if ((g = VG.portal.exec(line))) login(r, false, "", g[1], "the VPN", true);
+        else if ((g = VG.entry.exec(line))) login(r, false, g[1], "", "the VPN", true);
+        else if ((g = VG.csm.exec(line))) { r.src = address(g[2]); r.sport = port(g[3]); r.rule = "content rule " + g[1]; r.act = 2; }
+        else if (!/\b(?:Vigor\w{0,12}|DrayTek):? \[/.test(line)) return "";
+        head(line, r);
+        r.msg = tidy(mask(line.replace(/^.{0,80}?(?=\[|Local User|Incoming Call)/, "")), 300);
+        return "DrayTek Vigor";
+      }
+
+      // ---- Barracuda CloudGen Firewall: the activity log, as name=value or as values alone, between upright lines.
+      const CG = /(?:\b(Local)?(Allow|Block|Drop|Detect|Fail|Remove): +|(?=type=))((?:type=)?(?:LIN|LOUT|LB|FWD|IFWD|PXY|IPXY|TAP|LRD|<cumulative>)\|[^\n]{0,4000})$/;
+      const CG_NAMES = ["type", "proto", "srcIF", "srcIP", "srcPort", "srcMAC", "dstIP", "dstPort", "dstService", "dstIF", "rule", "info", "srcNAT", "dstNAT", "duration", "count", "receivedBytes", "sentBytes", "receivedPackets", "sentPackets", "user"];
+      const CG_LOGIN = new RegExp("\\bboxconfig\\[\\d{1,10}\\]: Login (\\S{1,100}) from (" + IPANY + ") : (Allowed|Denied)|\\bLOGIN ATTEMPT: Login from (" + IPANY + "): Denied");
+      function cloudgenTime(line, r) {
+        const m = /(?:^|[\s>])(\d{4}) (\d\d) (\d\d) (\d\d:\d\d:\d\d) ([+-]\d\d:\d\d) /.exec(line.slice(0, 80));
+        if (m) stamp(r, `${m[1]}-${m[2]}-${m[3]}`, m[4], m[5]); else head(line, r);
+      }
+      function cloudgen(line, m, r) {
+        cloudgenTime(line, r);
+        const f = m[3].split("|", 40), k = Object.create(null);
+        if (m[3].startsWith("type=")) for (const part of f) { const e = part.indexOf("="); if (e > 0) k[part.slice(0, e)] = part.slice(e + 1); }
+        else CG_NAMES.forEach((name, i) => { k[name] = f[i] || ""; });
+        const did = m[2] || "", proto = (k.proto || "").toLowerCase(), ported = proto === "tcp" || proto === "udp";
+        r.msg = tidy(mask([(m[1] || "") + did, k.type, k.info].filter(Boolean).join(" ")), 300);
+        if (conn(r, did === "Allow" ? 1 : did === "Block" || did === "Drop" ? 2 : 0, k.srcIP, ported ? k.srcPort : 0, k.dstIP, ported ? k.dstPort : 0, proto)) {
+          r.rule = tidy(k.rule, 80); r.user = tidy(k.user, 100);
+          r.dir = k.type === "LIN" || k.type === "IFWD" ? "in" : k.type === "LOUT" ? "out" : "";
+          // The documents do not say which side "sent" and "received" are seen from, so they are only added up.
+          r.moved = bytesOf(k.sentBytes) + bytesOf(k.receivedBytes);
+          // A session is written when it starts and again, with its sizes, when it goes. It is counted once.
+          if (did === "Remove") r.sort = "bytes"; else r.moved = 0;
+        }
+        return "Barracuda CloudGen";
+      }
+      function cloudgenLogin(line, g, r) {
+        cloudgenTime(line, r);
+        // The firewall's own programs sign in from itself all day.
+        const ip = g[2] || g[4];
+        r.msg = tidy(mask(line.slice(g.index)), 300);
+        if (!LOOP.test(ip)) login(r, g[3] === "Allowed", g[1] || "", ip, "management");
+        return "Barracuda CloudGen";
+      }
+
+      // ---- Sophos UTM 9: who signed in, from the authentication daemon.
+      function utmSignIn(line, r) {
+        const k = pairs(line), utm = /(\d{4}):(\d\d):(\d\d)-(\d\d:\d\d:\d\d)/.exec(line.slice(0, 80));
+        if (utm) stamp(r, `${utm[1]}-${utm[2]}-${utm[3]}`, utm[4], ""); else head(line, r);
+        r.msg = tidy(mask([k.name, k.caller, k.reason].filter(Boolean).join(" ")), 300);
+        const ok = k.name === "Authentication successful", caller = k.caller || "";
+        const admin = /webadmin|ssh|console|confd/i.test(caller), vpn = /vpn|l2tp|pptp|ipsec|cisco|portal/i.test(caller);
+        if (ok || k.name === "Authentication failed") login(r, ok, k.user, k.srcip, admin ? "management" : /portal/i.test(caller) ? "the user portal" : vpn ? "the VPN" : "the network", vpn && !admin);
+        else r.src = address(k.srcip);
+        return "Sophos";
       }
 
       // Records written as JSON: Arista, Barracuda CloudGen and F5 BIG-IP.
@@ -606,7 +761,9 @@
         if (/\bRT_(?:FLOW|IDP|IDS|UTM|AAMW|SECINTEL)\b|\bUI_(?:LOGIN_EVENT|AUTH_EVENT|COMMIT|CFG_AUDIT_OTHER)\b|\bKMD_(?:PM_SA_ESTABLISHED|VPN_UP_ALARM_USER)\b|\bSSHD_LOGIN_FAILED \[junos@/.test(line)) return juniper(line, r);
         if (line.indexOf("PulseSecure: ") >= 0 || line.indexOf(" PulseSecure ") >= 0) return pulse(line, r);
         if (line.indexOf("-PPE-") > 0 && (m = CITRIX.exec(line))) return citrix(line, m, r);
-        if (line.indexOf("id=firewall ") >= 0 && line.indexOf(" tz=") > 0 && line.indexOf(" fw=\"") > 0) return stormshield(line, r);
+        if (line.indexOf(" fw=\"") > 0 && line.indexOf(" tz=") > 0 && (line.indexOf("id=firewall ") >= 0 || line.indexOf(" logtype=\"") > 0 && line.indexOf(" startime=\"") > 0)) return stormshield(line, r);
+        if (line.indexOf("|") > 0 && (m = CG.exec(line))) return cloudgen(line, m, r);
+        if ((line.indexOf("boxconfig[") >= 0 || line.indexOf("LOGIN ATTEMPT: ") >= 0) && (m = CG_LOGIN.exec(line))) return cloudgenLogin(line, m, r);
         if (line.indexOf("logon_user=") >= 0 && line.indexOf("traff_direct=") >= 0) return forticlient(line, r);
         if ((m = MERAKI.exec(line))) return meraki(line, m, r);
         if ((m = CUDA.exec(line))) return barracuda(line, m, r);
@@ -956,15 +1113,19 @@
         if ((p = line.indexOf("filterlog")) >= 0) return filterlog(line, p, r);
         if ((p = line.indexOf("%ASA-")) >= 0 || (p = line.indexOf("%FTD-")) >= 0 || (p = line.indexOf("%NGIPS-")) >= 0) return cisco(line, p, r);
         if (line.indexOf(" SRC=") > 0 && line.indexOf("IN=") >= 0) return kernel(line, r);
-        if (line.indexOf("id=firewall ") >= 0 && line.indexOf(" sn=") > 0) return sonic(line, r);
+        if (line.indexOf("id=firewall ") >= 0 && line.indexOf(" sn=") > 0 && line.indexOf(" fw=\"") < 0) return sonic(line, r);
         const theirs = other(line, r);
         if (theirs) return theirs;
+        if (line.indexOf('sys="System"') >= 0 && line.indexOf('sub="auth"') >= 0) return utmSignIn(line, r);
         if (line.indexOf('device="SFW"') >= 0 || line.indexOf("log_component=") >= 0 || line.indexOf('sys="Secure') >= 0) return sophos(line, r);
         if (line.indexOf("type=") >= 0 && (line.indexOf("logid=") >= 0 || line.indexOf("devname=") >= 0 || line.indexOf("device_id=FMG") >= 0 || line.indexOf("device_id=FAZ") >= 0)) return forti(line, r);
         if (/,(?:TRAFFIC|THREAT|SYSTEM|CONFIG|GLOBALPROTECT|USERID|AUTHENTICATION|AUTH|DECRYPTION|HIPMATCH|IPTAG|CORRELATION),|,\d{6,20},(?:GTP|SCTP|START|END),|,audit,\d{3,5},/.test(line)) return palo(line, r);
         if (/\b(?:product|origin)[:=]"?/.test(line) && /\b(?:action|operation)[:=]/.test(line) || line.indexOf("@1.3.6.1.4.1.2620 ") >= 0 || / CheckPoint \d+ - \[/.test(line)) return checkpoint(line, r);
         if (line.indexOf('msg_id="') >= 0) return watchguard(line, r);
         if (line.indexOf("->") > 0 && line.indexOf("proto ") > 0 || /\b(?:system|firewall),(?:info|error|warning)/.test(line) || (/login failure for user|logged in from .{1,60} via /.test(line))) return mikrotik(line, r);
+        let m;
+        if (line.indexOf("[") >= 0 && (m = NG.exec(line))) return netgear(line, m, r);
+        if (DRAYTEK.test(line)) { const got = draytek(line, r); if (got) return got; }
         return itself(line, r);
       }
       function unwrap(line) {
@@ -988,6 +1149,11 @@
 
     // ---- which files are these
     const MARKS = [/filterlog(?:\[\d+\])?:? .{0,200}?\d*,\d*,[^,\s]*,[^,\s]*,[\w.:-]*,[\w-]*,(?:pass|block|reject),(?:in|out),/, /%(?:ASA|FTD)-(?:\w+-)?\d-\d{6}:/, /\bIN=\S* (?:PHYSIN=\S+ )?OUT=\S* .{0,300}?SRC=\S+ DST=\S+ /, /^(?=.*\b(?:logid|devname)=)(?=.*\btype=\\?"?(?:traffic|utm|event)\b)/, /^(?=.*\bdevice_id=F(?:MG|AZ))(?=.*\btype=(?:traffic|utm|event)\b)/, /^\{(?=.*"(?:logid|devname)"\s*:)(?=.*"type"\s*:\s*"(?:traffic|utm|event)")/,
+      / time="[^"]{1,40}" fw="[^"]{1,64}" tz=[+-]\d{4} startime="|^time="[^"]{1,40}" fw="[^"]{1,64}" tz=[+-]\d{4} /,
+      /\[(?:DoS attack: [^\]]{1,60}\] from|LAN access from remote\] from |(?:admin|remote) login(?: failure)?\] from source|DHCP IP: [(\d][^\]]{0,40}\] to MAC|UPnP set event: |Internet connected\] IP address)/i,
+      /\[FILTER\]\[(?:Block|Pass)\]\[[^\]]{0,60}\]\[@S:R=|Local User \(MAC=[^)]{0,30}\): \d|\[IPF-[^\]]{0,60}\] (?:PASS|BLOCK) src ip |\[FILTER\] (?:PASS|BLOCK) src ip |\[H2L\]\[(?:UP|DOWN)\]\[/,
+      /(?:(?:Allow|Block|Drop|Detect|Fail|Remove): +|(?: |^)(?=type=))(?:type=)?(?:LIN|LOUT|LB|FWD|IFWD|PXY|IPXY|TAP|LRD)\|(?:proto=)?(?:TCP|UDP|ICMP)\|/,
+      /\bsys="System" sub="auth" name="Authentication (?:successful|failed)"/,
       /,\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d,[^,]{0,40},(?:TRAFFIC|THREAT|SYSTEM|CONFIG|GLOBALPROTECT|USERID|AUTHENTICATION|DECRYPTION|HIPMATCH),/, /,\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d,audit,\d{3,5},/, /\bid=firewall sn=/, /\bid=firewall time="[^"]{1,40}" fw="/, /\bRT_(?:FLOW|IDP|IDS|UTM|AAMW|SECINTEL)\b|\bSSHD_LOGIN_FAILED \[junos@/, /PulseSecure: .{0,200}? - \[[^\]]{2,45}\] /, /\d\d\/\d\d\/\d{4}:\d\d:\d\d:\d\d .{0,80}?\d+-PPE-\d+ : /, /\blogon_user=.{0,100}?\btraff_direct=|\btraff_direct=.{0,200}?\blogon_user=/,
       /(?:^|>)(?:1 )?\d{10}\.\d+ \S{1,64} (?:flows|firewall|urls|security_event|ids-alerts|ip_flow_start|ip_flow_end) /, /\d\d:\d\d\.\d+ [+-]\d{4} +\S{1,64} (?:TR|NF|WF|AUDIT) /, /%(?:(?:SEC|IPV6|IPV6_ACL|FMANFP)-\d-(?:IP)?ACCESSLOG|SEC_LOGIN-\d-|FW-\d-SESS)/, /\bFW: +\S{1,30} +[ADR] +(?:tcp|udp|icmp) /, /CEF:0\|Citrix\||-PPE-\d+ - - default /, /\berrdefs_msgno="/, /"class":"class com\.untangle\.|^\{"(?=.*"fw_rule")(?=.*"(?:src_ip|source_ip)")|^\{(?=.*"(?:telemetryEventCategory|errdefs_msgno)")/, /\bdevice="SFW"|\blog_component="|\bsys="Secure(?:Net|Web)"/, / CheckPoint \d+ - \[|@1\.3\.6\.1\.4\.1\.2620 /, /\bproduct[:=]"?(?:VPN-1|FireWall-1|Firewall|SmartDefense|IPS|Anti-Bot|Anti Malware|Mobile Access|SmartConsole|Application Control|URL Filtering)/i, /\bmsg_id="[0-9A-F]{4}-[0-9A-F]{4}"/,
       /\bfirewall,info\b|\bin:\S+ out:.{1,200}proto (?:TCP|UDP|ICMP)\b.{0,100}->/, /^#Software: Microsoft Windows Firewall|^#Fields: date time action protocol src-ip /, /check_reload_status|webConfigurator|php-fpm\[\d+\]: \/(?:rc\.|index\.php)|Successful login for user '/, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[[^\]]{0,100}:(?:user|group)(?:add|mod|del)\]/];
@@ -1042,7 +1208,7 @@
       }
       return n > 0 && n >= seen * 0.3;
     }
-    const NAMES = /^(?:filter(?:_\d{8})?\.log(?:\.\d+)?|filterlog[\w.-]*\.(?:log|txt)|pfirewall\.log(?:\.old)?|[\w.-]{0,40}fw\.log\.old|forti(?:gate|net|os)?[\w .-]{0,60}\.(?:log|txt|csv)|(?:[\w .-]{0,40}[_ .-])?(?:cisco)?(?:asa|ftd)(?:[_ .-][\w .-]{0,40})?\.(?:log|txt)|ufw\.log(?:\.\d+)?|(?:firewall|iptables|nftables)(?:[_-][\w-]{0,40})?\.(?:log|txt|csv)(?:\.\d+)?|(?:paloalto|palo[_ -]alto|panos|sonicwall|sophos|checkpoint|watchguard|mikrotik|opnsense|pfsense)[\w .-]{0,60}\.(?:log|txt|csv))$/;
+    const NAMES = /^(?:filter(?:_\d{8})?\.log(?:\.\d+)?|filterlog[\w.-]*\.(?:log|txt)|pfirewall\.log(?:\.old)?|[\w.-]{0,40}fw\.log\.old|forti(?:gate|net|os)?[\w .-]{0,60}\.(?:log|txt|csv)|(?:[\w .-]{0,40}[_ .-])?(?:cisco)?(?:asa|ftd)(?:[_ .-][\w .-]{0,40})?\.(?:log|txt)|ufw\.log(?:\.\d+)?|(?:firewall|iptables|nftables)(?:[_-][\w-]{0,40})?\.(?:log|txt|csv)(?:\.\d+)?|(?:netgear|draytek|vigor|stormshield|paloalto|palo[_ -]alto|panos|sonicwall|sophos|checkpoint|watchguard|mikrotik|opnsense|pfsense)[\w .-]{0,60}\.(?:log|txt|csv))$/;
     const knows = (at) => NAMES.test(String(at || "").slice(String(at || "").lastIndexOf("\\") + 1));
 
     // ---- counting. One of these for each log.
@@ -1345,8 +1511,8 @@
     }
 
     // ---- reading. each(r, line number, where it starts, the kind) is told about every line that was read.
-    function reading(where, each) {
-      const work = analysis(), lines = parser(), r = record(), notes = [], feed = feeder(block);
+    function reading(where, each, order) {
+      const work = analysis(), lines = parser(!!order && order.dayFirst), r = record(), notes = [], feed = feeder(block);
       let number = 0, odd = 0, wide = null, first = true;
       // pfSense's own files are known by their names when the start of them says nothing yet.
       if (/^(?:system|auth)\.log/i.test(where.name) && /pfsense|opnsense/i.test(where.folder)) lines.box();
@@ -1382,6 +1548,7 @@
           if (yearless && !now) { now = Math.floor(Date.now() / 1000); notes.push("The lines give no year and the file has no date, so the year is a guess: the last one that is not in the future."); }
           else if (yearless) notes.push("The lines give no year. It is taken from when the file was last changed.");
           const fix = lines.clock.fix(now || 0), file = where.name || "firewall log", kind = work.name();
+          if (order && order.note && kind === "Citrix ADC") notes.push(order.note);
           if (work.locals > work.zoned) notes.push("This log is written in the firewall's own local time and does not say which time zone, so its times can be hours away from UTC.");
           else notes.push("The times are in UTC.");
           const out = work.finish(file, fix, notes);
@@ -1405,7 +1572,7 @@
           if (log) { log.push(b); return; }
           held.push(b.slice()); // the piece can be used again by whoever gave it
           have += b.length;
-          if (have > MOST.whole) { log = reading(where, each); log.push(join()); }
+          if (have > MOST.whole) { const all = join(); log = reading(where, each, dateOrder(narrow(all))); log.push(all); }
         },
         end() {
           let round = false;
@@ -1414,7 +1581,7 @@
             let all = join();
             const turned = circular(all);
             if (turned) { all = turned; round = true; }
-            log = reading(where, each);
+            log = reading(where, each, dateOrder(narrow(all)));
             const got = all.length ? (log.push(all), log.end()) : null;
             if (got) return { ...got, bytes: all };
             return round && !all.length && knows(where.name.toLowerCase()) ? { result: empty(), fix: (t) => t, bytes: all } : null;
@@ -1458,7 +1625,7 @@
         n++;
       };
       // Read again from the bytes in order, so that where a line starts is where it is in `text`.
-      const log = reading(file, each);
+      const log = reading(file, each, dateOrder(text));
       log.push(text);
       const got = log.end();
       if (!got) return null;
