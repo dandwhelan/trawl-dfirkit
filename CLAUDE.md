@@ -291,7 +291,10 @@ Frontend (`frontend/src/`):
   `listings.findings` by the worker's `findings`, so change both;
   `tests/test_artefacts.py` runs the worker in Node and compares the two.
 - A file rule with `check="runs"` is only about files that may be run. Only a bodyfile says so (`Entry.runs`, `more.runs`), so any
-  other list gives nothing there. `RUNNABLE` in `tests/test_artefacts.py` has its examples.
+  other list gives nothing there. `RUNNABLE` in `tests/test_artefacts.py` has its examples. `void` (a link to `/dev/null`) and `plain`
+  (an ordinary file, no link or device) are the same.
+- `strangers` in the worker holds the owners in a bodyfile against `/etc/passwd`: files that can be run, in folders only packages fill
+  (`SYSTEM_PLACES`), whose owner is a number no account has.
 - A file rule's `like` is a regular expression that the whole path, in lower case, has to match as well. It is looked
   at in `rulesFor` in the worker, so it holds for a name from the journal or another record too. `check` does not.
 - "When to look first" on Investigate is `firstLook` in `web/explorer.js`: stretches of time, from the findings alone.
@@ -377,7 +380,7 @@ Frontend (`frontend/src/`):
   line there in the same pull request: `kind` (`new`, `better`, `fixed`), a short `name` and one plain sentence,
   `words`, under its date, newest first. A published collector goes in `collector` beside the date. Text only, never
   HTML. What was seen is `trawl-dfir-news-seen`. `tests/test_news.py`.
-- `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar
+- `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar, bzip2, xz, 7z
   and bodyfiles. `docs/app.js` puts it into the worker as `TRAWL_OPEN`; an
   offline copy has none, so the worker checks `OPEN` first. `sourcesOf` lays out
   every archive. `innerZips` opens zips one level deep, and only when the outer
@@ -633,10 +636,40 @@ Frontend (`frontend/src/`):
   stays, so that no key moves, and only takes over the file's hash. The WMI file cannot say whether a subscription was
   deleted, so nothing may say that one is still in place. `tests/test_evidence_defender_wmi.py`. SQL Server's `ERRORLOG`
   (the text reader) has the Application log's lines too, in the evtx reader's words: change those in both.
+- Logs of other machines are the kinds `firewall`, `device` (settings and support files), `nas`, `antivirus`, `sensor` (mail gateways and RADIUS
+  servers too), `cloud` and `anylog` (`FROM_AFAR`
+  in the worker). They are known by what is in them: `tellApart` shows each reader the start of every file with no kind (`mine`,
+  in the order of `BY_CONTENT`), and `anylog` only gets what was dropped by itself or asked for. A name can be wrong: a file its reader finds nothing in is asked for by content
+  (`again` in `readEvidence`), because a page with nothing on it reads as "nothing happened". `wrapOf` finds the device's own lines in one field of an
+  export of Splunk, Elastic, Graylog or Docker (`OWN_LINE`), and `streamOf` gives a reader only those: open such a file with it, never with `openSource`. A line is counted, an event is
+  one matter with a `level`, and the rules are `ev-fw-*`, `ev-device-*`, `ev-nas-*`, `ev-av-*`, `ev-sensor-*` and `ev-cloud-*`. Every internet address goes in `seen`,
+  and `crossed` holds them against the findings. A log can hold two kinds: `HOLDS` has the lines that ask for a second reading.
+  Try a change on real samples, and never copy one into the repository: tests have made-up lines only.
+- What is worth a word of its own in AWS is `AWS_ACTS` in the cloud reader, judged in `amazon`; what only counts by the hundred is `aws` there (`starts`,
+  `asked`, `refused`, by the hour). A new act needs both, a telling case and an ordinary one in `tests/evidence_cloud.js`. What a request takes back
+  (`remove`) is no sharing. Our own words must not say "password is", because what follows is hidden.
+- Cloud logs that come as thousands of small files are read as one (`setOf`, `setsOf`, `readSet` in the worker), because a slow attack is in none of them
+  alone. Only names a cloud service itself makes put files together, never names that are merely alike. A reader's `next()` starts the next file, and an event's
+  `at` is the file it is in. When nothing comes of a set, its files are read one by one as before.
+- A virus protection log can be this machine's own or a console's export of a thousand. `ownFinds` takes the machine's name off when it is this
+  collection's, and only then is the file held against the file rules. A threat is one finding over all machines (`across`, `onMachines`). A date
+  such as 03/04/2026 is read the way the whole file says (`orderOf` in the reader, `order` in the firewall's), and a note says when nothing did.
+- Which table is the list of the drive is settled in `load`: `isListing` says what a table is (`s.listing`), one dropped by itself comes before those in
+  an archive, and a log is never taken for one. Two that were dropped are not guessed between, and that is said (`several`). `E.list` is the one used.
+- A matter in another machine's log has a `first` and a last time, and "When to look first" counts both. What settings show is dated by when the file was
+  saved (`event.saved`), so it never counts there.
+- `asked` in the worker is what somebody chose under "Not read" in the Toolkit: files to read as a kind (`READ_AS`) and archives to open, by
+  number (`markOf`) and never by name. Adding files reads everything again and puts the marks and dates back (`carried` in `docs/app.js`).
+- Whatever is given and not read has to be said: a file past the most of its kind (`s.over`, `sayOver`), one that failed (`failedMore` counts those past the
+  first 20), one given twice (`twice`). Two different files of one name are told apart as `(2)/name`; what `placeOf` is given stays the name itself.
+- Many alerts a sensor gives for one address on one day are one finding (`visit` in the sensor reader, `ALERT` in the worker). A command sent to a web site that every
+  page refused is `ev-web-sent-refused`, which is weak. A denied, stopped or taken back act is never told as one that worked.
+- A log server's file can hold many machines (`where.central`). Events then have `machine`, which is part of the finding's key,
+  and nothing that needs a whole machine (`rising`) is judged there. The key of an event without `machine` is what it always was.
 - Web server logs are the kind `weblog` (`docs/evidence/weblog.js`). Events
   have `page` (a web address, so it is never run through the file rules),
   `level` and `sign`; the rules are `ev-web-*`. Ordinary scanning is one calm
-  finding.
+  finding. A request that a load balancer, WAF or CDN refused in front never counts as answered (`refused` in the reader).
 - Linux and ESXi logs are the kind `linux` (`docs/evidence/linux.js`). `SIGNS` there
   says what a command is a sign of, and each sign has one `ev-nix-*` or `ev-esxi-*`
   rule (tested). A new sign needs telling and ordinary commands in
@@ -888,5 +921,5 @@ on GitHub's machine and must never be uploaded.
 - Bulk import from .zip or drag-and-drop multi-file.
 - Local auth (password gate + session cookie) for shared LAN use.
 - "Explain this score" — per-import breakdown of score contributions.
-- Evidence still to read: `.7z` collections, what UAC writes of the running machine
-  besides its programs, and the server version reading evidence at all.
+- Evidence still to read: what UAC writes of the running machine besides its programs and connections,
+  and the server version reading evidence at all.

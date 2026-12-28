@@ -1,10 +1,15 @@
 // Reads web server logs and points at the requests worth reading: IIS (W3C, its older native layout, NCSA and
 // HTTPERR), Apache, nginx and Tomcat (common, combined, with the site's name in front, and error logs), and
-// Exchange's HttpProxy, ECP and OWA logs. docs/evidence/README.md has the contract.
+// Exchange's HttpProxy, ECP and OWA logs, HAProxy's HTTP log, JSON access logs (nginx, Caddy, Traefik) and
+// ModSecurity's audit log (its sections, its JSON and the older audit_log). docs/evidence/README.md has the contract.
+// And what stands in front of a web server: AWS (CloudFront, the load balancers, S3, API Gateway, WAF), Cloudflare,
+// Azure (Application Gateway, Front Door, App Service), Google Cloud's load balancer, Envoy and Istio, Akamai
+// DataStream 2, each as its maker describes it. A request that was refused there never counts as answered.
 //
 //   TRAWL_READERS.weblog().read(bytes, where)    the whole result
 //   TRAWL_READERS.weblog().open(where)           { push(bytes), end() } for a log too large to hold whole
 //   TRAWL_READERS.weblog().look(bytes, where)    { view(ask) }: one log as a table to search, filter and sort
+//   TRAWL_READERS.weblog().mine(head)            whether the start of a file is a web server's log: a word for its layout, or ""
 //
 // A busy log has millions of requests, so a request is counted and never an event of its own. An event is one address
 // and one sign: `t` is the last time, `first` the first, `count` how many requests, `host` the address, `page` the page
@@ -16,13 +21,16 @@
 //   web-login      passwords guessed on a sign-in page
 //   web-big        far more sent to one address than to others, or an archive only one address fetched
 //   web-new-page   a script page that first answered part way through the log, for almost nobody
-//   web-ran        the server's own shell asked for by way of path traversal, and answered: one for each log
+//   web-ran        the server's own shell asked for by way of path traversal, and answered: one for each log. From an
+//                  error log, that the shell ran as if it were a page and what it complained of
+//   web-sent       a command that was sent to the server's own shell, from an error log that keeps what came in, or
+//                  to that shell or a script page, from ModSecurity's audit log
 // Values that carry a password, key, token or session are never returned, from a request or a damaged line.
 (function (root) {
   "use strict";
   function reader() {
     const MOST = { head: 65536, block: 1 << 20, line: 20000, carry: 1 << 18, ips: 400000, pages: 200000, agents: 20000, uses: 8, usesOdd: 50, big: 20000, rows: 200, cell: 300, sortText: 200000,
-      shells: 300, attacks: 1000, refused: 200, scans: 200, logins: 200, large: 20, fresh: 20 };
+      shells: 300, attacks: 1000, refused: 200, scans: 200, logins: 200, large: 20, fresh: 20, sent: 300, asks: 20000, text: 6000 };
     const HIDDEN = "(hidden)";
     const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
     const plural = (n, one, many) => count(n) + " " + (n === 1 ? one : many || one + "s");
@@ -123,7 +131,7 @@
 
     // ---- the layouts. Each has parse(line, r), which fills in r and says whether the line could be read, and
     // more(line, r), everything on the line as [name, value].
-    const record = () => ({ t: 0, host: "", method: "", page: "", query: "", status: 0, sent: 0, took: 0, ua: "", ref: "", user: "", via: "", said: "", level: "", gone: false, forged: false });
+    const record = () => ({ t: 0, host: "", method: "", page: "", query: "", status: 0, sent: 0, took: 0, ua: "", ref: "", user: "", via: "", said: "", level: "", body: "", gone: false, forged: false, stop: "" });
     const dash = (s) => (s === "-" || s === undefined ? "" : s);
 
     const W3C = { host: ["c-ip"], method: ["cs-method"], page: ["cs-uri-stem"], whole: ["cs-uri"], query: ["cs-uri-query"], status: ["sc-status"], sent: ["sc-bytes"], took: ["time-taken"], ua: ["cs(user-agent)"], ref: ["cs(referer)"],
@@ -133,7 +141,8 @@
       const names = fields.map((n) => n.toLowerCase()), at = {}, f = new Array(names.length), day = days(/^(\d{4})-(\d\d)-(\d\d)$/, [1, 2, 3]);
       for (const k of Object.keys(W3C)) at[k] = W3C[k].reduce((found, n) => (found >= 0 ? found : names.indexOf(n)), -1);
       const dateAt = names.indexOf("date"), timeAt = names.indexOf("time"), fixed = date ? day(date) : 0;
-      const layout = { sort: at.reason >= 0 ? "httperr" : "w3c", names: names.join(" "), sent: at.sent >= 0, took: at.took >= 0, ua: at.ua >= 0, ref: at.ref >= 0, user: at.user >= 0, via: at.via >= 0, sep: " ",
+      const front = names.includes("x-edge-location"), why = names.indexOf("x-edge-detailed-result-type"), result = names.indexOf("x-edge-result-type");
+      const layout = { sort: at.reason >= 0 ? "httperr" : "w3c", front, cased: front, names: names.join(" "), sent: at.sent >= 0, took: at.took >= 0, ua: at.ua >= 0, ref: at.ref >= 0, user: at.user >= 0, via: at.via >= 0, sep: " ",
         cut(line) {
           let i = 0, a = 0;
           for (; i < f.length; i++) {
@@ -164,6 +173,8 @@
           r.level = at.reason >= 0 ? dash(f[at.reason]) : "";
           r.via = "";
           if (at.via >= 0 && f[at.via] !== "-") { const a = forwarded(f[at.via]); if (a && INSIDE.test(r.host)) { r.via = r.host; r.host = a; } }
+          // CloudFront writes seconds where IIS writes milliseconds, and the visitor's program with %20 for a space.
+          if (front) { r.took = Math.round(r.took * 1000); r.ua = plain(r.ua); r.stop = cloudFront(f[why], f[result]); }
           return r.host.length < 60;
         },
         more(line) { return layout.cut(line) ? fields.map((n, i) => [n, f[i]]) : []; } };
@@ -285,6 +296,7 @@
           r.host = r.method = r.page = r.query = r.ua = r.ref = r.user = r.via = "";
           r.status = r.sent = r.took = 0;
           const from = nginx ? /, client: ([0-9a-f.:]{2,45})/i.exec(said) : /\[(?:remote|client) ([^\]\s]{2,60})\] ?/i.exec(said);
+          r.conn = from ? from[1] : "";
           if (from) r.host = bare(nginx ? from[1] : from[1].replace(/^((?:[0-9a-f]{0,4}:){2,}[0-9a-f:]*):\d{4,5}$/i, "$1"));
           if (!nginx) said = said.replace(/^(?:\[(?:pid|client|remote) [^\]]{0,100}\] ?){1,3}/i, "");
           const asked = nginx ? /, request: "([A-Z]{1,20}) (\S+)/.exec(said) : null;
@@ -339,6 +351,512 @@
       return layout;
     }
 
+    // ---- what stands in front of a web server
+    const cloudFront = (why, result) => (/^(?:ClientGeoBlocked|InvalidRequestBlocked)$/.test(why) || result === "LimitExceeded" ? "CloudFront" : "");
+    // A whole web address, or only its path, into r.
+    function address(url, r) {
+      const u = url.replace(/^[a-z][a-z0-9+.-]{0,20}:\/\/[^/?]*/i, "") || (url ? "/" : ""), q = u.indexOf("?");
+      r.page = q < 0 ? u : u.slice(0, q); r.query = q < 0 ? "" : u.slice(q + 1);
+    }
+    const clear = (r) => { r.ua = r.ref = r.user = r.via = r.level = r.method = r.page = r.query = ""; r.status = r.sent = r.took = 0; };
+    // AWS's Application and Classic load balancers. The Classic one has no kind of listener in front.
+    const AWSLB = /^(?:(?:https?|h2|grpcs|wss?) )?(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)(?:\.\d{1,9})?Z (\S{1,300}) (\S{1,60}):\d{1,5} (\S{1,60}) (?:-1|[\d.]{1,20}) (-1|[\d.]{1,20}) (?:-1|[\d.]{1,20}) (\d{3}|-) (?:\d{3}|-) \d{1,15} (\d{1,15}) "([^"\\]*(?:\\.[^"\\]*)*)" "([^"\\]*(?:\\.[^"\\]*)*)"(.*)$/;
+    function awslb() {
+      const day = days(/^(\d{4})-(\d\d)-(\d\d)$/, [1, 2, 3]);
+      // cipher, protocol, target group, "trace", "domain", "certificate", rule, when it came, "actions", "redirect"
+      const rest = (s) => s.match(/"[^"]{0,4000}"|[^\s"]{1,4000}/g) || [], bared = (s) => dash(String(s || "").replace(/^"|"$/g, ""));
+      const layout = { sort: "awslb", names: "awslb", sent: true, took: true, ua: true, ref: false, user: false, via: false, left: 0,
+        parse(line, r) {
+          const m = AWSLB.exec(line);
+          // A network load balancer's lines, and connections that are not web requests.
+          if (!m) { if (!/^(?:tls|tcp) /.test(line)) return false; layout.left++; return null; }
+          const start = day(m[1]), s = clock(m[2], 0), ask = m[9];
+          if (!start || s < 0) return false;
+          if (m[7] === "-" || ask.startsWith("- - ")) { layout.left++; return null; }
+          clear(r);
+          r.t = start + s; r.host = m[4].replace(/^\[|\]$/g, ""); r.status = +m[7]; r.sent = +m[8]; r.took = Math.max(0, Math.round(+m[6] * 1000)); r.ua = dash(m[10]);
+          asked(ask, r); if (r.method === "-") r.method = ""; address(r.page + (r.query ? "?" + r.query : ""), r);
+          // "waf" last is a request the firewall turned away, and a fixed response is the balancer's own answer.
+          const acts = bared(rest(m[11])[8]).split(",");
+          r.stop = acts[acts.length - 1] === "waf" ? "AWS WAF, at the load balancer" : acts.includes("fixed-response") ? "the load balancer, with an answer of its own" : "";
+          return true;
+        },
+        more(line) {
+          const m = AWSLB.exec(line);
+          if (!m) return [];
+          const x = rest(m[11]);
+          return [["Load balancer", m[3]], ["Server used", dash(m[5])], ["cs-host", bared(x[4])], ["What the balancer did", bared(x[8])], ["cs(Referer)", ""], ["Sent on to", bared(x[9])]];
+        } };
+      return layout;
+    }
+    // S3's server access log: owner, bucket, [time], address, who, request number, operation, key, "request", answer, ...
+    const S3 = /^\S{1,100} (\S{1,100}) \[(\d\d\/[A-Za-z]{3}\/\d{4}):(\d\d:\d\d:\d\d) ([+-])(\d\d)(\d\d)\] (\S{1,60}) (\S{1,600}) \S{1,100} ((?:[A-Z0-9]{1,30}\.){1,4}[A-Z_]{1,60}) \S{1,4000} (?:"([^"\\]*(?:\\.[^"\\]*)*)"|-) (\d{3}|-) (\S{1,80}) (\d{1,18}|-) (?:\d{1,18}|-) (\d{1,12}|-) (?:\d{1,12}|-) (?:"([^"]{0,4000})"|-) (?:"([^"\\]*(?:\\.[^"\\]*)*)"|-)/;
+    function s3() {
+      const day = days(/^(\d\d)\/([a-z]{3})\/(\d{4})$/i, [3, 2, 1]);
+      const layout = { sort: "s3", names: "s3", sent: true, took: true, ua: true, ref: true, user: true, via: false, left: 0,
+        parse(line, r) {
+          const m = S3.exec(line);
+          if (!m) return false;
+          const start = day(m[2]), s = clock(m[3], 0);
+          if (!start || s < 0) return false;
+          // What S3 does by itself, such as deleting old objects, has no request.
+          if (m[10] === undefined) { layout.left++; return null; }
+          clear(r);
+          r.t = start + s - (m[4] === "+" ? 1 : -1) * (m[5] * 3600 + m[6] * 60);
+          r.host = dash(m[7]); r.user = dash(m[8]); r.status = +m[11] || 0; r.sent = +m[13] || 0; r.took = +m[14] || 0; r.ref = dash(m[15] || ""); r.ua = dash(m[16] || "");
+          asked(m[10], r); address(r.page + (r.query ? "?" + r.query : ""), r);
+          return true;
+        },
+        more(line) { const m = S3.exec(line); return m ? [["Bucket", m[1]], ["What S3 was asked to do", m[9]], ["Error", dash(m[12])]] : []; } };
+      return layout;
+    }
+    // Envoy and Istio by default. Istio has three more things before the byte counts, and more after.
+    const ENVOY = /^(?:ACCESS )?\[(\d{4}-\d\d-\d\dT[\d:.]{8,18}Z)\] "([^"]{0,8000})" (\d{1,3}) (\S{1,60}) (?:(\S{1,300}) \S{1,300} "[^"]{0,2000}" )?\d{1,15} (\d{1,15}) (\d{1,12}) (?:\d{1,12}|-) "([^"]{0,2000})" "([^"]{0,4000})" "[^"]{0,200}" "([^"]{0,500})" "([^"]{0,200})"(.{0,2000})$/;
+    // Envoy's flags for a request it answered itself, which no server behind it saw.
+    const OWN_ANSWER = /(?:^|,)(?:UAEX|RL|RLSE|NR|NC|UH|UO|IH|DPE|FI|OM|DO|UDO|LH)(?:,|$)/;
+    const envoyStop = (flags, details) => (OWN_ANSWER.test(flags) || /^rbac_access_denied/.test(details) ? "Envoy" : "");
+    // The visitor is the last outside address it passed on, or else whoever connected to it.
+    function behind(r, xff, direct) {
+      const a = forwarded(xff), b = bare(dash(direct));
+      r.host = a || b; r.via = a && b && a !== b ? b : "";
+    }
+    function envoy() {
+      const layout = { sort: "envoy", names: "envoy", sent: true, took: true, ua: true, ref: false, user: false, via: false, left: 0,
+        parse(line, r) {
+          const m = ENVOY.exec(line);
+          if (!m) return false;
+          clear(r);
+          if (!when(m[1], r, layout)) return false;
+          // A connection that is not a web request is written with dashes.
+          if (m[2].startsWith("- ")) { layout.left++; return null; }
+          asked(m[2], r); r.status = +m[3]; r.sent = +m[6]; r.took = +m[7]; r.ua = dash(m[9]);
+          // Istio's tail: cluster, its own two addresses, the visitor's, the name asked for, the route.
+          behind(r, m[8], m[5] === undefined ? "" : m[12].trim().split(" ")[3]);
+          if (r.via) layout.via = true;
+          r.stop = envoyStop(m[4], m[5] || "");
+          return true;
+        },
+        more(line) { const m = ENVOY.exec(line); return m ? [["cs-host", m[10]], ["Envoy's flags", dash(m[4])], ["Why it answered so", dash(m[5] || "")], ["Server used", dash(m[11])]] : []; } };
+      return layout;
+    }
+
+    // ---- HAProxy's HTTP log, with what syslog puts in front of it or without.
+    // And its log of plain connections, which has no request in it.
+    const HAPROXY_TCP = /^(?:.{0,200}?\bhaproxy(?:\[\d{1,10}\])?: )?[0-9a-fA-F.:]{1,45}:\d{1,5} \[\d\d\/[A-Za-z]{3}\/\d{4}:[\d:.]{8,15}\] \S{1,200} \S{1,200} (?:-?\d{1,12}\/){2}\+?-?\d{1,12} \+?\d{1,15} [\w-]{2} (?:\d{1,9}\/){4}\+?\d{1,9} \d{1,9}\/\d{1,9}\s*$/;
+    const HAPROXY = /^(?:.{0,200}?\bhaproxy(?:\[\d{1,10}\])?: )?([0-9a-fA-F.:]{1,45}|-|unix):(\d{1,5}|-) \[(\d\d\/[A-Za-z]{3}\/\d{4}):(\d\d:\d\d:\d\d)(?:\.\d{1,6})?\] (\S{1,200}) (\S{1,200})(?: [^\s\/]{1,200})? ((?:[+-]?\d{1,12}\/){4}\+?\d{1,12}) (-1|\d{1,3}) \+?(\d{1,15}) (\S{1,400}) (\S{1,400}) ([\w-]{4}) ((?:\d{1,9}\/){4}\+?\d{1,9}) (\d{1,9}\/\d{1,9})(?: (\{[^"]{0,4000}\}))?(?: "([^"]{0,8000})"?)?/;
+    function haproxy() {
+      const day = days(/^(\d\d)\/([a-z]{3})\/(\d{4})$/i, [3, 2, 1]);
+      const layout = { sort: "haproxy", names: "haproxy", sent: true, took: true, ua: false, ref: false, user: false, via: false, local: true, left: 0, tcp: 0,
+        parse(line, r) {
+          const m = HAPROXY.exec(line);
+          if (!m && HAPROXY_TCP.test(line)) { layout.tcp++; return null; }
+          // Connections that are not web requests, and what HAProxy says about itself.
+          if (!m || m[16] === undefined) { if (!m && !/haproxy|^\S{1,60}:\d{1,5} \[/.test(line)) return false; layout.left++; return null; }
+          const start = day(m[3]), s = clock(m[4], 0);
+          if (!start || s < 0) return false;
+          r.t = start + s;
+          r.host = m[1] === "-" || m[1] === "unix" ? "" : m[1];
+          r.status = m[8] === "-1" ? 0 : +m[8];
+          r.sent = +m[9];
+          r.took = Math.max(0, +m[7].split("/")[4]);
+          const said = m[16], a = said.indexOf(" ");
+          if (a < 0 || !/^[A-Z]{1,20}$/.test(said.slice(0, a))) { r.method = ""; r.page = said; r.query = ""; }
+          else {
+            r.method = said.slice(0, a);
+            const e = said.lastIndexOf(" HTTP/"), url = said.slice(a + 1, e > a ? e : said.length), q = url.indexOf("?");
+            r.page = q < 0 ? url : url.slice(0, q); r.query = q < 0 ? "" : url.slice(q + 1);
+          }
+          r.ua = r.ref = r.user = r.via = r.level = "";
+          // "<NOSRV>": the request ended before any server got it.
+          r.stop = m[6].endsWith("/<NOSRV>") ? "HAProxy, before any server" : "";
+          return true;
+        },
+        more(line) {
+          const m = HAPROXY.exec(line);
+          // The two cookie columns are never shown.
+          return m ? [["Site's front", m[5]], ["Server used", m[6]], ["How it ended", m[12]], ["Headers HAProxy kept", (m[15] || "").replace(/=[^|;}]*/g, "=" + HIDDEN)]] : [];
+        } };
+      return layout;
+    }
+
+    // ---- times in any of the ways JSON logs and ModSecurity write them
+    const STAMPED = /^(\d\d)\/([A-Za-z]{3})\/(\d{4})[: ](\d\d:\d\d:\d\d)(?:\.\d+)?(?: (?:Z|([+-])-?(\d\d):?(\d\d)))?$/, ISO = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d:\d\d:\d\d)(?:[.,]\d+)?(?: ?(Z|[+-]\d\d:?\d\d))?$/i, CTIME = /^[A-Za-z]{3} ([A-Za-z]{3}) {1,2}(\d{1,2}) (\d\d:\d\d:\d\d)(?:\.\d+)? (\d{4})$/;
+    // Sets r.t, and marks the layout when a time says no time zone.
+    function when(v, r, layout) {
+      r.t = 0;
+      if (typeof v === "number" || /^(?:\d{9,13}(?:\.\d+)?|\d{19})$/.test(v)) { const n = +v; r.t = Math.floor(n > 1e17 ? n / 1e9 : n > 1e11 ? n / 1000 : n); return r.t > 0 && r.t < 4102444800; }
+      if (typeof v !== "string") return false;
+      let m = STAMPED.exec(v), day = 0, s = -1, zone = 0;
+      if (m) {
+        day = midnight(+m[3], MONTHS[m[2].toLowerCase()], +m[1]); s = clock(m[4], 0);
+        if (m[5]) zone = (m[5] === "+" ? 1 : -1) * (m[6] * 3600 + m[7] * 60); else if (!v.endsWith("Z")) layout.local = true;
+      } else if ((m = ISO.exec(v))) {
+        day = midnight(+m[1], m[2] - 1, +m[3]); s = clock(m[4], 0);
+        const z = (m[5] || "").replace(":", "");
+        if (!z) layout.local = true; else if (z.length > 1) zone = (z[0] === "+" ? 1 : -1) * (z.slice(1, 3) * 3600 + z.slice(3) * 60);
+      } else if ((m = CTIME.exec(v))) {
+        day = midnight(+m[4], MONTHS[m[1].toLowerCase()], +m[2]); s = clock(m[3], 0); layout.local = true;
+      }
+      if (!day || s < 0) return false;
+      r.t = day + s - zone;
+      return true;
+    }
+
+    // ---- what a visitor sent, and headers, with the secrets taken out
+    function hideBody(s) {
+      s = s.replace(/(name="([^"\r\n]{0,200})"[^\r\n]*\r?\n(?:[^\r\n]+\r?\n){0,5}\r?\n)([^\r\n]+)/g, (all, top, name) => (secret(name) ? top + HIDDEN : all))
+        .replace(/<((?:[\w.-]{1,40}:)?([\w.-]{1,80}))(\s[^<>]{0,200})?>([^<]{1,2000})(?=<\/\1>)/g, (all, tag, name, more, value) => (secret(name) ? "<" + tag + (more || "") + ">" + HIDDEN : all))
+        .replace(/("([^"\\]{1,80})"\s{0,5}:\s{0,5})("(?:[^"\\]|\\.){0,4000}"?|-?\d[\d.]{0,40})/g, (all, top, name) => (secret(name) ? top + '"' + HIDDEN + '"' : all));
+      return /^[^\s{<=&]{1,200}=[^\n]*$/.test(s) ? maskQuery(s) : maskText(s);
+    }
+    const headerShown = (name, value) => (/cookie|authorization/i.test(name) || secret(name) ? HIDDEN : /^referr?er$/i.test(name) ? maskAddress(value) : maskValue(value));
+    // The request line, "GET /a?b HTTP/1.1", into r.
+    function asked(line, r) {
+      const a = line.indexOf(" ");
+      if (a < 0 || !/^[A-Z_-]{1,20}$/.test(line.slice(0, a))) { r.method = ""; r.page = dash(line); r.query = ""; return; }
+      r.method = line.slice(0, a);
+      let e = line.lastIndexOf(" HTTP/");
+      if (e <= a) e = line.length;
+      const url = line.slice(a + 1, e), q = url.indexOf("?");
+      r.page = q < 0 ? url : url.slice(0, q); r.query = q < 0 ? "" : url.slice(q + 1);
+    }
+    const headersOf = (h) => (h && typeof h === "object" ? Object.entries(h).slice(0, 60).map(([k, v]) => [k, String(Array.isArray(v) ? v.join(", ") : v)]) : []);
+    const header = (list, name) => (list.find(([k]) => k.toLowerCase() === name) || [0, ""])[1];
+    // Behind a proxy of its own, the visitor's address is the one it passed on.
+    function passedOn(r, xff) {
+      r.via = "";
+      const a = xff && INSIDE.test(r.host) ? forwarded(xff) : "";
+      if (a && !INSIDE.test(a)) { r.via = r.host; r.host = a; }
+    }
+
+    // ---- JSON, one object on each line
+    const text = (v) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+    const pick = (o, names) => { for (const n of names) if (o[n] !== undefined && o[n] !== null && o[n] !== "") return o[n]; };
+    const NGINX_TIME = ["time_iso8601", "@timestamp", "timestamp", "time_local", "time", "ts", "msec"];
+    // The keys of an object in small letters: Azure's own documents and its files do not agree on the capitals.
+    const lower = (o) => { const out = {}; if (o && typeof o === "object") for (const k of Object.keys(o)) out[k.toLowerCase()] = o[k]; return out; };
+    const AZURE = { applicationgatewayaccesslog: "agw", applicationgatewayfirewalllog: "agw-waf", frontdooraccesslog: "afd", frontdoorwebapplicationfirewalllog: "afd-waf", appservicehttplogs: "appservice" };
+    // Which of the things in front of a server a line is, or "". Each is known by fields only it has.
+    function frontKind(o) {
+      const h = o.httpRequest;
+      if (h && typeof h === "object") {
+        if (typeof h.clientIp === "string" && o.action !== undefined && (o.webaclId !== undefined || o.terminatingRuleId !== undefined)) return "awswaf";
+        return h.requestUrl && (/load_balancer|lb_rule/.test((o.resource || {}).type) || /LoadBalancerLogEntry/.test((o.jsonPayload || {})["@type"])) ? "gcp" : "";
+      }
+      if (typeof o.category === "string" && o.properties && typeof o.properties === "object") return AZURE[o.category.toLowerCase()] || "";
+      if (typeof o.ClientIP === "string" && o.ClientRequestMethod !== undefined && o.EdgeResponseStatus !== undefined && (o.EdgeStartTimestamp !== undefined || o.Datetime !== undefined)) return "cloudflare";
+      if (o["x-edge-location"] !== undefined && o["c-ip"] !== undefined && o["sc-status"] !== undefined) return "cloudfront";
+      if (o.cliIP !== undefined && o.reqPath !== undefined && o.statusCode !== undefined && o.reqTimeSec !== undefined) return "akamai";
+      if (o.start_time !== undefined && o.response_flags !== undefined && o.method !== undefined && o.response_code !== undefined) return "envoy";
+      if (o.requestId !== undefined && o.requestTime !== undefined && o.status !== undefined && o.httpMethod !== undefined && (o.ip !== undefined || o.sourceIp !== undefined)) return "apigateway";
+      return "";
+    }
+    const FRONT = { cloudfront: "CloudFront log", awswaf: "AWS WAF log", apigateway: "API Gateway access log", cloudflare: "Cloudflare log", agw: "Azure Application Gateway access log", "agw-waf": "Azure Application Gateway firewall log",
+      afd: "Azure Front Door access log", "afd-waf": "Azure Front Door firewall log", appservice: "Azure App Service web log", gcp: "Google Cloud load balancer log", akamai: "Akamai log", envoy: "Envoy access log, in JSON" };
+    // Logs of a firewall alone: they say what it did with a request, not how the server answered one it let through.
+    const FIREWALL = /^(?:awswaf|agw-waf|afd-waf)$/;
+    // Cloudflare's actions that stop a request, whichever way they are spelt. A challenge that was passed is not one.
+    const STOPS = /^(?:block|challenge|jschallenge|managedchallenge|connectionclose|forceconnectionclose)$/;
+    const headerOf = (list, name) => text(((Array.isArray(list) ? list : []).find((x) => x && String(x.name).toLowerCase() === name) || {}).value);
+    // Fills r from one of them. Gives null for a record that is not a request of its own.
+    function front(o, kind, r, layout) {
+      clear(r);
+      r.body = ""; r.stop = "";
+      const p = lower(o.properties), at = (v) => when(v, r, layout), whole = (path, query) => address(text(path) + (query && query !== "-" ? (String(query).startsWith("?") ? "" : "?") + query : ""), r);
+      if (kind === "cloudfront") {
+        const g = (a, b) => dash(text(o[a] !== undefined ? o[a] : o[b]));
+        if (!at(o.date && o.time ? o.date + "T" + o.time + "Z" : pick(o, ["timestamp", "timestamp(ms)"]))) return false;
+        r.host = g("c-ip"); r.method = g("cs-method"); whole(g("cs-uri-stem"), g("cs-uri-query"));
+        r.status = +o["sc-status"] || 0; r.sent = +o["sc-bytes"] || 0; r.took = Math.round((+o["time-taken"] || 0) * 1000);
+        r.ua = plain(g("cs(User-Agent)", "cs-user-agent")); r.ref = g("cs(Referer)", "cs-referer");
+        r.stop = cloudFront(g("x-edge-detailed-result-type"), g("x-edge-result-type"));
+      } else if (kind === "awswaf") {
+        const h = o.httpRequest, action = String(o.action).toUpperCase();
+        if (!at(o.timestamp)) return false;
+        r.host = text(h.clientIp); r.method = text(h.httpMethod); whole(h.uri, h.args);
+        r.ua = headerOf(h.headers, "user-agent"); r.ref = headerOf(h.headers, "referer");
+        r.status = +o.responseCodeSent || 0;
+        if (action === "BLOCK" || action === "CAPTCHA" || action === "CHALLENGE") { r.stop = "AWS WAF"; r.status = r.status || 403; }
+      } else if (kind === "apigateway") {
+        if (!at(o.requestTime)) return false;
+        r.host = text(o.ip || o.sourceIp); r.method = text(o.httpMethod);
+        // The usual format has the route, such as /pets/{id}, and not the address that was asked for.
+        if (!o.path) layout.routes = true;
+        address(text(o.path || o.resourcePath || String(o.routeKey || "").split(" ").pop()), r);
+        r.status = +o.status || 0; r.sent = +o.responseLength || 0; r.ua = dash(text(o.userAgent)); r.user = dash(text(o.user));
+        if (o.wafResponseCode === "WAF_BLOCK") r.stop = "AWS WAF, at API Gateway";
+      } else if (kind === "cloudflare") {
+        // A firewall event is written for each rule a request matched, the last one with number 0. An earlier one that
+        // did not stop the request is not a request of its own.
+        const stops = STOPS.test(String(o.Action || o.SecurityAction || "").toLowerCase().replace(/_/g, ""));
+        if (+o.MatchIndex > 0 && !stops) return null;
+        if (!at(o.EdgeStartTimestamp !== undefined ? o.EdgeStartTimestamp : o.Datetime)) return false;
+        r.host = text(o.ClientIP); r.method = text(o.ClientRequestMethod);
+        if (o.ClientRequestURI) address(text(o.ClientRequestURI), r); else whole(o.ClientRequestPath, o.ClientRequestQuery);
+        r.status = +o.EdgeResponseStatus || 0; r.sent = +o.EdgeResponseBytes || 0;
+        r.ua = dash(text(o.ClientRequestUserAgent)); r.ref = dash(text(o.ClientRequestReferer));
+        if (stops) r.stop = "Cloudflare's firewall";
+      } else if (kind === "agw") {
+        if (!at(pick(o, ["time", "timeStamp", "timestamp"]))) return false;
+        r.host = bare(text(p.clientip)); r.method = text(p.httpmethod);
+        // The older gateway puts notes of its own where the query belongs.
+        const query = text(p.requestquery);
+        if (p.originalrequesturiwithargs) address(text(p.originalrequesturiwithargs), r); else whole(p.requesturi, /^X-AzureApplicationGateway/.test(query) ? "" : query);
+        r.status = +p.httpstatus || 0; r.sent = +p.sentbytes || 0; r.ua = dash(text(p.useragent)).replace(/\+/g, " ");
+      } else if (kind === "agw-waf" || kind === "afd-waf") {
+        const action = text(p.action).toLowerCase();
+        // Rules that only take note: the line with the decision comes after them.
+        if (/^(?:matched|anomalyscoring|logandscore)$/.test(action)) return null;
+        if (!at(pick(o, ["time", "timeStamp", "timestamp"]))) return false;
+        r.host = bare(text(p.clientip)); address(text(p.requesturi), r);
+        if (/^(?:blocked|block|jschallengeblock|jschallengeissued)$/.test(action)) { r.stop = "the web application firewall"; r.status = 403; }
+      } else if (kind === "afd") {
+        if (!at(pick(o, ["time", "timeStamp", "timestamp"]))) return false;
+        r.host = bare(text(p.clientip)); r.method = text(p.httpmethod); address(text(p.requesturi), r);
+        r.status = +p.httpstatuscode || 0; r.sent = +p.responsebytes || 0; r.took = Math.round((+p.timetaken || 0) * 1000);
+        r.ua = dash(text(p.useragent)); r.ref = dash(text(p.referrer || p.referer));
+        if (/^(?:ClientGeoBlocked|RestrictedIP)$/.test(p.errorinfo)) r.stop = "Azure Front Door";
+      } else if (kind === "appservice") {
+        if (!at(pick(o, ["time", "timeStamp", "timestamp"]))) return false;
+        r.host = bare(text(p.cip)); r.method = text(p.csmethod); whole(p.csuristem, p.csuriquery);
+        r.status = +p.scstatus || 0; r.sent = +p.scbytes || 0; r.took = +p.timetaken || 0;
+        r.ua = dash(text(p.useragent)); r.ref = dash(text(p.referer)); r.user = dash(text(p.csusername));
+      } else if (kind === "gcp") {
+        const h = o.httpRequest, j = o.jsonPayload || {};
+        if (!at(o.timestamp)) return false;
+        r.host = bare(text(h.remoteIp)); r.method = text(h.requestMethod); address(text(h.requestUrl), r);
+        r.status = +h.status || 0; r.sent = +h.responseSize || 0; r.took = Math.round((parseFloat(h.latency) || 0) * 1000);
+        r.ua = dash(text(h.userAgent)); r.ref = dash(text(h.referer));
+        if (/^(?:body_)?(?:denied|throttled|banned)_by_/.test(j.statusDetails) || (j.enforcedSecurityPolicy || {}).outcome === "DENY" || (j.enforcedEdgeSecurityPolicy || {}).outcome === "DENY") r.stop = "Google Cloud's load balancer (Cloud Armor)";
+      } else if (kind === "akamai") {
+        if (!at(o.reqTimeSec)) return false;
+        r.host = text(o.cliIP); r.method = text(o.reqMethod); whole("/" + text(o.reqPath).replace(/^\//, ""), o.queryStr);
+        r.status = +o.statusCode || 0; r.sent = +o.bytes || 0; r.ua = plain(dash(text(o.UA)), true); r.ref = plain(dash(text(o.referer)));
+        // "policy|rules that only warned|rule that refused"
+        if (String(o.securityRules || "").split("|")[2]) r.stop = "Akamai's firewall";
+      } else {
+        if (!at(o.start_time)) return false;
+        r.method = text(o.method); address(text(o.path), r);
+        r.status = +o.response_code || 0; r.sent = +o.bytes_sent || 0; r.took = +o.duration || 0; r.ua = dash(text(o.user_agent));
+        behind(r, text(o.x_forwarded_for), text(o.downstream_remote_address));
+        r.stop = envoyStop(String(o.response_flags), text(o.response_code_details));
+      }
+      return r.host.length < 60 && r.status >= 0 && r.status < 1000;
+    }
+    // What the table shows of one, picked by name: a firewall's own notes can quote a cookie or a password.
+    function frontMore(o, kind) {
+      const p = lower(o.properties), h = o.httpRequest || {}, j = o.jsonPayload || {};
+      const rows = kind === "awswaf" ? [["Rule that decided", o.terminatingRuleId], ["What the firewall did", o.action], ["cs-host", headerOf(h.headers, "host")], ["Country", h.country], ["Web ACL", o.webaclId]]
+        : kind === "cloudflare" ? [["cs-host", o.ClientRequestHost], ["What the firewall did", o.Action || o.SecurityAction], ["Rule that decided", o.RuleID || o.SecurityRuleID], ["Server behind answered", o.OriginResponseStatus], ["Country", o.ClientCountry]]
+        : /^a(?:gw|fd)|^appservice$/.test(kind) ? [["cs-host", p.originalhost || p.host || p.hostname || p.cshost], ["What the firewall did", p.action], ["Rule that decided", p.ruleid || p.rulename], ["What the firewall said", p.message], ["Server behind answered", p.serverstatus], ["Error", p.errorinfo || p.error_info]]
+        : kind === "gcp" ? [["Why it answered so", j.statusDetails], ["Security policy", (j.enforcedSecurityPolicy || {}).name], ["Server's address", h.serverIp]]
+        : kind === "apigateway" ? [["Route", o.resourcePath || o.routeKey], ["cs-host", o.domainName]]
+        : kind === "cloudfront" ? [["cs-host", o["x-host-header"]], ["What CloudFront did", o["x-edge-detailed-result-type"] || o["x-edge-result-type"]]]
+        : kind === "akamai" ? [["cs-host", o.reqHost], ["Akamai's security rules", o.securityRules], ["Error", o.errorCode]]
+        : [["cs-host", o.authority], ["Envoy's flags", o.response_flags], ["Why it answered so", o.response_code_details], ["Server used", o.upstream_host]];
+      return rows.map(([name, v]) => [name, text(v)]);
+    }
+    // Which program's JSON a line is, or "".
+    function jsonKind(o) {
+      if (!o || typeof o !== "object") return "";
+      const first = frontKind(o);
+      if (first) return first;
+      const t = o.transaction, q = o.request;
+      if (t && typeof t === "object") return t.request && t.request.uri !== undefined && t.client_ip !== undefined ? "modsec3" : q && typeof q.request_line === "string" && t.remote_address !== undefined ? "modsec2" : "";
+      if (q && typeof q === "object") return typeof q.uri === "string" && typeof q.method === "string" && (q.remote_ip !== undefined || q.remote_addr !== undefined) && o.status !== undefined ? "caddy" : "";
+      if (o.DownstreamStatus !== undefined && (o.RequestPath !== undefined || o.ClientHost !== undefined)) return "traefik";
+      if (pick(o, ["remote_addr", "remote_ip", "client_ip", "clientip", "remoteaddr"]) !== undefined && pick(o, ["status", "response_code"]) !== undefined
+        && pick(o, ["request", "request_uri", "uri", "request_method"]) !== undefined && pick(o, NGINX_TIME) !== undefined) return "nginx";
+      return "";
+    }
+    function json() {
+      const object = (line) => { if (line.charCodeAt(0) !== 123) return null; try { return JSON.parse(line); } catch (x) { return null; } };
+      function fill(o, kind, r) {
+        r.ua = r.ref = r.user = r.via = r.level = r.body = "";
+        r.sent = r.took = r.status = 0;
+        if (FRONT[kind]) { const got = front(o, kind, r, layout); if (got === null) layout.again++; return got; }
+        if (kind === "modsec2" || kind === "modsec3") {
+          const t = o.transaction, q = kind === "modsec2" ? o.request : t.request, a = (kind === "modsec2" ? o.response : t.response) || {};
+          if (!when(kind === "modsec2" ? t.time : t.time_stamp, r, layout)) return false;
+          r.host = text(kind === "modsec2" ? t.remote_address : t.client_ip);
+          if (kind === "modsec2") asked(text(q.request_line), r);
+          else { asked(text(q.method) + " " + text(q.uri), r); }
+          r.status = +(kind === "modsec2" ? a.status : a.http_code) || 0;
+          const head = headersOf(q.headers);
+          r.ua = header(head, "user-agent"); r.ref = header(head, "referer");
+          r.sent = +header(headersOf(a.headers), "content-length") || 0;
+          r.body = cut(Array.isArray(q.body) ? q.body.map(text).join("") : text(q.body), MOST.text * 2);
+          passedOn(r, header(head, "x-forwarded-for"));
+        } else if (kind === "caddy") {
+          const q = o.request, head = headersOf(q.headers);
+          if (!when(pick(o, ["ts", "time", "timestamp"]), r, layout)) return false;
+          const direct = text(q.remote_ip || q.remote_addr).replace(/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/, "$1");
+          r.host = text(q.client_ip) || direct;
+          asked(q.method + " " + q.uri, r);
+          r.status = +o.status || 0; r.sent = +o.size || 0; r.took = Math.round((+o.duration || 0) * 1000);
+          r.ua = header(head, "user-agent"); r.ref = header(head, "referer"); r.user = dash(text(o.user_id));
+          if (r.host !== direct && direct) r.via = direct;
+        } else if (kind === "traefik") {
+          if (!when(pick(o, ["StartUTC", "time"]), r, layout)) return false;
+          r.host = text(o.ClientHost) || bare(text(o.ClientAddr));
+          asked(o.RequestLine ? text(o.RequestLine) : text(o.RequestMethod) + " " + text(o.RequestPath), r);
+          r.status = +o.DownstreamStatus || 0; r.sent = +o.DownstreamContentSize || 0; r.took = Math.round((+o.Duration || 0) / 1e6);
+          r.ua = dash(text(o["request_User-Agent"])); r.ref = dash(text(o.request_Referer)); r.user = dash(text(o.ClientUsername));
+          passedOn(r, text(o["request_X-Forwarded-For"]));
+          // 0 from the server behind: Traefik answered by itself.
+          if (o.OriginStatus === 0) r.stop = "Traefik, without asking the server";
+        } else {
+          if (!when(pick(o, NGINX_TIME), r, layout)) return false;
+          r.host = text(pick(o, ["remote_addr", "remote_ip", "client_ip", "clientip", "remoteaddr"]));
+          const whole = text(o.request);
+          if (/^[A-Z_-]{1,20} /.test(whole)) asked(whole, r);
+          else {
+            let url = text(pick(o, ["request_uri", "uri"])) || (whole.startsWith("/") ? whole : "");
+            const args = text(pick(o, ["args", "query_string"]));
+            if (args && args !== "-" && url.indexOf("?") < 0) url += "?" + args;
+            const q = url.indexOf("?");
+            r.method = text(pick(o, ["request_method", "method"])); r.page = q < 0 ? url : url.slice(0, q); r.query = q < 0 ? "" : url.slice(q + 1);
+          }
+          r.status = +pick(o, ["status", "response_code"]) || 0; r.sent = +pick(o, ["body_bytes_sent", "bytes_sent", "body_bytes", "size"]) || 0; r.took = Math.round((+o.request_time || 0) * 1000);
+          r.ua = dash(text(pick(o, ["http_user_agent", "user_agent", "agent"]))); r.ref = dash(text(pick(o, ["http_referer", "http_referrer", "referer", "referrer"]))); r.user = dash(text(o.remote_user));
+          r.body = cut(dash(text(o.request_body)), MOST.text * 2);
+          passedOn(r, text(o.http_x_forwarded_for));
+        }
+        return r.host.length < 60 && r.status >= 0 && r.status < 1000;
+      }
+      const layout = { sort: "json", names: "json", sent: true, took: true, ua: true, ref: true, user: true, via: false, long: MOST.carry, left: 0, again: 0, routes: false, kind: "",
+        parse(line, r) {
+          const o = object(line);
+          if (!o) return false;
+          const kind = jsonKind(o);
+          // What a program says about itself is not a request.
+          if (!kind) { layout.left++; return null; }
+          if (!layout.kind) layout.kind = kind;
+          const got = fill(o, kind, r);
+          if (!got) return got;
+          if (r.via) layout.via = true;
+          return true;
+        },
+        more(line, r) {
+          const o = object(line), kind = jsonKind(o), out = [];
+          if (!kind) return out;
+          if (FRONT[kind]) return frontMore(o, kind);
+          if (/^modsec/.test(kind)) {
+            const q = kind === "modsec2" ? o.request : o.transaction.request;
+            for (const [k, v] of headersOf(q.headers)) out.push(["Header " + k, headerShown(k, v)]);
+            if (r.body) out.push(["Sent by the visitor", hideBody(r.body)]);
+            const said = kind === "modsec2" ? (o.audit_data || {}).messages : o.transaction.messages;
+            if (Array.isArray(said)) out.push(["What ModSecurity said", maskText(said.slice(0, 20).map((m) => (typeof m === "string" ? m : text(m && m.message))).join("; "))]);
+            return out;
+          }
+          const walk = (v, name, depth) => {
+            if (out.length >= 80) return;
+            if (v && typeof v === "object") { if (depth < 3) for (const [k, x] of Object.entries(v)) walk(x, name ? name + " " + k : k, depth + 1); return; }
+            const last = name.split(/ (?=\S*$)/).pop();
+            if (v !== "" && v !== null) out.push([name, /cookie|authorization/i.test(name) || (!/^\d+$/.test(last) && secret(last.replace(/^(?:request|origin|downstream)_/, ""))) ? HIDDEN : name === "request_body" ? hideBody(String(v)) : maskValue(String(v))]);
+          };
+          walk(o, "", 0);
+          return out;
+        } };
+      return layout;
+    }
+
+    // ---- ModSecurity's audit log. A request is many lines, so parse gives null until one is whole. `began` is where the
+    // one being read starts and `done` where the last whole one did.
+    const PART = /^-{2,3}([\w-]{4,40}?)-{1,3}([A-KZ])--$/;
+    function audit(old) {
+      const day = ncsa(), head = [], said = [];
+      let part = "", body = "", ready = false, request = "", state = 0, first = false;
+      const one = { t: 0 };
+      const layout = { sort: "audit", names: old ? "audit1" : "serial", sent: true, took: false, ua: true, ref: true, user: true, via: false, block: true, bad: 0, began: null, done: null, last: null,
+        // The same layout with nothing read yet, to read one request again.
+        fresh: () => audit(old),
+        parse(line, r, at, number) {
+          if (old ? /^={20,}$/.test(line) : PART.test(line)) {
+            const letter = old ? "A" : PART.exec(line)[2];
+            if (letter === "A") {
+              const got = give(r);
+              clear();
+              layout.began = { at, line: number };
+              part = "A"; state = 0;
+              return got;
+            }
+            if (letter === "Z") { const got = give(r); clear(); return got; }
+            part = letter; first = true;
+            return null;
+          }
+          if (!layout.began || !part) return null;
+          // A request made to overflow the server can be very long. Its start and its end are kept.
+          if (line.length > MOST.line) line = line.slice(0, 4000) + "…" + line.slice(-200);
+          if (old) return older(line);
+          if (part === "A") {
+            const m = /^\[([^\]]{1,60})\] \S+ (\S+) \d+ \S+ \d+/.exec(line);
+            if (m && when(m[1], one, layout)) { one.host = m[2]; ready = true; }
+          } else if (part === "B") {
+            if (first) { first = false; request = line; } else keep(line);
+          } else if (part === "C" || part === "I") {
+            if (body.length < MOST.text * 2) body += (first ? "" : "\n") + line;
+            first = false;
+          } else if (part === "F") {
+            const m = /^HTTP\/[\d.]{1,4} (\d{3})/.exec(line);
+            if (m) one.status = +m[1];
+            else if (/^content-length:/i.test(line)) one.sent = +line.slice(15) || 0;
+          } else if (part === "H" && /^Message: /.test(line) && said.length < 20) said.push(line.slice(9, 600));
+          return null;
+        },
+        flush(r) { const got = give(r); clear(); return got === true; },
+        more() {
+          const { head, body, said } = layout.last, out = head.map(([k, v]) => ["Header " + k.replace(/^mod_security-/, "mod_security "), headerShown(k, v)]);
+          if (body) out.push(["Sent by the visitor", hideBody(body)]);
+          if (said.length) out.push(["What ModSecurity said", maskText(said.join("; "))]);
+          return out;
+        },
+      };
+      function clear() { head.length = said.length = 0; part = body = request = ""; ready = false; layout.began = null; one.status = one.sent = 0; }
+      function keep(line) {
+        const c = line.indexOf(":");
+        if (c > 0 && head.length < 60) head.push([line.slice(0, c), line.slice(c + 1).trim()]);
+      }
+      // mod_security 1.x: the line an access log would have, the request as it came, its body, and the answer.
+      function older(line) {
+        if (state === 0) {
+          if (line.startsWith("Request: ")) { if (day.parse(line.slice(9).replace(/ --(\d{4})\]/, " -$1]"), one)) ready = true; state = 1; }
+        } else if (state === 1) { if (/^-{20,}$/.test(line)) { state = 2; first = true; } }
+        else if (state === 2) {
+          if (first) { first = false; request = line; } else if (!line) { state = 3; first = true; } else keep(line);
+        } else if (state === 3) {
+          if (/^HTTP\/\d\.\d \d{3}/.test(line)) state = 4;
+          // The number of bytes stands above what was sent.
+          else if (first && /^\d+$/.test(line)) first = false;
+          else if (line && line !== "[POST payload not available]" && body.length < MOST.text * 2) body += (body ? "\n" : "") + line;
+        }
+        return null;
+      }
+      function give(r) {
+        if (!layout.began) return null;
+        if (!ready) { layout.bad++; return null; }
+        r.said = r.level = r.via = r.stop = ""; r.gone = r.forged = false; r.took = 0;
+        r.t = one.t; r.host = one.host; r.status = one.status; r.sent = one.sent;
+        if (old) { r.method = one.method; r.page = one.page; r.query = one.query; r.user = one.user; }
+        else { asked(request, r); r.user = ""; }
+        r.ua = header(head, "user-agent") || (old ? one.ua : ""); r.ref = header(head, "referer") || (old ? one.ref : "");
+        r.body = body.replace(/\n+$/, "");
+        passedOn(r, header(head, "x-forwarded-for"));
+        layout.done = layout.began;
+        layout.last = { head: head.slice(), body: r.body, said: said.slice() }; // for the table, which hides the secrets when it is asked
+        return true;
+      }
+      return layout;
+    }
+    // The layouts that the older ways of telling do not know.
+    function newer(all, rows) {
+      for (let i = 0; i < all.length - 1; i++) {
+        if (PART.test(all[i]) && PART.exec(all[i])[2] === "A" && /^\[\d\d\/[A-Za-z]{3}\/\d{4}:/.test(all[i + 1])) return audit(false);
+        if (/^={20,}$/.test(all[i]) && /^Request: \S+ \S+ .{0,300}?\[\d\d\/[A-Za-z]{3}\/\d{4}:/.test(all[i + 1])) return audit(true);
+      }
+      return null;
+    }
+
     // ---- which layout a log has, from its first lines
     // The order IIS writes its fields in never changes, so a log whose top is missing can still be read by how many there are.
     const IIS_ALL = "date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status sc-bytes cs-bytes time-taken";
@@ -350,6 +868,8 @@
       const lines = text.split("\n").map((l) => l.replace(/\r$/, ""));
       if (lines.length > 1) lines.pop(); // it can be cut off
       const full = lines.filter((l) => l.trim()).slice(0, 200), marks = full.filter((l) => l[0] === "#"), rows = full.filter((l) => l[0] !== "#").slice(0, 60);
+      const whole = newer(lines, full);
+      if (whole) return whole;
       const named = /^(?:access|error|other_vhosts|ssl_access|localhost_access|httpd?|nginx|u_ex|ex\d|nc\d|in\d)/i.test(where.name);
       const head = marks.find((l) => /^#Fields:/i.test(l)), sort = (/^#Log-type:\s*(.*)$/i.exec(marks.find((l) => /^#Log-type:/i.test(l)) || "") || [])[1] || "";
       if (head) {
@@ -366,11 +886,51 @@
       if (!rows.length) return null;
       if (/^DateTime,/i.test(rows[0]) && /,UrlStem,/i.test(rows[0])) return exchange(rows[0].split(","), "HttpProxy Logs");
       const enough = named ? 0.1 : 0.5;
+      // These patterns are narrow enough that fewer of the lines have to match: a balancer's log holds other listeners too.
+      if (share(rows, AWSLB) >= (named ? 0.1 : 0.25)) return awslb();
+      if (share(rows, S3) >= enough) return s3();
+      if (share(rows, ENVOY) >= enough) return envoy();
       if (share(rows, NCSA) >= enough) return ncsa();
       if (share(rows, NATIVE) >= enough) return native();
       if (share(rows, APACHE_ERROR) >= enough / 2) return errors(false);
       if (share(rows, NGINX_ERROR) >= enough / 2) return errors(true);
-      return guess(rows);
+      return guess(rows) || ((share(rows, HAPROXY) >= enough && rows.some((l) => (HAPROXY.exec(l) || [])[16] !== undefined)) || share(rows, HAPROXY_TCP) >= enough ? haproxy() : null) || (isJson(rows, enough) ? json() : null);
+    }
+    function isJson(rows, enough) {
+      let n = 0;
+      for (const l of rows) if (l.charCodeAt(0) === 123) { try { if (jsonKind(JSON.parse(l))) n++; } catch (x) { /* cut off, or not JSON */ } }
+      return n > 0 && n >= rows.length * enough;
+    }
+    // Whether the start of a file of any name is a web server's log: a word for the layout, or "". A proxy's log looks
+    // much the same and is not one.
+    const PROXY = /TCP_[A-Z_]{3,}|UDP_[A-Z_]{3,}|HIER_[A-Z]|"[A-Z]{3,10} (?:https?|ftp):\/\/|"CONNECT /;
+    const PROXY_FIELDS = /(?:^| )(?:s-action|sc-filter-result|sc-filter-category|cs-categories|s-supplier-name|x-virus-id|r-host|r-ip)(?: |$)/i;
+    function mine(head) {
+      if (!head || !head.length) return "";
+      let bytes = head.subarray(0, MOST.head);
+      const width = widths(bytes);
+      if (!width && !isText(bytes)) return "";
+      let all = new TextDecoder(width || "utf-8").decode(bytes).replace(/^\ufeff/, "");
+      if (WRAPPED.test(all)) all = new TextDecoder().decode(unwrapper()(new TextEncoder().encode(all)));
+      let layout = null;
+      try { layout = recognise(all, { name: "", folder: "" }); } catch (x) { return ""; }
+      if (!layout) return "";
+      if (layout.sort === "w3c" || layout.sort === "httperr") return PROXY_FIELDS.test(layout.names) ? "" : layout.front ? "cloudfront" : "iis";
+      if (layout.sort === "errors") return "error";
+      if (layout.sort === "audit") return "modsecurity";
+      if (layout.sort !== "ncsa") return layout.sort;
+      // The visitor has to be an address or a name with dots in it, and what was asked has to be a request.
+      const lines = all.split("\n").map((l) => l.replace(/\r$/, ""));
+      if (lines.length > 1) lines.pop();
+      const rows = lines.filter((l) => l.trim() && l[0] !== "#").slice(0, 100), r = record();
+      let good = 0, proxy = 0;
+      for (const l of rows) {
+        if (PROXY.test(l)) proxy++;
+        if (!layout.parse(l, r)) continue;
+        const host = bare(r.host.replace(/^"|[",]+$/g, ""));
+        if ((ADDRESS.test(host) || /^[\w-]+(?:\.[\w-]+)+$|^localhost$/.test(host)) && (r.method || r.status >= 400)) good++;
+      }
+      return good >= rows.length * 0.5 && proxy <= rows.length * 0.3 ? "access" : "";
     }
     const dateOf = (marks) => (/^#Date:\s*(\d{4}-\d\d-\d\d)/i.exec(marks.filter((l) => /^#Date:/i.test(l)).pop() || "") || [])[1] || "";
     function guess(rows) {
@@ -385,11 +945,18 @@
     function nameOf(layout, where) {
       const at = (where.folder + "\\" + where.name).toLowerCase();
       const server = /nginx/.test(at) ? "nginx" : /tomcat|catalina|localhost_access/.test(at) ? "Tomcat" : /apache|httpd|xampp|wamp/.test(at) ? "Apache" : "";
-      if (layout.sort === "w3c") return "IIS web server log";
+      if (layout.sort === "w3c") return layout.front ? "CloudFront log" : "IIS web server log";
+      if (layout.sort === "awslb") return "AWS load balancer log";
+      if (layout.sort === "s3") return "AWS S3 access log";
+      if (layout.sort === "envoy") return "Envoy or Istio access log";
+      if (layout.sort === "json" && FRONT[layout.kind]) return FRONT[layout.kind];
       if (layout.sort === "httperr") return "Log of requests Windows turned away before the web site saw them (HTTPERR)";
       if (layout.sort === "native") return "IIS web server log, in its older layout";
       if (layout.sort === "exchange") return "Exchange web log (" + tidy(layout.kind || "HttpProxy", 40).replace(/\s*Logs?$/i, "") + ")";
       if (layout.sort === "errors") return (layout.names === "nginx" ? "nginx" : "Apache") + " error log";
+      if (layout.sort === "audit") return "ModSecurity audit log";
+      if (layout.sort === "haproxy") return "HAProxy log of web requests";
+      if (layout.sort === "json") return /^modsec/.test(layout.kind) ? "ModSecurity audit log" : ({ caddy: "Caddy", traefik: "Traefik" }[layout.kind] || server || "Web server") + " access log, in JSON";
       return /w3svc|inetpub/.test(at) ? "IIS web server log, in the NCSA layout" : server ? server + " access log" : "Web server access log";
     }
 
@@ -436,6 +1003,29 @@
       for (let i = 0; i < n; i += 2) { if (!b[i]) even++; if (!b[i + 1]) odd++; }
       return n >= 16 && odd > n * 0.4 && !even ? "utf-16le" : n >= 16 && even > n * 0.4 && !odd ? "utf-16be" : "";
     }
+    // Azure's {"records":[...]}: each record is put on a line of its own, whatever pieces the file comes in.
+    const WRAPPED = /^\ufeff?\s{0,100}\{\s{0,100}"records"\s{0,100}:\s{0,100}\[/;
+    function unwrapper() {
+      let depth = 0, inside = false, escaped = false;
+      return (b) => {
+        const out = new Uint8Array(b.length * 2);
+        let n = 0;
+        for (let i = 0; i < b.length; i++) {
+          const c = b[i] === 10 || b[i] === 13 ? 32 : b[i];
+          if (inside) {
+            if (escaped) escaped = false; else if (c === 92) escaped = true; else if (c === 34) inside = false;
+          } else if (c === 34) inside = true;
+          else if (c === 123 || c === 91) depth++;
+          else if (c === 125 || c === 93) {
+            if (--depth >= 2) { out[n++] = c; if (depth === 2) out[n++] = 10; }
+            continue;
+          }
+          if (depth >= 3) out[n++] = c;
+        }
+        return out.subarray(0, n);
+      };
+    }
+    const WRAPPING = 'The file holds its records inside "records": [...]. Each record is counted as a line.';
     function isText(b) {
       const n = Math.min(b.length, 8192);
       let bad = 0;
@@ -536,10 +1126,13 @@
     const KINDS = ["Other pages", "Script pages (.aspx, .php, .jsp)", "Pictures, styles and scripts for the browser", "Documents and archives", "Sign-in pages"];
 
     // ---- counting. One of these for each log.
-    function analysis(layoutOf) {
+    function analysis(layoutOf, where) {
       const ips = new Map(), pages = new Map(), agents = new Map(), large = new Map(), answers = new Map();
       const now = { ip: null, page: null, sign: 0, signIn: false, gone: false }; // what was worked out about the last request
       const ran = { n: 0, home: 0, ips: new Set(), sizes: new Map(), first: 0, last: 0, line: 0, page: "", ip: null };
+      // From Apache's error log: what its shell complained of when it ran as if it were a page, and what was sent to it.
+      const shell = { n: 0, ips: new Set(), said: new Map(), first: 0, last: 0, line: 0, page: "", ip: null }, asks = new Map(), given = new Map();
+      let sentMore = 0, stopped = 0;
       let n = 0, from = 0, to = 0, ipId = 0, pageId = 0, agentCount = 0, refs = 0, prunedIps = 0, prunedPages = 0;
 
       // When there are too many of something, the ones seen least and with nothing against them go first.
@@ -554,9 +1147,11 @@
         ips.set(name, ip);
         return ip;
       }
+      // Layouts whose page names tell capital letters apart.
+      const cased = () => layoutOf().cased || /^(?:ncsa|json|haproxy|audit|awslb|s3|envoy)$/.test(layoutOf().sort);
       function newPage(path) {
         // IIS takes /Login.aspx and /login.aspx as one page.
-        const low = path.toLowerCase(), same = layoutOf().sort !== "ncsa" && low !== path ? pages.get(low) : null;
+        const low = path.toLowerCase(), same = !cased() && low !== path ? pages.get(low) : null;
         if (same) { if (pages.size < MOST.pages) pages.set(own(path), same); return same; }
         if (pages.size >= MOST.pages) prunedPages += prune(pages, MOST.pages, (v) => !v.ok);
         const open = plain(path).toLowerCase(), asked = SCRIPT.exec(open), script = !!asked, end = LAST.exec(open), signIn = SIGN_IN.test(open);
@@ -570,8 +1165,8 @@
         else if (/\/toolpane\.aspx/.test(open)) page.special = SIGN.toolshell;
         else if (/^\/owa\/auth\/current\/themes\/resources\/|^\/ecp\/[\w-]{1,30}\.(?:js|css|flt|png|gif|jpg)$/.test(open)) page.special = SIGN.proxylogon;
         else if (/\.aspx$/.test(open)) page.special = SIGN.viewstate;
-        pages.set(own(layoutOf().sort !== "ncsa" ? low : path), page);
-        if (low !== path && layoutOf().sort !== "ncsa") pages.set(page.path, page);
+        pages.set(own(!cased() ? low : path), page);
+        if (low !== path && !cased()) pages.set(page.path, page);
         return page;
       }
       // Attacks that only show from several parts of a request together.
@@ -615,7 +1210,7 @@
       }
 
       // A script page that answered. Who used it is kept while they are few.
-      function used(page, ip, r, line, agent, command) {
+      function used(page, ip, r, line, agent, command, inBody) {
         if (!page.ok++) { page.okT = r.t; page.okLine = line; page.okBefore = n - 1; page.okIp = ip; page.okRef = !!r.ref; }
         if (!page.uses) page.uses = new Map();
         let u = page.uses.get(ip);
@@ -636,6 +1231,7 @@
         // For a page that is posted to, the times are of the posts.
         if (post && !u.posts++) { u.first = u.last = r.t; u.line = line; }
         if (post || command || !u.posts) { if (r.t && r.t < u.first) u.first = r.t; if (r.t > u.last) u.last = r.t; }
+        if (inBody) { u.bodied = (u.bodied || 0) + 1; if (!u.sample) u.sample = own(cut(inBody, 1200)); }
         if (command) { u.commands++; if (!u.command) { u.command = { page: own(r.page), query: own(cut(r.query, 1200)), status: r.status, user: "", said: "" }; u.commandLine = line; } }
         if (r.ref) { if (plain(r.ref).toLowerCase().split("?")[0].endsWith(plain(page.path).toLowerCase())) u.self++; else u.came++; }
         if (agent.sort === AGENT.tool || agent.sort === AGENT.none || agent.sort === AGENT.scanner) u.tool++;
@@ -660,8 +1256,97 @@
         else if (s >= 400 && s < 500) l.refused++;
       }
 
+      // What a visitor sent, in a log that keeps it, when it holds a command for the server. Everything sent to the
+      // server's own shell is one. Elsewhere it has to be a program that was asked, and a value that reads as a command.
+      const SERVER_CODE = /\b(?:eval|assert|system|passthru|shell_exec|popen|proc_open|pcntl_exec)\s{0,3}\(|\bbase64_decode\s{0,3}\(|<\?php|Runtime\.getRuntime|ExecuteGlobal|WScript\.Shell/i;
+      function commandIn(page, r) {
+        if (r.method === "GET" || r.method === "HEAD") return "";
+        const all = cut(r.body, MOST.text).trim();
+        if (all.length < 2) return "";
+        if (page.shell) return all;
+        if (!page.script && !/\/cgi-bin\//i.test(page.path)) return "";
+        const judge = where && where.commands, run = SIGNS[SIGN.command].query;
+        const values = /^[^\s{<=&]{1,200}=[^\n]*$/.test(all) ? all.split("&").slice(0, 60).map((part) => {
+          const eq = part.indexOf("="), name = eq < 0 ? "" : plain(part.slice(0, eq), true);
+          return secret(name) ? ["", ""] : [name, plain(part.slice(eq + 1), true)];
+        }) : [["", all]];
+        return values.filter(([name, v]) => {
+          if (v.length < 2) return false;
+          const both = name + "=" + v, m = run.exec(both);
+          if (m && !LOOKUP.test(both.slice(0, m.index + 1))) return true;
+          return SERVER_CODE.test(v) || (v.length <= 2000 && !!judge && !!judge.judge(v).sign);
+        }).map((x) => x[1]).join("\n");
+      }
+      function sentIt(command, page, r, ip, t, line) {
+        let g = given.get(command);
+        if (!g) { if (given.size >= 5000) { sentMore++; return; } given.set(own(command), (g = { n: 0, ips: new Set(), ip, first: t, last: t, line, page: own(page.path), other: !page.shell, answers: new Map() })); }
+        g.n++; g.ips.add(ip.id);
+        if (g.answers) g.answers.set(r.status, (g.answers.get(r.status) || 0) + 1);
+        if (t < g.first) g.first = t;
+        if (t > g.last) g.last = t;
+      }
+
+      // Apache's mod_dumpio writes down everything that comes in, a piece at a time: the first line of the request, each
+      // header, an empty line, and then what was sent. Only what went to the server's own shell is kept, because that is a command.
+      // On a connection that stays open the first letter of the next request comes by itself, so only as much counts as the request said it sent.
+      const ASKED = /^[A-Z]{2,10} (\S{1,4000}) HTTP\/\d/, STDERR = /^AH01215: ([\s\S]*): (\/(?:usr\/)?bin\/(?:ba|da|z|k|a)?sh)$/;
+      const ONE = { n: "\n", r: "\r", t: "\t", b: "\b", v: "\v" };
+      const written = (s) => s.replace(/\\(?:x([0-9a-f]{2})|([nrtbv"\\]))/gi, (_, h, c) => (h ? String.fromCharCode(parseInt(h, 16)) : ONE[c] || c));
+      // Sent in chunks, the length of each comes before it, in hexadecimal, and a length of nought ends it.
+      function joined(s) {
+        let out = "", i = 0;
+        while (i < s.length) {
+          const m = /^([0-9a-f]{1,8})[ \t]{0,8}(?:;[^\r\n]{0,200})?\r?\n/i.exec(s.slice(i, i + 240)), size = m ? parseInt(m[1], 16) : 0;
+          if (!m && !i) return s; // it said chunks and sent none
+          if (!size) break;
+          i += m[0].length;
+          out += s.slice(i, i + size);
+          i += size;
+          if (s[i] === "\r") i++;
+          if (s[i] === "\n") i++;
+        }
+        return out;
+      }
+      function kept(ask) {
+        const all = ask.shell ? written(ask.text) : "", text = (ask.chunks ? joined(all) : ask.size >= 0 ? all.slice(0, ask.size) : all).trim();
+        if (!ask.shell || text.length < 2) return;
+        let g = given.get(text);
+        if (!g) { if (given.size >= 5000) { sentMore++; return; } given.set(own(text), (g = { n: 0, ips: new Set(), ip: ask.ip, first: ask.t, last: ask.t, line: ask.line, page: ask.page })); }
+        g.n++; g.ips.add(ask.ip.id);
+        if (ask.t < g.first) g.first = ask.t;
+        if (ask.t > g.last) g.last = ask.t;
+      }
+      function dumped(said, conn, ip, t, line) {
+        const m = /dumpio_in \(data-[A-Z]+\): ([\s\S]*)$/.exec(said);
+        if (!m || /^\d+ bytes$/.test(m[1])) return;
+        const now = ASKED.exec(m[1]), old = asks.get(conn);
+        if (now) {
+          if (old) kept(old);
+          if (asks.size >= MOST.asks) { for (const a of asks.values()) kept(a); asks.clear(); }
+          const open = plain(now[1]).toLowerCase();
+          asks.set(own(conn), { shell: OWN_SHELL.test(open) && open.includes("../"), page: own(now[1]), body: false, size: -1, chunks: false, text: "", ip, t, line });
+        } else if (old && old.shell) {
+          if (old.body) { if (old.text.length < MOST.text) { old.text += m[1]; if (t > old.t) old.t = t; } }
+          else if (/^(?:\\r)?\\n$/.test(m[1])) old.body = true;
+          else { const size = /^content-length:\s{0,9}(\d{1,12})\b/i.exec(m[1]); if (size) old.size = +size[1]; else if (/^transfer-encoding:[^\n]{0,200}\bchunked\b/i.test(m[1])) old.chunks = true; }
+        }
+      }
+      function complained(said, ip, t, line) {
+        const m = STDERR.exec(said);
+        if (!m) return;
+        if (!shell.n++) { shell.first = t; shell.line = line; shell.ip = ip; shell.page = m[2]; }
+        if (t < shell.first) shell.first = t;
+        if (t > shell.last) shell.last = t;
+        if (shell.ips.size < 100000) shell.ips.add(ip.id);
+        // Its messages often come a letter at a time. Whole ones say what was tried.
+        if (m[1].length >= 16 && (shell.said.size < 2000 || shell.said.has(m[1]))) shell.said.set(own(m[1]), (shell.said.get(m[1]) || 0) + 1);
+      }
+
       function see(r, line) {
         n++;
+        // What was refused in front of the server is counted as not allowed, whatever it was answered with there.
+        const real = r.status;
+        if (r.stop) { stopped++; if (!(real >= 300 && real < 500)) r.status = 403; }
         const t = r.t, s = r.status;
         if (t) { if (t < from || !from) from = t; if (t > to) to = t; }
         const ip = ips.get(r.host) || newIp(r.host), page = pages.get(r.page) || newPage(r.page);
@@ -671,7 +1356,7 @@
         ip.sent += r.sent;
         if (r.ref) refs++;
         page.n++;
-        const key = r.level || s;
+        const key = r.level || real;
         answers.set(key, (answers.get(key) || 0) + 1);
         const good = s >= 200 && s < 300, gone = s === 404 || s === 403 || s === 410 || r.gone;
         if (page.kind === KIND.look && (good || s === 304)) ip.assets++;
@@ -688,16 +1373,19 @@
             h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12;
             if (h & 32) ip.bits |= 1 << (h & 31); else ip.bits2 |= 1 << (h & 31);
           }
-          if (!page.ok) page.missed++;
+          if (!page.ok && !r.stop) page.missed++;
         }
         let sign = page.sign || (r.query ? querySign(r.query) : 0) || agent.sign || (page.special ? together(page, r, agent) : 0);
         if (!sign && (strange(r.ref) || strange(r.user) || strange(r.said))) sign = SIGN.log4shell;
         if (r.forged) sign = SIGN.proxylogon;
         if (page.saved && (r.method === "PUT" || r.method === "MOVE")) sign = SIGN.upload;
         const command = sign === SIGN.command, name = sign === SIGN["shell-names"];
+        const inBody = r.body ? commandIn(page, r) : "";
+        if (inBody) sentIt(inBody, page, r, ip, t, line);
         let kept = false;
-        if (page.script && good && r.method !== "HEAD" && r.method !== "OPTIONS" && sign !== SIGN.upload) kept = used(page, ip, r, line, agent, command);
+        if (page.script && good && r.method !== "HEAD" && r.method !== "OPTIONS" && sign !== SIGN.upload) kept = used(page, ip, r, line, agent, command, inBody);
         if (sign && !((command || name) && kept)) attacked(ip, sign, r, line, 1, page);
+        if (r.said) { if (r.conn && r.said.startsWith("mod_dumpio")) dumped(r.said, r.conn, ip, t, line); else if (r.said.startsWith("AH01215:")) complained(r.said, ip, t, line); }
         if (page.home && !sign && !r.query) visited(page, r);
         if (page.shell && good) {
           if (!ran.n++) { ran.first = t; ran.line = line; ran.page = page.path; ran.ip = ip; }
@@ -707,7 +1395,7 @@
           if (ran.sizes.size < 1000 || ran.sizes.has(r.sent)) ran.sizes.set(r.sent, (ran.sizes.get(r.sent) || 0) + 1);
         }
         const signIn = page.signIn && r.method === "POST";
-        if (signIn) signedIn(ip, page, r, line);
+        if (signIn) { if (!r.stop) signedIn(ip, page, r, line); }
         else if (page.signIn && ip.login && /(?:^|&)reason=2(?:&|$)/.test(r.query)) ip.login.wrong++;   // Outlook on the web says so this way
         if (r.sent >= 1e7 && good) {
           let b = large.get(page);
@@ -719,6 +1407,7 @@
           }
         }
         now.ip = ip; now.page = page; now.sign = sign; now.signIn = signIn; now.gone = gone;
+        r.status = real;
       }
 
       // ---- what it comes to
@@ -750,6 +1439,7 @@
             const why = [];
             let strong = 0, weak = 0;
             if (u.commands) { strong += 4; why.push("its address carried commands"); }
+            else if (u.bodied) { strong += 4; why.push("what was sent to it held commands"); }
             if (p.place === 3) { strong += 3; why.push(`it sits in ${p.folder}, where a web site keeps no pages`); }
             else if (p.place === 2 && !p.many && p.uses.size <= 5) { strong += 3; why.push(`it sits in the ${p.folder} folder, which is for files and not pages`); }
             else if (p.makers && few3) { strong += /^\/_layouts|\/_layouts\//i.test(p.path) ? 1 : 3; why.push("it sits among the pages Microsoft ships, and is not one that is usually asked for there"); }
@@ -772,7 +1462,7 @@
             // An attack on that very page has an event of its own, which says more.
             if (strong < 3 && [...(ip.attacks || [])].some(([, a]) => a.page === p.path)) continue;
             any = true;
-            found.push({ p, ip, u, why, total, level: strong >= 3 ? (total >= 5 && (!ip.inside || u.commands) ? "high" : "medium") : total >= 5 && !ip.inside ? "medium" : "low" });
+            found.push({ p, ip, u, why, total, level: strong >= 3 ? (total >= 5 && (!ip.inside || u.commands || u.bodied) ? "high" : "medium") : total >= 5 && !ip.inside ? "medium" : "low" });
           }
           // A new page nobody used in that way. Most of a site's pages are new to a log of one day, so it takes several reasons.
           if (!any && few3 && late && p.okIp && !SERVICE.test(p.path) && !KNOWN.test(p.path)) {
@@ -782,8 +1472,8 @@
         }
         found.sort((a, b) => b.total - a.total || a.u.first - b.u.first);
         for (const { p, ip, u, why, level } of few(found, MOST.shells, "pages used like a web shell")) {
-          const did = [u.posts ? plural(u.posts, "request") + " sent data to it and " + (u.posts === 1 ? "was" : "were") + " answered OK" : u.commands ? "" : "it answered " + plural(u.n, "request") + ", with nothing sent to it", u.commands ? plural(u.commands, "command") + " in its address" : ""].filter(Boolean).join(", ");
-          const sample = u.command ? ` (${cut(maskQuery(u.command.query), 80)})` : "";
+          const did = [u.posts ? plural(u.posts, "request") + " sent data to it and " + (u.posts === 1 ? "was" : "were") + " answered OK" : u.commands ? "" : "it answered " + plural(u.n, "request") + ", with nothing sent to it", u.commands ? plural(u.commands, "command") + " in its address" : "", u.bodied ? plural(u.bodied, "command") + " in what was sent to it" : ""].filter(Boolean).join(", ");
+          const sample = u.command ? ` (${cut(maskQuery(u.command.query), 80)})` : u.sample ? ` (${cut(tidy(maskText(where && where.commands ? where.commands.safe(hideBody(u.sample)) : hideBody(u.sample)), 200), 80)})` : "";
           const ev = add({ ip, t: u.last, first: u.first, line: u.commands && !u.posts ? u.commandLine : u.line, kind: "web-shell", what: level === "low" ? "Web page that almost nobody else used was sent data" : "Web page used like a web shell", who: u.user || "", page: cut(maskPath(p.path), 300),
             detail: `${maskPath(cut(p.path, 120))}: ${did}${sample}. Why it stands out: ${why.join("; ")}` + (level === "low" ? ". A page that one partner or program posts to looks the same" : level === "medium" ? ". Read the file itself to be sure" : ""), count: u.posts + (u.posts ? 0 : u.commands || u.n), sign: "web-shell", level });
           if (!ev) continue;
@@ -841,6 +1531,40 @@
             detail: `${plural(ran.n, "request")} from ${ran.ips.size === 1 ? side(ran.ip) : count(ran.ips.size) + " addresses"} answered OK (2xx)` + (ran.sizes.size > 1 ? `, with answers of ${count(ran.sizes.size)}${ran.sizes.size >= 1000 ? " or more" : ""} different sizes` : "") + `. The first was at ${stamp(ran.first)}. For example ${tidy(maskPath(cut(ran.page, 140)), 140)}`,
             count: ran.n, ok: ran.n, sign: "own-shell", level: inside ? "medium" : "high" });
         }
+        if (shell.n) {
+          const said = [...shell.said].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).slice(0, 3).map(([s]) => tidy(maskText(s), 90));
+          add({ ip: shell.ip, host: shell.ips.size === 1 ? shell.ip.name : "", t: shell.last, first: shell.first, line: shell.line, kind: "web-ran", what: "The server's own shell ran as if it were a page of the site", page: shell.page,
+            detail: `${plural(shell.n, "line")} in the error log ${shell.n === 1 ? "is" : "are"} from ${shell.page} itself, after requests from ${shell.ips.size === 1 ? side(shell.ip) : count(shell.ips.size) + " addresses"}. The first was at ${stamp(shell.first)}${said.length ? ". It said: " + said.join("; ") : ""}`,
+            count: shell.n, sign: "shell-ran", level: "high" });
+        }
+        for (const a of asks.values()) kept(a);
+        asks.clear();
+        if (given.size) {
+          // What a command does is for the reader of Linux's own logs to say. Those it knows come first.
+          const judge = where && where.commands, alike = new Map();
+          for (const [text, g] of given) {
+            const told = judge ? judge.judge(text) : { sign: "", note: "", decoded: "" }, plainly = g.answers ? hideBody(text) : text, shown = judge ? judge.safe(plainly) : maskText(plainly);
+            // Two that differ only in what is hidden, or in their line ends, would be the same line twice.
+            const key = `${g.other ? 1 : 0} ${told.sign} ${shown.replace(/\s+/g, " ").trim()}`, a = alike.get(key);
+            if (!a) { alike.set(key, { text, shown, g, told }); continue; }
+            a.g.n += g.n; for (const id of g.ips) a.g.ips.add(id);
+            if (g.answers) for (const [s, k] of g.answers) a.g.answers.set(s, (a.g.answers.get(s) || 0) + k);
+            if (g.first < a.g.first) { a.g.first = g.first; a.g.line = g.line; }
+            if (g.last > a.g.last) a.g.last = g.last;
+          }
+          const all = [...alike.values()];
+          all.sort((a, b) => !!b.told.sign - !!a.told.sign || b.g.n - a.g.n || a.g.first - b.g.first);
+          for (const { shown, g, told } of few(all, MOST.sent, "different commands sent to the server's own shell")) {
+            const from1 = g.ips.size === 1;
+            // Only a log that keeps what was sent beside the answer can say what came back.
+            const answers = g.answers ? [...g.answers].sort((a, b) => b[1] - a[1]).slice(0, 4) : [], worked = !g.answers || [...g.answers.keys()].some((s) => (s >= 200 && s < 300) || s >= 500);
+            // An error of the server's own (500) is often what a command that did run leaves, so only 4xx is a refusal.
+            const refused = !!g.answers && [...g.answers.keys()].every((s) => s >= 400 && s < 500);
+            add({ ip: g.ip, host: from1 ? g.ip.name : "", t: g.last, first: g.first, line: g.line, kind: "web-sent", what: (g.other ? "Command sent to a page of the web site" : "Command sent to the server's own shell") + (refused ? ", and refused" : ""), page: cut(maskPath(g.page), 300), command: cut(g.answers ? maskText(shown) : shown, 2000), decoded: told.decoded && judge ? cut(judge.safe(told.decoded), 2000) : "",
+              detail: `${told.note ? told.note + ". " : ""}Sent ${plural(g.n, "time")} from ${from1 ? side(g.ip) : count(g.ips.size) + " addresses"}${answers.length ? ". Answered " + answers.map(([s, k]) => `${answerWords(s)} (${count(k)})`).join(", ") : ""}`, count: g.n, sign: told.sign || "sent", level: worked ? (told.sign ? "high" : "medium") : told.sign ? "medium" : "low" });
+          }
+          if (sentMore) notes.push(`${count(sentMore)} more commands sent to the server are not listed.`);
+        }
         dull.sort((x, y) => y.n - x.n || x.ip.id - y.ip.id);
         if (dull.length > MOST.refused) notes.push(`${count(dull.length - MOST.refused)} more addresses sent attack requests that were all refused. Every web server on the internet gets these, so they are counted and not listed.`);
         for (const { ip, all, n: k } of dull.slice(0, MOST.refused)) {
@@ -892,6 +1616,7 @@
             if (ev) { const m = mark(o.ip); m.big = m.big || new Map(); m.big.set(o.id, ev); }
           }
         }
+        if (stopped) notes.push(`${plural(stopped, "request")} ${stopped === 1 ? "was" : "were"} refused or answered by what stands in front of the server, and did not reach it.`);
         if (left.length) notes.push(...left);
         events.sort((a, b) => a.t - b.t || a.first - b.first || (a.host < b.host ? -1 : a.host > b.host ? 1 : 0) || (a.what < b.what ? -1 : 1));
 
@@ -929,7 +1654,7 @@
 
     // ---- reading. each(r, line number, where it starts, whether it could be read) is told about every line.
     function reading(where, layout, each) {
-      const work = analysis(() => layout), r = record(), notes = [], first = layout, feed = feeder(lines);
+      const work = analysis(() => layout, where), r = record(), notes = [], first = layout, feed = feeder(lines);
       let number = 0, odd = 0, extra = 0, changes = 0, tabs = !/^(?:w3c|httperr)$/.test(layout.sort), date = "", any = { sent: false, took: false, ua: false, via: false, ref: false };
       const mix = () => { for (const k of Object.keys(any)) if (layout[k]) any[k] = true; };
       mix();
@@ -943,13 +1668,17 @@
           if (!same) { b = bytes.indexOf(10, b) + 1; if (!b) b = bytes.length; }
           number++;
           const stop = e > a && text.charCodeAt(e - 1) === 13 ? e - 1 : e;
+          // A request of many lines: blank lines and lines that start with # are part of it.
+          if (layout.block) { if (layout.parse(text.slice(a, Math.min(stop, a + MOST.carry)), r, start, number)) whole(); continue; }
           if (stop === a) continue;
           const c = text.charCodeAt(a);
           if (c === 35 || (c === 0xfeff && text.charCodeAt(a + 1) === 35)) { comment(text.slice(c === 35 ? a : a + 1, Math.min(stop, a + 8000)), start); continue; }
           const line = text.slice(c === 0xfeff ? a + 1 : a, stop);
           if (!tabs) { tabs = true; if (line.indexOf(" ") < 0 && line.indexOf("\t") > 0) layout.sep = "\t"; }
-          r.said = r.level = ""; r.gone = r.forged = false;
-          if (line.length <= MOST.line && layout.parse(line, r)) {
+          r.said = r.level = r.body = r.stop = ""; r.gone = r.forged = false;
+          const got = line.length <= (layout.long || MOST.line) && layout.parse(line, r);
+          if (got === null) continue;
+          if (got) {
             work.see(r, number);
             if (each) each(r, number, start, 0, work.now);
           } else {
@@ -959,6 +1688,10 @@
             if (each) each(null, number, start, layout.sort === "errors" ? 2 : 1, null);
           }
         }
+      }
+      function whole() {
+        work.see(r, layout.done.line);
+        if (each) each(r, layout.done.line, layout.done.at, 0, work.now);
       }
       function comment(line, start) {
         const day = /^#Date:\s*(\d{4}-\d\d-\d\d)/i.exec(line), names = /^#Fields:\s*(.*)$/i.exec(line);
@@ -976,9 +1709,17 @@
       }
       return {
         push: feed.push,
+        next() { feed.end(); return number; },
         end() {
           feed.end();
+          if (layout.block && layout.flush(r)) whole();
           mix();
+          if (layout.bad) odd += layout.bad;
+          if (layout.tcp) notes.push(`${plural(layout.tcp, "line")} ${layout.tcp === 1 ? "is a connection" : "are connections"} with no web request in ${layout.tcp === 1 ? "it" : "them"}, counted here and not read further.`);
+          if (layout.again) notes.push(`${plural(layout.again, "line")} ${layout.again === 1 ? "is a rule" : "are rules"} that only took note of a request, and ${layout.again === 1 ? "is" : "are"} not counted as ${layout.again === 1 ? "a request of its own" : "requests of their own"}.`);
+          if (FIREWALL.test(first.kind)) notes.push("This is a firewall's log: it does not say how the server answered a request that was let through.");
+          if (layout.routes) notes.push("Some lines give only the route, such as /pets/{id}, and not the address that was asked for, so an attack in the address cannot be seen in them.");
+          if (layout.left) notes.push(`${plural(layout.left, "line")} ${layout.left === 1 ? "is" : "are"} not about a web request and ${layout.left === 1 ? "was" : "were"} passed over.`);
           const flags = { ...first, ...any, sort: first.sort }, file = where.name || "web log", what = nameOf(first, where);
           if (first.local) notes.push("This log is written in the server's own local time and does not say which time zone, so its times can be hours away from UTC.");
           else if (first.sort === "ncsa") notes.push("Each line gives its time zone. The times here are in UTC.");
@@ -999,7 +1740,7 @@
     }
     function placed(given) {
       const g = given || {};
-      return { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, "") };
+      return { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, ""), commands: g.commands || null };
     }
     function chosen(bytes, where) {
       const head = bytes.subarray(0, MOST.head);
@@ -1008,16 +1749,22 @@
 
     function start(given, each) {
       const where = placed(given);
-      let held = [], have = 0, log = null, dead = false, wide = null;
+      let held = [], have = 0, log = null, dead = false, wide = null, unwrap = null;
       const encoder = new TextEncoder();
-      const pass = (b) => log.push(wide ? encoder.encode(wide.decode(b, { stream: true })) : b);
+      const pass = (b) => {
+        if (wide) b = encoder.encode(wide.decode(b, { stream: true }));
+        if (!unwrap) { log.push(b); return; }
+        for (let i = 0; i < b.length; i += MOST.block) log.push(unwrap(b.subarray(i, i + MOST.block)));
+      };
       function begin() {
         let head = held.length === 1 ? held[0] : new Uint8Array(have);
         if (held.length !== 1) { let at = 0; for (const b of held) { head.set(b, at); at += b.length; } }
         held = [];
         const width = widths(head);
         if (width) wide = new TextDecoder(width);
-        const layout = chosen(width ? encoder.encode(new TextDecoder(width).decode(head.subarray(0, MOST.head))) : head, where);
+        let first = width ? encoder.encode(new TextDecoder(width).decode(head.subarray(0, MOST.head))) : head.subarray(0, MOST.head);
+        if (WRAPPED.test(new TextDecoder().decode(first.subarray(0, 400)))) { first = unwrapper()(first); unwrap = unwrapper(); }
+        const layout = chosen(first, where);
         if (!layout) { dead = true; return; }
         log = reading(where, layout, each);
         pass(head);
@@ -1030,16 +1777,24 @@
           have += b.length;
           if (have >= MOST.head) begin();
         },
+        next() {
+          if (!log && !dead && have) begin();
+          if (log) return log.next();
+          held = []; have = 0; dead = false; // nothing in this one: the next one may say more
+          return 0;
+        },
         end() {
           if (!log && !dead && have) begin();
           if (!log) return null;
-          return log.end();
+          const got = log.end();
+          if (got && unwrap) got.result.notes.push(WRAPPING);
+          return got;
         },
       };
     }
     function open(where) {
       const log = start(where, null);
-      return { push: log.push, end() { const got = log.end(); return got && (got.result.records || got.result.notes.length) ? got.result : null; } };
+      return { push: log.push, next: log.next, end() { const got = log.end(); return got && (got.result.records || got.result.notes.length) ? got.result : null; } };
     }
     function read(bytes, where) {
       if (!bytes || !bytes.length) return null;
@@ -1059,6 +1814,8 @@
       const width = widths(bytes);
       if (width) bytes = new TextEncoder().encode(new TextDecoder(width).decode(bytes));
       const file = placed(given);
+      const wrapped = WRAPPED.test(new TextDecoder().decode(bytes.subarray(0, 400)));
+      if (wrapped) bytes = unwrapper()(bytes);
       // One entry for each line, in columns of numbers: an object for each of millions of lines would not fit.
       let room = Math.max(1024, Math.min(bytes.length >> 6, 1 << 22)), n = 0;
       const col = { at: Float64Array, line: Uint32Array, t: Float64Array, sent: Float64Array, took: Float64Array, answer: Uint16Array, method: Uint8Array, kind: Uint8Array, ip: Uint32Array, page: Uint32Array, sign: Uint8Array, flags: Uint8Array };
@@ -1088,6 +1845,7 @@
       const got = log.end();
       if (!got) return null;
       const { result, marks, any } = got, says = got.layout.says;
+      if (wrapped) result.notes.push(WRAPPING);
       parts.unshift({ row: 0, layout: got.layout });
 
       // Which requests are behind an event. 0 is none.
@@ -1127,10 +1885,18 @@
         return utf8.decode(bytes.subarray(from, e)).replace(/\r$/, "");
       }
       const readable = (ua) => tidy(maskText(ua.indexOf(" ") < 0 ? ua.replace(/\+/g, " ") : ua.replace(/\\"/g, '"')));
+      // The row read once more into r: the layout that read it, or null. A request of many lines is read from its start.
+      function again(row, layout) {
+        if (!layout.block) return layout.parse(textOf(row), r) ? layout : null;
+        const one = layout.fresh(), lines = utf8.decode(bytes.subarray(col.at[row], Math.min(bytes.length, col.at[row] + MOST.block))).split("\n");
+        for (let i = 0; i < lines.length; i++) if (one.parse(lines[i].replace(/\r$/, ""), r, 0, i + 1)) return one;
+        return one.flush(r) ? one : null;
+      }
       function rowOf(row) {
         const line = textOf(row), layout = layoutAt(row), more = [], add = (label, value, most) => { const v = tidy(value, most || 4000); if (v && v !== "-") more.push({ label, value: v }); };
-        r.said = r.level = ""; r.gone = r.forged = false;
-        if (col.flags[row] & 12 || !layout.parse(line, r)) {
+        r.said = r.level = r.body = r.stop = ""; r.gone = r.forged = false;
+        const read = col.flags[row] & 12 ? null : again(row, layout);
+        if (!read) {
           let text = maskText(tidy(line, 4000));
           // With cookies in the log and no telling which part of the line they are, no value is shown.
           if (/cookie|authorization/.test(layout.names)) text = text.replace(/=[^\s&;+,]+/g, "=" + HIDDEN);
@@ -1142,13 +1908,14 @@
         const cell = { t: r.t, host: tidy(r.host, 60), method: tidy(r.method, 40), page: tidy(says ? said : url), answer: answerLabel(r.level && !r.status ? r.level : r.status) + (r.level && r.status ? `, ${answerWords(r.level)}` : ""), sent: r.sent, took: r.took, ua: readable(r.ua) };
         if (says) cell.answer = r.level ? answerLabel(r.level) : "";
         if (e) add("Marked", `${e.what}. ${e.detail}`, 1000);
+        if (r.stop) add("Refused in front of the server", r.stop);
         if (says) add("Message", said); else if (url.length > MOST.cell) add("Whole address", url);
         if (r.query) {
           const list = maskQuery(short).split("&");
           if (/%[0-9a-f]{2}|\+/i.test(short)) for (const part of list.slice(0, 40)) { const eq = part.indexOf("="); add("Sent as " + tidy(plain(eq < 0 ? "?" : part.slice(0, eq), true), 60), maskValue(readUtf8(part.slice(eq + 1)))); }
         }
         if (r.ua.length > MOST.cell) add("Whole user agent", maskText(r.ua));
-        const pairs = layout.more(line, r);
+        const pairs = read.more(line, r);
         for (const [name, value] of pairs) {
           const low = name.toLowerCase();
           if (SHOWN.test(low) || !value || value === "-" || (!says && (low === "cs-method" || low === "cs-uri")) || (value === "0" && /^sc-/.test(low))) continue;
@@ -1183,7 +1950,7 @@
             while (lo < hi) { const mid = (lo + hi) >> 1; if (col.at[mid] <= place) lo = mid + 1; else hi = mid; }
             row = lo - 1;
             const e = text.indexOf("\n", m.index);
-            if (row >= from && (row + 1 >= to || place < col.at[row + 1])) { const own = bytes.indexOf(10, col.at[row]); if (own < 0 || place < own) hits[row] = 1; }
+            if (row >= from && (row + 1 >= to || place < col.at[row + 1])) { const own = layoutAt(row).block ? -1 : bytes.indexOf(10, col.at[row]); if (own < 0 || place < own) hits[row] = 1; }
             if (e < 0) break;
             re.lastIndex = e + 1;
             row = Math.max(row, from);
@@ -1255,7 +2022,7 @@
           if (k > MOST.sortText) lastNote = `There are too many requests to put them in order by this column, so they are in order of time. It works with ${count(MOST.sortText)} or fewer: choose a filter first.`;
           else {
             const at = columns.findIndex((c) => c.id === sort), words = new Map();
-            for (const i of rows) { const line = textOf(i); r.said = r.level = ""; words.set(i, (col.flags[i] & 12) || !layoutAt(i).parse(line, r) ? line.slice(0, 200) : own(String(columns[at].id === "ua" ? r.ua : says ? r.said : r.page + "?" + r.query).slice(0, 300).toLowerCase())); }
+            for (const i of rows) { const line = textOf(i); r.said = r.level = ""; words.set(i, (col.flags[i] & 12) || !again(i, layoutAt(i)) ? line.slice(0, 200) : own(String(columns[at].id === "ua" ? r.ua : says ? r.said : r.page + "?" + r.query).slice(0, 300).toLowerCase())); }
             rows = Uint32Array.from([...rows].sort((a, b) => (words.get(a) < words.get(b) ? -1 : words.get(a) > words.get(b) ? 1 : a - b)));
           }
         }
@@ -1270,7 +2037,7 @@
       }
       return { view };
     }
-    return { read, open, look };
+    return { read, open, look, mine };
   }
   (root.TRAWL_READERS || (root.TRAWL_READERS = {})).weblog = reader;
 })(typeof window !== "undefined" ? window : globalThis);

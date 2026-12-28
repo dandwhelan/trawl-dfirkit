@@ -6,6 +6,31 @@
 "use strict";
 
 window.TRAWL_NEWS = [
+  { date: "2026-12-28", items: [
+    { kind: "new", name: "Logs by themselves", words: "Drop a log with nothing around it, packed or not, and Trawl tells whose it is by reading it. A log it does not know opens as a table to search and sort." },
+    { kind: "new", name: "Add files to an open case", words: "Drop more files on an open case, such as the firewall's log, and Trawl reads everything again on one time line. Your marks, notes and dates stay." },
+    { kind: "new", name: "Firewall logs", words: "Trawl reads the logs of FortiGate, Palo Alto, Cisco, SonicWall, Sophos, WatchGuard, Check Point, pfSense and more: who was let in, what went out and who changed the rules." },
+    { kind: "new", name: "Flow logs of AWS, Azure and Google Cloud", words: "Who came in to a machine in the cloud and where its data went now show from the network's own logs, the same way as from a firewall." },
+    { kind: "new", name: "Stolen AWS keys", words: "Machines started by the dozen, keys tried out on everything, secrets read in bulk, roles that others can take and ports opened to the internet now stand out in CloudTrail." },
+    { kind: "better", name: "Logs in thousands of small files", words: "AWS, Azure and Google Cloud save a log as a small file every few minutes. Trawl now reads such files as one log, so a slow password attack across them shows." },
+    { kind: "new", name: "Settings of firewalls, routers and switches", words: "Drop a settings backup or support file to see odd administrators and VPN accounts, rules open to the internet and versions with known holes. Passwords stay hidden." },
+    { kind: "new", name: "Storage boxes", words: "Trawl reads logs and support files of Synology, QNAP, Netgear, TrueNAS, NetApp and others, and of Veeam: sign-ins, files deleted by the hundred and snapshots that were removed." },
+    { kind: "new", name: "Virus protection logs", words: "Trawl reads what Sophos, ESET, Symantec, McAfee, Trend Micro, CrowdStrike and others found. What was left on a machine comes first, with the machines it was on." },
+    { kind: "new", name: "Mail gateways and VPN sign-in servers", words: "Trawl reads Cisco, Fortinet, Proofpoint, Mimecast and Barracuda mail logs, and RADIUS servers. Mail with malware that was delivered comes before what was stopped." },
+    { kind: "new", name: "Sensors, proxies and name servers", words: "Trawl reads Snort, Suricata, Zeek, Squid, Zscaler, Windows DNS and more. It puts alerts that mean a break-in worked first, and ordinary scanning in one weak finding." },
+    { kind: "new", name: "Cloud logs", words: "Trawl reads exports from Microsoft 365, Entra ID, AWS, Google Workspace, Okta and others, and tells sign-ins that do not fit, mailbox rules, forwarding and mail that was read." },
+    { kind: "new", name: "Kubernetes and password vaults", words: "Audit logs of Kubernetes, 1Password, Bitwarden, HashiCorp Vault, CyberArk, Keycloak, GitLab and others are read. An account that suddenly reads very many secrets is a finding." },
+    { kind: "new", name: "Web logs of cloud services", words: "Attacks on a website now also show from the logs of CloudFront, AWS load balancers and WAF, Azure gateways, Cloudflare, Google and Akamai. What was refused in front counts as refused." },
+    { kind: "new", name: "One address in several logs", words: "A finding now says when its internet address was also let through the firewall, signed in to the cloud or shows in the web log. The Toolkit lists every address in the case." },
+    { kind: "new", name: "Files Trawl left alone", words: "The Toolkit now lists the files of a collection that were not read. You can have one read as a kind you choose, or open an archive that lies inside." },
+    { kind: "fixed", name: "A file list with a zip beside it", words: "A list of a drive's files, such as an $MFT saved as CSV, was left out when a zip or another table was dropped with it. It is now always read." },
+    { kind: "better", name: "Two logs with the same name", words: "The same log of two firewalls can be dropped together: both are read and told apart. A file that was given twice counts once, and files past the most that is read are named." },
+    { kind: "new", name: "Exports from Splunk, Elastic and Graylog", words: "Lines saved from a log system, as JSON or CSV, are now read as the log they came from: a firewall's lines give the same findings as the firewall's own file." },
+    { kind: "new", name: "Log servers", words: "A log server keeps the lines of many machines in one file or folder. Trawl now reads each Linux machine's sign-ins and commands under its own name." },
+    { kind: "new", name: "More places a rootkit hides", words: "Programs in hidden folders among Linux's own files, files among the devices, shell histories that are thrown away and files that belong to no account are now findings." },
+    { kind: "new", name: "One password used from many places", words: "When an account signs in to Linux by password from many far apart addresses within a month, that is now a strong finding." },
+    { kind: "better", name: "7z, xz and bz2 archives", words: "A collection packed as .7z, .tar.xz or .tar.bz2 now opens as it is." },
+  ] },
   { date: "2026-12-27", items: [
     { kind: "new", name: "What a Linux rootkit hides", words: "From a UAC collection, Investigate now tells programs that were kept out of the list of what runs, a hidden ld.so.preload, and the library every program was made to load." },
     { kind: "new", name: "Open connections on Linux", words: "Trawl now reads the open ports and connections in a UAC collection, and tells those with no program behind them or with a shell, netcat or a program from a temporary folder." },

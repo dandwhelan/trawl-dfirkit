@@ -129,8 +129,9 @@ class ContainerTests(unittest.TestCase):
         self.assertIn("one listing at a time", self.open({"a.csv": SMALL, "b.csv": LARGE}, fails=True))
 
     def test_other_archives_are_refused_by_name(self):
-        for name, magic in (("7z", b"7z\xbc\xaf\x27\x1c"), ("xz", b"\xfd7zXZ\0"), ("rar", b"Rar!\x1a\x07\x01\0")):
-            self.assertIn(f"This archive is {name}", self.open({"in": magic + bytes(600)}, fails=True))
+        self.assertIn("This archive is rar", self.open({"in": b"Rar!\x1a\x07\x01\0" + bytes(600)}, fails=True))
+        for magic in (b"7z\xbc\xaf\x27\x1c", b"\xfd7zXZ\0"):  # these are opened, so one that is not whole is said to be damaged
+            self.assertIn("damaged or cut short", self.open({"in": magic + bytes(600)}, fails=True))
 
     def test_an_offline_copy_opens(self):
         got = self.open({"list.csv": LARGE})

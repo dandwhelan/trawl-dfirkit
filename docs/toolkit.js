@@ -29,6 +29,8 @@ window.Toolkit = (() => {
     signins: "Who signed in, from where, and who failed to", logs: "What Windows wrote down as it happened", remote: "Sessions in AnyDesk, TeamViewer and the like",
     browser: "Pages visited, files downloaded, words searched for", network: "How much each program sent and received", drives: "Drives plugged in and shared folders used",
     opened: "From shortcuts and recent lists, on any drive", web: "Requests to a web server that are worth reading", starts: "Services, sign-in programs and scheduled tasks",
+    cloud: "Sign-ins and changes in Microsoft 365, AWS and Google", firewall: "What a firewall let in and out, or refused", nas: "Sign-ins and deleted files on a storage box", antivirus: "What Sophos, ESET, Symantec and others found", sensor: "What a sensor, a proxy or a name server saw", device: "Accounts and changes in the settings of a firewall or switch",
+    anylog: "Any log with times in it, as a table", addresses: "Which records have the same address", summaries: "The busiest addresses, accounts and ports", unread: "Read one as a log, or open an archive",
     lists: "The Run box, typed paths and recent files", notes: "What each record answers, and where it is kept", codes: "Event numbers and error codes, in words",
   };
   const ruler = document.createElement("canvas").getContext("2d");
@@ -1032,6 +1034,16 @@ window.Toolkit = (() => {
       const act = (words, run, cls = "") => el("button", { type: "button", className: cls, onclick: run }, words), acts = [];
       if (row.open) acts.push(act("Open this file", () => follow(row), "main-button"));
       else if (state.path && nextAt(row)) acts.push(act("Step in", () => follow(row), "main-button"));
+      // A file nothing was read from: what can be done about it. The likeliest is a button, the rest are in a list.
+      if (row.acts && ctx.readAs) {
+        const first = row.acts.filter((a) => !a.more), rest = row.acts.filter((a) => a.more);
+        first.forEach((a, i) => acts.push(act(a.words, () => ctx.readAs(a), i || row.open ? "" : "main-button")));
+        if (rest.length) {
+          const list = el("select", { ariaLabel: "Read it as another kind" }, el("option", { value: "" }, "Read it as\u2026"), ...rest.map((a, i) => el("option", { value: String(i) }, a.words)));
+          list.onchange = () => { const a = rest[Number(list.value)]; if (list.value && a) ctx.readAs(a); };
+          acts.push(list);
+        }
+      }
       if (row.go) acts.push(act(row.goes || "Open", () => { keep(); jump({ tool: row.go }); }, "main-button"));
       if (row.site && /^https:\/\//.test(row.site.href)) acts.push(el("a", { className: "tk-site", href: row.site.href, target: "_blank", rel: "noopener noreferrer" }, row.site.label));
       if (row.name && ctx.findFile) acts.push(act("Show in folders", () => { keep(); ctx.findFile({ folder: row.folder || "", name: row.name }); }));

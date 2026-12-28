@@ -36,7 +36,7 @@ TELLING = {
     "nix-miner-copies": ["tmp\\kinsing_aB3dE5fG", "dev\\shm\\kdevtmpfsi324024279"],
     "nix-rootkit": ["root\\src\\diamorphine.ko", "usr\\lib\\libprocesshider.so", "run\\haldrund.pid"],
     "nix-loose-module": ["tmp\\b\\hide.ko"],
-    "nix-posing": ["tmp\\kworker-0", "var\\tmp\\systemd-logind", "home\\sam\\sshd", "dev\\shm\\kswapd0"],
+    "nix-posing": ["tmp\\kworker-0", "var\\tmp\\systemd-logind", "home\\sam\\sshd", "dev\\shm\\kswapd0", "run\\lock\\kworker-1"],
     "nix-hidden-start": ["home\\sam\\.config\\systemd\\user\\.update.service", "etc\\cron.d\\.sync"],
     "nix-hidden-tmp": ["tmp\\.x\\run", "var\\tmp\\.cache-1\\deep\\a"],
     "nix-shadow-copy": ["tmp\\shadow", "home\\sam\\unshadowed.txt"],
@@ -67,9 +67,10 @@ TELLING = {
 }
 # The same for rules that ask whether a file may be run, which only a bodyfile says.
 RUNNABLE = {
-    "nix-tmp-runs": ["tmp\\corn", "var\\tmp\\a1b2"],
+    "nix-tmp-runs": ["tmp\\corn", "var\\tmp\\a1b2", "run\\lock\\dk86", "var\\lock\\a1"],
     "nix-odd-place": ["etc\\watchdog", "usr\\enc64", "[root]\\var\\run1", "etc\\.a"],
     "nix-hidden-program": ["home\\sam\\.config\\.monitor\\.sysmon", "usr\\bin\\.sh1"],
+    "nix-hidden-place": ["usr\\share\\man\\.Xt\\fix", "usr\\lib\\.udevd\\a\\b", "[root]\\dev\\...\\sh2", "lib\\ \\run", "usr\\man\\.q\\scan\\x"],
 }
 ORDINARY = ["Share\\HR\\readme.txt", "Share\\HR\\How to restore a backup.docx", "Share\\HR\\akira.docx", "Share\\HR\\lockbit notes.pdf", "Share\\IT\\computers.txt",
             "Share\\IT\\bloodhound guide.pdf", "Users\\sam\\Downloads\\setup.exe", "Users\\sam\\Downloads\\report.v2.pdf", "Program Files\\Viewer\\version.dll",
@@ -78,9 +79,12 @@ ORDINARY = ["Share\\HR\\readme.txt", "Share\\HR\\How to restore a backup.docx", 
             "Program Files (x86)\\Example\\Example.ClientService.exe", "Windows\\System32\\lsasrv.log",
             # Linux
             "usr\\share\\bash-completion\\completions\\nmap", "usr\\share\\bash-completion\\completions\\msfconsole", "tmp\\.X11-unix\\X0", "tmp\\.org.chromium.Chromium.a1\\x",
+            "usr\\lib\\.build-id\\ab\\cdef01", "usr\\lib\\node_modules\\npm\\node_modules\\.x\\y", "usr\\share\\editor\\resources\\.github\\run.sh", "usr\\lib\\python3\\dist-packages\\.libs\\a.so",
+            "usr\\src\\linux\\.tmp_x\\y", "usr\\local\\share\\.x\\y", "etc\\.git\\x\\y", "home\\sam\\lib\\.x\\y", "srv\\app\\dev\\.x\\y",
             "home\\sam\\project\\tmp\\.cache\\a", "Users\\sam\\project\\tmp\\.cache\\a", "lib\\modules\\6.1\\kernel\\fs\\ext4.ko", "home\\sam\\notes\\passwd",
             "var\\www\\html\\wp-content\\uploads\\2024\\03\\cat.jpg", "var\\www\\html\\wp-content\\uploads\\index.php", "home\\sam\\app\\environment",
             "srv\\app\\.git\\hooks\\pre-commit.sample", "usr\\lib\\systemd\\system-generators\\systemd-fstab-generator", "usr\\share\\doc\\hydra",
+            "var\\lock\\subsys\\crond", "run\\lock\\subsys\\sshd", "run\\lock\\apache2\\a", "run\\lock\\asound.state.lock",
             "tmp\\notes.txt", "tmp\\build\\configure", "tmp\\pkg\\usr\\sbin\\sshd", "usr\\sbin\\sshd", "usr\\lib\\systemd\\systemd-logind", "home\\sam\\src\\systemd\\systemd-logind",
             "etc\\rc.local.bak", "etc\\bash.bashrc.old", "etc\\hosts", "etc\\firewall.sh", "usr\\local\\etc\\run", "opt\\app\\etc\\start", "home\\sam\\.xinitrc", "home\\sam\\.vimrc",
             "usr\\lib64\\.libssl.so.3.hmac", "usr\\bin\\.a.hmac", "home\\sam\\.config\\app\\.settings.json",
@@ -391,6 +395,50 @@ class CatalogueTests(unittest.TestCase):
                         if run.returncode != 3 and "Cannot read properties of undefined (reading 'rule')" not in run.stderr:  # nothing found at all
                             self.assertEqual(run.returncode, 0, run.stderr)
                             self.assertEqual(wanted, counted(json.loads(run.stdout)["findings"]))
+
+    def test_what_only_the_type_of_a_file_tells(self):
+        """A history that is a link to nothing, and an ordinary file among the devices. The website finds the same."""
+        rows = [("/root/.bash_history' -> /dev/null", "lrwxrwxrwx", 9), ("/home/sam/.bash_history", "-rw-------", 900), ("/home/eve/.bash_history' -> /home/eve/notes", "lrwxrwxrwx", 9),
+                ("/etc/systemd/system/x.service' -> /dev/null", "lrwxrwxrwx", 9), ("/dev/ptyq", "-rw-r--r--", 170), ("/dev/tty9", "crw--w----", 0), ("/dev/empty", "-rw-r--r--", 0), ("/dev/null", "-rw-r--r--", 12),
+                ("/dev/stdin' -> /proc/self/fd/0", "lrwxrwxrwx", 15), ("/home/sam/dev/plan", "-rw-r--r--", 170), ("/dev/MAKEDEV", "-rwxr-xr-x", 900)]
+        wanted = [("nix-dev-file", "dev", "ptyq"), ("nix-no-history", "root", ".bash_history")]
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "bodyfile.txt"
+            source.write_text("".join(f"0|{name}|{100 + i}|{mode}|0|0|{size}|1710324000|1710324000|1710324000|0\n" for i, (name, mode, size) in enumerate(rows)), encoding="utf-8", newline="\n")
+            spotter = artefacts.Spotter()
+            for e in read_listing(source)[1]:
+                if e.name:
+                    spotter.see(e.folder, e.name, e.size, e.modified, e.created, runs=e.runs, link=e.link, void=e.void, plain=e.plain)
+            mine = lambda found: sorted((f["rule"], f["folder"], f["name"]) for f in found if f["rule"] in ("nix-dev-file", "nix-no-history"))
+            self.assertEqual(wanted, mine(spotter.findings()))
+            if shutil.which("node"):
+                run = subprocess.run(["node", str(ROOT / "tests" / "worker_findings.js"), str(ROOT), str(source), "2024-03-13"], capture_output=True, text=True, encoding="utf-8", timeout=120)
+                if run.returncode != 3:
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(wanted, mine(json.loads(run.stdout)["findings"]))
+
+    def test_an_empty_file_named_like_a_miner_is_set_apart(self):
+        """People make empty files with a miner's name so that the miner cannot be written. One byte is enough to stay a finding."""
+        line = "0|/tmp/{}|{}|{}|0|0|{}|1710324000|1710324000|1710324000|0\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "bodyfile.txt"
+            for what, name, mode, size, calm in (("empty", "kinsing", "-rwxr-xr-x", 0, True), ("one byte", "kinsing", "-rwxr-xr-x", 1, False), ("a link", "kinsing", "lrwxrwxrwx", 0, False),
+                                                 ("a folder's size is not known", "kinsing", "?", 0, False), ("deleted", "kinsing (deleted)", "r/rrwxr-xr-x", 0, False), ("fls", "kinsing", "r/rrwxr-xr-x", 0, True)):
+                with self.subTest(what):
+                    source.write_text(line.format("a", 9, "-rw-r--r--", 5) + line.format(name, 10, mode, size), encoding="utf-8", newline="\n")
+                    spotter = artefacts.Spotter()
+                    for e in read_listing(source, include_deleted=True)[1]:
+                        if e.name:
+                            spotter.see(e.folder, e.name, e.size, e.modified, e.created, gone=e.gone, runs=e.runs, empty=e.empty)
+                    here = [f for f in spotter.findings() if f["rule"] == "nix-miner"]
+                    self.assertEqual([calm], [bool(artefacts.calm(f["rule"], f["folder"], f["files"], f["flags"])) for f in here])
+                    if shutil.which("node"):
+                        run = subprocess.run(["node", str(ROOT / "tests" / "worker_findings.js"), str(ROOT), str(source), "2024-03-13"], capture_output=True, text=True, encoding="utf-8", timeout=120)
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        self.assertEqual([calm], [bool(f["calm"]) for f in json.loads(run.stdout)["findings"] if f["rule"] == "nix-miner"])
+        spotter = artefacts.Spotter()
+        spotter.see("tmp", "kinsing", 0, "2024-03-13 10:00:00", "2024-03-13 10:00:00")  # a list that has no sizes
+        self.assertEqual([""], [artefacts.calm(f["rule"], f["folder"], f["files"], f["flags"]) for f in spotter.findings() if f["rule"] == "nix-miner"])
 
     def test_what_only_looks_like_a_job_or_an_encrypted_file(self):
         """Each beside one that is: a bodyfile, as UAC writes it, for the server and for the website."""

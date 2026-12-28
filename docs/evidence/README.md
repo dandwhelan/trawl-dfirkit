@@ -29,7 +29,10 @@ with `new Function("return (" + reader.toString() + ")()")()`.
 result below, or `null` when the bytes are not this kind of file. A reader of
 files too large to hold whole also gives `open(where)`, which returns
 `{ push(bytes), end() }`: the worker pushes the file in pieces, in order, and
-`end()` returns the result.
+`end()` returns the result. The readers of logs that a cloud service delivers as
+many small files (`cloud`, `firewall`, `sensor`, `weblog`) also have `next()`: one
+file is over and the next begins. It gives how many lines or records there were so
+far, and those numbers go on, so that the worker can say which file an event is in.
 
 `where` says where the file was in the collection:
 
@@ -46,6 +49,22 @@ A reader asks for them with `beside(name)`, which gives the names it wants for a
 of that name; only `linux.js` does, for what UAC wrote. And `as` is what a log would be
 called on the machine when only its folder was copied (`log/secure`): it is for telling
 what the file is, and never for showing.
+
+`central` is true for a system log that was found by what is in it, such as a file on a log server: it can hold the lines of many
+machines, so an event says in `machine` which one it is about. `wal` is, for a storage box's database, the bytes of the `-wal`
+file beside it.
+
+## Files with no name to go by
+
+A firewall, a storage box or a cloud service gives its files names nobody can be sure of. A reader of such files also gives
+`mine(head)`: whether the first 64 KB are one of its logs. It has to be sure, because the first reader that says yes gets the file
+(`BY_CONTENT` in the worker has the order), and it must not take a collection's other files: `tests/test_evidence_<kind>.py`
+holds each against the others' logs. `knows(at)` is for the few names that are only ever one kind. `anylog` is asked last, and
+only about files somebody dropped by themselves or asked to have read.
+
+A line of such a log is counted and is no event of its own: an event is one matter, with `count`, `first`, `host` (the address
+it is about), `sign` and `level` (`low`, `medium` or `high`). The result's `seen` has every address that is not private,
+`{ ip, n, first, last, allowed, refused, sent, received, note }`. The worker holds those against every other record.
 
 A damaged file must never hang or crash the tab: check every offset and length
 against the bytes there are, guard every loop, and throw `new Error("plain

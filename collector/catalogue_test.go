@@ -137,6 +137,18 @@ func siteKinds(t *testing.T) map[string][]*regexp.Regexp {
 	if len(out) < 5 {
 		t.Fatalf("only %d kinds were found in worker.js", len(out))
 	}
+	// The names of virus protection logs are kept by their own reader.
+	if b, err := os.ReadFile("../docs/evidence/antivirus.js"); err == nil {
+		m := regexp.MustCompile(`(?m)^ *const NAMES = /(.+)/;\r?$`).FindSubmatch(b)
+		if m == nil {
+			t.Fatal("the names were not found in antivirus.js")
+		}
+		rx, err := regexp.Compile(strings.ReplaceAll(string(m[1]), `\/`, "/"))
+		if err != nil {
+			t.Fatalf("the names in antivirus.js could not be read here: %v", err)
+		}
+		out["antivirus"] = append(out["antivirus"], rx)
+	}
 	return out
 }
 

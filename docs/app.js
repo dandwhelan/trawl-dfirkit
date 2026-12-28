@@ -687,6 +687,13 @@
       // kit]
       // pii: return say("This is a saved review. Open its listing first, then choose Load review.");
     }
+    // [kit
+    if (live && !$("browser").hidden) {
+      const how = await addOrOpen(real);
+      if (!how) return;
+      if (how === "add") return addFiles(real, handles);
+    }
+    // kit]
     const was = !live && pending && pending.real ? pending : null;
     const print = Remember.print(real), known = recents.find((r) => !r.made && r.real.print === print);
     // One from the list goes back to its place too, unless it was asked for with other countries or records this time.
@@ -701,10 +708,13 @@
   // ``real`` is the files that were chosen, as { file, path }, and ``handles`` points to all of them or is null.
   // ``made`` is the made-up listing they are on top of, if any. ``was`` is what to carry on from.
   // [kit
-  function load({ real = [], handles = null, made = null, was = null, note = "", more = false, tour = false, lesson = null }) {
+  function load({ real = [], handles = null, made = null, was = null, note = "", more = false, tour = false, lesson = null, choices = null, carry = "", back = "" }) {
   // kit]
   // pii: function load({ real = [], handles = null, made = null, was = null, note = "", tour = false }) {
     const files = [...madeFiles(made), ...real];
+    // [kit
+    if (was && was.used.choices) choices = was.used.choices;
+    // kit]
     if (!files.length) return;
     say("");
     document.querySelector("dialog.welcome")?.close();
@@ -730,10 +740,10 @@
       real: real.length ? { count: real.length, print: Remember.print(real) } : null,
       // [kit
       // A made-up break-in opens on Investigate, on the tutorial, or on a lesson.
-      lesson, start: tour ? "tour" : lesson ? (lesson.walk ? "walk" : "learn") : told && !was && !more ? "investigate" : "",
+      lesson, carry, start: back ? back : tour ? "tour" : lesson ? (lesson.walk ? "walk" : "learn") : more || (told && !was) ? "investigate" : "",
       // kit]
       // pii: start: tour ? "tour" : "",
-      used: { countries: [...countries], deleted: $("deleted").checked },
+      used: { countries: [...countries], deleted: $("deleted").checked/*[kit*/, ...(choices ? { choices } : {})/*kit]*/ },
       // Pointers that have just been read back are already kept. One from the list has an ``id``: it is new to this tab.
       stored: !!(was && handles && !was.id), touched: Date.now(),
       place: was && was.place ? was.id ? { ...was.place, key: "explorer" + Date.now() + Math.random() } : was.place : null,
@@ -752,7 +762,7 @@
     // Rules and detectors that belong to a country only run when it is ticked.
     const on = new Set(countries), use = (x) => !x.region || on.has(x.region);
     const rules = { ...RULES, patterns: RULES.patterns.filter(use), detectors: RULES.detectors.filter(use), folderDetectors: RULES.folderDetectors.filter(use)/*[kit*/, off: listsOff/*kit]*/ };
-    job.worker.postMessage({ type: "load", files, rules, includeDeleted: job.used.deleted });
+    job.worker.postMessage({ type: "load", files, rules, includeDeleted: job.used.deleted/*[kit*/, choices: job.used.choices || null/*kit]*/ });
   }
 
   function dropNext() {
@@ -886,6 +896,8 @@
     evidence: () => ask("evidence", {}),
     events: (o) => ask("events", o),
     addEvidence: () => pick(true),
+    // One file of the case read as another kind, or an archive in it opened. The case is read again with that.
+    readAs: (choice) => readAs(choice),
     // The Toolkit: what there is to open, one tool's records, and one collected file opened whole.
     toolkit: () => ask("toolkit", {}),
     tool: ({ id, ...o }) => ask("tool", { tool: id, ...o }),
@@ -928,8 +940,15 @@
     }
     $("announce").textContent = "Results ready. " + num(s.files) + " files, " + num(s.high) + " high sensitivity.";
     screen("browser");
+    // [kit
+    // More was added to a case: what was marked, ticked and noted in it comes along.
+    let dates = null;
+    if (job.carry) try { const got = await ask("restore", { text: job.carry, sure: true }); job.custom = got.custom; dates = got.dates; } catch (e) { say("Your marks could not be carried over: " + e.message); }
+    job.carry = "";
+    if (live !== job) return;
+    // kit]
     job.explorer = Explorer.open($("browser"), source, {
-      say, start: job.start/*[kit*/ || (s.still ? "evidence" : "")/*kit]*/, resume: job.place,
+      say, start: job.start/*[kit*/ || (s.still ? "evidence" : s.logs)/*kit]*/, resume: job.place,
       changed: (snapshot) => { if (live !== job) return; job.place = snapshot; keep(); },
       // What was done by hand, saved to a file and put back from one.
       review: { save: () => saveReview(name), load: () => $("review").click() },
@@ -970,6 +989,9 @@
           ["Offline copy", () => offline(name), "One HTML file with this view inside, to open without internet. It holds every file name."]]),
       ],
     });
+    // [kit
+    if (dates) { await job.explorer.restored(dates); if (live !== job) return; }
+    // kit]
     keep();
     keepHandles(job);
     // [kit
@@ -981,7 +1003,7 @@
     paintBusy();
     rulesKept.then(() => { if (live === job && batches.length) runRules(); });
     // kit]
-    say([job.note, ...(s.warnings.length ? [`Read as ${s.format}.`, ...s.warnings] : [])].filter(Boolean).join(" "), true);
+    say([job.note, ...(s.warnings.length ? [/*[kit*/s.logs ? "" : /*kit]*/`Read as ${s.format}.`, ...s.warnings] : [])].filter(Boolean).join(" "), true);
   }
 
   // The start page, with the listing held until another is opened. A refresh no longer brings it back, but it stays
@@ -1197,8 +1219,30 @@
     if (!live || !files.length) return;
     const before = live.files.slice(live.files.length - (live.real?.count || 0));
     const both = !handles || (live.real && !live.handles) ? null : [...(live.handles || []), ...handles];
-    load({ real: [...before, ...files], handles: both, made: live.made, more: true });
+    load({ real: [...before, ...files], handles: both, made: live.made, more: true, choices: live.used.choices, carry: await carried() });
   }
+  // What was done by hand in the open case, to put on it again once it is read with more in it.
+  async function carried() {
+    if (!live || !live.explorer) return "";
+    try { return await (await ask("review", { name: "", dates: live.explorer.dates() })).text(); } catch (e) { return ""; }
+  }
+  // Somebody said what a file is, or asked to look into an archive.
+  async function readAs({ open, as, mark }) {
+    if (!live) return;
+    const had = live.used.choices || {}, choices = { as: { ...had.as, ...(as ? { [mark]: as } : {}) }, open: [...new Set([...(had.open || []), ...(open ? [open] : [])])] };
+    load({ real: live.files.slice(live.files.length - (live.real?.count || 0)), handles: live.handles, made: live.made, more: true, choices, carry: await carried(), back: "toolkit:" + ({ linux: "commands", weblog: "web" }[as] || as || "unread") });
+  }
+  // Files dropped on an open case can belong to it, or be another case.
+  const addOrOpen = (files) => new Promise((done) => {
+    const finish = (how) => { box.close(); box.remove(); done(how); };
+    const box = el("dialog", { className: "story" }, el("h2", {}, files.length === 1 ? "Add this file to the open case?" : `Add these ${num(files.length)} files to the open case?`),
+      el("p", {}, el("b", {}, files[0].file.name), files.length > 1 ? ` and ${num(files.length - 1)} more. ` : ". ", "Added files are read together with what is open, on one time line. Your marks and notes stay."),
+      el("div", { className: "review-buttons" }, el("button", { type: "button", className: "main-button", autofocus: true, onclick: () => finish("add") }, "Add to this case"),
+        el("button", { type: "button", onclick: () => finish("open") }, "Open by itself"), el("button", { type: "button", onclick: () => finish("") }, "Cancel")));
+    box.addEventListener("cancel", () => finish(""));
+    document.body.append(box);
+    box.showModal();
+  });
   // kit]
   $("file").onchange = () => { const files = chosen($("file")); $("file").value = ""; chosenFiles(files, null); };
   $("clear").onclick = askToClear;

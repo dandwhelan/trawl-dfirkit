@@ -76,6 +76,12 @@ window.Explorer = (() => {
     }
     return groups.filter((g) => g.stands).sort((a, b) => b.score - a.score || b.from - a.from).slice(0, most).map(({ from, to, score, kinds, marks: all }) => ({ from, to, score, kinds, n: new Set(all.map((m) => m.of || m)).size }));
   }
+  // A time the machine's own clock gave, with no word of its time zone, cannot be put beside other records. When all that
+  // has a time comes from one kind of record of one machine, as in a log dropped by itself, there is nothing to put it beside.
+  function oneClock(marks) {
+    const dated = marks.filter((m) => m.t !== null);
+    return dated.length > 0 && dated.every((m) => m.loose && m.log === dated[0].log);
+  }
   const TABLE_ROWS = 300;
   // kit]
   // The five labels, in the words of the written guide.
@@ -1013,9 +1019,9 @@ window.Explorer = (() => {
     // it cannot say, where it lives and how to look at it yourself. One beside each kind, not one on every row,
     // and nothing a person needs is only in the card.
     const LEARN = source.learn || {};
-    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", linux: "nixlogs", weblog: "weblog", defender: "defender", wmi: "wmi", live: "collection" };
+    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", linux: "nixlogs", weblog: "weblog", defender: "defender", wmi: "wmi", live: "collection", cloud: "cloud", firewall: "firewall", device: "device", nas: "nas", antivirus: "antivirus", sensor: "sensor", anylog: "anylog" };
     // What each kind of record is called on the filters of Investigate, in the order they are shown.
-    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", bin: "Recycle Bin", ual: "Server access", sigma: "Your rules" };
+    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", bin: "Recycle Bin", ual: "Server access", sigma: "Your rules", cloud: "Cloud logs", firewall: "Firewall logs", device: "Network device settings", nas: "Storage box logs", antivirus: "Virus protection", sensor: "Sensor and proxy logs", anylog: "Other logs" };
     const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^remote-other$/, "remote-tools"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
       [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^hosts-file$/, "hosts"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"], [/^ticket-file$/, "kerberos"], [/^domain-map$/, "directory"],
@@ -1117,9 +1123,13 @@ window.Explorer = (() => {
       const marks = [];
       data.items.forEach((it, i) => {
         if (it.run || !shown(it) || !(data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !data.aside[it.f.key]))) return;
-        marks.push({ t: it.f.event && it.f.event.loose ? null : it.t, first: it.f.event && it.f.first ? V.timeOf(it.f.first) : null, times: it.f.event ? it.f.event.n : 1, weight: Math.max(2, it.rule.weight), rule: it.rule.id, question: it.rule.question, title: it.rule.title, i });
+        const e = it.f.event;
+        if (e && e.saved) return; // the day a settings file was saved is no day anything happened on
+        marks.push({ t: it.t, loose: !!(e && e.loose), log: e ? `${e.src}|${e.machine || ""}` : "", first: it.f.event && it.f.first ? V.timeOf(it.f.first) : null, times: it.f.event ? it.f.event.n : 1, weight: Math.max(2, it.rule.weight), rule: it.rule.id, question: it.rule.question, title: it.rule.title, i });
       });
-      return [marks, firstLook(marks, V.timeOf(data.installed))];
+      const own = oneClock(marks);
+      if (!own) for (const m of marks) if (m.loose) m.t = null;
+      return [marks, firstLook(marks, V.timeOf(data.installed)), own];
     }
     // Triage marks the files a stronger rule points at, or a person marked relevant, without what was set aside.
     function tally(data) {
@@ -1290,7 +1300,7 @@ window.Explorer = (() => {
       chips.classList.add("near-kinds");
       const filter = el("input", { type: "search", placeholder: "Filter by name", ariaLabel: "Filter the list by name", value: inv.q, oninput: () => { clearTimeout(typing); typing = setTimeout(() => { inv.q = filter.value.trim(); paintNear(); }, 200); } });
       near.replaceChildren(el("div", { className: "near-top" }, nearTitle, explain("timeline"), ...(kinds.length ? [chips, filter] : [])), nearRows);
-      const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", amcache: "Amcache", logs: "Event log", srum: "SRUM", links: "Shortcut", tasks: "Task", history: "PowerShell", browser: "Browser", tools: "Tool log", linux: "Linux log", weblog: "Web log", defender: "Defender", wmi: "WMI store", ual: "Server access" };
+      const SOURCES = { journal: "Journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", amcache: "Amcache", logs: "Event log", srum: "SRUM", links: "Shortcut", tasks: "Task", history: "PowerShell", browser: "Browser", tools: "Tool log", linux: "Linux log", weblog: "Web log", defender: "Defender", wmi: "WMI store", ual: "Server access", cloud: "Cloud log", firewall: "Firewall", device: "Device settings", nas: "Storage box", antivirus: "Virus protection", sensor: "Sensor", anylog: "Other log" };
       const openedButton = el("button", { type: "button", className: "link", hidden: true }, "List the files last opened in this period");
       const keepButton = el("button", { type: "button", className: "link", hidden: true }, "Keep only findings from this period");
       const crumbs = el("nav", { className: "inv-crumbs", ariaLabel: "Where on the time line" });
@@ -1300,7 +1310,7 @@ window.Explorer = (() => {
       if ((simple || expert) && source.evidence) {
         const read = await source.evidence();
         if (mine !== turn) return;
-        const failed = (read.ready && read.failed.length) || 0, dropped = (read.ready && read.more.dropped) || 0;
+        const failed = (read.ready && read.failed.length + (read.failedMore || 0)) || 0, dropped = (read.ready && read.more.dropped) || 0;
         const see = () => el("button", { type: "button", onclick: () => go({ place: "evidence", folder: at().folder }) }, "See Evidence");
         missing = [failed ? el("p", { className: "notice" }, `${plural(failed, "file")} could not be read, so a finding can be missing. `, see()) : "",
           dropped ? el("p", { className: "notice" }, `${num(dropped)} events were left out, as there were more than one tab can hold, so a finding can be missing. `, see()) : ""];
@@ -1540,6 +1550,7 @@ window.Explorer = (() => {
             : has.paths ? "The file list no longer has this file or its folder. The change journal keeps names for longer than the drive does, but not sizes."
               : "The file list has no file of this name. The journal gives a folder as a record number, and only a $MFT read with it says which folder that is.") : "",
           bin ? el("p", { className: "small" }, `This is where the file was before it was deleted. Its record in the Recycle Bin is ${f.binned}, and the file itself is the $R file beside it.`) : "",
+          event && event.saved ? el("p", { className: "small" }, "Settings keep no date for this. The time here is when the file was last saved, so the change was made at some point before.") : "",
           f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
           f.names && f.names.length ? el("details", { className: "finding-names" }, el("summary", {}, event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
           more > data.catalogue.cap && !r.many ? el("p", { className: "small finding-cap" }, r.id === "ev-net-outside"
@@ -1550,6 +1561,7 @@ window.Explorer = (() => {
               el("p", { className: "finding-shows" }, r.shows),
               r.mine ? mineOf(r.mine) : "",
               tilesOf(all, steps),
+              crossedList(f),
               steps.length ? el("h4", {}, "What happened, in order") : "",
               steps.length ? storyList(steps, it) : "",
               ...extrasOf(all),
@@ -1689,11 +1701,18 @@ window.Explorer = (() => {
         if (f.event && f.event.n > 1) tiles.push(["Happened", plural(f.event.n, "time"), f.first ? "first on " + clock(f.first) : ""]);
         if (counted) tiles.push(["Ran", plural(counted, "time"), f.ran ? "counted by Prefetch" : "counted by UserAssist"]);
         const sent = f.event ? f.event.sent : sum("sent"), received = f.event ? f.event.received : sum("received");
-        if (f.event && f.event.host) tiles.push(["Other end", f.event.host, f.event.times > 1 ? plural(f.event.times, "request") : ""]);
-        if (sent || received) tiles.push(["Sent", size(sent), f.event && f.event.src === "weblog" ? "in the web server's log" : f.event && f.event.src === "linux" ? "the most those names can hold" : `and received ${size(received)}, counted by SRUM`]);
+        if (f.event && f.event.host) tiles.push(["Other end", f.event.host, f.event.times > 1 ? plural(f.event.times, f.event.src === "weblog" ? "request" : "time") + (f.event.n === 1 && f.first && f.first !== f.when ? ", first on " + clock(f.first) : "") : ""]);
+        if (sent || received) tiles.push(["Sent", size(sent), f.event && f.event.src === "weblog" ? "in the web server's log" : f.event && ["firewall", "cloud", "nas", "sensor"].includes(f.event.src) ? "in " + f.event.by.toLowerCase() : f.event && f.event.src === "linux" ? "the most those names can hold" : `and received ${size(received)}, counted by SRUM`]);
         const kinds = [...new Set(steps.map((x) => x.by))];
         if (!f.event && kinds.length) tiles.push(["Seen in", `${plural(kinds.length, "kind")} of evidence`, kinds.join(", ")]);
         return tiles.length ? el("div", { className: "figures" }, ...tiles.map(([label, value, small]) => el("div", { className: "figure" }, el("span", {}, label), el("b", {}, value), small ? el("small", {}, small) : ""))) : "";
+      }
+      // The same address in logs of other machines: what the firewall, the cloud and the rest have of it.
+      function crossedList(f) {
+        if (!f.crossed) return "";
+        return el("section", { className: "crossed" }, el("h4", {}, "The same address in other logs", explain("addresses")), el("ul", {}, ...f.crossed.map((x) => el("li", {},
+          el("span", { className: "src " + x.src }, x.by), " ", el("b", {}, x.ip), ` ${x.said}`, x.first ? el("small", {}, `${clock(x.first)}${x.last && x.last !== x.first ? " to " + clock(x.last) : ""}, in ${x.from}`) : el("small", {}, "In " + x.from)))),
+          hasKit ? el("button", { type: "button", className: "link", onclick: () => openTool({ tool: "addresses", q: f.crossed[0].ip }) }, "Every record of this address") : "");
       }
       // The questions a finding raises. Each is answered from a record that was read, or left open with the
       // file that would answer it, so a person knows what to go and get.
@@ -1858,7 +1877,7 @@ window.Explorer = (() => {
           const last = items[g.at[g.at.length - 1]], files = sum(g.at.map((i) => (items[i].run ? 0 : items[i].f.files)));
           const item = el("li", { className: (data.checked[g.rule.id] ? "done" : "") + (g.rule.id === now ? " now" : "") }, box,
             el("button", { type: "button", onclick: () => choose(g.at[g.at.length - 1], true) }, el("i", { className: "dot q" + g.q }), el("span", {}, g.rule.title),
-              el("small", {}, (files > 1 ? plural(files, "file") + ". " : "") + (last.t === null ? "No date" : "Latest " + V.sayTime(last.t)))));
+              el("small", {}, (files > 1 ? plural(files, last.f.event ? "finding" : "file") + ". " : "") + (last.t === null ? "No date" : (last.f.event && last.f.event.saved ? "Saved " : "Latest ") + V.sayTime(last.t)))));
           item.dataset.rule = g.rule.id;
           return item;
         };
@@ -1883,7 +1902,7 @@ window.Explorer = (() => {
       function firstTimes() { return timesFrom(data, inFilters); }
       function paintFirsts() {
         const held = firsts.contains(document.activeElement) ? [...firsts.querySelectorAll("button")].indexOf(document.activeElement) : -1;
-        const [marks, best] = firstTimes(), undated = files(marks.filter((m) => m.t === null && m.weight === 3).map((m) => items[m.i]));
+        const [marks, best, own] = firstTimes(), undated = files(marks.filter((m) => m.t === null && m.weight === 3).map((m) => items[m.i]));
         firsts.hidden = !marks.length;
         if (!marks.length) return firsts.replaceChildren();
         const said = (g) => { const a = V.sayTime(g.from), b = V.sayTime(g.to); return a === b ? a : `${a} to ${V.dayOf(g.from) === V.dayOf(g.to) ? b.slice(V.sayTime(g.to, false).length + 1) : b}`; };
@@ -1896,7 +1915,7 @@ window.Explorer = (() => {
           best.length ? el("ol", {}, ...best.map((g) => el("li", {}, el("button", { type: "button", onclick: () => go_(g) },
             el("b", {}, said(g)), el("small", {}, `${plural(g.n, "finding")} of ${plural(g.kinds.length, "kind")}`),
             el("span", {}, [...g.kinds.slice(0, 3).map((m) => m.title), g.kinds.length > 3 ? `${num(g.kinds.length - 3)} more` : ""].filter(Boolean).join(" \u00b7 ")))))) : "",
-          el("p", { className: "small" }, (best.length ? `The ${best.length > 1 ? "times" : "time"} with the strongest and most different findings close together. It is a place to start and proves nothing: a busy day of an administrator looks the same, and something quiet can be elsewhere.`
+          el("p", { className: "small" }, (best.length ? `The ${best.length > 1 ? "times" : "time"} with the strongest and most different findings close together. It is a place to start and proves nothing: a busy day of an administrator looks the same, and something quiet can be elsewhere.${own ? " These are times of the machine's own clock, not UTC." : ""}`
             : "No time stands out: the findings are few, weak or far apart. That does not prove that nothing happened, so go through them below.")
             + (undated ? ` ${plural(undated, "strong finding")} ${undated === 1 ? "has" : "have"} no date that is certain, so look at ${undated === 1 ? "it" : "them"} as well.` : "")));
         if (held >= 0) firsts.querySelectorAll("button")[held]?.focus();
@@ -2100,7 +2119,7 @@ window.Explorer = (() => {
       kit = window.Toolkit.page({ node: kit, V, source, state: at().tk || {}, explain, say,
         go: (tk, replace) => go({ place: "toolkit", folder: at().folder, tk }, replace),
         findFile: ({ name }) => find({ q: name }, 0),
-        showTime });
+        showTime, readAs: source.readAs });
       if (kit !== was || main.firstChild !== kit || main.childNodes.length > 1) main.replaceChildren(kit);
     }
 
@@ -2149,17 +2168,24 @@ window.Explorer = (() => {
       ["defender", "What Defender found", "Defender's detection records", "C:\\ProgramData\\Microsoft\\Windows Defender\\Scans\\History\\Service\\DetectionHistory", "Each threat Defender named, the file, the account and what was done, also when its event log was cleared."],
       ["history", "Commands that were typed", "PowerShell history", "ConsoleHost_history.txt, in each profile", "The commands each account typed into PowerShell."],
       ["browser", "What was downloaded and searched for", "Browser history", "the History file in each Chrome or Edge profile, places.sqlite for Firefox, WebCacheV01.dat in each profile, and Secure Preferences for the extensions", "What was downloaded and from where, the pages visited and what was searched for. WebCacheV01.dat also has the files opened in File Explorer, and Secure Preferences the extensions and where they came from."],
-      ["weblog", "Who asked this website for what", "Web server logs", "C:\\inetpub\\logs\\LogFiles for IIS, and the logs folder of Apache, nginx or Tomcat", "Every page asked for, from which address and when. Break-ins through a website, web shells and password guessing show here."],
+      ["weblog", "Who asked this website for what", "Web server logs", "C:\\inetpub\\logs\\LogFiles for IIS, and the logs folder of Apache, nginx or Tomcat. Also the logs of CloudFront, Cloudflare, load balancers and web firewalls", "Every page asked for, from which address and when. Break-ins through a website, web shells and password guessing show here."],
       ["linux", "Who signed in to Linux or ESXi, and what they typed", "Linux and ESXi logs", "/var/log (auth.log or secure, wtmp, btmp, journal and audit), .bash_history and .zsh_history in each home folder, and shell.log, auth.log, syslog.log, hostd.log and vobd.log on an ESXi host. Also .viminfo, the logs of OpenVPN and of a name server, /etc/localtime for the time zone, /etc/crontab, /etc/cron.d, /var/spool/cron, /etc/systemd/system, /etc/rc.local and /etc/ld.so.preload, and live_response and chkrootkit in a UAC collection. A copy of the log folder alone works too", "Sign-ins over SSH, commands run as root, commands typed into a shell, new accounts, virtual machines being switched off, what the machine is set to start by itself, sign-ins to the VPN, data sent out in the names a computer asked for, tunnels through DNS, open connections, and what a rootkit hides."],
       ["live", "What was running when it was collected", "The machine as it was", "the Live folder, which Trawl's own collector writes", "Programs, connections, services and signed-in accounts at the moment of collection."],
+      ["firewall", "What the firewall let in and out", "Firewall logs", "exports or syslog files of pfSense, FortiGate, Palo Alto, Cisco ASA, SonicWall, Sophos, WatchGuard, Check Point, MikroTik, UniFi, Linux and Windows Firewall, and the flow logs of AWS, Azure and Google Cloud", "Which internet addresses came in, where data went, sign-ins to the firewall and changes to its rules. Each address is held against every other record in the case."],
+      ["device", "How the firewall or switch is set up", "Network device settings and support files", "the settings backup or tech support file of FortiGate, Cisco, SonicWall, Sophos, WatchGuard, Palo Alto, pfSense, OPNsense or MikroTik, and of Aruba, HPE, Netgear and TP-Link switches", "Administrators and VPN accounts nobody knows, rules that let the internet in, scripts, and versions that known attacks work on. Passwords and keys in it are never shown."],
+      ["antivirus", "What other virus protection found", "Virus protection logs", "the logs that Symantec, Sophos, ESET, McAfee, Malwarebytes, Trend Micro and others keep on the machine, and exports from their consoles, CrowdStrike and SentinelOne among them", "What was found, in which file, and whether it was removed or left. And whether somebody switched the protection off or told it to skip a folder. Microsoft Defender has a row of its own."],
+      ["sensor", "What the network's own guards saw", "Sensor, proxy, mail and sign-in logs", "logs of Snort, Suricata, Zeek, Squid, ProxySG, Forcepoint, Cisco Umbrella or Zscaler, name servers, mail gateways (Cisco, FortiMail, Proofpoint, Mimecast, Barracuda, Exim), and RADIUS servers (Windows NPS, Cisco ISE, FreeRADIUS)", "Break-ins that worked, machines that called out the way malware does, mail with malware that was delivered, sign-ins after many refusals, and data carried out in names."],
+      ["nas", "What happened on the storage box", "Storage box logs", "the support file or log export of Synology, QNAP, Netgear ReadyNAS, TrueNAS, NetApp, PowerScale or Pure, and the events of a Veeam backup server", "Who signed in to it, which files were deleted or renamed by the hundred, and whether snapshots and backups were deleted."],
+      ["cloud", "What happened in the cloud account", "Cloud logs", "exports from Microsoft Purview, Entra ID, Exchange, AWS CloudTrail, Google Workspace, Okta and other sign-in services, the audit log of Kubernetes, and those of password vaults such as 1Password, Bitwarden and HashiCorp Vault", "Sign-ins, mailbox rules, forwarding, mail that was read, secrets that were read, and rights that were given."],
+      ["anylog", "What any other log says", "Other logs", "any text log with times in it, dropped by itself or beside a collection", "Each opens in the Toolkit as a table to search and sort, and its internet addresses are held against the rest of the case."],
       ["tools", "Remote control sessions, and where copies went", "Remote tool logs and settings", "AnyDesk and TeamViewer logs, rclone.conf, setupapi.dev.log, saved .rdp files and SSH keys", "Remote control sessions, where a copying tool was set up to send to, and USB drives being set up."],
     ];
     const EVIDENCE_LEARN = { linux: "nixlogs", history: "powershell", tools: "remote-tools", live: "collection" };
     // The tool that opens each kind.
-    const EVIDENCE_TOOL = { journal: "journal", prefetch: "prefetch", bin: "bin", registry: "remembered", srum: "network", logs: "logs", links: "opened", tasks: "starts", history: "lists", browser: "browser", tools: "remote", linux: "commands", weblog: "web", defender: "caught", wmi: "starts", live: "live" };
+    const EVIDENCE_TOOL = { journal: "journal", prefetch: "prefetch", bin: "bin", registry: "remembered", srum: "network", logs: "logs", links: "opened", tasks: "starts", history: "lists", browser: "browser", tools: "remote", linux: "commands", weblog: "web", defender: "caught", wmi: "starts", live: "live", cloud: "cloud", firewall: "firewall", device: "device", nas: "nas", antivirus: "antivirus", sensor: "sensor", anylog: "anylog" };
     // The items of the collector's own list (collector/targets.json) behind each kind.
     const LOOKED = { journal: ["journal"], prefetch: ["prefetch"], bin: ["recycle-bin"], registry: ["registry-system", "registry-users"], srum: ["srum"], ual: ["user-access"], logs: ["event-logs"], links: ["recent", "startup"], tasks: ["task-files"], history: ["powershell-history"], browser: ["chromium-history", "firefox-history", "web-cache", "extensions"],
-      weblog: ["iis-logs", "http-errors", "apache-logs", "nginx-logs", "tomcat-logs", "exchange-logs"], defender: ["defender-history"], wmi: ["wmi"] };
+      weblog: ["iis-logs", "http-errors", "apache-logs", "nginx-logs", "tomcat-logs", "exchange-logs"], defender: ["defender-history"], antivirus: ["antivirus-logs"], wmi: ["wmi"] };
     const COLLECTOR = "https://github.com/dandwhelan/trawl-dfirkit/tree/main/collector";
     // What the collector found still set to run, for someone to look at before anything else.
     // The collector's words for turning something off are shown only when they are one of its own sentences with a plain
@@ -2192,6 +2218,8 @@ window.Explorer = (() => {
           el("ul", {}, ...g.items.map((i) => el("li", {}, el("div", {}, el("b", {}, i.name), i.server ? el("small", {}, "Servers only") : "", i.switch ? el("small", {}, "Only with " + i.switch) : i.tools === "script" ? el("small", {}, "PowerShell script only") : i.tools === "program" ? el("small", {}, "Program only") : ""),
             el("div", {}, el("span", {}, i.why), el("details", {}, el("summary", {}, plural(i.where.length, "place")), ...i.where.map((w) => el("code", {}, w)))), el("span", { className: "came" }, came(by.get(i.id))))))))));
     }
+    // How many files nothing was taken from, and the way to them.
+    const unreadLine = (n) => (n && hasKit ? el("p", { className: "small ev-unread" }, `${plural(n, "file")} in this case ${n === 1 ? "was" : "were"} not read. `, el("button", { type: "button", className: "link", onclick: () => openTool({ tool: "unread" }) }, "See which, and read one as a log")) : "");
     async function evidencePage(mine) {
       const data = await source.evidence();
       if (mine !== turn) return;
@@ -2270,11 +2298,12 @@ window.Explorer = (() => {
             ...more.lists.slice(0, 80).map((l) => el("details", {}, el("summary", {}, el("b", {}, l.title), [l.who, l.t ? "last changed " + V.sayTime(V.timeOf(l.t)) : "", plural(l.rows.length, "line")].filter(Boolean).join(" · "),
               l.rows.some((row) => row.note) ? el("span", { className: "gone-tag" }, "Worth reading") : ""),
             el("ol", {}, ...l.rows.map((row) => el("li", { className: row.note ? "marked" : "" }, el("code", {}, row.text), row.note ? el("small", {}, row.note) : ""))), l.from ? el("small", {}, "Read in " + l.from) : ""))) : "",
-          data.ready && data.failed.length ? el("section", { className: "ev failed" }, el("h3", {}, "Could not be read"), el("ul", {}, ...data.failed.map((x) => el("li", {}, el("b", {}, x.path), el("span", {}, x.why))))) : ""),
+          data.ready ? unreadLine(data.unread) : "",
+          data.ready && data.failed.length ? el("section", { className: "ev failed" }, el("h3", {}, "Could not be read"), el("ul", {}, ...data.failed.map((x) => el("li", {}, el("b", {}, x.path), el("span", {}, x.why))), data.failedMore ? el("li", {}, el("b", {}, `${num(data.failedMore)} more`), el("span", {}, "The Toolkit lists them all under Files that were not read.")) : "")) : ""),
         el("aside", { className: "ev-side" },
           now,
           add ? el("section", {}, el("h3", {}, "Add more"),
-            el("p", {}, `${absent.length || waiting.length ? 'Drop in whatever is marked "Not here" and it is read with what is open now.' : "Every kind Trawl reads is here. More of the same can still be added, such as another profile's files."} Loose files work: ${NIX_ONLY ? "auth.log or secure, audit.log, and the .bash_history or .zsh_history in a home folder" : `the change journal is a file called $J${readable.has("registry") ? ", Prefetch files end in .pf, and the registry hives are SYSTEM, SOFTWARE and NTUSER.DAT" : " and Prefetch files end in .pf"}`}.`), add) : "",
+            el("p", {}, `${absent.length || waiting.length ? 'Drop in whatever is marked "Not here" and it is read with what is open now. A log file by itself is enough, and your marks stay.' : "Every kind Trawl reads is here. More of the same can still be added, such as another profile's files."} Loose files work: ${NIX_ONLY ? "auth.log or secure, audit.log, and the .bash_history or .zsh_history in a home folder" : `the change journal is a file called $J${readable.has("registry") ? ", Prefetch files end in .pf, and the registry hives are SYSTEM, SOFTWARE and NTUSER.DAT" : " and Prefetch files end in .pf"}`}.`), add) : "",
           el("section", {}, el("h3", {}, data.ready ? "Collecting another machine?" : "No collection yet?"),
             el("p", {}, "Run the Trawl collector on a Windows machine as an administrator. It copies these records into one zip and changes nothing else on purpose. Read its page first: it says what it leaves behind."),
             el("a", { className: "ev-link", href: COLLECTOR, target: "_blank", rel: "noopener noreferrer" }, "Get the collector"),
@@ -2733,6 +2762,8 @@ window.Explorer = (() => {
       if (start === "investigate" && modes) go({ place: "investigate", folder: at().folder });
       // A list of what is still set to run, opened by itself, is on the Evidence page.
       else if (start === "evidence" && modes) go({ place: "evidence", folder: at().folder });
+      // A file that was asked for in the Toolkit was read: back there, on what it became.
+      else if (start.startsWith("toolkit:") && modes) go({ place: "toolkit", folder: at().folder, tk: { tool: start.slice(8) } });
       else if (start === "tour") startTour(undefined, modes ? { place: "investigate", folder: at().folder } : null);
       // A made-up case opened for a lesson: on the lesson, and on its walk where that was asked for.
       else if ((start === "learn" || start === "walk") && school) {
@@ -2793,7 +2824,9 @@ window.Explorer = (() => {
       async first() {
         if (!source.findings) return [];
         const data = await findings(), stamp = (t) => new Date(t).toISOString().slice(0, 16).replace("T", " ");
-        return data.ready ? timesFrom(data)[1].map((g) => ({ from: stamp(g.from), to: stamp(g.to), n: g.n, rules: g.kinds.map((m) => m.rule) })) : [];
+        if (!data.ready) return [];
+        const [, best, own] = timesFrom(data);
+        return best.map((g) => ({ from: stamp(g.from), to: stamp(g.to), n: g.n, rules: g.kinds.map((m) => m.rule), ...(own ? { own } : {}) }));
       },
       // kit]
       filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
@@ -2853,5 +2886,5 @@ window.Explorer = (() => {
   // ``toured`` is for the start page, which offers the tutorial too. The last is for the tests: how a finding's records are read.
   // kit]
   // pii: // ``toured`` is for the start page, which offers the tour too.
-  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName, inSimple, depthFrom, firstLook }/*kit]*/ };
+  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName, inSimple, depthFrom, firstLook, oneClock }/*kit]*/ };
 })();

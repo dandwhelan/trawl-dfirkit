@@ -123,6 +123,13 @@ def _ran(*programs: str) -> list[str]:
     return [p + "-" for p in programs]
 
 
+# The machine's own folders: straight in the drive, or in a copy of one that has a name of its own ("[root]", "srv01").
+_IN_SYSTEM = r"^(?:(?!(?:usr|opt|home|srv|var|mnt|media|root|tmp|snap|lib|proc|sys|run|data)\\)[^\\]{1,60}\\)?"
+# Folders that begin with a dot and that packages do put there: links by build number, version control, a package's own checks.
+_HONEST_HIDDEN = (r"build-id|dwz|git[\w-]*|svn|hg|bzr|bin|libs|cache|config|local|java|systemprefs|udev|initramfs|static|mount|deps|objs|tmp_versions|pkg|"
+                  r"circleci|husky|vscode[\w-]*|idea|npm[\w-]*|yarn[\w-]*|venv|tox|nyc_output|storybook|travis|azure[\w-]*|devcontainer|changeset|nuget|cargo|"
+                  r"x11-unix|ice-unix|font-unix|xim-unix|test-unix|snapshots|autorelabel|updated|pwd\.lock|etckeeper|orig|wh\.[^\\]*|gnupg|mozilla|dotnet|store-metadata|installed-tests")
+
 RULES = [
     # ------------------------------------------------------------ tools that ran
     _rule("tool-attack", "ran", "Attack or password-theft tool, by name",
@@ -1132,7 +1139,7 @@ RULES = [
     _rule("tmp-programs", "ran", "Scripts or programs in a temporary folder",
           "Any account can write to these folders, so intruders drop and run tools from them.",
           "That it ran.", "Collect the file and check its hash.", weight=2, system="linux",
-          ends=(".sh", ".py", ".pl", ".elf", ".so", ".bin"), where=("in/tmp", "in/var/tmp")),
+          ends=(".sh", ".py", ".pl", ".elf", ".so", ".bin"), where=("in/tmp", "in/var/tmp", "in/run/lock", "in/var/lock")),
     _rule("ssh-keys", "persist", "SSH keys allowed to sign in",
           "Each line is a key that can sign in as this account without a password. "
           "Last changed is the last time a key was added or removed.",
@@ -1255,13 +1262,13 @@ RULES = [
           "A .ko file is loaded into the heart of the system. Real ones live under /lib/modules.",
           "That it was loaded. Somebody building a driver may have left it.",
           "Collect the file and look for insmod or modprobe in the shell histories.", weight=2, clock="created", system="linux",
-          ends=(".ko",), where=("under/tmp", "under/var/tmp", "under/dev/shm", "in/root")),
+          ends=(".ko",), where=("under/tmp", "under/var/tmp", "under/dev/shm", "under/run/lock", "under/var/lock", "in/root")),
     _rule("nix-tmp-runs", "ran", "Program in a temporary folder",
           "A file straight in /tmp or /var/tmp that somebody may run. Any account can write there, so intruders put their tools there, "
           "often with a short name and no ending.",
           "That it ran, or that it is harmful. Installers and administrators leave a program there too.",
           "Collect the file and check its hash, then look for its name in the shell histories.", weight=2, clock="created",
-          system="linux", check="runs", where=("in/tmp", "in/var/tmp"),
+          system="linux", check="runs", where=("in/tmp", "in/var/tmp", "in/run/lock", "in/var/lock"),
           like=r"\\(?!(?:" + "|".join(_POSED) + r")|(?:" + "|".join(_POSED_WHOLE) + r")$)(?![^\\]*\.(?:sh|py|pl|elf|so|bin|" + _NOT_RUN + r")$)[^\\]+$"),
     _rule("nix-posing", "ran", "Named like a part of Linux, where that part never is",
           "The kernel's own workers, such as kworker, are not files at all, and services such as sshd or systemd-logind are only in the "
@@ -1269,7 +1276,7 @@ RULES = [
           "That it ran. Somebody building the real program from its source could have one.",
           "Collect the file and check its hash. Look for its name among the running programs and in the shell histories.", weight=3,
           clock="created", system="linux", names=_POSED_WHOLE, starts=_POSED,
-          where=("under/tmp", "under/var/tmp", "under/dev/shm", "in/home/*", "in/root"),
+          where=("under/tmp", "under/var/tmp", "under/dev/shm", "in/run/lock", "in/var/lock", "in/home/*", "in/root"),
           outside=("under/usr", "under/sbin", "under/bin", "under/lib", "under/lib64", "under/etc", "under/pam.d", "under/init.d", "under/share", "under/src", "under/proc", "under/sys")),
     _rule("nix-odd-place", "ran", "Program straight in a system folder that holds none",
           "Programs are in folders such as /usr/bin. A file that may be run and lies straight in /etc, /usr, /var or /dev was put there by hand.",
@@ -1287,6 +1294,29 @@ RULES = [
           starts=(".",), where=("in/home/*", "in/root", "under/.config", "in/usr/bin", "in/usr/sbin", "in/bin", "in/sbin", "in/usr/lib", "in/usr/local/bin", "in/opt"),
           # Settings that some account made runnable by mistake.
           like=r"\\\.(?!(?:x(?:initrc|session|profile|resources|clients)|(?:bash_|z)?(?:profile|login|logout|env|aliases|history)|[^\\]*(?:rc|_history|ignore|\.hmac|\.sw[op])|[^\\]*\." + _NOT_RUN + r")$)[^\\]+$"),
+    _rule("nix-hidden-place", "ran", "Program in a hidden folder among Linux's own files",
+          "A folder whose name begins with a dot, or is made of dots or spaces, with programs in it, lies in one of the folders the system itself "
+          "fills, such as /usr/lib, /usr/share/man or /dev. An ordinary listing leaves it out, and nobody looks for programs there. Rootkits and "
+          "the tools that come with them are kept in such places.",
+          "That the programs ran, or who put them there. Somebody who packs software can have left a folder of their own in it.",
+          "Collect the whole folder before anything else. Read the scripts in it, check the programs' hashes, and look for its path in the shell "
+          "histories and among what starts by itself.", weight=3, clock="created", many=True, system="linux", check="runs",
+          where=("under/usr", "under/dev", "under/etc", "under/lib", "under/lib64", "under/bin", "under/sbin"),
+          like=_IN_SYSTEM + r"(?:(?:usr\\(?:s?bin|games|lib(?:32|64|x32|exec)?|include|share|man|doc|info)|s?bin|lib(?:32|64|x32)?|etc|dev)\\)(?!python|node_modules\\|jvm\\|debug\\)(?:(?!node_modules\\|site-packages\\|dist-packages\\)[^\\]+\\){0,2}"
+               r"(?:\.(?!(?:" + _HONEST_HIDDEN + r")\\)[^\\]+|\s+)\\"),
+    _rule("nix-dev-file", "traces", "Ordinary file among the devices",
+          "/dev has devices and links, and no ordinary files with something in them. Old and new rootkits keep their settings there, under the name "
+          "of a device that does not exist.",
+          "What it is for. A command that was meant to write to a device that was missing leaves a file of that name, often a very large one.",
+          "Collect the file and read it: a short list of names, addresses or ports is what a rootkit was told to hide.", weight=3, clock="created",
+          system="linux", check="plain", where=("in/dev",), min_size=1,
+          like=_IN_SYSTEM + r"dev\\(?!(?:makedev(?:\.\w+)?|null|core|nul|\.[^\\]+|sd[a-z]\d*|nvme[^\\]*|st\d|nst\d)$)[^\\]+$"),
+    _rule("nix-no-history", "traces", "Shell history that is thrown away as it is written",
+          "The file a shell writes its commands to is a link to /dev/null, so nothing that was typed was ever kept. Rootkits set this up for "
+          "every account they can reach.",
+          "Who did it. A few administrators do this to their own account.",
+          "Ask the account's owner. When the link was made is when somebody did not want to be read any more, so look at what else changed then.",
+          weight=2, clock="created", system="linux", check="void", names=(".bash_history", ".sh_history", ".zsh_history", ".ash_history", ".ksh_history", ".history")),
     _rule("nix-hidden-start", "persist", "Hidden file among the things that start by themselves",
           "A service or a scheduled job whose name begins with a dot, which an ordinary listing leaves out. Nothing honest hides one.",
           "That it was switched on, or ran.", "Read the file and collect what it starts. Then look for who signed in just before it was made.",
@@ -1298,7 +1328,7 @@ RULES = [
           "A folder whose name starts with a dot is not shown by an ordinary listing. Miners and intruders keep their tools in one.",
           "That they are harmful. A few programs make one for themselves.",
           "Collect the folder and check each program in it.", weight=2, clock="created", many=True, system="linux",
-          where=("under/tmp/.*", "under/var/tmp/.*"),
+          where=("under/tmp/.*", "under/var/tmp/.*", "under/run/lock/.*", "under/var/lock/.*"),
           outside=("under/home", "under/users", "under/usr", "under/opt", "under/srv", "under/www", "under/var/lib", "under/tmp/.x11-unix", "under/tmp/.ice-unix", "under/tmp/.font-unix", "under/tmp/.xim-unix",
                    "under/tmp/.test-unix", "under/tmp/.dotnet", "under/tmp/.mount_*", "under/tmp/.org.chromium.*",
                    "under/tmp/.com.google.*")),
@@ -1551,6 +1581,9 @@ CALM = [
      "where": r"^(?:[a-z]:\\)?windows\\system32$",
      "files": 0, "template": True,
      "why": "Windows keeps a blank Active Directory template file here when the AD DS role is installed; it has the same size as the WinSxS template and was made no later than Windows\\NTDS\\ntds.dit."},
+    # Nothing is in it, so nothing can run from it. Its name alone would say that a miner was here.
+    {"rules": ["nix-miner"], "where": "", "files": 0, "empty": True,
+     "why": "The file is empty, so there is no program in it. People put an empty file under this name to keep the miner from being written there. So somebody knew of one on this machine."},
     # Files a rule finds by name alone, inside a copy of another drive.
     {"rules": ["ps-history", "anydesk", "teamviewer", "rclone", "transfer-config", "activity", "ssh-known", "ssh-keys", "ssh-private",
                "firewall-log", "browser-firefox", "screenconnect", "remote-tools", "remote-other", "tool-transfer", "setup-passwords"],
@@ -1616,14 +1649,14 @@ def when(rule: dict, created: str, modified: str, changed: str, born: str, acces
     return next((t for t in (*order, born, changed) if t), "")
 
 
-_CALM = [(frozenset(c["rules"]), re.compile(c["where"]), c["files"], c.get("copy", False), c.get("template", False), c["why"]) for c in CALM]
+_CALM = [(frozenset(c["rules"]), re.compile(c["where"]), c["files"], c.get("copy", False), c.get("template", False), c.get("empty", False), c["why"]) for c in CALM]
 
 
 def calm(rule: str, folder: str, files: int, flags: str = "") -> str:
     """Why this finding looks ordinary, or nothing."""
     low = folder.lower()
-    return next((why for rules, where, least, copy, template, why in _CALM
-                 if rule in rules and files >= least and (not copy or "c" in flags) and (not template or "t" in flags) and where.search(low)), "")
+    return next((why for rules, where, least, copy, template, empty, why in _CALM
+                 if rule in rules and files >= least and (not copy or "c" in flags) and (not template or "t" in flags) and (not empty or "e" in flags) and where.search(low)), "")
 
 
 def tools(rule: str, folder: str, name: str, names: list[str]) -> str:
@@ -1699,7 +1732,7 @@ class Spotter:
 
     def see(self, folder: str, name: str, size: int, modified: str, created: str = "", changed: str = "",
             born: str = "", gone: bool = False, zero: bool = False, accessed: str = "", runs: bool = False,
-            link: bool = False) -> None:
+            link: bool = False, empty: bool = False, void: bool = False, plain: bool = False) -> None:
         self.examined += 1
         if gone:
             self.gone += 1
@@ -1741,7 +1774,7 @@ class Spotter:
                 continue
             if r["check"] == "turned" and "\u202e" not in name:
                 continue
-            if r["check"] == "runs" and not runs:
+            if (r["check"] == "runs" and not runs) or (r["check"] == "void" and not void) or (r["check"] == "plain" and not plain):
                 continue
             if r["id"] == "encrypted-files" and link:
                 continue  # a link holds nothing that could be encrypted
@@ -1749,7 +1782,7 @@ class Spotter:
                 continue
             at = when(r, created, modified, changed, born, accessed)
             row = [i, folder, name, size, created, modified, changed, born, int(gone),
-                   ("b" if back else "") + ("z" if zero and created else ""), at, accessed]
+                   ("b" if back else "") + ("z" if zero and created else "") + ("e" if empty else ""), at, accessed]
             key = (i, path, low, int(gone))
             old = self.found.get(key)
             if old is None or at >= old[10]:
