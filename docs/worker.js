@@ -2589,6 +2589,7 @@ window.JEB_WORKER = function jebWorker() {
     const X = E.more, bare = (name) => String(name || "").toLowerCase().split(".")[0], own = new Set(X.machine.filter((m) => m.label === "Computer name").map((m) => bare(m.value)));
     for (const e of X.events) {
       if (e.src !== "antivirus") continue;
+      if (e.machine && !/^[\d.]+$/.test(e.machine) && X.computers.size < 2000) X.computers.add(e.machine); // so that an AI export hides it
       if (e.machine && !/^[\d.]+$/.test(e.machine) && own.has(bare(e.machine))) e.machine = "";
       if (e.machine) e.detail = e.detail ? `On ${e.machine}. ${e.detail}` : `On ${e.machine}`;
       if (e.hash && !e.detail.includes(e.hash)) e.detail += `${/[.]$/.test(e.detail) ? "" : "."} Hash ${e.hash}`;
@@ -4601,15 +4602,36 @@ window.JEB_WORKER = function jebWorker() {
       next: "Search it for the addresses and the times that other findings give.",
       pick: (e) => e.kind === "sensor-alert" && e.level === "low" && "noise" },
     { id: "ev-sensor-signin-guessed", question: "remote", weight: 3, needs: "sensor", learn: "sensor", title: "A sign-in from the internet worked after many failed tries",
-      shows: "One internet address failed to sign in over SSH again and again, and then Zeek saw a try work.",
-      cannot: "That it really worked. Zeek cannot see inside SSH and works this out from the sizes of the packets.",
-      next: "Read the sign-ins on that machine at that time. Change the password of the account.",
+      shows: "One internet address was refused again and again, and then a try worked.",
+      cannot: "Who it was. The owner of the account can have forgotten the password. Zeek cannot see inside SSH and works a sign-in out from the sizes of the packets.",
+      next: "Ask the owner of the account. Read the sign-ins on that machine at that time, and change the password.",
       pick: (e) => e.kind === "sensor-signin" && e.level === "high" && (e.sign + " " + e.host) },
-    { id: "ev-sensor-signin", question: "remote", weight: 2, needs: "sensor", learn: "sensor", title: "A sign-in by SSH or Remote Desktop from the internet",
-      shows: "Zeek saw a connection from the internet to an inside machine that it takes to have signed in.",
+    { id: "ev-sensor-signin", question: "remote", weight: 2, needs: "sensor", learn: "sensor", title: "A sign-in from the internet",
+      shows: "The log has a sign-in from the internet to a machine inside, or one that worked only after very many refused tries.",
       cannot: "Who it was, or whether they were meant to.",
       next: "Ask whose address it is. Read the sign-ins on the machine at that time.",
-      pick: (e) => e.kind === "sensor-signin" && e.level !== "high" && (e.sign + " " + e.host) },
+      pick: (e) => e.kind === "sensor-signin" && e.level !== "high" && e.sign !== "radius" && (e.sign + " " + e.host) },
+    { id: "ev-sensor-vpn", question: "remote", weight: 1, needs: "sensor", learn: "sensor", title: "Sign-ins to a VPN or Wi-Fi from the internet",
+      shows: "A RADIUS server let these accounts in, and the log has the address each came from.",
+      cannot: "Whether each was the owner of the account.",
+      next: "Look for an account or a country nobody expects, and sign-ins at odd hours.",
+      pick: (e) => e.kind === "sensor-signin" && e.level !== "high" && e.sign === "radius" && "vpn" },
+    { id: "ev-sensor-mail", question: "ran", weight: 2, needs: "sensor", learn: "sensor", title: "A mail with malware reached a mailbox",
+      shows: "The mail gateway knew the attachment as malware, at the time or later, and its log says the mail was delivered.",
+      cannot: "Whether anybody opened it, or that the gateway was right.",
+      next: "Take the mail out of every mailbox it went to. Look for the attachment's name and hash on the computers of the people who got it.",
+      pick: (e) => e.kind === "sensor-mail" && e.level !== "low" && e.sign !== "phish" && ("mail " + e.ref) },
+    { id: "ev-sensor-mail-phish", question: "creds", weight: 2, needs: "sensor", learn: "sensor", title: "A mail with a phishing address reached a mailbox",
+      shows: "The mail gateway knew the address in the mail as phishing, at the time or later, and its log says the mail was delivered.",
+      cannot: "Whether anybody followed the address or typed a password there.",
+      next: "Take the mail out of every mailbox it went to. Look for the address in the proxy's log and the browser history, and change the password of whoever opened it.",
+      pick: (e) => e.kind === "sensor-mail" && e.level !== "low" && e.sign === "phish" && ("mail " + e.ref) },
+    { id: "ev-sensor-mail-stopped", question: "ran", weight: 1, needs: "sensor", learn: "sensor", title: "Mail with malware or phishing at the gateway",
+      shows: "The mail gateway found malware or a phishing address in these mails. It stopped them, or its log does not say what became of them.",
+      cannot: "That every one was caught. A mail it did not know as bad is not here.",
+      next: "Where the log does not say, look for the mail in the mailbox. Look for the same sender in mail that was delivered.",
+      calm: (g) => ((g.all || [g.e]).every((e) => / was stopped$/.test(e.what)) ? "The gateway says it stopped every one of them. Every mail server gets such mail each day." : ""),
+      pick: (e) => e.kind === "sensor-mail" && e.level === "low" && "mail" },
     { id: "ev-sensor-download", question: "ran", weight: 2, needs: "sensor", learn: "sensor", title: "A program or script was fetched from a bare internet address",
       shows: "A machine fetched a program over plain HTTP from an address with no name. Ordinary software seldom does this.",
       cannot: "That it was run.",
@@ -5713,7 +5735,7 @@ window.JEB_WORKER = function jebWorker() {
         { text: (e) => [e.what, e.page, e.host, e.who, e.detail].join("\n"), way: (e) => ({ t: e.t, mark: e.level === "high" ? "Look at this first" : e.level === "medium" ? "Worth a look" : "", ...(E.byPath.has(e.path) && opens(E.byPath.get(e.path)) ? { open: e.path } : {}) }) }) },
     ...[["cloud", "Cloud logs", "Sign-ins, mailbox rules and changes worth reading, from exports of Microsoft 365, Entra ID, AWS and Google Workspace.", "export of a cloud service's audit or sign-in log"],
       ["firewall", "Firewall logs", "What a firewall let in and out, refused, or had changed on it. Each log can be opened whole.", "firewall log"],
-      ["sensor", "Sensor and proxy logs", "What Snort, Suricata or Zeek warned of, what a web proxy passed, and the names computers asked a name server for. Each log can be opened whole.", "log of a network sensor, a proxy or a name server"],
+      ["sensor", "Sensor, proxy, mail and sign-in logs", "What Snort, Suricata or Zeek warned of, what a web proxy passed, what a mail gateway found, who a RADIUS server let in, and the names computers asked for. Each log can be opened whole.", "log of a network sensor, a proxy, a name server, a mail gateway or a RADIUS server"],
       ["antivirus", "Virus protection logs", "What Symantec, Sophos, ESET, Trend Micro and other protection programs found, on this machine or in an export from their console.", "log of a virus protection program"],
       ["nas", "Storage box logs", "Sign-ins, deleted files and changed settings on a Synology, QNAP or other storage box.", "support file or log of a storage box"],
       ["device", "Network device settings", "Changes and sign-ins in the settings and support files of a firewall, router or switch.", "settings backup or support file of a firewall, router or switch"]].map(([id, name, what, made]) => (
@@ -5809,7 +5831,7 @@ window.JEB_WORKER = function jebWorker() {
     return (E.starts = out);
   }
   // The files of the collection, each of which can be opened.
-  const KIND_NAMES = { index: "File list", journal: "Change journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcut or jump list", tasks: "Scheduled task", history: "PowerShell history", browser: "Browser history", tools: "Tool log or settings", linux: "Linux or ESXi log", weblog: "Web server log", defender: "Defender's record", wmi: "WMI store", live: "Running when collected", cloud: "Cloud log", firewall: "Firewall log", device: "Network device settings or support file", nas: "Storage box log", antivirus: "Virus protection log", sensor: "Sensor or proxy log", anylog: "Other log", other: "Other" };
+  const KIND_NAMES = { index: "File list", journal: "Change journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcut or jump list", tasks: "Scheduled task", history: "PowerShell history", browser: "Browser history", tools: "Tool log or settings", linux: "Linux or ESXi log", weblog: "Web server log", defender: "Defender's record", wmi: "WMI store", live: "Running when collected", cloud: "Cloud log", firewall: "Firewall log", device: "Network device settings or support file", nas: "Storage box log", antivirus: "Virus protection log", sensor: "Sensor, proxy or mail log", anylog: "Other log", other: "Other" };
   const fileTable = (wanted) => ({ rows: E.sources.filter(wanted), sort: "path", desc: false, text: (s) => s.path, cols: [["name", "File", "text", (s) => s.name], ["kind", "Kind", "text", (s) => KIND_NAMES[s.kind] || s.kind], ["size", "Size", "size", (s) => s.size], ["path", "Where it was", "path", (s) => whole(s.folder, s.name)]],
     facets: [["kind", "Kind", (s) => s.kind, (k) => KIND_NAMES[k] || k], ["type", "Type", (s) => typeOf(s.name)]], more: (s) => [{ label: "In the collection", value: s.path }], way: (s) => ({ folder: s.folder, name: s.name, ...(opens(s) ? { open: s.path } : {}) }) });
 

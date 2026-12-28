@@ -337,11 +337,11 @@
       more: []
     },
     sensor: {
-      name: "Sensor, proxy and name server logs",
-      what: "An intrusion sensor (Snort, Suricata, Zeek) watches the network and notes what matches its rules or every connection it sees. A web proxy notes each request, and a name server each name asked for.",
+      name: "Sensor, proxy, mail and sign-in logs",
+      what: "An intrusion sensor (Snort, Suricata, Zeek) watches the network and notes what matches its rules or every connection it sees. A web proxy notes each request, a name server each name asked for, and a mail gateway each mail it passed or stopped. A RADIUS server is what a VPN or Wi-Fi asks whether to let somebody in.",
       why: "They see the traffic from outside each machine. They can show what called out, what was fetched and where data went, even when the machine's own records are gone.",
       cannot: "Anything that did not pass the sensor, or what was inside encrypted traffic. An alert is a match to a rule and not proof of a break-in.",
-      where: "On the sensor, proxy or server itself, or on the log server they send to. Suricata: /var/log/suricata/eve.json. Zeek: /opt/zeek/logs. Squid: /var/log/squid/access.log. Windows DNS: the debug log, when it is switched on",
+      where: "On the sensor, proxy or server itself, or on the log server they send to. Suricata: /var/log/suricata/eve.json. Zeek: /opt/zeek/logs. Squid: /var/log/squid/access.log. Windows DNS: the debug log, when it is switched on. Windows NPS: C:\\Windows\\System32\\LogFiles\\IN*.log. Mail in the cloud: an export from the gateway's console",
       look: "Start with the alerts marked high. Then pick one inside machine and read everything it did around that time.",
       more: [["Suricata's eve.json", "https://docs.suricata.io/en/latest/output/eve/eve-json-format.html"], ["Zeek's logs", "https://docs.zeek.org/en/master/logs/index.html"]],
     },

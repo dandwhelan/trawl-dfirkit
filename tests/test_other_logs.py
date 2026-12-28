@@ -182,15 +182,46 @@ class LogsByThemselves(Case):
         """An export of the console has every machine: one finding for each threat, and which machines it was on."""
         def threat(machine, name, action, n):
             return json.dumps({"event_type": "Threat_Event", "ipv4": f"10.0.0.{n}", "hostname": machine, "occured": f"11-Mar-2026 09:0{n}:00", "threat_type": "Trojan", "threat_name": name,
-                               "object_uri": "file:///C:/Users/sam/AppData/Local/Temp/one.exe", "action_taken": action, "username": "EXAMPLE\\sam"})
+                               "object_uri": "file:///C:/Users/sam/AppData/Local/Temp/one.exe", "action_taken": action, "username": "CORPX\\sam"})
         text = "\n".join([threat("desk-1.example.com", "Win32/Example.Backdoor", "Deleted", 1), threat("desk-2.example.com", "Win32/Example.Backdoor", "Deleted", 2),
                           threat("desk-3.example.com", "Win32/Sample.B", "Retained", 3), threat("desk-4.example.com", "Eicar test file", "Deleted", 4)]) + "\n"
-        _, (evidence, found) = self.open({"export.json": text.encode()}, [["evidence"], ["findings"]])
+        _, (evidence, found, ai) = self.open({"export.json": text.encode()}, [["evidence"], ["findings"], ["aiExport", {"name": "x", "hide": True}]])
         self.assertEqual([(f["kind"], f["records"]) for f in evidence["more"]["files"]], [("antivirus", 4)])
+        self.assertIn("Example.Backdoor", ai["text"])
+        for name in ("desk-1", "desk-3", "desk-4", "sam"):
+            self.assertNotRegex(ai["text"], rf"(?i)\b{name}\b")
         by = {f["rule"]: f for f in found["findings"]}
         self.assertEqual(sorted(by), ["ev-av-left", "ev-av-serious", "ev-av-unwanted"])
         self.assertIn("On 2 machines: desk-1.example.com, desk-2.example.com", by["ev-av-serious"]["event"]["detail"])
         self.assertIn("desk-3", by["ev-av-left"]["event"]["detail"])
+
+    def test_mail_that_was_delivered_comes_before_mail_that_was_stopped(self):
+        def mail(n, virus, did):
+            return (f'<187>date=2026-03-11,time=09:0{n}:00,device_id=FEVM020000000001,log_id=0200025843,type=statistics,pri=information,session_id="s{n}-s{n}",client_ip="198.51.100.7",'
+                    f'from="bad@example.net",to="pat{n}@example.com",subject="Invoice",virus="{virus}",disposition="{did}",classifier="{"Virus Signature" if virus else "Not Spam"}"\n')
+        text = mail(1, "Example-Test-Virus", "Accept") + mail(2, "Example-Test-Virus", "System Quarantine") + mail(3, "", "Accept") + mail(4, "Example-Other", "System Quarantine")
+        _, (evidence, found, ai) = self.open({"mail.txt": text.encode()}, [["evidence"], ["findings"], ["aiExport", {"name": "x", "hide": True}]])
+        self.assertEqual([(f["kind"], f["records"]) for f in evidence["more"]["files"]], [("sensor", 4)])
+        by = {f["rule"]: f for f in found["findings"]}
+        self.assertEqual(sorted(by), ["ev-sensor-mail", "ev-sensor-mail-stopped"])
+        self.assertIn("pat1@example.com", by["ev-sensor-mail"]["event"]["detail"])
+        self.assertFalse(by["ev-sensor-mail"].get("calm"))
+        self.assertIn("stopped every one", by["ev-sensor-mail-stopped"]["calm"])
+        self.assertNotIn("pat1", ai["text"])
+
+    def test_who_a_radius_server_let_in(self):
+        """Ordinary sign-ins from the internet are one weak finding, and one after many refusals is a strong one of its own."""
+        def line(minute, said, who, ip):
+            return f"Wed Mar 11 09:{minute:02d}:00 2026 : Auth: ({minute}) {said}: [{who}] (from client vpn port 0 cli {ip})\n"
+        text = "".join([line(1, "Login OK", "ann", "198.51.100.7"), line(2, "Login OK", "ben", "198.51.100.8")]
+                       + [line(10 + i, "Login incorrect (pap: wrong)", "cat", FAR) for i in range(8)] + [line(20, "Login OK", "cat", FAR)])
+        _, (evidence, found) = self.open({"radius.log": text.encode()}, [["evidence"], ["findings"]])
+        self.assertEqual([(f["kind"], f["records"]) for f in evidence["more"]["files"]], [("sensor", 11)])
+        by = {}
+        for f in found["findings"]:
+            by.setdefault(f["rule"], []).append(f)
+        self.assertEqual({k: len(v) for k, v in by.items()}, {"ev-sensor-signin-guessed": 1, "ev-sensor-vpn": 1})
+        self.assertIn("cat", by["ev-sensor-signin-guessed"][0]["event"]["detail"])
 
     def test_a_log_nobody_knows_is_a_table(self):
         summary, (evidence, kit, table) = self.open({"jobs.log": odd_log()}, [["evidence"], ["toolkit"], ["look", {"path": "jobs.log"}]])

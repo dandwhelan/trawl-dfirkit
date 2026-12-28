@@ -841,7 +841,7 @@
         if (!iso(r, line)) syslogHead(line, r);
         const bad = RSPAMD_BAD.exec(line), to = /\brcpts?: <([^>]{0,250})>/.exec(line);
         const phish = bad && /^PHISHED/.test(bad[1]);
-        return mailed(r, "rspamd", { id: m[2] || m[1], from: m[4], to: to ? [to[1]] : [], ip: m[3], sign: bad ? (phish ? "phish" : "") : "",
+        return mailed(r, "rspamd", { id: m[2] || m[1], from: m[4], to: to ? to[1].split(",") : [], ip: m[3], sign: bad ? (phish ? "phish" : "") : "",
           threat: bad ? (phish ? "an address on a list of phishing sites" : String(bad[2] || "a virus").replace(/;.*$/, "")) : "",
           url: phish && bad[2] ? (bad[2].includes("://") ? bad[2] : "http://" + bad[2].replace(/;.*$/, "")) : "", state: /^(?:no action|add header|rewrite subject)$/.test(m[5]) ? "delivered" : "stopped" });
       }
@@ -1357,8 +1357,8 @@
           const what = `A mail with ${thing}` + (g.state === "delivered" ? " was delivered" : g.state === "stopped" ? " was stopped" : ", and the log does not say if it was delivered");
           const detail = [g.threat || (g.sign === "phish" ? "A phishing address" : "Malware"), g.file && `in the attachment ${g.file}`, g.hash && `(SHA-256 ${g.hash})`, g.link && `at ${g.link}`, g.from && `from ${g.from}`, who && `to ${who}`, g.subject && `with the subject "${g.subject}"`, g.messages > 1 && `in ${plural(g.messages, "message")}`].filter(Boolean).join(" ");
           const count_ = Math.max(1, to.length);
-          put(g, { kind: "sensor-mail", what, who: to.length === 1 ? to[0] : "", host: sender, sign: g.sign, level: g.state === "delivered" ? "medium" : "low", count: count_, file: g.file, hash: g.hash, sender: g.from, to: to.slice(0, 10), subject: g.subject,
-            detail: detail + `. ${plural(count_, "recipient")}` });
+          put(g, { kind: "sensor-mail", what, who: to.length === 1 ? to[0] : "", host: sender, sign: g.sign, level: g.state === "delivered" ? "medium" : "low", ref: `${g.sign === "phish" ? g.link || g.threat : g.hash || `${g.threat} ${g.file}`}`.slice(0, 60), count: count_, file: g.file, hash: g.hash, sender: g.from, to: to.slice(0, 10), subject: g.subject,
+            detail: detail + (to.length ? `. ${plural(to.length, "recipient")}` : "") });
           if (outsideOf(g.ip)) { const o = outs.get(g.ip); if (o) note(o, g.state === "delivered" ? 3 : 2, `sent a mail with ${thing}`); }
         }
         // Programs from bare addresses.
