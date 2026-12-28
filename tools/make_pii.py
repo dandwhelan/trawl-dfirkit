@@ -52,6 +52,7 @@ KIT_ONLY = (
     "docs/sigma.js", "docs/packs.js", "tests/test_sigma.py", "tests/sigma.js", "tests/test_sigma_page.py", "tests/worker_sigma.js",
     "tests/test_toolkit.py", "tests/test_stories.py", "tests/stories.json", "tests/worker_stories.js", "tests/test_field_notes.py", "tests/test_remote.py", "tests/worker_remote.js", "tests/test_ai_export.py", "tests/test_collector_places.py", "tests/worker_ai.js", "tests/test_signs.py", "tests/worker_signs.js", "tests/test_accounts.py", "tests/worker_accounts.js", "tests/explorer_reads.js", "tests/test_still.py", "tests/worker_still.js", "tests/worker_choices.js", "tests/worker_evidence.js", "tests/worker_findings.js", "tests/worker_ordinary.js",
     "tests/worker_toolkit.js", "tests/test_views.py", "tests/test_driver_hashes.py", "tests/worker_drivers.js", "tests/test_make_pii.py", "tools/evidence/*", "tools/make_pii.py", "tools/ai_test/*", "tools/practice/*", "tests/test_ai_test.py",
+    "tests/test_evtx_rules.py", "tests/test_first_look.py", "tests/test_hidden_traces.py", "tests/registry_notice.js", "tests/test_report_signs.py", "tests/worker_events.js", "tests/test_other_logs.py", "tests/worker_other.js",
 )
 # Both sites have the same address, so each keeps its things in the browser under names of its own.
 NAMES = (("trawl-dfir-", "trawl-"), ('"trawl-dfir"', '"trawl"'),

@@ -4,9 +4,11 @@ docs/worker.js does this with docs/unpack.js, so the tests run it in Node.
 """
 from __future__ import annotations
 
+import bz2
 import gzip
 import io
 import json
+import lzma
 import shutil
 import struct
 import subprocess
@@ -16,7 +18,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tests.archives import zip64
+from tests.archives import sevenz, zip64
 from tests.test_unpack import BODY, tar
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -116,6 +118,25 @@ class ContainerTests(unittest.TestCase):
 
     def test_the_only_list_in_a_zip_is_read(self):
         self.assertEqual(self.names(self.open({"in.zip": plain_zip({"out/list.csv": SMALL})})), ["C:\\HR\\payslip jan.pdf"])
+
+    def test_the_only_file_in_a_packed_archive_is_the_list(self):
+        packed = {"tar": lambda files: tar(files), "tar.gz": lambda files: gzip.compress(tar(files), 1), "tar.xz": lambda files: lzma.compress(tar(files), preset=0),
+                  "tar.bz2": lambda files: bz2.compress(tar(files)), "7z": lambda files: sevenz([("lzma2", files)])}
+        for end, pack in packed.items():
+            with self.subTest(end):
+                self.assertEqual(self.names(self.open({"in." + end: pack({"out/list.csv": SMALL})})), ["C:\\HR\\payslip jan.pdf"])
+
+    def test_a_large_list_is_read_whatever_it_is_called(self):
+        # Such a file is not kept while the archive is read, because it could be anything, so it is read once more.
+        path = "C:\\HR\\" + "\\".join(["a long made-up folder name"] * 40)
+        large = SMALL + "".join(f"{path}\\{i}.pdf,1,2024-02-02 03:04:05\n" for i in range(8500)).encode()
+        self.assertGreater(len(large), 9 * 10**6)
+        for end, data in {"tar.gz": gzip.compress(tar({"everything": large}), 1), "7z": sevenz([("lzma2", {"everything": large})])}.items():
+            with self.subTest(end):
+                self.assertEqual(self.open({"in." + end: data})["summary"]["files"], 8501)
+
+    def test_a_list_that_cannot_be_had_says_why(self):
+        self.assertIn("This 7z has a password", self.open({"in.7z": sevenz([("aes", {"list.csv": SMALL})])}, fails=True))
 
     def test_the_bodyfile_in_a_tar_is_read(self):
         got = self.open({"uac.tar.gz": gzip.compress(tar({"uac.log": b"made up", "bodyfile/bodyfile.txt": BODY.encode()}))})

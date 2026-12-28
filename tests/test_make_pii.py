@@ -45,6 +45,19 @@ class SharedFiles(unittest.TestCase):
         self.assertFalse([name for name in self.shared if name.startswith("collector/")])
         self.assertTrue({"backend/regions.py", "web/explorer.js", "docs/worker.js", "tests/test_pii.py", "frontend/src/App.tsx"} <= set(self.shared))
 
+    def test_no_test_goes_over_without_what_it_needs(self):
+        # Every file in tests/ is copied unless KIT_ONLY names it, so a new test of a forensic part is easily forgotten there.
+        kept = {name for name in make_pii._named(ROOT, make_pii.KIT_ONLY) if name.endswith((".py", ".js", ".json"))}
+        there = {Path(name).name for name in self.shared}
+        files = {Path(name).name for name in kept} - there
+        modules = {Path(name).stem for name in kept if name.endswith(".py")}
+        named = re.compile(r"(?<![\w.-])(?:%s)(?![\w-])" % "|".join(map(re.escape, sorted(files))))
+        imported = re.compile(r"^\s*(?:from|import)\b[^\n]*\b(?:%s)\b" % "|".join(sorted(modules)), re.MULTILINE)
+        for name, text in self.shared.items():
+            if name.startswith("tests/"):
+                needs = [m[0].strip() for rx in (named, imported, re.compile(r'docs(?:/|", ")evidence\b')) for m in rx.finditer(text)]
+                self.assertEqual(needs, [], f"{name} needs what only the kit has: add it to KIT_ONLY in tools/make_pii.py")
+
     def test_nothing_forensic_is_left_on_the_page(self):
         gone = r"Investigate|Prefetch file|Toolkit|persistence|(?<!page-)break-in|\bev-|SRUM|registry|KAPE"
         # A saved review with marks in it, a place kept from before the split, why some columns are read, and who writes big zips.

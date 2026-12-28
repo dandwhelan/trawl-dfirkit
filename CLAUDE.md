@@ -28,7 +28,8 @@ copied across; never change those files over there.
 - A new forensic part in a shared file needs marks. `tests/test_make_pii.py` fails
   if a mark has no partner, if what is left is not JavaScript or Python, or if a
   forensic word is left on the page. Run the other repository's tests too.
-- `FILES` in the script says what is shared, `KIT_ONLY` what is not. The other
+- `FILES` in the script says what is shared, `KIT_ONLY` what is not. A new test is
+  shared unless `KIT_ONLY` names it, and so is a script it runs. The other
   one's README, CLAUDE.md, `docs/index.html` and pictures are its own.
 - Both sites have the same address, so what each keeps in the browser has a name
   of its own (`trawl-dfir-…` here, `trawl-…` there; the script changes them). The
@@ -414,7 +415,8 @@ Frontend (`frontend/src/`):
   source's `path` is unique and has the inner zip's name in front, and `inside`
   is the path without it, which is what `placeOf` is given. `tarFiles` keeps the
   files that may be wanted later in one Blob, so a source with `file: null` is
-  listed but `openSource` refuses it. `bodyRow` mirrors `_read_body` in
+  listed but `openSource` refuses it. A file alone in its archive is read in a second
+  go if it was not kept (`onlyFile`). `bodyRow` mirrors `_read_body` in
   `backend/readers.py`, so change both. `tests/archives.py` writes made-up
   Deflate64, which Python cannot.
 - Other kinds of evidence are read by a reader in `docs/evidence/<kind>.js`
