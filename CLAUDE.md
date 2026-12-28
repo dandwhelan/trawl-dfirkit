@@ -638,7 +638,9 @@ Frontend (`frontend/src/`):
   (the text reader) has the Application log's lines too, in the evtx reader's words: change those in both.
 - Logs of other machines are the kinds `firewall`, `device` (settings and support files), `nas`, `sensor`, `cloud` and `anylog` (`FROM_AFAR`
   in the worker). They are known by what is in them: `tellApart` shows each reader the start of every file with no kind (`mine`,
-  in the order of `BY_CONTENT`), and `anylog` only gets what was dropped by itself or asked for. A line is counted, an event is
+  in the order of `BY_CONTENT`), and `anylog` only gets what was dropped by itself or asked for. A name can be wrong: a file its reader finds nothing in is asked for by content
+  (`again` in `readEvidence`), because a page with nothing on it reads as "nothing happened". `wrapOf` finds the device's own lines in one field of an
+  export of Splunk, Elastic, Graylog or Docker (`OWN_LINE`), and `streamOf` gives a reader only those: open such a file with it, never with `openSource`. A line is counted, an event is
   one matter with a `level`, and the rules are `ev-fw-*`, `ev-device-*`, `ev-nas-*`, `ev-sensor-*` and `ev-cloud-*`. Every internet address goes in `seen`,
   and `crossed` holds them against the findings. A log can hold two kinds: `HOLDS` has the lines that ask for a second reading.
   Try a change on real samples, and never copy one into the repository: tests have made-up lines only.

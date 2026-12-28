@@ -5,6 +5,7 @@
 //   TRAWL_READERS.anylog().read(bytes, where)    the whole result
 //   TRAWL_READERS.anylog().open(where)           { push(bytes), end() } for a log too large to hold whole
 //   TRAWL_READERS.anylog().look(bytes, where)    { view(ask) }: one log as a table to search, filter and sort
+//   TRAWL_READERS.anylog().records(on, bad, inside)  { push(bytes), end() }: on(text) for each JSON record, `inside` for those in a list of an object
 //
 // read, open and look read any file that is text. Ask `mine` first: it says no to a settings file, a document, a list
 // of files and the like. `mine(head, true)` is for a person who said "read it as a log", and only says no to a binary.
@@ -87,7 +88,7 @@
     const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
     const MON = "(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]{0,6}";
     const ZONE = "(Z(?![a-z])|UTC\\b|GMT\\b|[+-]\\d\\d:?\\d\\d(?!\\d))";
-    const ISO = new RegExp("(\\d{4})([-/]?)(\\d\\d)\\2(\\d\\d)(?:T|_|-| {1,2})(\\d\\d):(\\d\\d)(?::(\\d\\d)(?:[.,:]\\d{1,9})?)?(?: ?" + ZONE + ")?", "i");
+    const ISO = new RegExp("(\\d{4})([-/.:]?)(\\d\\d|(?<=\\D)\\d)\\2(\\d\\d|(?<=\\D)\\d)(?:T|_|-| {1,2})(\\d\\d):(\\d\\d)(?::(\\d\\d)(?:[.,:]\\d{1,9})?)?(?: ?" + ZONE + ")?", "i");
     const SLASH = new RegExp("(\\d{1,2})([/.-])(\\d{1,2})\\2(\\d{4}|\\d\\d)(?:,? {1,2}|[T:]| - )(\\d{1,2}):(\\d\\d)(?::(\\d\\d)(?:[.,:]\\d{1,7})?)?(?: ?([AaPp])\\.?[Mm]\\.?(?![a-zA-Z]))?(?: ?" + ZONE + ")?");
     const NAMED = new RegExp("(\\d{1,2})[- /]" + MON + "[- /,]{1,2}(\\d{4}|\\d\\d)(?:[ :,T]| at ){1,2}(\\d{1,2}):(\\d\\d):(\\d\\d)(?:[.,]\\d+)?(?: ?" + ZONE + ")?", "i");
     const MONTH = new RegExp("\\b" + MON + "\\.? {1,2}(\\d{1,2}),?(?: (\\d{4}))?,? {1,2}(\\d\\d):(\\d\\d):(\\d\\d)(?:[.,]\\d+)?(?: ?" + ZONE + ")?(?: (?:[A-Z]{3,4} )?(\\d{4})(?![\\d:]))?", "i");
@@ -245,11 +246,12 @@
       for (let i = 0; i < n; i += 2) { if (!b[i]) even++; if (!b[i + 1]) odd++; }
       return n >= 8 && odd > n * 0.3 && !even ? "utf-16le" : n >= 8 && even > n * 0.3 && !odd ? "utf-16be" : "";
     }
-    function isText(b) {
+    // ``zeros``: a machine that lost its power can leave a run of zeros in a log. Somebody who says it is a log is right about that.
+    function isText(b, zeros) {
       const n = Math.min(b.length, MOST.head);
       let bad = 0, nul = 0;
       for (let i = 0; i < n; i++) { const c = b[i]; if (c < 32 && c !== 9 && c !== 10 && c !== 13 && c !== 27 && c !== 12) { bad++; if (!c) nul++; } }
-      return n > 0 && bad <= n * 0.02 && nul <= n * 0.005 + 1;
+      return n > 0 && (zeros ? nul <= n * 0.3 && bad - nul <= (n - nul) * 0.02 : bad <= n * 0.02 && nul <= n * 0.005 + 1);
     }
     const UTF8 = new TextDecoder("utf-8", { ignoreBOM: true }), LATIN = new TextDecoder("windows-1252");
     // A line that is not UTF-8 is read as Latin-1.
@@ -500,7 +502,10 @@
         const samples = byLine ? single.filter(Boolean) : [];
         if (!byLine) objects((t) => { if (samples.length < 40) { const r = fromJson(t); if (r) samples.push(r); } }, () => {}).push(head);
         // One object that holds an array of them: the records are the ones inside.
-        const wrapped = lead === "{" && /^\{[\s\S]{0,4000}?"[^"\n]{1,80}"\s*:\s*\[\s*\{/.test(text.trimStart());
+        // A record a line is no such object, whatever lists it has in it, and neither is one record with a time of its own.
+        const mineOnly = byLine && rows.length === 1 ? samples[0].names.map((n, i) => i).filter((i) => !/\.\d+(?:\.|$)/.test(samples[0].names[i])) : [];
+        const alone = mineOnly.length ? timeColumn(mineOnly.map((i) => samples[0].names[i]), [mineOnly.map((i) => samples[0].values[i])]) : null;
+        const wrapped = lead === "{" && !(byLine && rows.length > 1) && !(alone && alone.named) && /^\{[\s\S]{0,4000}?"[^"\n]{1,80}"\s*:\s*\[\s*\{/.test(text.trimStart());
         if (wrapped) {
           samples.length = 0;
           const inner = head;
@@ -980,7 +985,7 @@
         if (width) wide = new TextDecoder(width);
         let top = head.subarray(0, MOST.head);
         if (width) top = encoder.encode(new TextDecoder(width).decode(head.subarray(0, MOST.head)));
-        if (!isText(top)) { dead = true; return; }
+        if (!isText(top, true)) { dead = true; return; }
         layout = recognise(top, whole && head.length <= MOST.head);
         log = reading(where, layout, each);
         pass(head);
@@ -1005,7 +1010,7 @@
       let b = head.subarray(0, MOST.head);
       const width = widths(b);
       if (width) b = new TextEncoder().encode(new TextDecoder(width).decode(b.subarray(0, b.length & ~1)));
-      if (!isText(b)) return "";
+      if (!isText(b, force)) return "";
       const l = recognise(b, head.length < MOST.head);
       if (!l.log && !force) return "";
       return l.kind === "table" ? (l.sep === "\t" ? "tsv" : "csv") : l.kind === "lines" && l.syslog ? "syslog" : l.kind;
@@ -1228,7 +1233,7 @@
       }
       return { view };
     }
-    return { mine, read, open, look };
+    return { mine, read, open, look, records: objects };
   }
   (root.TRAWL_READERS || (root.TRAWL_READERS = {})).anylog = reader;
 })(typeof window !== "undefined" ? window : globalThis);

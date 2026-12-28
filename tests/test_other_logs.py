@@ -191,6 +191,81 @@ class LogsByThemselves(Case):
         said = self.open({"notes.txt": b"Dear all,\r\nthe meeting on Tuesday is at three.\r\nBring the plans.\r\n", "other.txt": b"Milk\r\nEggs\r\nBread\r\n"}, fails=True)
         self.assertIn("nothing among them that Trawl reads", said)
 
+    def test_a_log_opens_whatever_it_looks_like(self):
+        """One log dropped by itself is there to be read, so it is shown as a table when nobody knows it."""
+        odd = {"one record.json": b'{"name": "scan", "result": {"host": "web1", "state": "done"}}', "app-trace.log": b"worker started\nworker stopped\nworker started\n",
+               "crash.log": b"worker started\n" + b"\0" * 60 + b"\nworker stopped with an error, see the other log for what came before\n" * 6,
+               "ssl.log": b'[10/Mar/2026:09:45:56 +0000] 203.0.113.9 TLSv1.2 EXAMPLE-CIPHER "GET /a HTTP/1.1" 1375\n' * 4,
+               "odd.@20260310.s": b"Tue Mar 10 00:06:30 2026 Info: Example 15232 finished\n" * 4,
+               "paths.log": b'type=thing msg=x: cwd="/home/sam" exe="/usr/bin/example"\n' * 5}
+        for name, data in odd.items():
+            with self.subTest(name):
+                _, (evidence, table) = self.open({name: data}, [["evidence"], ["look", {"path": name}]])
+                self.assertEqual(self.kinds(evidence), {"anylog": 1})
+                self.assertGreater(table["total"], 0)
+
+    def test_every_record_and_its_time_is_read(self):
+        first, last = "2026-03-11 01:00:00", "2026-03-11 01:01:00"
+        logs = {"a list in each record.json": "".join(json.dumps({"rows": [{"a": 1}, {"a": 2}], "createdAt": f"2026-03-11T01:0{i}:00Z"}) + "\n" for i in range(2)),
+                "one record with a list.json": json.dumps({"eventTime": "2026-03-11T01:00:00Z", "rows": [{"a": 1}, {"a": 2}]}),
+                "colons in the date.log": "".join(f"2026:03:11-01:0{i}:00 gate named[7]: example\n" for i in range(2)),
+                "short month.log": "".join(f"2026-3-11 01:0{i}:00 example\n" for i in range(2))}
+        for name, text in logs.items():
+            with self.subTest(name):
+                _, (evidence,) = self.open({name: text.encode()}, [["evidence"]])
+                got, one = evidence["more"]["files"][0], name.startswith("one")
+                self.assertEqual((got["kind"], got["records"], got["from"], got["to"]), ("anylog", 1 if one else 2, first, first if one else last))
+
+    def test_a_name_that_is_wrong_about_what_is_in_it(self):
+        """An empty page would read as "nothing happened"."""
+        squid = "".join(f"17732{i:05d}.123    45 {NEAR} TCP_MISS/200 1500 GET http://shop.example/a{i} - HIER_DIRECT/{FAR} text/html\n" for i in range(30)).encode()
+        for name, data, kind in (("access.log", squid, "sensor"), ("access.log", firewall(), "firewall"), ("error.log", odd_log(), "anylog"), ("u_ex260311.log", sshd(), "linux")):
+            with self.subTest(kind):
+                _, (evidence,) = self.open({name: data}, [["evidence"]])
+                self.assertEqual(self.kinds(evidence), {kind: 1})
+                self.assertEqual(sum(k["files"] for k in evidence["kinds"].values()), 1)
+        # Beside others too, and then what nobody knows is listed as not read.
+        _, (evidence,) = self.open({"case.zip": zipped({"a/access.log": firewall(), "a/b/error.log": b"nothing\nof the\nkind\n", "var/log/auth.log": sshd()})}, [["evidence"]])
+        self.assertEqual(self.kinds(evidence), {"firewall": 1, "linux": 1})
+        self.assertEqual(evidence["unread"], 1)
+
+    def test_an_audit_log_of_any_name(self):
+        row = 'type=SYSCALL msg=audit(17731900{0:02d}.123:{0}): arch=c000003e syscall=59 success=yes exit=0 pid=9{0} auid=1000 uid=0 comm="ls" exe="/usr/bin/ls" key=(null)\n'
+        _, (evidence,) = self.open({"from the server.txt": "".join(row.format(i) for i in range(10, 40)).encode()}, [["evidence"]])
+        self.assertEqual(self.kinds(evidence), {"linux": 1})
+
+    def test_a_list_of_paths_is_still_a_list(self):
+        for rows in (["C:\\Shares\\Staff\\letter 1.docx", "C:\\Shares\\a=b.txt"], ["/srv/share/one.txt", "/srv/share/12:30 notes.txt"], ["Staff files\\letters\\one.docx", "Staff files\\two.docx"], ["./one/two.txt", "./three.txt"]):
+            with self.subTest(rows[0]):
+                summary, (evidence,) = self.open({"list.txt": "\r\n".join(rows).encode()}, [["evidence"]])
+                self.assertEqual((summary["files"], evidence["ready"]), (2, False))
+        tree = {"name": "Shares", "children": [{"name": "one.txt", "size": 10}, {"name": "two.txt", "size": 20}]}
+        summary, (evidence,) = self.open({"list.json": json.dumps(tree).encode()}, [["evidence"]])
+        self.assertEqual((summary["files"], evidence["ready"]), (2, False))
+
+    def test_the_devices_own_lines_in_an_export_of_a_log_system(self):
+        """Splunk, Elastic, Graylog and Docker hand a line out in a field of a record of their own."""
+        lines = firewall().decode().splitlines()
+        table = "_time,host,_raw\r\n" + "".join(f'2026-03-11T00:00:0{i % 10}Z,gate,"{line}"\r\n' for i, line in enumerate(lines))
+        exports = {
+            "splunk.csv": table.encode(),
+            "splunk.json": "".join(json.dumps({"preview": False, "result": {"_time": "x", "_raw": line}}) + "\n" for line in lines).encode(),
+            "elastic.ndjson": "".join(json.dumps({"_index": "logs", "_source": {"@timestamp": "2026-03-11T00:00:00Z", "event": {"original": line}}}) + "\n" for line in lines).encode(),
+            "list.json": json.dumps([{"timestamp": "2026-03-11T00:00:00Z", "message": line} for line in lines], indent=1).encode(),
+            "inside.json": json.dumps({"events": [{"message": line} for line in lines]}, indent=1).encode(),
+            "container-json.log": "".join(json.dumps({"log": line + "\n", "stream": "stdout", "time": "2026-03-11T00:00:00Z"}) + "\n" for line in lines).encode(),
+        }
+        _, (plain,) = self.open({"gate.txt": firewall()}, [["findings"]])
+        want = sorted((f["rule"], f["event"]["host"]) for f in plain["findings"])
+        self.assertTrue(want)
+        for name, data in exports.items():
+            with self.subTest(name):
+                _, (evidence, found, look) = self.open({name: data}, [["evidence"], ["findings"], ["look", {"path": name}]])
+                self.assertEqual(self.kinds(evidence), {"firewall": 1})
+                self.assertEqual(sorted((f["rule"], f["event"]["host"]) for f in found["findings"]), want)
+                self.assertIn("export from a log system", " ".join(evidence["more"]["files"][0]["notes"]))
+                self.assertEqual(look["total"], len(lines))
+
     def test_an_archive_of_logs_alone(self):
         for name, data in {"logs.zip": zipped({"a/jobs.log": odd_log(), "a/gate.txt": firewall()}), "logs.tar.xz": lzma.compress(tarred({"a/jobs.log": odd_log(), "a/gate.txt": firewall()})),
                            "logs.tar.bz2": bz2.compress(tarred({"a/jobs.log": odd_log(), "a/gate.txt": firewall()})), "logs.7z": sevenz([("lzma2", {"a/jobs.log": odd_log(), "a/gate.txt": firewall()})])}.items():

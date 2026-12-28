@@ -1599,6 +1599,9 @@
     function mine(head) {
       if (!head || !head.length || notText(head)) return "";
       const lines = new TextDecoder().decode(head.subarray(0, 65536)).split("\n").slice(0, 400), whole = head.length < 65536 ? lines : lines.slice(0, -1);
+      // The audit log writes a line of its own kind, whatever the file is called.
+      const said = whole.filter((l) => l.trim());
+      if (said.length && said.filter((l) => /^(?:node=\S{1,200} )?type=\w{1,40} msg=audit\(\d{9,11}\.\d{1,6}:\d+\)/.test(l)).length >= said.length * 0.7) return "audit";
       let all = 0, timed = 0, tells = 0;
       for (const raw of whole) {
         const line = plainly(raw.replace(/\r$/, ""));

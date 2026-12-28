@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-nnmAqMYsN00Wud2DN5P4HKQJVGYT0XEqWDjfXF75xlo=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-x5nebPsET3B/ihCz6Kj83nVC5p6VkCtVjBJYbXcgHYY=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-5FaevEA70XBdzi7dnT6ACnPI3nlhMT2L0T5VFHWc050='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-nnmAqMYsN00Wud2DN5P4HKQJVGYT0XEqWDjfXF75xlo=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-sEkm5D+BRIUUwa5oVGjHTtZ0DMO5VPq5slKfjfIT68E=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-5FaevEA70XBdzi7dnT6ACnPI3nlhMT2L0T5VFHWc050='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -6438,25 +6438,120 @@ window.JEB_WORKER = function jebWorker() {
   const MAY_BE_LOG = /\.(?:log|txt|csv|tsv|jsonl?|ndjson|xml|conf|cfg|config|exp|wri|out|syslog|dat|old|bak|report|\d{1,8})(?:\.(?:gz|bz2|xz))?$|^[^.]+(?:\.(?:gz|bz2|xz))?$/i;
   const NOT_ONE = /^(?:readme|licen[cs]e|collection\.json|hashes?\.(?:txt|csv))/i;
   async function headOf(s) {
-    const next = await unpacked(await openSource(s, () => {}, Infinity)), parts = [];
+    const next = await streamOf(s, () => {}), parts = [];
     let n = 0;
     for (let chunk; n < HEAD && (chunk = await next());) { parts.push(chunk); n += chunk.length; }
     return join(parts, n).subarray(0, HEAD);
   }
-  // Whether a table or list is a list of files, which is read as one.
+  // Whether a table or list is a list of files, which is read as one. A log is full of paths too, but its lines do not start with one.
+  const PATH_LINE = /^"?(?!\d{1,4}\/\d{1,2}\/\d)(?:[a-z]:[\\/]|\.{0,2}[\\/]|~\/|[^\\/:"<>|?*=\t]{0,254}[^\\/:"<>|?*=\s][\\/])/i;
   function isListing(head, guess) {
+    let text = "";
     try {
-      const text = decoderFor(encodingOf(head))(head, false).slice(0, 65536), format = formatOf(text);
-      return format === "json" ? guess !== "json" : format !== "text" || !guess;
-    } catch (e) { return false; }
+      text = decoderFor(encodingOf(head))(head, false).slice(0, 65536);
+      const format = formatOf(text);
+      if (format === "json") return guess !== "json" && (/^\s*\[\s*(?:[{"\]]|$)/.test(text) || /"children"\s*:/.test(text));
+      if (format !== "text") return true;
+      if (guess) return false;
+      const some = text.split(/\r?\n/).filter((l) => /[\\/]/.test(l));
+      return some.filter((l) => PATH_LINE.test(l)).length * 2 >= some.length;
+    } catch (e) { return !guess && !/^Could not work out/.test(e.message); } // the others say how to make a better list
   }
+  // A log system that is asked for its lines puts each in a record of its own, with the line as the device wrote it in one field.
+  // Splunk calls it _raw, Elastic event.original or message, and Docker log. That line is for the reader that knows the device.
+  const OWN_LINE = ["_raw", "event.original", "full_message", "raw_message", "rawMessage", "raw_log", "rawLog", "RawData", "raw", "log.original", "message", "Message", "MESSAGE", "msg", "log"], MOST_FIELD = 1 << 20;
+  function heldIn(record, name) {
+    for (const o of [record, record && record._source, record && record.result, record && record.fields]) {
+      if (!o || typeof o !== "object") continue;
+      let v = Object.hasOwn(o, name) ? o[name] : name.includes(".") ? name.split(".").reduce((x, k) => (x && typeof x === "object" && Object.hasOwn(x, k) ? x[k] : undefined), o) : undefined;
+      if (Array.isArray(v) && v.length === 1) v = v[0];
+      if (typeof v === "string" && v.trim()) return v;
+    }
+    return "";
+  }
+  // The rows of a table as text comes in: a value in quotes can go on over several lines.
+  function tableRows(on) {
+    let row = [], cell = "", quoted = false, ended = false; // ended: a quote inside quotes, which is the end or one of two
+    const close = () => { row.push(cell); cell = ""; quoted = ended = false; };
+    return {
+      push(text) {
+        for (let i = 0; i < text.length; i++) {
+          const c = text[i];
+          if (quoted) { if (c === '"') { quoted = false; ended = true; } else if (cell.length < MOST_FIELD) cell += c; continue; }
+          if (c === '"') { if (ended) { cell += c; quoted = true; ended = false; } else if (!cell) quoted = true; else cell += c; continue; }
+          ended = false;
+          if (c === ",") close();
+          else if (c === "\n") { close(); on(row); row = []; }
+          else if (c !== "\r" && cell.length < MOST_FIELD) cell += c;
+        }
+      },
+      end() { if (cell || row.length) { close(); on(row); row = []; } },
+    };
+  }
+  // Which reader knows the lines inside such an export, and where they are: null when none does.
+  function wrapOf(head, readers) {
+    const any = READERS.anylog, text = new TextDecoder().decode(head).replace(/^\ufeff/, ""), first = text.trimStart()[0], to = new TextEncoder();
+    if (!any || !any.records) return null;
+    const known = (lines, all) => (lines.length && lines.length >= all * 0.5 ? readers.find((k) => READERS[k].mine(to.encode(lines.join("\n") + "\n"))) : "");
+    if (first === "{" || first === "[") {
+      for (const inside of [false, true]) {
+        const rows = [];
+        any.records((t) => { if (rows.length < 300) { try { rows.push(JSON.parse(t)); } catch (e) { /* cut short */ } } }, () => {}, inside).push(head);
+        for (const field of rows.length ? OWN_LINE : []) {
+          const kind = known(rows.map((r) => heldIn(r, field)).filter(Boolean), rows.length);
+          if (kind) return { kind, field, inside, json: true };
+        }
+      }
+      return null;
+    }
+    const names = text.slice(0, 20000).split(/\r?\n/, 1)[0].split(",").map((n) => n.replace(/^\s*"|"\s*$/g, ""));
+    for (const field of names.length > 1 ? OWN_LINE : []) {
+      const at = names.indexOf(field), rows = [];
+      if (at < 0) continue;
+      tableRows((r) => { if (rows.length < 300) rows.push(r); }).push(text);
+      const lines = rows.slice(1), kind = known(lines.map((r) => r[at] || "").filter(Boolean), lines.length);
+      if (kind) return { kind, field, at, json: false };
+    }
+    return null;
+  }
+  // Only the device's own lines, out of such an export.
+  function unwrapped(next, wrap) {
+    const to = new TextEncoder(), words = new TextDecoder();
+    let out = [], ended = false;
+    const say = (line) => { if (line) out.push(line.replace(/[\r\n]+$/, "").replace(/\r?\n/g, " "), "\n"); };
+    let head = !wrap.json;
+    const into = wrap.json ? READERS.anylog.records((t) => { let r; try { r = JSON.parse(t); } catch (e) { return; } say(heldIn(r, wrap.field)); }, () => {}, wrap.inside) : tableRows((r) => { if (head) head = false; else say(r[wrap.at] || ""); });
+    return async () => {
+      while (!ended) {
+        const chunk = await next();
+        if (chunk) into.push(wrap.json ? chunk : words.decode(chunk, { stream: true })); else { ended = true; into.end(); }
+        if (!out.length) continue;
+        const got = to.encode(out.join(""));
+        out = [];
+        return got;
+      }
+      return null;
+    };
+  }
+  async function streamOf(s, onRead) {
+    const next = await unpacked(await openSource(s, onRead, Infinity));
+    return s.wrap ? unwrapped(next, s.wrap) : next;
+  }
+  async function allOf(s, onRead) {
+    const next = await streamOf(s, onRead), parts = [];
+    let have = 0;
+    for (let chunk; (chunk = await next());) { parts.push(chunk); have += chunk.length; if (have > MOST_WHOLE) throw new ListingError("Not read: it is too large to hold in the browser."); }
+    return join(parts, have);
+  }
+  // A log dropped by itself is opened even when nothing in it says so. A letter or a shopping list is not one.
+  const LOG_NAME = /(?:^|[^a-z])(?:logs?|syslog|audit|events?|trace)(?:[^a-z]|$)/i;
   async function tellApart(sources, told) {
     const readers = BY_CONTENT.filter((k) => READERS[k] && READERS[k].mine), any = READERS.anylog && READERS.anylog.mine ? READERS.anylog : null, unknown = [];
     for (const s of sources) {
       s.mark = asked.as.size ? markOf(s.path) : 0;
       const as = asked.as.get(s.mark);
       if (as && READERS[as] && !SECRET.test(s.name) && !OF_PROGRAM.test(s.path) && !/^(?:index|journal|registry|srum|ual)$/.test(s.kind)) { s.kind = as; s.chosen = true; s.central = as === "linux" && !READERS.linux.knows((s.folder ? s.folder + "\\" : "") + s.name); }
-      else if (s.kind === "other" && s.size > 0 && !s.still && (s.zip || s.file) && MAY_BE_LOG.test(s.name) && !NOT_ONE.test(s.name) && !SECRET.test(s.name)) unknown.push(s);
+      else if (s.kind === "other" && s.size > 0 && !s.still && (s.zip || s.file) && (MAY_BE_LOG.test(s.name) || sources.length === 1) && !NOT_ONE.test(s.name) && !SECRET.test(s.name)) unknown.push(s);
       // A log server names a file after the program that wrote to it. OpenSSH for Windows calls its own log the same.
       else if (s.kind === "tools" && s.size > 0 && /^sshd\.log/i.test(s.name) && !/(?:programdata|windows)(?:\\|$)/i.test(s.folder)) unknown.push(s);
     }
@@ -6469,10 +6564,15 @@ window.JEB_WORKER = function jebWorker() {
       let head;
       try { head = await headOf(s); } catch (e) { if (e instanceof RangeError) throw e; continue; } // it is said when somebody opens it
       const mine = readers.find((k) => READERS[k].mine(head));
+      if (s.kind === "other" && mine === "linux" && READERS.linux.mine(head) === "audit") { Object.assign(s, { kind: mine, as: "var\\log\\audit\\audit.log" }); continue; }
       if (s.kind === "tools") { if (mine === "linux") { s.kind = mine; s.central = true; } continue; }
+      // A device's line can be made out inside such an export too, but not where the line begins and which time is its own.
+      const wrap = mine === "cloud" ? null : wrapOf(head, readers);
+      if (wrap) { s.kind = wrap.kind; s.wrap = wrap; s.central = wrap.kind === "linux"; continue; }
       if (mine) { s.kind = mine; s.central = mine === "linux"; continue; }
       s.guess = any ? any.mine(head) : "";
       s.listing = isListing(head, s.guess);
+      if (any && !s.guess && !s.listing && sources.length === 1) { const layout = any.mine(head, true); if (layout && (layout !== "lines" || LOG_NAME.test(s.name))) s.guess = layout; }
     }
     if (!any) return;
     // A log by itself, or a few beside a collection, were dropped to be read. In an archive that has nothing else for Trawl, so were its logs.
@@ -6916,8 +7016,9 @@ window.JEB_WORKER = function jebWorker() {
   function take(s, got, where) {
     const X = E.more, text = (v, most) => String(v === undefined || v === null ? "" : v).slice(0, most);
     const at = ((where.folder || "") + "\\" + (where.name || s.name)).toLowerCase();
+    const wrapped = s.wrap ? [`These lines were in the field "${s.wrap.field}" of an export from a log system. The other fields of the export are not shown.`] : [];
     X.files.push({ at, kind: s.kind, path: s.path, name: s.name, what: text(got.what || s.name, 120), records: got.records || 0, from: got.from || 0, to: got.to || 0,
-      notes: (got.notes || []).slice(0, 8).map((n) => text(n, 400)), counts: (got.counts || []).slice(0, 40), events: (got.events || []).length });
+      notes: [...wrapped, ...(got.notes || [])].slice(0, 8).map((n) => text(n, 400)), counts: (got.counts || []).slice(0, 40), events: (got.events || []).length });
     if (got.task) {
       const x = got.task, p = tidy(x.program, s.user);
       E.tasks.set(at, { t: where.modified || 0, src: "tasks", kind: "task", what: "Scheduled task", who: text(x.author, 120), runsAs: text(x.runsAs, 120), task: text(x.name, 200), folder: p ? p.folder : "", name: p ? p.name : "", command: text(x.command, 4000), decoded: "", host: "", handler: !!x.handler,
@@ -9781,6 +9882,7 @@ window.JEB_WORKER = function jebWorker() {
     // everything else, and a log server gets the lines of firewalls, sensors and Linux machines in one file. While a file is read
     // by one reader, these words say which others have to read it as well.
     const also = [], HOLDS = [["firewall", / PROTO=(?:TCP|UDP|ICMP|\d)/], ["sensor", /\b(?:snort|suricata)(?:\[\d+\])?: \[\d+:\d+:\d+\]/], ["linux", /\bsshd(?:\[\d+\])?: (?:Accepted|Failed) |\bsudo(?:\[\d+\])?: .{0,200}COMMAND=|\b(?:useradd|usermod)\[\d+\]: /]];
+    const RETOLD = new Set(["weblog", "linux", ...FROM_AFAR]), again = [], holds = (got) => !!got && (got.records > 0 || ["events", "lists", "machine", "accounts"].some((k) => (got[k] || []).length > 0) || !!got.zone);
     const FILTERED = /^(?:messages|syslog|kern(?:el)?(?:\.log)?|ufw\.log|debug)(?:[.-][\w.-]{0,40})?$/i;
     for (const kind of READ_ORDER) {
       const reader = READERS[READER_OF[kind]];
@@ -9797,8 +9899,8 @@ window.JEB_WORKER = function jebWorker() {
         try {
           const where = await whereOf(s, onRead);
           let got;
-          if (kind === "linux" || (reader.open && MAY_BE_PACKED.has(kind) && (FROM_AFAR.has(kind) || /\.(?:gz|bz2|xz)$/i.test(s.name)))) {
-            const next = await unpacked(await openSource(s, onRead, Infinity)), into = reader.open(where);
+          if (kind === "linux" || (reader.open && MAY_BE_PACKED.has(kind) && (s.wrap || FROM_AFAR.has(kind) || /\.(?:gz|bz2|xz)$/i.test(s.name)))) {
+            const next = await streamOf(s, onRead), into = reader.open(where);
             let held = (kind === "linux" ? s.central || FILTERED.test(s.name) : /^(?:firewall|sensor|anylog)$/.test(kind)) ? HOLDS.filter(([k]) => k !== kind && READERS[k] && (k !== "sensor" || s.central || kind !== "linux")) : [];
             const words = held.length ? new TextDecoder("latin1") : null;
             for (let chunk; (chunk = await next());) {
@@ -9806,11 +9908,8 @@ window.JEB_WORKER = function jebWorker() {
               into.push(chunk);
             }
             got = into.end();
-          } else if (FROM_AFAR.has(kind)) {
-            const next = await unpacked(await openSource(s, onRead, Infinity)), parts = [];
-            let have = 0;
-            for (let chunk; (chunk = await next());) { parts.push(chunk); have += chunk.length; if (have > MOST_WHOLE) throw new ListingError("Not read: it is too large to hold in the browser."); }
-            got = reader.read(join(parts, have), where);
+          } else if (FROM_AFAR.has(kind) || s.wrap) {
+            got = reader.read(await allOf(s, onRead), where);
           } else if (reader.open && (s.size > 32 * 1024 ** 2 || !reader.read)) {
             const next = await openSource(s, onRead, Infinity), into = reader.open(where);
             for (let chunk; (chunk = await next());) into.push(chunk);
@@ -9819,6 +9918,8 @@ window.JEB_WORKER = function jebWorker() {
             if (s.size > MOST_WHOLE) throw new ListingError("Not read: it is too large to hold in the browser.");
             got = reader.read(await wholeOf(s, MOST_WHOLE, onRead), where);
           }
+          // A name can be wrong about what is in the file. Before nothing is said of it, what is in it is asked.
+          if (RETOLD.has(kind) && !s.chosen && !program && (kind !== "linux" || !s.folder) && again.length < 200 && !holds(got)) { again.push([s, got, where]); continue; }
           if (!got) { if (s.chosen) failed(s, new ListingError(`It is not ${READ_AS[kind]} that Trawl knows.`)); continue; }
           take(s, got, where);
           s.read = true;
@@ -9828,12 +9929,38 @@ window.JEB_WORKER = function jebWorker() {
         }
       }
     }
+    const readAs = async (s, kind, where) => {
+      const reader = READERS[READER_OF[kind]];
+      if (!reader.open) return reader.read(await allOf(s, () => {}), where);
+      const next = await streamOf(s, () => {}), into = reader.open(where);
+      for (let chunk; (chunk = await next());) into.push(chunk);
+      return into.end();
+    };
+    for (const [s, was, at] of again) {
+      const old = { kind: s.kind, wrap: s.wrap, central: s.central }, able = BY_CONTENT.filter((k) => READERS[k] && READERS[k].mine), any = READERS.anylog;
+      let got = null;
+      try {
+        s.wrap = null;
+        const head = await headOf(s), ways = able.filter((k) => k !== old.kind && READERS[k].mine(head)).map((k) => [k, null]), wrap = old.wrap ? null : wrapOf(head, able);
+        if (wrap) ways.push([wrap.kind, wrap]);
+        // Nobody's log is only opened when it was dropped by itself, or one of a few, as in tellApart.
+        if (s.file && !s.tar && !s.folder && sources.length <= MOST_LOOSE && any && any.mine && any.mine(head, true)) ways.push(["anylog", null]);
+        for (const [kind, how] of ways) {
+          Object.assign(s, { kind, wrap: how, central: kind === "linux" });
+          say("Reading " + READING[kind]);
+          const where = await whereOf(s);
+          got = await readAs(s, kind, where);
+          if (holds(got)) { count(old.kind).files--; count(old.kind).bytes -= s.size; count(kind).files++; count(kind).bytes += s.size; take(s, got, where); break; }
+          got = null;
+        }
+      } catch (e) { got = null; if (e instanceof RangeError) failed(s, new ListingError("Not read: the browser ran out of memory for it.")); }
+      if (!got) { Object.assign(s, old); if (was) take(s, was, at); }
+      if (got || was) { s.read = true; count(s.kind).read++; }
+    }
     for (const [s, kind] of also) {
       say("Reading " + READING[kind]);
       try {
-        const twin = { ...s, kind, central: kind === "linux" }, where = await whereOf(twin), next = await unpacked(await openSource(s, () => {}, Infinity)), into = READERS[kind].open(where);
-        for (let chunk; (chunk = await next());) into.push(chunk);
-        const got = into.end();
+        const twin = { ...s, kind, central: kind === "linux" }, where = await whereOf(twin), got = await readAs(twin, kind, where);
         if (!got || (kind === "linux" && !(got.events || []).length)) continue;
         take(twin, got, where);
         count(kind).files++; count(kind).read++;
@@ -10502,9 +10629,9 @@ window.JEB_WORKER = function jebWorker() {
     if (SECRET.test(s.name) || !opens(s)) return said(s.kind === "index" ? "The file list is what Triage shows." : s.kind === "journal" ? "The change journal has a tool of its own." : !s.size ? "This file is empty." : s.size > MOST_WHOLE ? "This file is too large to open in the browser." : "Trawl does not open this file: it is one that holds passwords or keys.");
     let open = E.open.find((x) => x.path === path);
     if (!open) {
-      let bytes = await wholeOf(s, MOST_WHOLE, () => {});
+      let bytes = s.wrap ? await allOf(s, () => {}) : await wholeOf(s, MOST_WHOLE, () => {});
       const where = await whereOf(s);
-      if (bytes.length > 5 && squeezed(bytes.subarray(0, 512)) && (MAY_BE_PACKED.has(s.kind) || s.guess)) {
+      if (!s.wrap && bytes.length > 5 && squeezed(bytes.subarray(0, 512)) && (MAY_BE_PACKED.has(s.kind) || s.guess)) {
         const packed = bytes, parts = [];
         let given = false, have = 0;
         const next = await unpacked(async () => (given ? null : ((given = true), packed)));
@@ -10708,7 +10835,7 @@ window.JEB_WORKER = function jebWorker() {
       E.index = index ? format : "";
       await readEvidence(sources.filter((s) => s !== index), onRead, (text) => { what = text; posted = 0; onRead(0); }, index && index.kind === "index" ? index.drive : "");
       // Known by their names alone, and nothing in them was what the name said: an empty page would read as "nothing happened".
-      if (!index && E.failed.every((f) => guessed && f.path === guessed.path) && sources.every((s) => (s.as || s.kind === "other") && !s.tar) && [...E.kinds.values()].every((k) => !k.read)) throw nothingIn(sources);
+      if (!index && E.failed.every((f) => guessed && f.path === guessed.path) && sources.every((s) => (s.as || !s.folder || s.kind === "other") && !s.tar) && [...E.kinds.values()].every((k) => !k.read)) throw nothingIn(sources);
     }
     // kit]
     self.postMessage({ type: "progress", fraction: 1, files: L.names.length, sorting: true });

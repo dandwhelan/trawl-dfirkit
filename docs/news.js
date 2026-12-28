@@ -16,6 +16,7 @@ window.TRAWL_NEWS = [
     { kind: "new", name: "Cloud logs", words: "Trawl reads exports from Microsoft 365, Entra ID, AWS, Google Workspace, Okta and others, and tells sign-ins that do not fit, mailbox rules, forwarding and mail that was read." },
     { kind: "new", name: "One address in several logs", words: "A finding now says when its internet address was also let through the firewall, signed in to the cloud or shows in the web log. The Toolkit lists every address in the case." },
     { kind: "new", name: "Files Trawl left alone", words: "The Toolkit now lists the files of a collection that were not read. You can have one read as a kind you choose, or open an archive that lies inside." },
+    { kind: "new", name: "Exports from Splunk, Elastic and Graylog", words: "Lines saved from a log system, as JSON or CSV, are now read as the log they came from: a firewall's lines give the same findings as the firewall's own file." },
     { kind: "new", name: "Log servers", words: "A log server keeps the lines of many machines in one file or folder. Trawl now reads each Linux machine's sign-ins and commands under its own name." },
     { kind: "new", name: "More places a rootkit hides", words: "Programs in hidden folders among Linux's own files, files among the devices, shell histories that are thrown away and files that belong to no account are now findings." },
     { kind: "new", name: "One password used from many places", words: "When an account signs in to Linux by password from many far apart addresses within a month, that is now a strong finding." },
