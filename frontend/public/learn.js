@@ -328,8 +328,8 @@
       more: [["pfSense log format", "https://docs.netgate.com/pfsense/en/latest/monitoring/logs/raw-filter-format.html"], ["Windows Firewall logging", "https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/configure-logging"]],
     },
     device: {
-      name: "Firewall and router settings",
-      what: "The settings backup or tech support file of a firewall or router: its administrators, VPN accounts, rules, tunnels, scripts and version, and in some a part of its log.",
+      name: "Settings of firewalls, routers and switches",
+      what: "The settings backup or tech support file of a firewall, router or switch: its administrators, VPN accounts, rules, tunnels, scripts and version, and in some a part of its log.",
       why: "Many intruders now come in through the firewall itself. What they leave is often a new administrator, a new VPN account or a rule that lets them back in.",
       cannot: "It is how the device was set when the file was made. It seldom says who changed what or when, and code that hides in the device's memory does not show in it.",
       where: "Made from the device's own web page or command line: FortiGate, Configuration Backup or execute tac report; Cisco, show tech-support; SonicWall, Export Settings or Tech Support Report; Sophos, Import export or CTR; Palo Alto, tech support file; pfSense, Diagnostics, Backup and Restore; MikroTik, /export.",

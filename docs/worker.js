@@ -1660,7 +1660,7 @@ window.JEB_WORKER = function jebWorker() {
   }
   const isAsked = (path) => (asked.open.size > 0 || asked.as.size > 0) && (asked.open.has(markOf(path)) || asked.as.has(markOf(path)));
   // What a file can be read as when somebody says so.
-  const READ_AS = { anylog: "any log", firewall: "a firewall's log", device: "a firewall's settings or support file", nas: "a storage box's or backup server's log", sensor: "a sensor's, proxy's or name server's log", cloud: "a cloud export", linux: "a Linux or ESXi log", weblog: "a web server's log" };
+  const READ_AS = { anylog: "any log", firewall: "a firewall's log", device: "the settings or support file of a firewall, router or switch", nas: "a storage box's or backup server's log", sensor: "a sensor's, proxy's or name server's log", cloud: "a cloud export", linux: "a Linux or ESXi log", weblog: "a web server's log" };
 
   // An archive inside the collection that somebody asked to look into. Its files join the case, unless it is a collection itself.
   async function openAsked(sources, opening) {
@@ -2194,8 +2194,8 @@ window.JEB_WORKER = function jebWorker() {
   const READ_ORDER = ["registry", "logs", "srum", "ual", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "defender", "wmi", "cloud", "firewall", "device", "nas", "sensor", "anylog", "live"];
   // Logs that are not from the machine that was collected, or may not be. They can be packed, and most are read a piece at a time.
   const FROM_AFAR = new Set(["cloud", "firewall", "device", "nas", "sensor", "anylog"]), MAY_BE_PACKED = new Set(["linux", "weblog", ...FROM_AFAR]);
-  const SAID_BY = { journal: "Change journal", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", browser: "Browser history", tools: "Tool logs and settings", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", live: "Running when collected", cloud: "Cloud logs", firewall: "Firewall logs", device: "Firewall settings", nas: "Storage box logs", sensor: "Sensor and proxy logs", anylog: "Other logs" };
-  const READING = { registry: "the registry", srum: "SRUM", ual: "User Access Logging", logs: "the event logs", links: "shortcuts and jump lists", tasks: "scheduled tasks", history: "PowerShell history", browser: "browser history", tools: "tool logs and settings", linux: "Linux and ESXi logs", weblog: "web server logs", defender: "what Defender found", wmi: "the WMI store", live: "what was running", cloud: "cloud logs", firewall: "firewall logs", device: "firewall settings and support files", nas: "a storage box's logs", sensor: "sensor and proxy logs", anylog: "other logs" };
+  const SAID_BY = { journal: "Change journal", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", browser: "Browser history", tools: "Tool logs and settings", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", live: "Running when collected", cloud: "Cloud logs", firewall: "Firewall logs", device: "Network device settings", nas: "Storage box logs", sensor: "Sensor and proxy logs", anylog: "Other logs" };
+  const READING = { registry: "the registry", srum: "SRUM", ual: "User Access Logging", logs: "the event logs", links: "shortcuts and jump lists", tasks: "scheduled tasks", history: "PowerShell history", browser: "browser history", tools: "tool logs and settings", linux: "Linux and ESXi logs", weblog: "web server logs", defender: "what Defender found", wmi: "the WMI store", live: "what was running", cloud: "cloud logs", firewall: "firewall logs", device: "settings and support files of network devices", nas: "a storage box's logs", sensor: "sensor and proxy logs", anylog: "other logs" };
   // Which kind of record something came from, for the filters on Investigate. Amcache is a registry hive with a name of its own.
   const chipOf = (e) => (e.src === "registry" && (e.by === "amcache" || /^amcache/i.test(e.from)) ? "amcache" : e.src);
   const MOST_ADDRESSES = 300000, MOST_WHOLE = 768 * 1024 ** 2, MOST_EVENTS = 600000, SAID_A_FINDING = 40, MOST_SMALL = { links: 6000, tasks: 3000, history: 200, browser: 400, tools: 4000, linux: 2000, weblog: 4000, defender: 4000, wmi: 8, cloud: 2000, firewall: 2000, device: 500, nas: 2000, sensor: 3000, anylog: 500 };
@@ -4578,7 +4578,7 @@ window.JEB_WORKER = function jebWorker() {
       next: "Look the address up, and find the program on the machine that makes the calls.",
       pick: (e) => e.kind === "sensor-beacon" && ("beat " + e.host) },
     // ---- what a firewall's settings and support file say
-    { id: "ev-device-exploit", question: "remote", weight: 3, needs: "device", learn: "device", title: "A firewall's own log has a sign of a known attack",
+    { id: "ev-device-exploit", question: "remote", weight: 3, needs: "device", learn: "device", title: "A network device's own log has a sign of a known attack",
       shows: "A firewall or router wrote down something that a vendor's advisory or a researcher's report gives as a mark of a known attack on it.",
       cannot: "That the attack worked. Some of these lines are written by a try that failed.",
       next: "Keep a copy of the whole tech support file before the device is restarted or updated. Open the advisory named beside the line and follow its checks. Ask the maker's support to look.",
@@ -4598,7 +4598,7 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What the file does. Real updates are added this way too.",
       next: "Match the name and the time with your own change records.",
       pick: (e) => e.kind === "device-install" && e.sign !== "advisory" && e.who + " " + e.detail },
-    { id: "ev-device-account", question: "persist", weight: 1, needs: "device", learn: "device", title: "A local account was made or changed on a firewall",
+    { id: "ev-device-account", question: "persist", weight: 1, needs: "device", learn: "device", title: "A local account was made or changed on a network device",
       shows: "The settings say when a local user account on the firewall was made or last changed.",
       cannot: "Who did it, or why.",
       next: "Hold the date against the time you think the intruder arrived. Ask who the account is for.",
@@ -4722,12 +4722,12 @@ window.JEB_WORKER = function jebWorker() {
   // What a firewall's or router's settings have in them, by the title of the list the reader made.
   const flaggedOf = (title) => (l) => (l.kind === "device" && l.title === title ? l.rows.filter((row) => row.note) : []);
   const DEVICE_RULES = [
-    { id: "ev-device-admins", question: "persist", weight: 3, needs: "device", learn: "device", title: "A firewall or router has an administrator that looks wrong",
+    { id: "ev-device-admins", question: "persist", weight: 3, needs: "device", learn: "device", title: "A network device has an administrator that looks wrong",
       shows: "An administrator account on the device has a name or a setup that vendor advisories describe after attacks.",
       cannot: "Who made it, or when. Most settings files keep no date for an account.",
       next: "Ask whether anybody made it. If not, keep a copy of the settings, then remove the account and change every password the device holds.",
       of: flaggedOf("Administrators") },
-    { id: "ev-device-users", question: "remote", weight: 2, needs: "device", learn: "device", title: "A VPN account on a firewall has a name used in attacks",
+    { id: "ev-device-users", question: "remote", weight: 2, needs: "device", learn: "device", title: "A VPN account on a network device has a name used in attacks",
       shows: "A local or VPN account has a name that a vendor's advisory gives for intruders.",
       cannot: "Whether it has been used.",
       next: "Look in the VPN log for sign-ins by this account.",
@@ -5657,7 +5657,7 @@ window.JEB_WORKER = function jebWorker() {
       ["firewall", "Firewall logs", "What a firewall let in and out, refused, or had changed on it. Each log can be opened whole.", "firewall log"],
       ["sensor", "Sensor and proxy logs", "What Snort, Suricata or Zeek warned of, what a web proxy passed, and the names computers asked a name server for. Each log can be opened whole.", "log of a network sensor, a proxy or a name server"],
       ["nas", "Storage box logs", "Sign-ins, deleted files and changed settings on a Synology, QNAP or other storage box.", "support file or log of a storage box"],
-      ["device", "Firewall settings", "Changes and sign-ins in a firewall's or router's settings and support files.", "settings backup or support file of a firewall"]].map(([id, name, what, made]) => (
+      ["device", "Network device settings", "Changes and sign-ins in the settings and support files of a firewall, router or switch.", "settings backup or support file of a firewall, router or switch"]].map(([id, name, what, made]) => (
       { id, group: "In and out", name, what, unit: "records", learn: id, made, kinds: [id], n: () => count(E.more.events, (e) => e.src === id),
         table: () => eventTable((e) => e.src === id, [eventCells.t, eventCells.what, eventCells.who, ["host", "Address", "text", (e) => e.host], ["times", "Times", "number", (e) => e.times], eventCells.detail],
           [eventFacets.what, ["who", "Account", (e) => e.who], ["host", "Address", (e) => e.host], ["level", "Weight", (e) => WEIGHT_OF[e.level] || "Usual"]],
@@ -5750,7 +5750,7 @@ window.JEB_WORKER = function jebWorker() {
     return (E.starts = out);
   }
   // The files of the collection, each of which can be opened.
-  const KIND_NAMES = { index: "File list", journal: "Change journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcut or jump list", tasks: "Scheduled task", history: "PowerShell history", browser: "Browser history", tools: "Tool log or settings", linux: "Linux or ESXi log", weblog: "Web server log", defender: "Defender's record", wmi: "WMI store", live: "Running when collected", cloud: "Cloud log", firewall: "Firewall log", device: "Firewall settings or support file", nas: "Storage box log", sensor: "Sensor or proxy log", anylog: "Other log", other: "Other" };
+  const KIND_NAMES = { index: "File list", journal: "Change journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcut or jump list", tasks: "Scheduled task", history: "PowerShell history", browser: "Browser history", tools: "Tool log or settings", linux: "Linux or ESXi log", weblog: "Web server log", defender: "Defender's record", wmi: "WMI store", live: "Running when collected", cloud: "Cloud log", firewall: "Firewall log", device: "Network device settings or support file", nas: "Storage box log", sensor: "Sensor or proxy log", anylog: "Other log", other: "Other" };
   const fileTable = (wanted) => ({ rows: E.sources.filter(wanted), sort: "path", desc: false, text: (s) => s.path, cols: [["name", "File", "text", (s) => s.name], ["kind", "Kind", "text", (s) => KIND_NAMES[s.kind] || s.kind], ["size", "Size", "size", (s) => s.size], ["path", "Where it was", "path", (s) => whole(s.folder, s.name)]],
     facets: [["kind", "Kind", (s) => s.kind, (k) => KIND_NAMES[k] || k], ["type", "Type", (s) => typeOf(s.name)]], more: (s) => [{ label: "In the collection", value: s.path }], way: (s) => ({ folder: s.folder, name: s.name, ...(opens(s) ? { open: s.path } : {}) }) });
 

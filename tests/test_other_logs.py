@@ -456,7 +456,7 @@ class AskedFor(Case):
         _, (table,) = self.open({"case.zip": self.zip()}, [["tool", {"tool": "unread"}]])
         mark = self.unread(table)["jobs.dat"]["acts"][0]["mark"]
         _, (evidence,) = self.open({"case.zip": self.zip()}, [["evidence"]], choices={"as": {str(mark): "device"}})
-        self.assertIn("not a firewall's settings", " ".join(f["why"] for f in evidence["failed"]))
+        self.assertIn("not the settings or support file of a firewall", " ".join(f["why"] for f in evidence["failed"]))
 
     def test_an_archive_with_a_collection_of_its_own_stays_closed(self):
         other = tarred({"uac/bodyfile/bodyfile.txt": b"0|/etc/passwd|1|-rw-r--r--|0|0|100|1773200000|1773200000|1773200000|0\n", "uac/[root]/var/log/auth.log": sshd("root", "198.51.100.9")})

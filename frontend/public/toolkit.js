@@ -29,7 +29,7 @@ window.Toolkit = (() => {
     signins: "Who signed in, from where, and who failed to", logs: "What Windows wrote down as it happened", remote: "Sessions in AnyDesk, TeamViewer and the like",
     browser: "Pages visited, files downloaded, words searched for", network: "How much each program sent and received", drives: "Drives plugged in and shared folders used",
     opened: "From shortcuts and recent lists, on any drive", web: "Requests to a web server that are worth reading", starts: "Services, sign-in programs and scheduled tasks",
-    cloud: "Sign-ins and changes in Microsoft 365, AWS and Google", firewall: "What a firewall let in and out, or refused", nas: "Sign-ins and deleted files on a storage box", sensor: "What a sensor, a proxy or a name server saw", device: "Accounts and changes in a firewall's settings",
+    cloud: "Sign-ins and changes in Microsoft 365, AWS and Google", firewall: "What a firewall let in and out, or refused", nas: "Sign-ins and deleted files on a storage box", sensor: "What a sensor, a proxy or a name server saw", device: "Accounts and changes in the settings of a firewall or switch",
     anylog: "Any log with times in it, as a table", addresses: "Which records have the same address", summaries: "The busiest addresses, accounts and ports", unread: "Read one as a log, or open an archive",
     lists: "The Run box, typed paths and recent files", notes: "What each record answers, and where it is kept", codes: "Event numbers and error codes, in words",
   };
