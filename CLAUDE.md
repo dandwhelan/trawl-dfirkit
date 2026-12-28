@@ -406,7 +406,8 @@ Frontend (`frontend/src/`):
   source's `path` is unique and has the inner zip's name in front, and `inside`
   is the path without it, which is what `placeOf` is given. `tarFiles` keeps the
   files that may be wanted later in one Blob, so a source with `file: null` is
-  listed but `openSource` refuses it. `bodyRow` mirrors `_read_body` in
+  listed but `openSource` refuses it. A file alone in its archive is read in a second
+  go if it was not kept (`onlyFile`). `bodyRow` mirrors `_read_body` in
   `backend/readers.py`, so change both. `tests/archives.py` writes made-up
   Deflate64, which Python cannot.
 - Other kinds of evidence are read by a reader in `docs/evidence/<kind>.js`
