@@ -1110,6 +1110,11 @@
             }
           }
         }
+        // Many Linux firewalls write a line and never say what became of it.
+        else if (fine && !r.act && r.dir !== "in" && !inward && o && local(r.src) && rule && rule.out && rule.out !== "low" && r.proto !== "udp" && r.syn !== 0) {
+          const e = get(ways, `${rule.g} ${r.src} ${ip}`, () => ({ ...fresh(), ip, src: r.src, group: rule.g, port: r.dport, sent: 0 }), MOST.ips);
+          if (e) { e.n++; e.unsaid = (e.unsaid || 0) + 1; span(e, t, line); }
+        }
         if (r.act === 2 && fine && r.syn !== 0 && r.dport && r.src && (local(r.src) || (fromOut && r.dir !== "out"))) {
           const s = get(scans, r.src, () => ({ ...fresh(), ip: r.src, ports: new Set(), hosts: new Set(), far: new Set() }), MOST.ips);
           if (s) { s.n++; span(s, t, line); if (toOut && !fromOut) { if (s.far.size < 1000) s.far.add(r.dst); } else { if (s.ports.size < 1000) s.ports.add(r.dport); if (s.hosts.size < 1000) s.hosts.add(r.dst); } }
@@ -1187,15 +1192,15 @@
         for (const all of byMachine.values()) {
           all.sort((a, b) => b.sent - a.sent || strongest(a, b));
           if (all.length <= 5) { for (const e of all) out.push({ e, hosts: 1 }); continue; }
-          const sum = { ...all[0], n: 0, first: 0, last: 0, sent: 0, ip: "" };
-          for (const e of all) { sum.n += e.n; sum.sent += e.sent; span(sum, e.first, e.line); span(sum, e.last, e.line); }
+          const sum = { ...all[0], n: 0, first: 0, last: 0, sent: 0, unsaid: 0, ip: "" };
+          for (const e of all) { sum.n += e.n; sum.sent += e.sent; sum.unsaid += e.unsaid || 0; span(sum, e.first, e.line); span(sum, e.last, e.line); }
           out.push({ e: sum, hosts: all.length });
         }
         out.sort((a, b) => RANK[PORTS[b.e.port].out] - RANK[PORTS[a.e.port].out] || strongest(a.e, b.e));
         for (const { e, hosts } of most(out, "connections out on unusual ports")) {
-          const rule = PORTS[e.port];
-          put(e, { kind: "fw-out", what: hosts > 1 ? `An inside machine reached many internet addresses on ${rule.words}` : `Let out to the internet on ${rule.words}`, host: hosts > 1 ? e.src : e.ip, sign: rule.g, level: rule.out, sent: e.sent,
-            detail: `${e.src} was let out to ${hosts > 1 ? count(hosts) + " internet addresses" : e.ip} on ${portText(e.port)}, ${plural(e.n, "time")}` + (e.sent ? `; ${size(e.sent)} sent` : "") });
+          const rule = PORTS[e.port], unsaid = e.unsaid === e.n;
+          put(e, { kind: "fw-out", what: unsaid ? `An inside machine tried to reach the internet on ${rule.words}` : hosts > 1 ? `An inside machine reached many internet addresses on ${rule.words}` : `Let out to the internet on ${rule.words}`, host: hosts > 1 ? e.src : e.ip, sign: rule.g, level: rule.out, sent: e.sent,
+            detail: `${e.src} ${unsaid ? "went for" : "was let out to"} ${hosts > 1 ? count(hosts) + " internet addresses" : e.ip} on ${portText(e.port)}, ${plural(e.n, "time")}` + (unsaid ? ". The log does not say whether it was let through" : "") + (e.sent ? `; ${size(e.sent)} sent` : "") });
         }
         // Scans from inside. The internet does this to every firewall all day, so that is only listed.
         const lookers = [];

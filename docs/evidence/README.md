@@ -47,6 +47,22 @@ of that name; only `linux.js` does, for what UAC wrote. And `as` is what a log w
 called on the machine when only its folder was copied (`log/secure`): it is for telling
 what the file is, and never for showing.
 
+`central` is true for a system log that was found by what is in it, such as a file on a log server: it can hold the lines of many
+machines, so an event says in `machine` which one it is about. `wal` is, for a storage box's database, the bytes of the `-wal`
+file beside it.
+
+## Files with no name to go by
+
+A firewall, a storage box or a cloud service gives its files names nobody can be sure of. A reader of such files also gives
+`mine(head)`: whether the first 64 KB are one of its logs. It has to be sure, because the first reader that says yes gets the file
+(`BY_CONTENT` in the worker has the order), and it must not take a collection's other files: `tests/test_evidence_<kind>.py`
+holds each against the others' logs. `knows(at)` is for the few names that are only ever one kind. `anylog` is asked last, and
+only about files somebody dropped by themselves or asked to have read.
+
+A line of such a log is counted and is no event of its own: an event is one matter, with `count`, `first`, `host` (the address
+it is about), `sign` and `level` (`low`, `medium` or `high`). The result's `seen` has every address that is not private,
+`{ ip, n, first, last, allowed, refused, sent, received, note }`. The worker holds those against every other record.
+
 A damaged file must never hang or crash the tab: check every offset and length
 against the bytes there are, guard every loop, and throw `new Error("plain
 sentence")` only when nothing can be read. Use `DataView`, typed arrays and

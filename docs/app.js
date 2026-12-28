@@ -740,7 +740,7 @@
       real: real.length ? { count: real.length, print: Remember.print(real) } : null,
       // [kit
       // A made-up break-in opens on Investigate, on the tutorial, or on a lesson.
-      lesson, carry, start: back ? back : tour ? "tour" : lesson ? (lesson.walk ? "walk" : "learn") : told && !was && !more ? "investigate" : "",
+      lesson, carry, start: back ? back : tour ? "tour" : lesson ? (lesson.walk ? "walk" : "learn") : more || (told && !was) ? "investigate" : "",
       // kit]
       // pii: start: tour ? "tour" : "",
       used: { countries: [...countries], deleted: $("deleted").checked/*[kit*/, ...(choices ? { choices } : {})/*kit]*/ },
@@ -948,7 +948,7 @@
     if (live !== job) return;
     // kit]
     job.explorer = Explorer.open($("browser"), source, {
-      say, start: job.start/*[kit*/ || (s.still ? "evidence" : "")/*kit]*/, resume: job.place,
+      say, start: job.start/*[kit*/ || (s.still ? "evidence" : s.logs)/*kit]*/, resume: job.place,
       changed: (snapshot) => { if (live !== job) return; job.place = snapshot; keep(); },
       // What was done by hand, saved to a file and put back from one.
       review: { save: () => saveReview(name), load: () => $("review").click() },
@@ -989,6 +989,9 @@
           ["Offline copy", () => offline(name), "One HTML file with this view inside, to open without internet. It holds every file name."]]),
       ],
     });
+    // [kit
+    if (dates) { await job.explorer.restored(dates); if (live !== job) return; }
+    // kit]
     keep();
     keepHandles(job);
     // [kit
@@ -1000,7 +1003,7 @@
     paintBusy();
     rulesKept.then(() => { if (live === job && batches.length) runRules(); });
     // kit]
-    say([job.note, ...(s.warnings.length ? [`Read as ${s.format}.`, ...s.warnings] : [])].filter(Boolean).join(" "), true);
+    say([job.note, ...(s.warnings.length ? [/*[kit*/s.logs ? "" : /*kit]*/`Read as ${s.format}.`, ...s.warnings] : [])].filter(Boolean).join(" "), true);
   }
 
   // The start page, with the listing held until another is opened. A refresh no longer brings it back, but it stays

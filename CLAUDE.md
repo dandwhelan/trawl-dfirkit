@@ -291,7 +291,10 @@ Frontend (`frontend/src/`):
   `listings.findings` by the worker's `findings`, so change both;
   `tests/test_artefacts.py` runs the worker in Node and compares the two.
 - A file rule with `check="runs"` is only about files that may be run. Only a bodyfile says so (`Entry.runs`, `more.runs`), so any
-  other list gives nothing there. `RUNNABLE` in `tests/test_artefacts.py` has its examples.
+  other list gives nothing there. `RUNNABLE` in `tests/test_artefacts.py` has its examples. `void` (a link to `/dev/null`) and `plain`
+  (an ordinary file, no link or device) are the same.
+- `strangers` in the worker holds the owners in a bodyfile against `/etc/passwd`: files that can be run, in folders only packages fill
+  (`SYSTEM_PLACES`), whose owner is a number no account has.
 - A file rule's `like` is a regular expression that the whole path, in lower case, has to match as well. It is looked
   at in `rulesFor` in the worker, so it holds for a name from the journal or another record too. `check` does not.
 - "When to look first" on Investigate is `firstLook` in `web/explorer.js`: stretches of time, from the findings alone.
@@ -377,7 +380,7 @@ Frontend (`frontend/src/`):
   line there in the same pull request: `kind` (`new`, `better`, `fixed`), a short `name` and one plain sentence,
   `words`, under its date, newest first. A published collector goes in `collector` beside the date. Text only, never
   HTML. What was seen is `trawl-dfir-news-seen`. `tests/test_news.py`.
-- `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar
+- `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar, bzip2, xz, 7z
   and bodyfiles. `docs/app.js` puts it into the worker as `TRAWL_OPEN`; an
   offline copy has none, so the worker checks `OPEN` first. `sourcesOf` lays out
   every archive. `innerZips` opens zips one level deep, and only when the outer
@@ -633,6 +636,16 @@ Frontend (`frontend/src/`):
   stays, so that no key moves, and only takes over the file's hash. The WMI file cannot say whether a subscription was
   deleted, so nothing may say that one is still in place. `tests/test_evidence_defender_wmi.py`. SQL Server's `ERRORLOG`
   (the text reader) has the Application log's lines too, in the evtx reader's words: change those in both.
+- Logs of other machines are the kinds `firewall`, `device` (settings and support files), `nas`, `sensor`, `cloud` and `anylog` (`FROM_AFAR`
+  in the worker). They are known by what is in them: `tellApart` shows each reader the start of every file with no kind (`mine`,
+  in the order of `BY_CONTENT`), and `anylog` only gets what was dropped by itself or asked for. A line is counted, an event is
+  one matter with a `level`, and the rules are `ev-fw-*`, `ev-device-*`, `ev-nas-*`, `ev-sensor-*` and `ev-cloud-*`. Every internet address goes in `seen`,
+  and `crossed` holds them against the findings. A log can hold two kinds: `HOLDS` has the lines that ask for a second reading.
+  Try a change on real samples, and never copy one into the repository: tests have made-up lines only.
+- `asked` in the worker is what somebody chose under "Not read" in the Toolkit: files to read as a kind (`READ_AS`) and archives to open, by
+  number (`markOf`) and never by name. Adding files reads everything again and puts the marks and dates back (`carried` in `docs/app.js`).
+- A log server's file can hold many machines (`where.central`). Events then have `machine`, which is part of the finding's key,
+  and nothing that needs a whole machine (`rising`) is judged there. The key of an event without `machine` is what it always was.
 - Web server logs are the kind `weblog` (`docs/evidence/weblog.js`). Events
   have `page` (a web address, so it is never run through the file rules),
   `level` and `sign`; the rules are `ev-web-*`. Ordinary scanning is one calm
@@ -888,5 +901,5 @@ on GitHub's machine and must never be uploaded.
 - Bulk import from .zip or drag-and-drop multi-file.
 - Local auth (password gate + session cookie) for shared LAN use.
 - "Explain this score" — per-import breakdown of score contributions.
-- Evidence still to read: `.7z` collections, what UAC writes of the running machine
-  besides its programs, and the server version reading evidence at all.
+- Evidence still to read: what UAC writes of the running machine besides its programs and connections,
+  and the server version reading evidence at all.

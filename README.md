@@ -18,6 +18,7 @@ Only looking for personal data on a drive or share? [Trawl PII Check](https://gi
 ## What it does
 
 - **Evidence**: reads the change journal, Prefetch, registry, event logs, SRUM, shortcuts, browser history, web server logs, remote tool logs and more; see [Evidence](#evidence-reading-a-collection)
+- **Logs by themselves**: drop the log of a firewall, a storage box, a cloud account or any other program, alone or onto an open case; see [Logs of other machines](#logs-of-other-machines)
 - **Triage**: a file browser that marks where personal data is likely to be, for when you need to know what somebody could have taken; see [Whole-drive listings](#whole-drive-listings)
 - **Investigate**: signs of an intrusion on one time line, with a checklist, dates, and marks for what is relevant and what is not; see [Investigate](#investigate)
 - **Your rules**: run your own Sigma rules over a case's Windows event logs, in the browser; see [Your own Sigma rules](#your-own-sigma-rules)
@@ -55,6 +56,35 @@ inside the tab, beside the file list:
 | SQL Server's log | `ERRORLOG` and the older `ERRORLOG.1` to `ERRORLOG.6` in the server's `Log` folder | Failed sign-ins with their address, and `xp_cmdshell` and the like being switched on, for as long as the last seven starts of the server |
 | Settings files | `rclone.conf`, ScreenConnect, SimpleHelp, MeshAgent, NetSupport and RustDesk settings, `.rdp` files, SSH `known_hosts` and `authorized_keys`, FileZilla and WinSCP, `hosts` | Where a tool was set up to send to or who controls it, and saved connections |
 | Windows' own text logs | `setupapi.dev.log`, the PCA lists in `C:\Windows\appcompat\pca`, Defender's `MPLog`, `pfirewall.log`, crash reports, PowerShell transcripts | USB drives being set up, programs started from the desktop, what Defender checked and found, crashes of programs from odd folders |
+
+### Logs of other machines
+
+A log needs no collection around it. Drop one file or many, packed or not, and Trawl tells by what is in them whose
+they are. Dropped on an open case, it asks whether they belong to it. If they do, everything is read together on one
+time line, and marks and notes stay.
+
+| Kind | Made by | What it adds |
+| ---- | ------- | ------------ |
+| Firewall logs | pfSense, OPNsense, FortiGate, FortiClient, Palo Alto, Cisco ASA, FTD, IOS and Meraki, SonicWall, Sophos, WatchGuard, Check Point, Juniper SRX, Barracuda, Stormshield, Connect Secure, F5, Citrix, Arista, MikroTik, UniFi, iptables and Windows Firewall | Who was let in to remote control, where data went, scanning from inside, sign-ins to the firewall and its VPN, and changes to it |
+| Firewall settings and support files | FortiGate, Cisco ASA and IOS, SonicWall, Sophos, WatchGuard, Palo Alto, Check Point, Juniper, EdgeOS, VyOS, UniFi, Zyxel, pfSense, OPNsense and MikroTik | Administrators and VPN accounts that look wrong, rules that let the internet in too far, scripts, and versions that known attacks work on |
+| Sensors, proxies and name servers | Snort, Suricata, Zeek, Squid, ProxySG, Sophos UTM, Zscaler, Windows DNS and DHCP, CoreDNS and Infoblox | Break-ins that worked, machines that called out the way malware does, programs that were fetched, and data carried out in names |
+| Storage boxes and backup servers | Synology, QNAP, Netgear ReadyNAS, TrueNAS, NetApp, PowerScale, Pure Storage and Veeam | Sign-ins, files deleted or renamed by the hundred, and snapshots and backups that were deleted |
+| Cloud logs | Microsoft 365, Entra ID, Exchange, AWS CloudTrail, Google Workspace, Okta, Duo, Slack, Box, GitHub and others | Sign-ins that do not fit, mailbox rules, forwarding, mail that was read, and rights that were given |
+| Log servers | One file for many machines, or one folder for each | Each Linux machine's sign-ins and commands under its own name |
+| Any other log | Any text with times on its lines | A table to search and sort. Trawl says nothing about what it means, except where it falls silent for unusually long |
+
+Every internet address in them is held against the rest of the case: a finding says when the same address was let through
+the firewall, signed in to the cloud or shows in the web log. **Internet addresses** in the Toolkit lists them all.
+
+**Not read** in the Toolkit lists the files of a collection that Trawl left alone. One can be read as a kind you choose, and an archive
+among them can be opened. Files that hold passwords are never offered.
+
+Passwords and keys in these files are hidden. The readers were checked against public samples from the makers and from
+Elastic's integrations, which are not in this repository. Few logs from real break-ins are public, so what Trawl points at in them
+is less tried than on Windows. A maker's newer version can write its lines another way: the
+Evidence page then says how many lines were not understood.
+
+### What Trawl does not show
 
 Trawl never reads the `SECURITY` hive or password hashes, and never shows a
 password or key from a settings file such as `rclone.conf`: it says one is
@@ -187,8 +217,8 @@ Investigate page too.
 
 The file list is the collection's `$MFT`. Without one, Triage lists only the
 files that were collected, and the journal has names but not the folders they
-were in. A zip with a password, and a `.7z`, `.rar` or `.tar.xz` collection, has
-to be unpacked first. The browser keeps the newest 4.9 million journal changes.
+were in. A `.zip`, a `.7z` and a `.tar`, also packed as `.gz`, `.bz2` or `.xz`, open as they
+are. A `.rar`, and anything with a password, has to be unpacked first. The browser keeps the newest 4.9 million journal changes.
 
 A zip whose collection is in another zip inside it opens as it is, and so does
 one packed with Deflate64, which Windows and KAPE use. If it holds collections
@@ -289,7 +319,9 @@ HijackLibs and the Ransomware Tool Matrix in December 2026. It now also finds:
   that becomes somebody else; somebody who was root when nothing says how; data
   sent out in the names a computer asked for; and tunnels through DNS
 - **What a Linux rootkit hides**: programs that `ps` leaves out, a library forced into
-  every program, and ports and connections that no program is named for
+  every program, and ports and connections that no program is named for; programs in
+  hidden folders among the system's own, files among the devices, and shell histories
+  that are thrown away
 - **Protection and records switched off**: by a command or a setting, by a driver
   Windows objected to, and what Defender stopped by behaviour
 

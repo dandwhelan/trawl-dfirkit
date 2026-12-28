@@ -45,14 +45,15 @@
   <section class="landing">
     <div>
       <h1>Work out what happened on a machine</h1>
-      <p class="lead">Drop in a collection from Windows, Linux or VMware ESXi. Trawl puts its records on one time line, explains what stands out and writes the report.</p>
-      <label class="dropzone" for="file"><span id="drop-art"></span><span><b>Drop a collection or a file list here</b><small>or click to choose files. Nothing is uploaded.</small><input id="file" type="file" class="sr" multiple><input id="more" type="file" class="sr" multiple tabindex="-1" aria-hidden="true">
+      <p class="lead">Drop in a collection from Windows, Linux or VMware ESXi. Add the logs of a firewall, a storage box or a cloud account. Trawl puts them on one time line, explains what stands out and writes the report.</p>
+      <label class="dropzone" for="file"><span id="drop-art"></span><span><b>Drop a collection, a file list or a log here</b><small>or click to choose files. Nothing is uploaded.</small><input id="file" type="file" class="sr" multiple><input id="more" type="file" class="sr" multiple tabindex="-1" aria-hidden="true">
 <input id="review" type="file" class="sr" accept=".json,application/json" tabindex="-1" aria-hidden="true"></span></label>
       <details class="fold">
         <summary>What it opens, and options</summary>
         <dl>
           <dt>Collections</dt><dd>A zip or folder from Trawl's collector, KAPE, CyLR or Velociraptor, or a <code>.tar.gz</code> from UAC</dd>
           <dt>File lists</dt><dd>A $MFT, CSV, JSON, <code>dir /s</code> output or a list of paths</dd>
+          <dt>Logs</dt><dd>Of a firewall, a storage box, a network sensor, a cloud account, a web server or Linux, and any other text with times in it. Also a firewall's settings or support file, and anything packed</dd>
         </dl>
         <label class="check"><input id="deleted" type="checkbox"> Include deleted records ($MFT only)</label>
         <details class="countries">

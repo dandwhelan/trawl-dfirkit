@@ -3153,6 +3153,8 @@ window.JEB_WORKER = function jebWorker() {
   const CLOUD_KEY = (e) => e.sign + " " + e.who + " " + e.host;
   const CLOUD = (e, kinds, levels) => kinds.split(" ").includes(e.kind.slice(6)) && e.kind.startsWith("cloud-") && levels.includes(e.level[0]) && CLOUD_KEY(e);
   const nasKey = (e) => e.kind + " " + e.what + " " + e.who + " " + e.host + " " + e.detail.slice(0, 80);
+  // A sensor's alert by its rule's number, or else by its name, for one matter at whatever addresses. A name can hold an address.
+  const ALERT = (e) => { const name = e.detail.replace(/: [\d,]+ times?\b.*$/s, ""), m = /\[rule (\d+:\d+)(?::\d+)?\]$/.exec(name); return m ? "rule " + m[1] : name; };
   const EV_RULES = [
     { id: "ev-log-cleared", question: "traces", weight: 3, needs: "logs", learn: "log-cleared", title: "An event log was cleared",
       shows: "Someone emptied an event log. Windows writes one last record of it: which log, when, and the account that did it.",
@@ -4320,7 +4322,7 @@ window.JEB_WORKER = function jebWorker() {
       next: "Ask whose address it is. Read the sign-ins on the machine it reached, at those times.",
       pick: (e) => e.kind === "fw-in" && e.level !== "high" && (e.sign + " from " + e.host) },
     { id: "ev-fw-out", question: "remote", weight: 2, needs: "firewall", learn: "firewall", title: "An inside machine went out on a port that attack tools and remote control use",
-      shows: "A machine inside the network was let out to an internet address on a port such as Remote Desktop, file sharing, 4444, IRC or Tor.",
+      shows: "A machine inside the network went to an internet address on a port such as Remote Desktop, file sharing, 4444, IRC or Tor.",
       cannot: "What program did it, or what was said. A port number is a custom and not a rule.",
       next: "Find the machine that had that inside address then, and what was running on it at those times.",
       pick: (e) => e.kind === "fw-out" && e.level !== "low" && (e.sign + " " + e.host) },
@@ -4404,17 +4406,18 @@ window.JEB_WORKER = function jebWorker() {
       shows: "The sensor's alert is for what a machine says after somebody has got in, such as the answer to a command asking who they are.",
       cannot: "That it is certain. A rule matches bytes, and a web page or a mail that quotes them matches too.",
       next: "Take the machine off the network if it is still in use. Read what it did from just before the first alert.",
-      pick: (e) => e.kind === "sensor-alert" && e.level === "high" && e.sign === "success" && (e.host + " " + e.detail.split(":")[0]) },
+      pick: (e) => e.kind === "sensor-alert" && e.level === "high" && e.sign === "success" && (e.host + " " + ALERT(e)) },
     { id: "ev-sensor-callback", question: "remote", weight: 3, needs: "sensor", learn: "sensor", title: "A machine inside called out the way known malware does",
       shows: "The sensor matched traffic between an inside machine and an internet address to a rule for malware taking orders.",
       cannot: "Which program sent it. Some rules are wide and match ordinary software.",
       next: "Find the machine that had that inside address at the time and what was running on it. Look up the rule and the address.",
-      pick: (e) => e.kind === "sensor-alert" && e.level === "high" && e.sign !== "success" && (e.host + " " + e.detail.split(":")[0]) },
+      pick: (e) => e.kind === "sensor-alert" && e.level === "high" && e.sign !== "success" && (e.host + " " + ALERT(e)) },
     { id: "ev-sensor-alert", question: "remote", weight: 2, needs: "sensor", learn: "sensor", title: "Sensor alerts for attacks, malware or known bad addresses",
       shows: "Alerts for attempts to break in, password guessing, malware or an address on a list of known bad.",
       cannot: "That any of it worked. Most attempts from the internet fail.",
+      sum: (g) => { const more = new Set(g.all.map((e) => e.host).filter(Boolean)); more.delete((g.head || g.e).host); return more.size ? ` The same alert was given for ${more.size.toLocaleString("en-GB")} more ${more.size === 1 ? "address" : "addresses"}: ${[...more].slice(0, 6).join(", ")}${more.size > 6 ? " and others" : ""}.` : ""; },
       next: "See whether the machine it was aimed at runs what the rule is about, and what it did after.",
-      pick: (e) => e.kind === "sensor-alert" && e.level === "medium" && (e.host + " " + e.detail.split(":")[0]) },
+      pick: (e) => e.kind === "sensor-alert" && e.level === "medium" && ALERT(e) },
     { id: "ev-sensor-alert-low", question: "remote", weight: 1, needs: "sensor", learn: "sensor", title: "Scanning, policy and other sensor alerts",
       shows: "The ordinary noise of a network sensor: scans from the internet, what programs are in use, and what it stopped.",
       cannot: "That nothing in it matters. It is not ranked because there is so much of it.",
@@ -4716,7 +4719,7 @@ window.JEB_WORKER = function jebWorker() {
         // The event a finding is named after: the newest one the rule leads with, such as the sign-in and not the sign-out.
         if (r.lead && r.lead(e)) g.head = e;
         if (r.names && e.who && g.who.size < 200) g.who.add(e.who);
-        if (e.host && X.seen.size && (!g.ips || g.ips.size < 20)) { const ip = addressOf(e.host).toLowerCase(); if (ip && X.seen.has(ip)) (g.ips || (g.ips = new Set())).add(ip); }
+        if (e.host && (X.seen.size || e.src === "weblog") && (!g.ips || g.ips.size < 20)) { const ip = addressOf(e.host).toLowerCase(); if (ip && (X.seen.has(ip) || (e.src === "weblog" && signedFrom(ip)))) (g.ips || (g.ips = new Set())).add(ip); }
         // In a count of many, the one that began last: the newest account or address to appear.
         if (r.many && (!g.fresh || (e.began || e.t) >= (g.fresh.began || g.fresh.t))) g.fresh = e;
         if ((r.many || r.byHash) && e.began && e.began < g.first) g.first = e.began;
@@ -4766,9 +4769,30 @@ window.JEB_WORKER = function jebWorker() {
   }
 
   // What the logs of other machines have of an address in a finding: the firewall that let it through, the cloud account it used.
+  // And the other way round: who signed in, or tried to, from an address that a finding of such a log is about.
+  function signedFrom(ip) {
+    if (!E.signed) {
+      E.signed = new Map();
+      for (const e of E.more.events) {
+        if ((e.kind !== "logon" && e.kind !== "logon-failed" && e.kind !== "rdp-in") || !e.host || e.again || FROM_AFAR.has(e.src)) continue;
+        const from = addressOf(e.host).toLowerCase();
+        if (!from || PRIVATE.test(from) || (!E.signed.has(from) && E.signed.size >= MOST_ADDRESSES)) continue;
+        const list = E.signed.get(from) || [], name = e.from.split(", ")[0];
+        let a = list.find((x) => x.src === e.src && x.name === name);
+        if (!a) { if (list.length >= 6) continue; list.push(a = { src: e.src, name, worked: 0, failed: 0, first: e.t, last: e.t, who: new Set() }); E.signed.set(from, list); }
+        if (e.kind === "logon-failed") a.failed++; else { a.worked++; if (e.who && a.who.size < 4) a.who.add(e.who); }
+        a.first = Math.min(a.first, e.t); a.last = Math.max(a.last, e.t);
+      }
+    }
+    return E.signed.get(ip);
+  }
   function crossed(ips, e) {
-    const out = [];
-    for (const ip of ips) for (const a of E.more.seen.get(ip)) {
+    const out = [], count_ = (n, one, many) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
+    if (e.src === "weblog" || FROM_AFAR.has(e.src)) for (const ip of ips) for (const a of signedFrom(ip) || []) if (out.length < 4) {
+      out.push({ ip, by: SAID_BY[a.src], src: a.src, from: a.name, open: "", first: stampOf(a.first), last: stampOf(a.last),
+        said: [a.worked && `${count_(a.worked, "sign-in", "sign-ins")} that worked${a.who.size ? ` as ${[...a.who].slice(0, 3).join(", ")}${a.who.size > 3 ? " and others" : ""}` : ""}`, a.failed && `${count_(a.failed, "try", "tries")} that failed`].filter(Boolean).join(" and ") });
+    }
+    for (const ip of ips) for (const a of E.more.seen.get(ip) || []) {
       if (a.path === e.path || out.length >= 6) continue;
       const said = [a.allowed || a.refused ? [a.allowed && `let through ${a.allowed.toLocaleString("en-GB")} times`, a.refused && `refused ${a.refused.toLocaleString("en-GB")} times`].filter(Boolean).join(" and ") : `${a.n.toLocaleString("en-GB")} ${a.n === 1 ? "line" : "lines"}`,
         a.sent && `${sizeText(a.sent)} sent to it`, a.received && `${sizeText(a.received)} received from it`, a.note].filter(Boolean).join(", ");
@@ -5225,6 +5249,13 @@ window.JEB_WORKER = function jebWorker() {
   // Which Windows this is, from the registry.
   const windowsName = () => { const m = E.more.machine.find((x) => /^windows(?: version| edition)?$/i.test(x.label)); return m ? m.value.replace(/\s*\(.*$/, "") : ""; };
 
+  // Where a case that is nothing but logs opens: Triage would only list the logs. Investigate has what stands out in them, and logs
+  // nobody knows are tables.
+  function onlyLogs() {
+    if (!E || E.index || !E.sources.length || !E.sources.every((s) => FROM_AFAR.has(s.kind) || s.kind === "linux" || s.kind === "weblog")) return "";
+    return E.sources.every((s) => s.kind === "anylog") ? "toolkit:anylog" : E.more.events.length ? "investigate" : "toolkit:";
+  }
+
   // What the collection held, for the Evidence page.
   // Whether this is a Linux or ESXi machine: it has their logs, and none of the records only Windows keeps.
   const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history", "defender", "wmi"];
@@ -5428,11 +5459,15 @@ window.JEB_WORKER = function jebWorker() {
       if (s.read || !s.size || s.kind === "index" || s.still || (!E.index && s.listing) || SECRET.test(s.name) || OF_PROGRAM.test(s.path) || (s.kind === "other" && /^(?:collection\.json|hashes\.\w+)$/i.test(s.name))) continue;
       const archive = s.kind === "other" && PACKED_UP.test(s.name), like = archive ? "An archive" : s.guess ? "A log" : s.kind !== "other" ? KIND_NAMES[s.kind] : MAY_BE_LOG.test(s.name) && !/^[^.]+$/.test(s.name) ? "Text, perhaps" : "Something else";
       const why = failed.get(s.path) || (!s.zip && !s.file ? "It was too large to keep from the archive. Unpack the archive first, then add this file." : archive ? "Trawl does not look into it by itself." : s.guess ? "Trawl does not know which program wrote it." : s.kind === "logs" ? "Trawl looks for nothing in this log. It can be opened." : s.kind !== "other" ? "Nothing in it was what its name says." : "Trawl does not know this kind of file.");
-      const mark = markOf(s.path), can = !!(s.zip || s.file), acts = !can ? [] : archive ? [{ words: "Look inside", open: mark }] : s.kind === "other" || s.chosen || FROM_AFAR.has(s.kind) || s.kind === "linux" || s.kind === "weblog" ? [{ words: "Read it as a log", as: "anylog", mark }, ...["firewall", "nas", "cloud", "device", "linux", "weblog"].filter((k) => READERS[k]).map((as) => ({ words: READ_AS[as][0].toUpperCase() + READ_AS[as].slice(1), as, mark, more: true }))] : [];
+      const mark = markOf(s.path), can = !!(s.zip || s.file), acts = !can ? [] : archive ? [{ words: "Look inside", open: mark }] : s.kind === "other" || s.chosen || FROM_AFAR.has(s.kind) || s.kind === "linux" || s.kind === "weblog" ? [{ words: "Read it as a log", as: "anylog", mark }, ...["firewall", "sensor", "nas", "cloud", "device", "linux", "weblog"].filter((k) => READERS[k]).map((as) => ({ words: READ_AS[as][0].toUpperCase() + READ_AS[as].slice(1), as, mark, more: true }))] : [];
       out.push({ s, like, why, acts, order: s.guess ? 0 : archive ? 1 : failed.has(s.path) ? 2 : s.kind !== "other" && s.kind !== "logs" ? 3 : like === "Text, perhaps" ? 4 : 5 });
     }
     return (E.unread = out.sort((a, b) => a.order - b.order || b.s.size - a.s.size));
   }
+  // Lists: what a machine keeps of what somebody typed or opened, and what the logs of other machines have most of.
+  const farList = (l) => FROM_AFAR.has(l.kind), typedList = (l) => !farList(l), linesOf = (want) => E.more.lists.filter(want).reduce((n, l) => n + l.rows.length, 0);
+  const listTable = (want) => ({ rows: E.more.lists.filter(want).flatMap((l) => l.rows.map((r, i) => ({ l, r, i }))), sort: "t", time: (x) => x.l.t, text: (x) => x.l.title + "\n" + x.r.text + "\n" + x.l.who, cols: [["t", "List last changed", "time", (x) => x.l.t], ["list", "List", "text", (x) => x.l.title], ["text", "Entry", "code", (x) => x.r.text], ["who", "Account", "text", (x) => x.l.who], ["note", "Why it is marked", "text", (x) => x.r.note]],
+        facets: [["list", "List", (x) => x.l.title], ["who", "Account", (x) => x.l.who], ["worth", "Worth reading", (x) => (x.r.note ? "Marked" : "Not marked")]], more: (x) => [{ label: "Place in the list, newest first", value: x.i + 1 }, { label: "Read in", value: x.l.from }], way: (x) => ({ mark: x.r.note || "" }) });
   const TOOLKIT = [
     { id: "prefetch", group: "What ran", name: "Prefetch", what: "Every program with a Prefetch file: how often it ran, its last eight runs, and what it loaded.", unit: "programs", learn: "prefetch", made: "Prefetch folder", kinds: ["prefetch"],
       n: () => E.prefetch.length, table: () => ({ rows: E.prefetch, sort: "t", time: (p) => p.runs[0] || 0, text: (p) => p.exe + "\n" + p.path,
@@ -5505,8 +5540,9 @@ window.JEB_WORKER = function jebWorker() {
         way: (r) => ({ t: r.at, mark: r.rank === "first" ? "Look at this first" : r.rank === "look" ? "Worth a look" : "" }),
         notes: E.still && E.still.total > E.still.rows.length ? [`Only the first ${E.still.rows.length.toLocaleString("en-GB")} of ${E.still.total.toLocaleString("en-GB")} entries are held.`] : [] }) },
     { id: "lists", group: "What people did", name: "Typed, searched and recent", what: "Lists the machine keeps for each account: the Run box, typed paths, recent files and typed commands. A Linux shell history with no times is here too.", unit: "lines", learn: "mru", made: "registry hives, or PowerShell or shell history", kinds: ["history", "linux"],
-      n: () => E.more.lists.reduce((n, l) => n + l.rows.length, 0), table: () => ({ rows: E.more.lists.flatMap((l) => l.rows.map((r, i) => ({ l, r, i }))), sort: "t", time: (x) => x.l.t, text: (x) => x.l.title + "\n" + x.r.text + "\n" + x.l.who, cols: [["t", "List last changed", "time", (x) => x.l.t], ["list", "List", "text", (x) => x.l.title], ["text", "Entry", "code", (x) => x.r.text], ["who", "Account", "text", (x) => x.l.who], ["note", "Why it is marked", "text", (x) => x.r.note]],
-        facets: [["list", "List", (x) => x.l.title], ["who", "Account", (x) => x.l.who], ["worth", "Worth reading", (x) => (x.r.note ? "Marked" : "Not marked")]], more: (x) => [{ label: "Place in the list, newest first", value: x.i + 1 }, { label: "Read in", value: x.l.from }], way: (x) => ({ mark: x.r.note || "" }) }) },
+      n: () => linesOf(typedList), table: () => listTable(typedList) },
+    { id: "summaries", group: "In and out", name: "What the logs have most of", what: "The addresses, accounts, ports and messages that come up most in the logs of firewalls, storage boxes, sensors, cloud accounts and others, counted by Trawl.", unit: "lines", learn: "firewall", made: "log of a firewall, a storage box, a sensor or a cloud account", kinds: [...FROM_AFAR],
+      n: () => linesOf(farList), table: () => listTable(farList) },
     { id: "machine", group: "The machine", name: "About this machine", what: "Name, Windows version, time zone, networks and accounts, from the registry. For Linux, the name in its logs and its time zone.", unit: "facts", learn: "registry", made: "registry hives", kinds: ["registry"],
       n: () => E.more.machine.length, table: () => ({ rows: E.more.machine.map((m, i) => ({ ...m, i })), sort: "i", desc: false, text: (m) => m.label + "\n" + m.value, cols: [["i", "", "number", (m) => m.i + 1], ["label", "What", "text", (m) => m.label], ["value", "Value", "text", (m) => m.value], ["from", "Read in", "text", (m) => m.from]], facets: [["label", "What", (m) => m.label]] }) },
     { id: "live", group: "The machine", name: "Running when collected", what: "Programs, connections, services and more as they were at the moment of collection. Open a table to read it.", unit: "tables", learn: "collection", made: "Live folder, which Trawl's own collector writes", kinds: ["live"],
@@ -6022,7 +6058,7 @@ window.JEB_WORKER = function jebWorker() {
 
     const from = L.pack ? { name: L.pack.name, made: L.pack.made, source: L.pack.source, countries: L.pack.countries,
       reviews: [...L.pack.reviews].map(([path, r]) => ({ path, decision: r.decision, note: r.note || "", reviewer: r.reviewer || "", reviewed_at: r.reviewed_at || "" })) } : null;
-    self.postMessage({ type: "done", summary: { format: FORMATS[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from/*[kit*/, evidence: !!E, still: !!(E && E.still && !E.index && E.sources.every((s) => s.still))/*kit]*/ } });
+    self.postMessage({ type: "done", summary: { format: FORMATS[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from/*[kit*/, evidence: !!E, still: !!(E && E.still && !E.index && E.sources.every((s) => s.still)), logs: onlyLogs()/*kit]*/ } });
   }
 
   // ---------------------------------------------------------------- the confidence bar
@@ -6812,7 +6848,7 @@ window.JEB_WORKER = function jebWorker() {
       // What was read besides the file list, and the journal's changes on each day.
       const read = (kind) => E.more.files.some((f) => f.kind === kind);
       const has = E ? { journal: !!E.journal, prefetch: E.prefetch.length > 0, bin: E.bin.length > 0, paths: L.dirs.f.length > 6 || L.dirs.lost.size > 0,
-        ...(mine.found.length ? { sigma: true } : {}), registry: read("registry"), logs: read("logs"), srum: read("srum"), amcache: E.more.programs.some((g) => g.by === "amcache"), links: read("links"), tasks: read("tasks"), weblog: read("weblog"), defender: read("defender"), wmi: read("wmi"), live: read("live"), history: read("history"), browser: read("browser"), tools: read("tools"), linux: read("linux"), ual: read("ual") } : null;
+        ...(mine.found.length ? { sigma: true } : {}), registry: read("registry"), logs: read("logs"), srum: read("srum"), amcache: E.more.programs.some((g) => g.by === "amcache"), links: read("links"), tasks: read("tasks"), weblog: read("weblog"), defender: read("defender"), wmi: read("wmi"), live: read("live"), history: read("history"), browser: read("browser"), tools: read("tools"), linux: read("linux"), ual: read("ual"), ...Object.fromEntries([...FROM_AFAR].filter(read).map((k) => [k, true])) } : null;
       const changes = E && E.journal ? [...E.journal.days].sort((a, b) => a[0] - b[0]).map(([day, n]) => [stampOf(day * 86400).slice(0, 10), n]) : [];
       const nix = onNix();
       L.mine = mine;

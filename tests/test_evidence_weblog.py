@@ -128,6 +128,8 @@ class WebLogFormats(unittest.TestCase):
         self.assertEqual({e["command"]: e["host"] for e in sent}["echo;id"], "", "it came from two addresses")
         self.assertIn("Downloads something and runs it", [e["detail"] for e in sent if e["level"] == "high"][0])
         self.assertEqual([(e["command"], e["host"]) for e in out["mixed"]["events"] if e["kind"] == "web-sent"], [("echo;id", "203.0.113.66")])
+        # The next request's first letter is no part of the command, and two that differ only in a password are one line.
+        self.assertEqual({(e["command"], e["count"]) for e in out["open"]["events"] if e["kind"] == "web-sent"}, {("echo;id", 2), ("mysql --password=(hidden) -e x", 2)})
         ran = [e for e in out["ran"]["events"] if e["kind"] == "web-ran"]
         self.assertEqual([(e["count"], e["page"], e["level"], e["sign"]) for e in ran], [(4, "/bin/sh", "high", "shell-ran")])
         self.assertIn("Operation not permitted", ran[0]["detail"])

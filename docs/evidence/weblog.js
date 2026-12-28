@@ -1026,10 +1026,11 @@
 
       // Apache's mod_dumpio writes down everything that comes in, a piece at a time: the first line of the request, each
       // header, an empty line, and then what was sent. Only what went to the server's own shell is kept, because that is a command.
+      // On a connection that stays open the first letter of the next request comes by itself, so only as much counts as the request said it sent.
       const ASKED = /^[A-Z]{2,10} (\S{1,4000}) HTTP\/\d/, STDERR = /^AH01215: ([\s\S]*): (\/(?:usr\/)?bin\/(?:ba|da|z|k|a)?sh)$/;
       const written = (s) => s.replace(/\\(?:x([0-9a-f]{2})|([nrt"\\]))/gi, (_, h, c) => (h ? String.fromCharCode(parseInt(h, 16)) : c === "n" ? "\n" : c === "r" ? "\r" : c === "t" ? "\t" : c));
       function kept(ask) {
-        const text = written(ask.text).trim();
+        const all = ask.shell ? written(ask.text) : "", text = (ask.size >= 0 ? all.slice(0, ask.size) : all).trim();
         if (!ask.shell || text.length < 2) return;
         let g = given.get(text);
         if (!g) { if (given.size >= 5000) { sentMore++; return; } given.set(own(text), (g = { n: 0, ips: new Set(), ip: ask.ip, first: ask.t, last: ask.t, line: ask.line, page: ask.page })); }
@@ -1045,10 +1046,11 @@
           if (old) kept(old);
           if (asks.size >= MOST.asks) { for (const a of asks.values()) kept(a); asks.clear(); }
           const open = plain(now[1]).toLowerCase();
-          asks.set(own(conn), { shell: OWN_SHELL.test(open) && open.includes("../"), page: own(now[1]), body: false, text: "", ip, t, line });
+          asks.set(own(conn), { shell: OWN_SHELL.test(open) && open.includes("../"), page: own(now[1]), body: false, size: -1, text: "", ip, t, line });
         } else if (old && old.shell) {
           if (old.body) { if (old.text.length < MOST.text) { old.text += m[1]; if (t > old.t) old.t = t; } }
           else if (/^(?:\\r)?\\n$/.test(m[1])) old.body = true;
+          else { const size = /^content-length:\s{0,9}(\d{1,12})\b/i.exec(m[1]); if (size) old.size = +size[1]; }
         }
       }
       function complained(said, ip, t, line) {
@@ -1257,10 +1259,21 @@
         asks.clear();
         if (given.size) {
           // What a command does is for the reader of Linux's own logs to say. Those it knows come first.
-          const judge = where && where.commands, all = [...given].map(([text, g]) => ({ text, g, told: judge ? judge.judge(text) : { sign: "", note: "", decoded: "" } }));
+          const judge = where && where.commands, alike = new Map();
+          for (const [text, g] of given) {
+            const told = judge ? judge.judge(text) : { sign: "", note: "", decoded: "" }, plainly = g.answers ? hideBody(text) : text, shown = judge ? judge.safe(plainly) : maskText(plainly);
+            // Two that differ only in what is hidden, or in their line ends, would be the same line twice.
+            const key = `${g.other ? 1 : 0} ${told.sign} ${shown.replace(/\s+/g, " ").trim()}`, a = alike.get(key);
+            if (!a) { alike.set(key, { text, shown, g, told }); continue; }
+            a.g.n += g.n; for (const id of g.ips) a.g.ips.add(id);
+            if (g.answers) for (const [s, k] of g.answers) a.g.answers.set(s, (a.g.answers.get(s) || 0) + k);
+            if (g.first < a.g.first) { a.g.first = g.first; a.g.line = g.line; }
+            if (g.last > a.g.last) a.g.last = g.last;
+          }
+          const all = [...alike.values()];
           all.sort((a, b) => !!b.told.sign - !!a.told.sign || b.g.n - a.g.n || a.g.first - b.g.first);
-          for (const { text, g, told } of few(all, MOST.sent, "different commands sent to the server's own shell")) {
-            const from1 = g.ips.size === 1, plainly = g.answers ? hideBody(text) : text, shown = judge ? judge.safe(plainly) : maskText(plainly);
+          for (const { shown, g, told } of few(all, MOST.sent, "different commands sent to the server's own shell")) {
+            const from1 = g.ips.size === 1;
             // Only a log that keeps what was sent beside the answer can say what came back.
             const answers = g.answers ? [...g.answers].sort((a, b) => b[1] - a[1]).slice(0, 4) : [], worked = !g.answers || answers.some(([s]) => s >= 200 && s < 300);
             add({ ip: g.ip, host: from1 ? g.ip.name : "", t: g.last, first: g.first, line: g.line, kind: "web-sent", what: g.other ? "Command sent to a page of the web site" : "Command sent to the server's own shell", page: cut(maskPath(g.page), 300), command: cut(g.answers ? maskText(shown) : shown, 2000), decoded: told.decoded && judge ? cut(judge.safe(told.decoded), 2000) : "",

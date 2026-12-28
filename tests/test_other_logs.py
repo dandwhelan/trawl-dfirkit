@@ -137,6 +137,27 @@ class LogsByThemselves(Case):
                 self.assertEqual({t["id"]: t["n"] for t in kit["tools"]}["sensor"], table["total"])
                 self.assertGreater(table["total"], 1)
 
+    def test_one_alert_for_many_addresses_is_one_finding(self):
+        line = "03/11/2026-0%d:%02d:07.000001  [**] [1:%d:3] %s [**] [Classification: Web Application Attack] [Priority: 1] {TCP} %s:4000 -> %s:80\n"
+        log = "".join(line % (h, i, sid, name, ip, NEAR) for h, (sid, name) in enumerate([(990001, "EXAMPLE odd page"), (990002, "EXAMPLE other page")], 1) for i, ip in enumerate(["198.51.100.7", "198.51.100.8", FAR]))
+        _, (found,) = self.open({"fast.log": log.encode()}, [["findings"]])
+        mine = [f["event"]["detail"] for f in found["findings"] if f["rule"] == "ev-sensor-alert"]
+        self.assertEqual(len(mine), 2, mine)
+        self.assertTrue(all("for 2 more addresses" in d for d in mine), mine)
+
+    def test_a_firewall_that_does_not_say_what_it_did(self):
+        """Many Linux firewalls write a line and not what became of it."""
+        line = "Mar 11 02:%02d:07 gate kernel: %s IN=eth1 OUT=eth0 SRC=" + NEAR + " DST=" + FAR + " LEN=60 TTL=63 ID=%d DF PROTO=TCP SPT=4%03d DPT=%d WINDOW=5840 RES=0x00 SYN URGP=0\n"
+        def out(word, port):
+            _, (found,) = self.open({"kern.txt": "".join(line % (i, word, i, i, port) for i in range(20)).encode()}, [["findings"]])
+            return [(f["event"]["what"], f["event"]["detail"].split(". This is")[0]) for f in found["findings"] if f["rule"] == "ev-fw-out"]
+        (what, detail), = out("SEEN:", 6667)
+        self.assertTrue(what.startswith("An inside machine tried to reach the internet on IRC"), what)
+        self.assertIn("does not say whether it was let through", detail)
+        self.assertIn("was let out to", out("[UFW ALLOW]", 6667)[0][1])
+        self.assertEqual(out("SEEN:", 443), [])
+        self.assertEqual(out("[UFW BLOCK]", 6667), [])
+
     def test_a_proxys_log_is_known_by_its_folder(self):
         """Apache's log has the same name."""
         squid = "".join(f"17732{i:05d}.123    45 {NEAR} TCP_MISS/200 1500 GET http://shop.example/a{i} - HIER_DIRECT/{FAR} text/html\n" for i in range(30)).encode()
@@ -184,6 +205,11 @@ class BesideACollection(Case):
         self.assertEqual((evidence["kinds"]["firewall"]["read"], evidence["kinds"]["anylog"]["read"]), (1, 1))
         self.assertTrue(any(f["rule"] == "ev-fw-in" for f in found["findings"]))
         self.assertGreater({t["id"]: t["n"] for t in kit["tools"]}["prefetch"], 0)
+        # What a log has most of is no list of what somebody typed.
+        _, (alone,) = self.open({}, [["toolkit"]], story="paste")
+        before, after = ({t["id"]: t["n"] for t in k["tools"]} for k in (alone, kit))
+        self.assertEqual((after["lists"], before.get("summaries", 0)), (before["lists"], 0))
+        self.assertGreater(after["summaries"], 0)
 
     def test_other_findings_stay_as_they_were(self):
         _, (before,) = self.open({}, [["findings"]], story="paste")
@@ -199,6 +225,10 @@ class BesideACollection(Case):
         crossed = [x for f in mine for x in f.get("crossed", [])]
         self.assertEqual({(x["ip"], x["by"]) for x in crossed}, {(FAR, "Firewall logs")})
         self.assertIn("let through 40 times", crossed[0]["said"])
+        # And the firewall's finding has the sign-ins.
+        gate = [x for f in found["findings"] if f["rule"] == "ev-fw-in" for x in f["crossed"]]
+        self.assertEqual([(x["ip"], x["by"], x["from"], x["said"]) for x in gate], [(FAR, "Linux and ESXi logs", "auth.log", "1 sign-in that worked as backup and 8 tries that failed")])
+        self.assertEqual({k for k, v in found["evidence"].items() if v}, {"linux", "firewall"})
         self.assertEqual(addresses["total"], 1)
         self.assertEqual(addresses["rows"][0]["cells"][1], 2)
         self.assertIn(f"{FAR} is also in: Firewall logs", report)
