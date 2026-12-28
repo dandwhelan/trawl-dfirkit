@@ -389,5 +389,88 @@ class WebLogMore(unittest.TestCase):
         self.assertEqual(1, self.read["long"]["records"])
 
 
+# The layouts of what stands in front of a web server: the name the table gives each, and what says it refused.
+FRONT = {
+    "cloudfront": ("cloudfront", "CloudFront log", "CloudFront"), "cloudfrontJson": ("json", "CloudFront log", "CloudFront"),
+    "alb": ("awslb", "AWS load balancer log", "AWS WAF"), "classic": ("awslb", "AWS load balancer log", ""), "s3": ("s3", "AWS S3 access log", ""),
+    "apigateway": ("json", "API Gateway access log", "AWS WAF"), "awswaf": ("json", "AWS WAF log", "AWS WAF"),
+    "cloudflare": ("json", "Cloudflare log", "Cloudflare"), "cloudflareFirewall": ("json", "Cloudflare log", "Cloudflare"),
+    "agw": ("json", "Azure Application Gateway access log", ""), "agwWaf": ("json", "Azure Application Gateway firewall log", "firewall"),
+    "afd": ("json", "Azure Front Door access log", "Front Door"), "afdWaf": ("json", "Azure Front Door firewall log", "firewall"),
+    "appservice": ("json", "Azure App Service web log", ""), "gcp": ("json", "Google Cloud load balancer log", "Cloud Armor"),
+    "akamai": ("json", "Akamai log", "Akamai"), "envoy": ("envoy", "Envoy or Istio access log", "Envoy"), "istio": ("envoy", "Envoy or Istio access log", "Envoy"),
+    "envoyJson": ("json", "Envoy access log, in JSON", "Envoy"), "traefikRefused": ("json", "Traefik access log, in JSON", "Traefik"),
+    "ingress": ("access", "nginx access log", ""), "haproxyRefused": ("haproxy", "HAProxy log of web requests", "HAProxy"),
+}
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class WebLogInFront(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.out = node("front")
+
+    def test_each_is_known_and_read_back(self):
+        self.assertEqual(sorted(self.out["layouts"]), sorted(FRONT))
+        for name, (mine, what, _) in FRONT.items():
+            got = self.out["layouts"][name]
+            with self.subTest(name):
+                self.assertEqual(got["mine"], mine)
+                if name != "ingress":  # a file of this name says nothing of who wrote it
+                    self.assertEqual(got["what"], what)
+                self.assertEqual(got["records"], 31)
+                when, host, method, page, answer = got["row"]
+                self.assertEqual((when, host), (0, OUT))
+                if name not in ("agwWaf", "afdWaf"):  # a firewall's log has no method on Azure
+                    self.assertEqual(method, "GET")
+                self.assertEqual(page.split("?")[0].replace("/prod", "").replace("/files-example", ""), "/.env")
+                if name != "apigateway":  # its log has the path without what follows the ?
+                    self.assertTrue(page.endswith("?token=(hidden)"), page)
+                if name not in ("awswaf", "agwWaf", "afdWaf"):
+                    self.assertEqual(answer, "200")
+                    self.assertEqual(got["sent"], 0 if name == "cloudflareFirewall" else 512)
+                self.assertTrue(got["even"], "read in pieces")
+
+    def test_an_attack_that_was_answered_and_one_refused_in_front(self):
+        for name, (_, _, stop) in FRONT.items():
+            got = self.out["layouts"][name]
+            with self.subTest(name):
+                self.assertEqual([e[:2] + e[3:4] for e in got["answered"]], [["web-attack", "private-files", OUT]])
+                if name not in ("awswaf", "agwWaf", "afdWaf"):  # these do not say how the server answered
+                    self.assertEqual(got["answered"][0][2], "medium")
+                else:
+                    self.assertEqual(got["answered"][0][2], "low")
+                    self.assertTrue(any("does not say how the server answered" in n for n in got["notes"]))
+                self.assertEqual(got["refused"], [["web-attack", "refused", "low", OUT, 1]])
+                self.assertIn(stop, got["stop"])
+
+    def test_an_ordinary_day_has_no_finding(self):
+        for name in FRONT:
+            with self.subTest(name):
+                self.assertEqual(self.out["layouts"][name]["quiet"], [])
+
+    def test_no_secret_comes_out(self):
+        self.assertEqual(self.out["secrets"], [])
+
+    def test_azure_records_in_one_object(self):
+        for got in self.out["wrapped"]:
+            self.assertEqual((got["mine"], got["what"], got["records"], got["rows"]), ("json", "Azure Application Gateway access log", 31, 31))
+            self.assertEqual(got["events"], [["web-attack", "private-files", "medium"]])
+            self.assertTrue(got["even"])
+
+    def test_haproxy_connections_are_counted_and_no_request(self):
+        got = self.out["tcp"]
+        self.assertEqual((got["mine"], got["records"], got["events"]), ("haproxy", 0, 0))
+        self.assertTrue(any(n.startswith("5 lines are connections") for n in got["notes"]), got["notes"])
+
+    def test_rules_that_only_took_note_are_not_requests(self):
+        records, notes = self.out["noted"]
+        self.assertEqual(records, 1)
+        self.assertTrue(any(n.startswith("3 lines are rules") for n in notes), notes)
+
+    def test_other_readers_logs_are_left_alone(self):
+        self.assertEqual({k: v for k, v in self.out["not"].items() if v}, {})
+
+
 if __name__ == "__main__":
     unittest.main()
