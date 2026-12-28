@@ -1819,6 +1819,65 @@ window.JEB_WORKER = function jebWorker() {
     for (let chunk; (chunk = await next());) { parts.push(chunk); have += chunk.length; if (have > MOST_WHOLE) throw new ListingError("Not read: it is too large to hold in the browser."); }
     return join(parts, have);
   }
+  // A cloud service puts its log in a bucket as thousands of small files, one for each few minutes. They are one log, and
+  // what only shows over an hour or a day (one password tried on many accounts, regular calls out) is in none of them alone.
+  // Gives the set a file belongs to and when it is from, by the ways AWS, Azure and Google name such files.
+  const IN_PARTS = new Set(["cloud", "firewall", "sensor", "weblog"]), MOST_PARTS = 200000;
+  function setOf(path) {
+    const p = path.replace(/\//g, "\\").toLowerCase(), cut = p.lastIndexOf("\\"), name = p.slice(cut + 1), folder = p.slice(0, cut + 1).replace(/\\\d{4}\\\d\d\\\d\d(?:\\\d\d)?(?=\\)/g, "");
+    let m;
+    // 123456789012_CloudTrail_eu-west-2_20260301T0005Z_x.json.gz. A trail is one for all accounts and regions.
+    if ((m = /^(\d{12}_([a-z0-9-]+)_[a-z0-9-]+_.{0,200}?)(\d{8}t\d{4,6}z)_[^\\]*$/.exec(name))) return m[2] === "cloudtrail" ? [folder.replace(/(^|\\)awslogs\\.*$/, "$1") + "cloudtrail", m[3], "CloudTrail"] : [folder + m[1], m[3], m[2]];
+    if ((m = /^(e[0-9a-z]{8,20})\.(\d{4}-\d\d-\d\d-\d\d)\.[0-9a-f]{8}\.gz$/.exec(name))) return [folder + m[1], m[2], "CloudFront " + m[1].toUpperCase()];
+    if ((m = /^(.{0,200}?)(\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d)-(?:[0-9a-f]{16}|[0-9a-f]{8}-[0-9a-f-]{27}(?:\.[a-z.]{2,12})?)$/.exec(name))) return [folder + m[1], m[2], m[1].replace(/-(?:\d+-)?$/, "") || "Log"];
+    if ((m = /^(.*?\\)?y=(\d{4})\\m=(\d\d)\\d=(\d\d)\\h=(\d\d)\\m=(\d\d)\\(?:macaddress=[0-9a-f]+\\)?[^\\]+\.json(?:\.gz)?$/.exec(p))) return [m[1] || "", m.slice(2).join(""), "Azure"];
+    if ((m = /\\(\d{4})\\(\d\d)\\(\d\d)\\(\d\d)[:_](\d\d)[:_](\d\d)_\d\d[:_]\d\d[:_]\d\d_s\d+\.json$/.exec(p))) return [p.slice(0, m.index), m.slice(1).join(""), "Google Cloud"];
+    return null;
+  }
+  // The files of each set of two or more, in order of time.
+  function setsOf(sources) {
+    const all = new Map();
+    for (const s of sources) {
+      const at = s.zip || s.file ? setOf(s.path) : null;
+      if (!at) continue;
+      const one = all.get(at[0]);
+      if (one) one.parts.push([at[1], s]); else all.set(at[0], { name: at[2], parts: [[at[1], s]] });
+    }
+    for (const [key, one] of all) {
+      if (one.parts.length < 2) { all.delete(key); continue; }
+      one.parts = one.parts.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1].path < b[1].path ? -1 : 1)).map(([, s]) => s);
+    }
+    return [...all.values()];
+  }
+  // Reads a set as one log. An event says which file it is in, and where in that one.
+  async function readSet(set, kind, reader, onRead, failed) {
+    const first = set.parts[0], label = `${set.name}, ${set.parts.length.toLocaleString("en-GB")} files`, into = reader.open({ ...(await whereOf(first)), name: label }), starts = [], read = [];
+    let have = 0;
+    for (const s of set.parts) {
+      starts.push([have, s]);
+      try {
+        const next = await streamOf(s, onRead);
+        for (let chunk; (chunk = await next());) into.push(chunk);
+        read.push(s);
+      } catch (e) { if (e instanceof RangeError) throw e; failed(s, e); }
+      have = into.next();
+    }
+    const got = into.end();
+    if (!got) return null;
+    for (const e of got.events || []) {
+      const m = /, (record|first on line) ([\d,]+)$/.exec(e.from || "");
+      if (!m) continue;
+      const line = +m[2].replace(/,/g, "");
+      let lo = 0, hi = starts.length - 1;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid][0] < line) lo = mid; else hi = mid - 1; }
+      const [before, s] = starts[lo];
+      e.from = `${s.name}, ${m[1]} ${(line - before).toLocaleString("en-GB")}`;
+      e.at = s.path;
+    }
+    got.notes = [`These ${set.parts.length.toLocaleString("en-GB")} files are parts of one log, so they were read as one, in order of time.`, ...(got.notes || [])];
+    return { got, where: { name: label, folder: first.folder, modified: 0 }, as: { ...first, kind, name: label }, read };
+  }
+
   // A log dropped by itself is opened even when nothing in it says so. A letter or a shopping list is not one.
   const LOG_NAME = /(?:^|[^a-z])(?:logs?|syslog|audit|events?|trace)(?:[^a-z]|$)/i;
   async function tellApart(sources, told) {
@@ -1835,7 +1894,20 @@ window.JEB_WORKER = function jebWorker() {
     // Files of Windows itself come last: there can be thousands, and none is another machine's.
     const last = (s) => (/^(?:windows|program files)/i.test(s.folder) ? 2 : s.drive ? 1 : 0);
     unknown.sort((a, b) => last(a) - last(b));
-    for (const s of unknown.slice(0, MOST_SNIFFED)) {
+    // Of the parts of one log only the first few are looked at, and the others are what those are.
+    const known = new Set();
+    for (const set of setsOf(unknown)) {
+      told("Looking for logs of other machines");
+      for (const s of set.parts.slice(0, 5)) {
+        let head;
+        try { head = await headOf(s); } catch (e) { if (e instanceof RangeError) throw e; continue; }
+        const mine = readers.find((k) => READERS[k].mine(head)), wrap = mine === "cloud" ? null : wrapOf(head, readers), kind = wrap ? wrap.kind : mine;
+        if (!IN_PARTS.has(kind)) continue;
+        for (const x of set.parts.slice(0, MOST_PARTS)) { x.kind = kind; if (wrap) x.wrap = wrap; known.add(x); }
+        break;
+      }
+    }
+    for (const s of unknown.filter((x) => !known.has(x)).slice(0, MOST_SNIFFED)) {
       told("Looking for logs of other machines");
       let head;
       try { head = await headOf(s); } catch (e) { if (e instanceof RangeError) throw e; continue; } // it is said when somebody opens it
@@ -2331,7 +2403,7 @@ window.JEB_WORKER = function jebWorker() {
         detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), ref: text(e.ref, 60), ...(e.hidden === true ? { hidden: true } : {}), began: e.first > 0 ? Math.floor(e.first) : 0,
         ...(e.apart >= 0 ? { apart: e.apart } : {}),
         ...((s.kind === "links" || s.kind === "browser") && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
-        ...(s.kind === "weblog" || FROM_AFAR.has(s.kind) ? { path: s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0, ...(s.kind === "antivirus" ? { machine: text(e.machine, 100), threat: text(e.name, 200), done: text(e.done, 10), hash: text(e.hash, 64) } : {}) } : s.kind === "linux" ? { path: s.path, ...(e.machine ? { machine: text(e.machine, 100) } : {}), sign: text(e.sign, 30), ...(e.page ? { page: text(e.page, 300) } : {}) } : {}) });
+        ...(s.kind === "weblog" || FROM_AFAR.has(s.kind) ? { path: e.at || s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0, ...(s.kind === "antivirus" ? { machine: text(e.machine, 100), threat: text(e.name, 200), done: text(e.done, 10), hash: text(e.hash, 64) } : {}) } : s.kind === "linux" ? { path: s.path, ...(e.machine ? { machine: text(e.machine, 100) } : {}), sign: text(e.sign, 30), ...(e.page ? { page: text(e.page, 300) } : {}) } : {}) });
     }
     // Each address a log has, so that every other record can be held against it.
     for (const a of got.seen || []) {
@@ -5251,10 +5323,20 @@ window.JEB_WORKER = function jebWorker() {
     const RETOLD = new Set(["weblog", "linux", ...FROM_AFAR]), again = [], holds = (got) => !!got && (got.records > 0 || ["events", "lists", "machine", "accounts"].some((k) => (got[k] || []).length > 0) || !!got.zone);
     const FILTERED = /^(?:messages|syslog|kern(?:el)?(?:\.log)?|ufw\.log|debug)(?:[.-][\w.-]{0,40})?$/i;
     for (const kind of READ_ORDER) {
-      const reader = READERS[READER_OF[kind]];
+      const reader = READERS[READER_OF[kind]], joined = new Set();
       if (!reader) continue;
+      for (const set of IN_PARTS.has(kind) && reader.open ? setsOf(sources.filter((s) => s.kind === kind && s.size && !s.chosen)) : []) {
+        say("Reading " + READING[kind]);
+        try {
+          const one = await readSet(set, kind, reader, onRead, failed);
+          if (!one || !holds(one.got)) continue; // then each is read by itself, as any other
+          take(one.as, one.got, one.where);
+          for (const s of set.parts) joined.add(s);
+          for (const s of one.read) { s.read = true; count(kind).read++; }
+        } catch (e) { failed(set.parts[0], e instanceof RangeError ? new ListingError("Not read: the browser ran out of memory for it.") : e); }
+      }
       for (const s of sources) {
-        if (s.kind !== kind || !s.size) continue;
+        if (s.kind !== kind || !s.size || joined.has(s)) continue;
         if (kind === "logs" && !LOGS_READ.test(logName(s.name))) continue;
         if (aside.has(s)) { failed(s, new ListingError(`Not read: Windows put this log aside when it was full, and only the ${MOST_PUT_ASIDE} newest of those are read.`)); continue; }
         const program = kind === "linux" && OF_PROGRAM.exec(s.path);

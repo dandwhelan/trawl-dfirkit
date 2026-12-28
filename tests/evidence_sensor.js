@@ -34,7 +34,7 @@ const DNS = [{ t: "04:00:00", src: PC, dst: "10.0.0.1", dport: 53, times: 150, d
 const FORMATS = {
   alerts: ["snortFast", "snortFull", "snortSyslog", "snortCsv", "snortJson", "suricataFast", "eve"],
   http: ["squid", "proxysg", "zscaler", "sophos", "eve", "zeek", "zeekJson"],
-  dns: ["windowsDns", "coredns", "infoblox", "eve", "zeek", "zeekJson"],
+  dns: ["route53", "windowsDns", "coredns", "infoblox", "eve", "zeek", "zeekJson"],
 };
 
 if (what === "formats") {

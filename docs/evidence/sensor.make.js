@@ -15,7 +15,7 @@
 //   signin { how: "ssh" | "rdp", ok }
 // name in dns may hold "{n}", which becomes a long label that differs each time.
 // Writers: snortFast, snortFull, snortSyslog, snortCsv, snortJson, suricataFast, eve, zeek, zeekJson, squid, proxysg,
-// zscaler, windowsDns, dhcp, coredns, infoblox, sophos.
+// zscaler, windowsDns, dhcp, coredns, infoblox, sophos, route53.
 (function (root) {
   "use strict";
   (root.TRAWL_MAKERS || (root.TRAWL_MAKERS = {})).sensor = function maker() {
@@ -108,6 +108,8 @@
     const coredns = (list) => each(list, (i) => (i.dns ? `${iso(i.t)}Z [INFO] ${i.src}:${i.sport} - 4 "${i.dns.type} IN ${i.dns.name}. udp 40 false 512" NOERROR qr,rd,ra 80 0.0001s` : ""));
     const infoblox = (list) => each(list, (i) => (i.dns ? `<30>${bsd(i.t)} infoblox.example.com named[11]: ${two(d(i.t).getUTCDate())}-${MONTHS[d(i.t).getUTCMonth()]}-${d(i.t).getUTCFullYear()} ${iso(i.t).slice(11)}.001 client ${i.src}#${i.sport}: UDP: query: ${i.dns.name} IN ${i.dns.type} response: NOERROR +` : ""));
 
-    return { snortFast, snortFull, snortSyslog, snortCsv, snortJson, suricataFast, eve, zeek, zeekJson, squid, proxysg, zscaler, sophos, windowsDns, dhcp, coredns, infoblox };
+    // Amazon's name server inside a virtual network.
+    const route53 = (list) => each(list, (i) => (i.dns ? JSON.stringify({ version: "1.100000", account_id: "123456789012", region: "eu-west-2", vpc_id: "vpc-0a1b2c3d", query_timestamp: iso(i.t) + "Z", query_name: i.dns.name + ".", query_type: i.dns.type, query_class: "IN", rcode: "NOERROR", answers: [], srcaddr: i.src, srcport: String(i.sport), transport: "UDP", srcids: {} }) : ""));
+    return { route53, snortFast, snortFull, snortSyslog, snortCsv, snortJson, suricataFast, eve, zeek, zeekJson, squid, proxysg, zscaler, sophos, windowsDns, dhcp, coredns, infoblox };
   };
 })(typeof window !== "undefined" ? window : globalThis);

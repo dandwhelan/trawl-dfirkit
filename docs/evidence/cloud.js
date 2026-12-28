@@ -1428,7 +1428,7 @@
     // Takes pieces, finds the records and hands on each as it was written: on(parsed object, offset, length, number).
     function records(on) {
       const utf8 = new TextDecoder("utf-8"), encoder = new TextEncoder();
-      let held = [], have = 0, cut_ = null, dead = false, wide = null, found = null, header = null, number = 0;
+      let held = [], have = 0, cut_ = null, dead = false, wide = null, found = null, was = null, header = null, number = 0;
       const state = { odd: 0, broken: 0 };
       function one(bytes, offset) {
         let s = utf8.decode(bytes);
@@ -1476,11 +1476,17 @@
           have += b.length;
           if (have >= MOST.head) begin();
         },
+        next() {
+          if (!cut_ && !dead && have) begin();
+          if (cut_) { cut_.end(); was = found; }
+          held = []; have = 0; cut_ = null; dead = false; wide = header = found = null;
+          return number;
+        },
         end() {
           if (!cut_ && !dead && have) begin();
-          if (!cut_) return null;
-          cut_.end();
-          return { kind: found.kind, shape: found.shape, header, odd: state.odd + state.broken };
+          if (cut_) { cut_.end(); was = found; }
+          if (!was) return null;
+          return { kind: was.kind, shape: was.shape, header, odd: state.odd + state.broken };
         },
       };
     }
@@ -1623,6 +1629,11 @@
           return;
         }
         if (r.type === "note") { if (r.matter) act(r); return; }
+        // A sign-in to AWS's own console is one like any other, so guessing there is told the same way.
+        if (r.type === "aws" && r.op === "ConsoleLogin" && p) {
+          if (r.failed) { if (p.fails.length < MOST.times) p.fails.push(t, line); }
+          else { p.ok++; if (!p.okFirst || t < p.okFirst) p.okFirst = t; if (p.oks.length < MOST.times) p.oks.push(t, line); }
+        }
         act(r);
       }
 
@@ -2150,9 +2161,15 @@
           have += b.length;
           if (have >= MOST.head) settle();
         },
+        next() {
+          settle();
+          const number = feed.next();
+          kind = ""; head = []; have = 0;
+          return number;
+        },
         end() {
           settle();
-          const got = kind && kind !== "-" ? feed.end() : null;
+          const got = feed.end();
           if (!got) return null;
           const out = work.finish(file, got.kind, modified);
           const odd = got.odd + unread;

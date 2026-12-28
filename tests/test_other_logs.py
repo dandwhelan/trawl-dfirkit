@@ -467,6 +467,66 @@ class LogServers(Case):
         self.assertIn(f"From {FAR}, on 2", json.dumps(tool))
 
 
+def sign_in(minute: int, who: str, ip: str, ok: bool) -> dict:
+    """A sign-in to the AWS console, as CloudTrail writes it."""
+    return {"eventVersion": "1.08", "userIdentity": {"type": "IAMUser", "accountId": "123456789012", "userName": who, "arn": f"arn:aws:iam::123456789012:user/{who}"},
+            "eventTime": f"2026-03-11T{9 + minute // 60:02d}:{minute % 60:02d}:00Z", "eventSource": "signin.amazonaws.com", "eventName": "ConsoleLogin", "awsRegion": "us-east-1", "sourceIPAddress": ip,
+            "userAgent": "Mozilla/5.0", "responseElements": {"ConsoleLogin": "Success" if ok else "Failure"}, "additionalEventData": {"MFAUsed": "Yes"}, "eventType": "AwsConsoleSignIn", **({} if ok else {"errorMessage": "Failed authentication"})}
+
+
+class PartsOfOneLog(Case):
+    """A cloud service writes its log as a small file for each few minutes. They are read as one."""
+
+    def trail(self) -> dict[str, bytes]:
+        """One wrong password on each of 24 accounts, five minutes apart, and then one that worked: one record in each file."""
+        out = {}
+        for i in range(25):
+            rec = sign_in(i * 5, f"user{i:02d}", FAR, i == 24)
+            name = f"AWSLogs/123456789012/CloudTrail/{'us-east-1' if i % 2 else 'eu-west-2'}/2026/03/11/123456789012_CloudTrail_{'us-east-1' if i % 2 else 'eu-west-2'}_20260311T{9 + i * 5 // 60:02d}{i * 5 % 60:02d}Z_AbCd{i:04d}.json.gz"
+            out[name] = gzip.compress(json.dumps({"Records": [sign_in(i * 5, "robot", "10.0.0.9", True), rec]}).encode())
+        return out
+
+    def test_what_only_shows_over_many_files(self):
+        files = self.trail()
+        _, (evidence, found) = self.open({"trail.zip": zipped(files)}, [["evidence"], ["findings"]])
+        (one,) = evidence["more"]["files"]
+        self.assertEqual((one["kind"], one["records"], one["name"]), ("cloud", 50, "CloudTrail, 25 files"))
+        self.assertEqual(evidence["kinds"]["cloud"]["read"], 25)
+        sprayed = [f for f in found["findings"] if f["rule"] in ("ev-cloud-password-in", "ev-cloud-password-tried")]
+        self.assertEqual(len(sprayed), 1, [f["rule"] for f in found["findings"]])
+        self.assertIn(FAR, json.dumps(sprayed[0]["event"]))
+        # It says which of the files, and where in that one.
+        self.assertRegex(sprayed[0]["event"]["from"], r"_AbCd\d{4}\.json\.gz, record 2$")
+
+    def test_the_same_whether_in_one_file_or_many(self):
+        files = self.trail()
+        records = [r for name in sorted(files, key=lambda n: n[-24:]) for r in json.loads(gzip.decompress(files[name]))["Records"]]
+        _, (many,) = self.open({"trail.zip": zipped(files)}, [["findings"]])
+        _, (one,) = self.open({"trail.json": json.dumps({"Records": records}).encode()}, [["findings"]])
+        told = lambda got: sorted((f["rule"], f["when"], f["event"]["what"], f["event"]["detail"]) for f in got["findings"])
+        self.assertEqual(told(many), told(one))
+
+    def test_flow_logs_of_a_network_and_a_file_that_is_damaged(self):
+        head = "version account-id interface-id srcaddr dstaddr srcport dstport protocol packets bytes start end action log-status\n"
+        files = {}
+        for i in range(20):
+            t = 1773219600 + i * 600
+            body = head + f"2 123456789012 eni-0a1b2c3d {FAR} {NEAR} {40000 + i} 3389 6 20 4000 {t} {t + 60} ACCEPT OK\n" + f"2 123456789012 eni-0a1b2c3d {NEAR} 198.51.100.9 {50000 + i} 443 6 9 900 {t + 5} {t + 9} ACCEPT OK\n"
+            files[f"flows/AWSLogs/123456789012/vpcflowlogs/eu-west-2/2026/03/11/123456789012_vpcflowlogs_eu-west-2_fl-0a1b2c3d_20260311T{9 + i // 6:02d}{i % 6 * 10:02d}Z_{i:08x}.log.gz"] = gzip.compress(body.encode()) if i != 7 else gzip.compress(body.encode())[:40]
+        _, (evidence, found) = self.open({"flows.zip": zipped(files)}, [["evidence"], ["findings"]])
+        (one,) = [f for f in evidence["more"]["files"] if f["kind"] == "firewall"]
+        self.assertEqual(one["name"], "vpcflowlogs, 20 files")
+        self.assertGreaterEqual(one["records"], 38)
+        rules = {f["rule"]: f for f in found["findings"]}
+        self.assertIn("ev-fw-in", rules)
+        self.assertRegex(rules["ev-fw-in"]["event"]["from"], r"\.log\.gz, first on line 2$")
+
+    def test_files_that_are_no_parts_stay_apart(self):
+        files = {f"site/2026-03-{d:02d}/fw.log": firewall(10) for d in (1, 2, 3)}
+        _, (evidence,) = self.open({"logs.zip": zipped(files)}, [["evidence"]])
+        self.assertEqual(sorted((f["kind"], f["name"]) for f in evidence["more"]["files"]), [("firewall", "fw.log")] * 3)
+
+
 class AskedFor(Case):
     """Files that were not read, one read as a log, and an archive looked into."""
 

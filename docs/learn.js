@@ -320,10 +320,10 @@
     },
     firewall: {
       name: "Firewall logs",
-      what: "A firewall can write a line for each connection it lets through or refuses: the time, both addresses, the port and sometimes how much was sent. It also notes sign-ins to itself and changes to its settings.",
+      what: "A firewall can write a line for each connection it lets through or refuses: the time, both addresses, the port and sometimes how much was sent. It also notes sign-ins to itself and changes to its settings. In the cloud, a flow log is the same thing: one line for each direction of a connection.",
       why: "It sees the network from outside each machine. It can show who came in, where data went and which machine tried to reach the others, even when the machine's own records are gone.",
       cannot: "What was inside a connection, which program or person made it, or anything its rules do not log. Many only log what they refuse.",
-      where: "On the firewall, or on the log server it sends to. pfSense: /var/log/filter.log and system.log. Windows: C:\\Windows\\System32\\LogFiles\\Firewall\\pfirewall.log. Linux: kern.log or the journal",
+      where: "On the firewall, or on the log server it sends to. pfSense: /var/log/filter.log and system.log. Windows: C:\\Windows\\System32\\LogFiles\\Firewall\\pfirewall.log. Linux: kern.log or the journal. AWS: the S3 bucket or CloudWatch group of the flow log. Azure: the storage account of Network Watcher. Google: Logs Explorer",
       look: "Pick one address and read everything it did in time order. Then look for the same address in the web server, VPN and sign-in records.",
       more: [["pfSense log format", "https://docs.netgate.com/pfsense/en/latest/monitoring/logs/raw-filter-format.html"], ["Windows Firewall logging", "https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/configure-logging"]],
     },

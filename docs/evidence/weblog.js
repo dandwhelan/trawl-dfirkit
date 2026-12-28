@@ -1691,6 +1691,7 @@
       }
       return {
         push: feed.push,
+        next() { feed.end(); return number; },
         end() {
           feed.end();
           if (layout.block && layout.flush(r)) whole();
@@ -1758,6 +1759,12 @@
           have += b.length;
           if (have >= MOST.head) begin();
         },
+        next() {
+          if (!log && !dead && have) begin();
+          if (log) return log.next();
+          held = []; have = 0; dead = false; // nothing in this one: the next one may say more
+          return 0;
+        },
         end() {
           if (!log && !dead && have) begin();
           if (!log) return null;
@@ -1769,7 +1776,7 @@
     }
     function open(where) {
       const log = start(where, null);
-      return { push: log.push, end() { const got = log.end(); return got && (got.result.records || got.result.notes.length) ? got.result : null; } };
+      return { push: log.push, next: log.next, end() { const got = log.end(); return got && (got.result.records || got.result.notes.length) ? got.result : null; } };
     }
     function read(bytes, where) {
       if (!bytes || !bytes.length) return null;

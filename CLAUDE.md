@@ -645,6 +645,9 @@ Frontend (`frontend/src/`):
   one matter with a `level`, and the rules are `ev-fw-*`, `ev-device-*`, `ev-nas-*`, `ev-av-*`, `ev-sensor-*` and `ev-cloud-*`. Every internet address goes in `seen`,
   and `crossed` holds them against the findings. A log can hold two kinds: `HOLDS` has the lines that ask for a second reading.
   Try a change on real samples, and never copy one into the repository: tests have made-up lines only.
+- Cloud logs that come as thousands of small files are read as one (`setOf`, `setsOf`, `readSet` in the worker), because a slow attack is in none of them
+  alone. Only names a cloud service itself makes put files together, never names that are merely alike. A reader's `next()` starts the next file, and an event's
+  `at` is the file it is in. When nothing comes of a set, its files are read one by one as before.
 - A virus protection log can be this machine's own or a console's export of a thousand. `ownFinds` takes the machine's name off when it is this
   collection's, and only then is the file held against the file rules. A threat is one finding over all machines (`across`, `onMachines`). A date
   such as 03/04/2026 is read the way the whole file says (`orderOf` in the reader, `order` in the firewall's), and a note says when nothing did.

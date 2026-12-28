@@ -29,7 +29,10 @@ with `new Function("return (" + reader.toString() + ")()")()`.
 result below, or `null` when the bytes are not this kind of file. A reader of
 files too large to hold whole also gives `open(where)`, which returns
 `{ push(bytes), end() }`: the worker pushes the file in pieces, in order, and
-`end()` returns the result.
+`end()` returns the result. The readers of logs that a cloud service delivers as
+many small files (`cloud`, `firewall`, `sensor`, `weblog`) also have `next()`: one
+file is over and the next begins. It gives how many lines or records there were so
+far, and those numbers go on, so that the worker can say which file an event is in.
 
 `where` says where the file was in the collection:
 

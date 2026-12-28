@@ -274,6 +274,13 @@
         if (mail) return mail;
         // AWS Network Firewall wraps Suricata's own record.
         if (o.firewall_name && o.event && typeof o.event.event_type === "string") return eve(o.event, r);
+        // Amazon's name server inside a virtual network: what each machine asked for.
+        if (o.query_timestamp && typeof o.query_name === "string" && o.vpc_id !== undefined) {
+          iso(r, text(o.query_timestamp));
+          r.sort = "dns"; r.src = address(text(o.srcaddr)); r.sport = port(o.srcport); r.name = tidy(text(o.query_name).replace(/\.$/, ""), 260); r.qtype = text(o.query_type); r.proto = text(o.transport).toLowerCase();
+          r.act = /^BLOCK$/i.test(text(o.firewall_rule_action)) ? 2 : 1;
+          return "Route 53 Resolver";
+        }
         if (typeof o.sourcetype === "string" && o.sourcetype.startsWith("zscalernss-") && o.event) return zscaler(o.sourcetype.slice(11), o.event, r);
         if (o.winlog && o.winlog.event_data && o.winlog.event_data.QNAME !== undefined) return winlog(o, r);
         if (typeof o.message === "string" && /^\{\s*"sourcetype"\s*:\s*"zscalernss-/.test(o.message)) return json(o.message, r);
@@ -301,6 +308,10 @@
           r.act = a.action === "blocked" ? 2 : 1;
           alert(r, text(a.signature), [a.gid, a.signature_id, a.rev].join(":"), text(a.category));
           r.host = tidy(text(http.hostname) || text(o.tls && o.tls.sni), 200); r.url = noQuery(text(http.url)); r.status = +http.status || 0;
+        } else if (kind === "netflow" && o.netflow) {
+          // Amazon's firewall writes one direction of a connection at a time.
+          r.sort = "conn"; r.sent = bytesOf(o.netflow.bytes); r.act = 0;
+          if (o.netflow.start) iso(r, text(o.netflow.start));
         } else if (kind === "flow") {
           r.sort = "conn"; r.sent = bytesOf(flow.bytes_toserver); r.rcvd = bytesOf(flow.bytes_toclient);
           if (flow.start) iso(r, text(flow.start));
@@ -1030,6 +1041,7 @@
 
     // ---- which files are these
     const MARKS = [
+      /^\{(?=.*"query_timestamp"\s*:)(?=.*"query_name"\s*:)(?=.*"vpc_id"\s*:)/,
       /\[\*\*\] \[\d+:\d+:\d+\] /, /\b(?:snort|suricata)(?:\[\d+\])?: \[\d+:\d+:\d+\] /, /^\d\d\/\d\d(?:\/\d\d(?:\d\d)?)?-\d\d:\d\d:\d\d\.\d+ ?,\d+,\d+,\d+,/,
       /^\{(?=.*"(?:sid|rule)"\s*:)(?=.*"(?:src_addr|src_ap)"\s*:)/, /^\{(?=.*"event_type"\s*:\s*"\w+")(?=.*"timestamp"\s*:)(?=.*"(?:src_ip|flow_id|stats)"\s*:)/,
       /^\{(?=.*"ts"\s*:)(?=.*"id\.orig_h"\s*:)/, /^\{(?=.*"ts"\s*:)(?=.*"fuid"\s*:)(?=.*"(?:tx_hosts|source)"\s*:)/, /^\{(?=.*"ts"\s*:)(?=.*"(?:note"\s*:\s*"\w+::|peer"\s*:))/, /"sourcetype"\s*:\s*"zscalernss-(?:web|dns|fw)"/,
@@ -1501,6 +1513,7 @@
       };
       return {
         push: pass,
+        next() { feed.end(); first = true; wide = started = null; return number; },
         end() {
           feed.end();
           if (!work.n) return null;
@@ -1543,6 +1556,10 @@
           have += b.length;
           if (have > MOST.whole) { log = reading(where, each); log.push(join()); }
         },
+        next() {
+          if (!log) { log = reading(where, each); if (have) log.push(oneALine(join())); }
+          return log.next();
+        },
         end() {
           if (log) return log.end();
           if (!have) return null;
@@ -1556,7 +1573,7 @@
     }
     function open(where) {
       const log = start(where, null);
-      return { push: log.push, end() { const got = log.end(); return got ? got.result : null; } };
+      return { push: log.push, next: log.next, end() { const got = log.end(); return got ? got.result : null; } };
     }
     function read(bytes, where) {
       if (!bytes || !bytes.length) return null;

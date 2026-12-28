@@ -1723,6 +1723,7 @@
           at += b.length;
         },
         end() { return depth >= 0; },
+        get lines() { return line; },
       };
     }
     function placed(given) {
@@ -1733,7 +1734,7 @@
     // ---- reading. each(r, line number, where it starts, the kind) is told about every line that was read.
     function reading(where, each, order) {
       const work = analysis(), lines = parser(!!order && order.dayFirst), r = record(), notes = [], feed = feeder(block);
-      let number = 0, odd = 0, wide = null, first = true, json = null, big = 0;
+      let number = 0, odd = 0, wide = null, first = true, json = null, big = 0, short = 0;
       const utf8 = new TextDecoder("utf-8");
       // pfSense's own files are known by their names when the start of them says nothing yet.
       if (/^(?:system|auth)\.log/i.test(where.name) && /pfsense|opnsense/i.test(where.folder)) lines.box();
@@ -1792,15 +1793,17 @@
         if (first) {
           first = false;
           const head = utf8.decode(text.subarray(0, MOST.head));
-          if (cloudJson(head)) json = cutter(/^\uFEFF?\s*\{[\s\S]{0,4000}?"(?:records|logEvents|events)"\s*:\s*\[/.test(head), oneRecord, () => { big++; });
+          if (cloudJson(head)) json = cutter(/^\uFEFF?\s*\{[\s\S]{0,4000}?"(?:records|logEvents|events)"\s*:\s*\[/.test(head), (bytes, from, at) => oneRecord(bytes, from, number + at), () => { big++; });
         }
         if (json) json.push(text); else feed.push(text);
       };
+      const over = () => { if (!json) feed.end(); else { if (json.end()) short++; number += json.lines; } };
       return {
         push: pass,
+        next() { over(); first = true; wide = json = null; return number; },
         end() {
-          if (!json) feed.end();
-          else if (json.end()) notes.push("The file ends in the middle of a record, which is left out.");
+          over();
+          if (short) notes.push(short === 1 ? "The file ends in the middle of a record, which is left out." : `${count(short)} files end in the middle of a record, which is left out.`);
           if (big) notes.push(`${plural(big, "record")} of more than ${size(MOST.record)} ${big === 1 ? "was" : "were"} not read.`);
           if (!work.n) return null;
           let now = where.modified > REAL ? where.modified : 0;
@@ -1834,6 +1837,10 @@
           have += b.length;
           if (have > MOST.whole) { const all = join(); log = reading(where, each, dateOrder(narrow(all))); log.push(all); }
         },
+        next() {
+          if (!log) { const all = join(); log = reading(where, each, dateOrder(narrow(all))); if (all.length) log.push(all); }
+          return log.next();
+        },
         end() {
           let round = false;
           if (!log) {
@@ -1852,7 +1859,7 @@
     }
     function open(where) {
       const log = start(where, null);
-      return { push: log.push, end() { const got = log.end(); return got ? got.result : null; } };
+      return { push: log.push, next: log.next, end() { const got = log.end(); return got ? got.result : null; } };
     }
     function read(bytes, where) {
       if (!bytes || !bytes.length) return null;
