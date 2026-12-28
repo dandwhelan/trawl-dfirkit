@@ -651,7 +651,7 @@ Frontend (`frontend/src/`):
 - Web server logs are the kind `weblog` (`docs/evidence/weblog.js`). Events
   have `page` (a web address, so it is never run through the file rules),
   `level` and `sign`; the rules are `ev-web-*`. Ordinary scanning is one calm
-  finding.
+  finding. A request that a load balancer, WAF or CDN refused in front never counts as answered (`refused` in the reader).
 - Linux and ESXi logs are the kind `linux` (`docs/evidence/linux.js`). `SIGNS` there
   says what a command is a sign of, and each sign has one `ev-nix-*` or `ev-esxi-*`
   rule (tested). A new sign needs telling and ordinary commands in

@@ -371,10 +371,10 @@
     },
     weblog: {
       name: "Web server logs",
-      what: "A web server writes a line for every request: the time, the page, the address it came from and whether it worked. IIS, Apache, nginx and Tomcat each do this.",
+      what: "A web server writes a line for every request: the time, the page, the address it came from and whether it worked. IIS, Apache, nginx and Tomcat each do this, and so do the services in front of a website: load balancers, Cloudflare, CloudFront and firewalls for web pages.",
       why: "When a break-in comes through a website, it starts here: the search for a way in, the page that was attacked, and each visit to a web shell left behind.",
       cannot: "What was sent to a page, in most cases, or who sat at the other address. A proxy or load balancer in front can put its own address on every line.",
-      where: "C:\\inetpub\\logs\\LogFiles\\W3SVC1 for IIS, in UTC; the logs folder of Apache, nginx or Tomcat, often in local time",
+      where: "C:\\inetpub\\logs\\LogFiles\\W3SVC1 for IIS, in UTC; the logs folder of Apache, nginx or Tomcat, often in local time. In the cloud: the storage the service writes its logs to, once somebody has switched them on",
       look: "Open the log in Notepad++ or load it into Excel. Pick out one address and read everything it did in order, then look for pages only that address ever asked for.",
       more: [["IIS log fields", "https://learn.microsoft.com/en-us/windows/win32/http/w3c-logging"], ["Web shells (NSA and ASD)", "https://github.com/nsacyber/Mitigating-Web-Shells"]]
     },
