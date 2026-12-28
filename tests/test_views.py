@@ -78,6 +78,12 @@ class LayoutTest(unittest.TestCase):
         for words in ('[["below", "Below"], ["side", "At the side"]]', '"Hide"', '"When to look first"', '"Filters"', '"Checklist"', '"Search every record and file"', '"No time stands out"', '"Keep the checklist open"', '"Back to a drop-down"'):
             self.assertIn(words, EXPLORER)
 
+    def test_the_rules_of_a_line_stay_out_of_the_open_finding(self):
+        # A finding opens inside its line, and its card has a .when, a .what, a .weight and lists of its own.
+        css = (ROOT / "web" / "explorer.css").read_text(encoding="utf-8")
+        self.assertIn(".ti-row > button .what", css)
+        self.assertEqual(re.findall(r"\.ti-row[.\w-]* [.\w][\w-]*|\.ti-(?:list|day|row)[.\w-]* (?:ol|ul|li|small|b)\b", css), [])
+
     def test_the_moving_pictures(self):
         css = (ROOT / "web" / "explorer.css").read_text(encoding="utf-8")
         start = css.index("@media (prefers-reduced-motion: no-preference) {\n  .ti-peek")
