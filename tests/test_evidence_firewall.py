@@ -339,6 +339,61 @@ class FirewallLaterMakes(unittest.TestCase):
         self.assertEqual([False, False, False], self.out["secret"])
 
 
+# The cloud logs, and what each says it is.
+CLOUDS = {
+    "aws": "AWS VPC flow log", "aws-custom": "AWS VPC flow log", "aws-transit": "AWS transit gateway flow log", "azurensg": "Azure NSG flow log", "azurevnet": "Azure VNet flow log",
+    "azurefirewall": "Azure Firewall", "googleflow": "Google VPC flow log", "googlefirewall": "Google firewall rules log",
+}
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class FirewallClouds(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.out = node("cloud")
+
+    def test_known_and_read_in_any_pieces(self):
+        for name, kind in CLOUDS.items():
+            with self.subTest(name):
+                r = self.out["makes"][name]
+                self.assertEqual(f"Firewall log ({kind})", r["what"])
+                self.assertTrue(r["mine"] and r["pieces"])
+                self.assertGreater(r["found"], 0)
+
+    def test_a_story_and_ordinary_days(self):
+        for name in CLOUDS:
+            r = self.out["makes"][name]
+            with self.subTest(name):
+                got = {(e["kind"], e["sign"]): e for e in r["events"]}
+                # A transit gateway does not say what was let through, so nothing is claimed to have been.
+                if name != "aws-transit":
+                    self.assertEqual(("high", BAD), (got[("fw-in", "rdp")]["level"], got[("fw-in", "rdp")]["host"]))
+                    self.assertEqual(at("2026-03-07T01:00:00"), got[("fw-in", "rdp")]["t"])
+                    self.assertEqual("198.51.100.23", got[("fw-out", "backdoor")]["host"])
+                    self.assertEqual("10.0.0.9", got[("fw-scan", "inside")]["host"])
+                    self.assertFalse([e for e in r["events"] if e["kind"] == "fw-in" and e["host"] != BAD])
+                if name not in ("azurefirewall", "googlefirewall", "aws-transit"):
+                    self.assertEqual("198.51.100.23", got[("fw-big", "sent")]["host"])
+                for events in r["ordinary"]:
+                    self.assertEqual([], events)
+
+    def test_every_layout_field_by_field(self):
+        for name, got in self.out["fields"].items():
+            with self.subTest(name):
+                self.assertEqual([at("2026-03-07T02:10:00"), "Let through", BAD, "10.0.0.5", 3389], got["cells"])
+                self.assertTrue(got["mine"])
+
+    def test_answers_and_long_connections_are_nothing(self):
+        q = self.out["quiet"]
+        self.assertEqual(([], [], []), (q["answers"], q["served"], q["long"]))
+        self.assertEqual(["fw-regular"], q["calls"])
+        self.assertEqual([], q["nothing"])
+
+    def test_others_logs_and_large_records(self):
+        self.assertFalse(self.out["other"])
+        self.assertEqual({"records": 1, "said": 1}, self.out["big"])
+
+
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class FirewallDamaged(unittest.TestCase):
     def test_nothing_fails_hangs_or_depends_on_the_pieces(self):

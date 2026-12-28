@@ -2,6 +2,8 @@
 // OPNsense (filterlog, their circular files, sign-ins and accounts), iptables, nftables, UFW and UniFi (kernel lines),
 // FortiGate, Cisco ASA and FTD, Palo Alto, Check Point, SonicWall, Sophos (XG and UTM), WatchGuard, MikroTik, Windows
 // Firewall, Netgear routers, DrayTek Vigor, Stormshield, Barracuda CloudGen and Citrix ADC, among others.
+// Of cloud providers: AWS VPC and transit gateway flow logs, Azure NSG and VNet flow logs and Azure Firewall, and
+// Google Cloud VPC flow and firewall rules logs.
 // docs/evidence/README.md has the contract.
 //
 //   TRAWL_READERS.firewall().read(bytes, where)    the whole result
@@ -28,7 +30,7 @@
 (function (root) {
   "use strict";
   function reader() {
-    const MOST = { head: 65536, block: 1 << 20, line: 20000, carry: 1 << 18, whole: 1 << 24, seen: 100000, ips: 200000, pairs: 100000, logins: 5000, fails: 2000, conns: 200000, events: 200, apart: 10, rows: 200, cell: 300, names: 1000 };
+    const MOST = { head: 65536, block: 1 << 20, record: 1 << 24, line: 20000, carry: 1 << 18, whole: 1 << 24, seen: 100000, ips: 200000, pairs: 100000, logins: 5000, fails: 2000, conns: 200000, events: 200, apart: 10, rows: 200, cell: 300, names: 1000 };
     const HIDDEN = "(hidden)";
     const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
     const plural = (n, one, many) => count(n) + " " + (n === 1 ? one : many || one + "s");
@@ -170,7 +172,7 @@
     //   r.syn   1 the first packet of a connection, 0 a later one, -1 not said
     const record = () => ({});
     function clear(r) {
-      r.t = 0; r.local = false; r.sort = ""; r.act = 0; r.src = r.dst = ""; r.sport = r.dport = 0; r.proto = ""; r.sent = r.rcvd = r.moved = 0; r.rule = r.msg = r.dir = ""; r.syn = -1; r.packet = false;
+      r.t = 0; r.local = false; r.sort = ""; r.act = 0; r.src = r.dst = ""; r.sport = r.dport = 0; r.proto = ""; r.sent = r.rcvd = r.moved = 0; r.rule = r.msg = r.dir = ""; r.syn = -1; r.packet = false; r.flow = false; r.skip = false; r.on = "";
       r.user = r.ip = r.service = r.what = r.name = r.severity = ""; r.ok = false; r.vpn = false; r.blocked = false;
     }
     // name=value and name="value". `into` keeps the first of each name.
@@ -1094,6 +1096,127 @@
       }
       const fields = (names) => { windows = Object.create(null); names.trim().split(/\s+/).forEach((n, i) => { windows[n.toLowerCase()] = i; }); };
 
+      // ---- cloud providers' flow logs. A flow line is one direction of a conversation: `flow` marks it, and `syn`
+      // is 1 where the log says that the source started it, 0 where it says that this is the answer.
+      const AWS_V2 = columns("version account-id interface-id srcaddr dstaddr srcport dstport protocol packets bytes start end action log-status");
+      const AWS_TGW = columns("version resource-type account-id tgw-id tgw-attachment-id tgw-src-vpc-account-id tgw-dst-vpc-account-id tgw-src-vpc-id tgw-dst-vpc-id tgw-src-subnet-id tgw-dst-subnet-id tgw-src-eni tgw-dst-eni tgw-src-az-id tgw-dst-az-id tgw-pair-attachment-id srcaddr dstaddr srcport dstport protocol packets bytes start end log-status type packets-lost-no-route packets-lost-blackhole packets-lost-mtu-exceeded packets-lost-ttl-expired tcp-flags region flow-direction pkt-src-aws-service pkt-dst-aws-service");
+      let aws = null;
+      function columns(names) { const list = names.split(" "), at = Object.create(null); list.forEach((n, i) => { at[n] = i; }); return { at, n: list.length }; }
+      const protocol = (p) => { const s = String(p === undefined || p === null ? "" : p).toLowerCase(); return s === "6" || s === "t" ? "tcp" : s === "17" || s === "u" ? "udp" : s === "1" ? "icmp" : s; };
+      function awsLine(f, layout, r) {
+        // CloudWatch puts its own time in front.
+        const lead = f.length > layout.n && !/^\d{1,2}$/.test(f[0]) ? 1 : 0;
+        const v = (name) => { const i = layout.at[name]; const x = i === undefined ? "" : f[i + lead] || ""; return x === "-" ? "" : x; };
+        const gateway = !!(v("tgw-id") || v("resource-type") === "TransitGateway"), kind = gateway ? "AWS transit gateway flow log" : "AWS VPC flow log";
+        if (!epoch(r, v("start") || v("end")) && lead) written(r, f[0]);
+        r.on = tidy(v("interface-id") || v("tgw-attachment-id"), 60);
+        const status = v("log-status");
+        if (status === "NODATA" || status === "SKIPDATA") { r.skip = status === "SKIPDATA"; r.msg = status; return kind; }
+        const action = v("action"), act = action === "ACCEPT" ? 1 : action === "REJECT" ? 2 : 0;
+        // The packet's own addresses, where the line has them: what stands in srcaddr can be a gateway in between.
+        const src = address(v("pkt-srcaddr")) || v("srcaddr"), dst = address(v("pkt-dstaddr")) || v("dstaddr");
+        r.msg = tidy([action || status, r.on].filter(Boolean).join(" "));
+        if (!conn(r, act, src, v("srcport"), dst, v("dstport"), protocol(v("protocol")))) return kind;
+        r.flow = true;
+        const flags = +v("tcp-flags");
+        if (r.proto === "tcp" && flags) r.syn = (flags & 18) === 18 ? 0 : flags & 2 && !(flags & 16) ? 1 : -1;
+        const way = v("flow-direction");
+        r.dir = way === "egress" ? "out" : way === "ingress" ? "in" : "";
+        if (act !== 2) r.sent = bytesOf(v("bytes"));
+        return kind;
+      }
+      // One flow of Azure's: an NSG's tuple, or a virtual network's.
+      const NSG = new RegExp("^(\\d{10}),(" + IPANY + "),(" + IPANY + "),(\\d{1,5}),(\\d{1,5}),([TU]),([IO]),([AD])(?:,([BCE]),\\d*,(\\d*),\\d*,(\\d*))?$");
+      const VNET = new RegExp("^(\\d{10}|\\d{13}),(" + IPANY + "),(" + IPANY + "),(\\d{1,5}),(\\d{1,5}),(\\d{1,3}),([IO]),([BCED]),[A-Z_]{1,40},\\d*,(\\d*),\\d*,(\\d*)(?:,[^,]{0,60}){0,6}$");
+      function tuple(r, kind, t, src, sport, dst, dport, proto, way, denied, state, sent, received) {
+        epoch(r, t);
+        r.msg = `${denied ? "Denied" : "Allowed"} ${way === "I" ? "inbound" : "outbound"}${state ? ", state " + state : ""}`;
+        if (!conn(r, denied ? 2 : 1, src, sport, dst, dport, protocol(proto))) return kind;
+        r.flow = true; r.syn = 1; r.dir = way === "I" ? "in" : "out";
+        if (!denied) { r.sent = bytesOf(sent); r.rcvd = bytesOf(received); }
+        // A flow is written when it begins, while it goes on and when it ends. It is one connection.
+        const key = `a ${r.src} ${r.sport} ${r.dst} ${r.dport} ${r.proto}`;
+        if (state === "B" || state === "C" || state === "E") {
+          const known = state !== "B" && conns.has(key);
+          if (known) r.sort = "bytes";
+          if (state === "E") conns.delete(key);
+          else { if (conns.size >= MOST.conns) conns.clear(); conns.set(key, true); }
+        }
+        return kind;
+      }
+      // Azure Firewall: the sentence of the older logs, or the named columns of the newer tables.
+      const SAYS = /^\s*([A-Za-z0-9]{1,12})(?: Type=\d{1,3})?\s+request from (\S{1,60})(?: to (\S{1,300}))?(?: was DNAT'ed to (\S{1,60}))?/;
+      const endpoint = (s) => { const m = /^(.*?)(?::(\d{0,5}))?\.?$/.exec(String(s || "")); return m ? [m[1], m[2] || ""] : ["", ""]; };
+      function azureFirewall(o, category, r) {
+        const p = o.properties && typeof o.properties === "object" ? o.properties : o, kind = "Azure Firewall", str = (v) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
+        const when = str(o.time) || str(o.TimeGenerated) || str(o.timeStamp);
+        if (!written(r, when)) {
+          // The other way Azure writes a time: month, day, year.
+          const d = /^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d\d):(\d\d)(?: ([AP])M)?(?: ([+-]\d\d:\d\d))?$/.exec(when);
+          if (d) { const t = time(+d[3], d[1] - 1, +d[2], d[7] ? (d[4] % 12) + (d[7] === "P" ? 12 : 0) : +d[4], +d[5], +d[6]); r.t = t ? t - (offset(d[8]) || 0) : 0; }
+        }
+        const id = str(o.resourceId || o._ResourceId);
+        r.on = tidy(id.slice(id.lastIndexOf("/") + 1), 80);
+        const said = str(p.msg || o.msg_s);
+        let act, src, dst, proto, rule = str(p.Rule), found = "", name = "", stopped = null;
+        if (said) {
+          r.msg = tidy(mask(said), 300);
+          const m = SAYS.exec(said);
+          if (!m) return kind;
+          src = endpoint(m[2]); dst = endpoint(m[4] || m[3]); proto = m[1];
+          const did = /\bAction: (\w{1,20})/.exec(said), action = did ? did[1] : "";
+          act = m[4] ? 1 : /^(?:den|drop|reject)/i.test(action) ? 2 : /^allow/i.test(action) ? 1 : 0;
+          const named = /\bRule: ([^.]{1,100})/.exec(said), threat_ = /\bThreatIntel: ([^.]{1,100})/.exec(said);
+          if (named) rule = named[1];
+          if (threat_) found = threat_[1];
+          // The intrusion check writes what it matched into the same sentence.
+          const ids = /\bIDS: (.{1,200}?)\. Priority: (\d)/.exec(said);
+          if (ids) { found = ids[1]; name = ids[2]; stopped = act === 2; }
+        } else {
+          src = [str(p.SourceIp), str(p.SourcePort)];
+          const nat = str(p.TranslatedIp);
+          dst = nat ? [nat, str(p.TranslatedPort)] : [str(p.DestinationIp) || str(p.Fqdn), str(p.DestinationPort)];
+          proto = str(p.Protocol);
+          const action = str(p.Action);
+          act = nat ? 1 : /den|drop|block/i.test(action) ? 2 : /allow/i.test(action) ? 1 : 0;
+          if (/ThreatIntel/i.test(category)) found = str(p.ThreatDescription) || "what Microsoft's threat intelligence lists";
+          if (/Idps/i.test(category)) { found = str(p.Description) || "signature " + str(p.SignatureId); name = str(p.Severity); }
+          r.msg = tidy(mask([action || (nat ? "DNAT" : ""), str(p.Fqdn) || str(p.TargetUrl), rule, str(p.ActionReason), found].filter(Boolean).join(" ")), 300);
+        }
+        proto = protocol(proto);
+        if (/^(?:https?|mssql)$/.test(proto)) proto = "tcp";
+        let got = conn(r, act, src[0], src[1], dst[0], dst[1], proto);
+        // An application rule is met by name, so there is no address to hold the far end by.
+        if (!got && act && r.src && dst[0] && port(dst[1])) { r.sort = "conn"; r.act = act; r.sport = port(src[1]); r.dport = port(dst[1]); r.proto = proto; got = true; }
+        if (got) { r.flow = true; r.syn = 1; r.rule = tidy(rule, 100); }
+        else { r.act = act; r.src = address(src[0]); }
+        if (found) {
+          threat(r, found, stopped === null ? act === 2 : stopped, name === "3" ? "low" : name);
+          r.src = address(src[0]); r.dst = address(dst[0]); r.sport = port(src[1]); r.dport = port(dst[1]); r.proto = proto;
+        }
+        return kind;
+      }
+      // Google Cloud: a VPC flow, or a connection that a firewall rule with logging on met.
+      function google(o, r) {
+        const p = o.jsonPayload, c = p.connection, rules = p.rule_details && typeof p.rule_details === "object" ? p.rule_details : null, str = (v) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
+        const reporter = str(p.reporter).toUpperCase(), flows = !!reporter, kind = flows ? "Google VPC flow log" : "Google firewall rules log", said = str(p.disposition).toUpperCase();
+        written(r, str(p.start_time) || str(o.timestamp));
+        // A flow that reached the machine was met by the ingress rules first. One that left may still have been stopped.
+        const act = /DROP|DEN/.test(said) ? 2 : /ALLOW|ACCEPT/.test(said) ? 1 : !said && /^DEST/.test(reporter) ? 1 : 0;
+        const machine = (/^DEST/.test(reporter) ? p.dest_instance : p.src_instance) || p.instance;
+        r.on = tidy(str(machine && machine.vm_name), 80);
+        r.msg = tidy([said || (flows ? "Flow" : ""), reporter ? "reported by " + reporter : "", str(rules && rules.direction), r.on].filter(Boolean).join(" "));
+        if (!conn(r, act, str(c.src_ip), str(c.src_port), str(c.dest_ip), str(c.dest_port), protocol(str(c.protocol)))) return kind;
+        r.flow = true;
+        // Firewall rules log the connection as it was opened. A flow log says who opened it only for some TCP.
+        if (!flows || p.connection_direction) r.syn = 1;
+        const way = str(rules && rules.direction).toUpperCase() || (/^SRC/.test(reporter) ? "EGRESS" : /^DEST/.test(reporter) ? "INGRESS" : "");
+        r.dir = way === "EGRESS" ? "out" : way === "INGRESS" ? "in" : "";
+        r.rule = tidy(str(rules && rules.reference), 100);
+        if (act !== 2) r.sent = bytesOf(str(p.bytes_sent));
+        return kind;
+      }
+
       // Which sort of line this is, and what it says.
       function parse(line, r) {
         clear(r);
@@ -1111,6 +1234,16 @@
           return "";
         }
         if (windows && line.charCodeAt(4) === 45 && line.charCodeAt(10) === 32) return windowsLine(line, r);
+        if (line.indexOf("srcaddr") >= 0 && AWS_HEAD.test(line)) { aws = columns(line.trim()); return "-"; }
+        if (aws) { const f = line.trim().split(" "); if (f.length === aws.n || f.length === aws.n + 1) return awsLine(f, aws, r); }
+        if ((line.endsWith("OK") || line.endsWith("DATA")) && AWS_LINE.test(line)) return awsLine(line.split(" "), AWS_V2, r);
+        if (line.indexOf(" TransitGateway ") > 0 && AWS_GATE.test(line)) return awsLine(line.trim().split(" "), AWS_TGW, r);
+        if (first >= 48 && first <= 57 && line.indexOf(",") > 0) {
+          let g = NSG.exec(line);
+          if (g) return tuple(r, "Azure NSG flow log", g[1], g[2], g[4], g[3], g[5], g[6], g[7], g[8] === "D", g[9] || "", g[10], g[11]);
+          g = VNET.exec(line);
+          if (g) return tuple(r, "Azure VNet flow log", g[1], g[2], g[4], g[3], g[5], g[6], g[7], g[8] === "D", g[8], g[9], g[10]);
+        }
         if ((p = line.indexOf("filterlog")) >= 0) return filterlog(line, p, r);
         if ((p = line.indexOf("%ASA-")) >= 0 || (p = line.indexOf("%FTD-")) >= 0 || (p = line.indexOf("%NGIPS-")) >= 0) return cisco(line, p, r);
         if (line.indexOf(" SRC=") > 0 && line.indexOf("IN=") >= 0) return kernel(line, r);
@@ -1138,6 +1271,9 @@
         let o;
         try { o = JSON.parse(line.replace(/,\s*$/, "")); } catch (e) { return ""; }
         if (!o || typeof o !== "object") return "";
+        if (o.jsonPayload && o.jsonPayload.connection && typeof o.jsonPayload.connection === "object") return google(o, r);
+        const category = String(o.category || o.Category || o.Type || "");
+        if (/^(?:AzureFirewall(?:Network|Application)Rule|AZFW(?:NetworkRule|ApplicationRule|NatRule|ThreatIntel|IdpsSignature))$/.test(category)) return azureFirewall(o, category, r);
         const said = o.message || o._raw || o.full_log || o.log;
         if (typeof said === "string" && said && said.charCodeAt(0) !== 123) return parse(said, r);
         const k = Object.create(null);
@@ -1149,7 +1285,16 @@
     }
 
     // ---- which files are these
-    const MARKS = [/filterlog(?:\[\d+\])?:? .{0,200}?\d*,\d*,[^,\s]*,[^,\s]*,[\w.:-]*,[\w-]*,(?:pass|block|reject),(?:in|out),/, /%(?:ASA|FTD)-(?:\w+-)?\d-\d{6}:/, /\bIN=\S* (?:PHYSIN=\S+ )?OUT=\S* .{0,300}?SRC=\S+ DST=\S+ /, /^(?=.*\b(?:logid|devname)=)(?=.*\btype=\\?"?(?:traffic|utm|event)\b)/, /^(?=.*\bdevice_id=F(?:MG|AZ))(?=.*\btype=(?:traffic|utm|event)\b)/, /^\{(?=.*"(?:logid|devname)"\s*:)(?=.*"type"\s*:\s*"(?:traffic|utm|event)")/,
+    // AWS's flow logs: the default line of an interface and of a transit gateway, and the header of a file of S3's.
+    const AWS_LINE = /^(?:\S{10,40}[ \t]+)?[2-9] (?:\d{12}|unknown|-) (?:eni-[0-9a-f]{6,20}|-) \S+ \S+ (?:\d+|-) (?:\d+|-) (?:\d+|-) (?:\d+|-) (?:\d+|-) \d{9,11} \d{9,11} (?:ACCEPT|REJECT|-) (?:OK|NODATA|SKIPDATA)$/;
+    const AWS_GATE = /^(?:\S{10,40}[ \t]+)?[2-9] TransitGateway \d{12} tgw-[0-9a-f]{6,20} /;
+    const AWS_HEAD = /^(?=(?:[a-z0-9-]+ )*srcaddr(?: |$))(?=(?:[a-z0-9-]+ )*dstaddr(?: |$))[a-z0-9-]+(?: [a-z0-9-]+){2,}\s*$/;
+    // The cloud logs that are JSON, by what is at their start. They are cut into records, however they are laid out.
+    const CLOUD = [/^\uFEFF?\s*\{[^\n]{0,500}?"message"\s*:\s*"(?:\S{10,40} )?[2-9] (?:\d{12}|unknown|TransitGateway) /, /"flowTuples"\s*:/, /"flowRecords"\s*:/, /^(?=[\s\S]*?"(?:category|Category|Type)"\s*:\s*"(?:AzureFirewall(?:Network|Application)Rule|AZFW(?:NetworkRule|ApplicationRule|NatRule|ThreatIntel|IdpsSignature))")(?=[\s\S]*?"(?:msg|msg_s|SourceIp|time)"\s*:)(?![\s\S]*?"ecs"\s*:)/,
+      /^(?=[\s\S]*?"jsonPayload"\s*:)(?=[\s\S]*?"connection"\s*:)(?=[\s\S]*?(?:"disposition"|"reporter"|compute\.googleapis\.com(?:%2F|\\?\/)(?:vpc_flows|firewall)))/,
+      /"(?:logEvents|events)"\s*:\s*\[[\s\S]{0,2000}?"message"\s*:\s*"(?:\S{10,40} )?[2-9] (?:\d{12}|unknown|TransitGateway) /];
+    const cloudJson = (head) => /^\uFEFF?\s*[[{]/.test(head) && CLOUD.some((re) => re.test(head));
+    const MARKS = [AWS_LINE, AWS_GATE,/filterlog(?:\[\d+\])?:? .{0,200}?\d*,\d*,[^,\s]*,[^,\s]*,[\w.:-]*,[\w-]*,(?:pass|block|reject),(?:in|out),/, /%(?:ASA|FTD)-(?:\w+-)?\d-\d{6}:/, /\bIN=\S* (?:PHYSIN=\S+ )?OUT=\S* .{0,300}?SRC=\S+ DST=\S+ /, /^(?=.*\b(?:logid|devname)=)(?=.*\btype=\\?"?(?:traffic|utm|event)\b)/, /^(?=.*\bdevice_id=F(?:MG|AZ))(?=.*\btype=(?:traffic|utm|event)\b)/, /^\{(?=.*"(?:logid|devname)"\s*:)(?=.*"type"\s*:\s*"(?:traffic|utm|event)")/,
       / time="[^"]{1,40}" fw="[^"]{1,64}" tz=[+-]\d{4} startime="|^time="[^"]{1,40}" fw="[^"]{1,64}" tz=[+-]\d{4} /,
       /\[(?:DoS attack: [^\]]{1,60}\] from|LAN access from remote\] from |(?:admin|remote) login(?: failure)?\] from source|DHCP IP: [(\d][^\]]{0,40}\] to MAC|UPnP set event: |Internet connected\] IP address)/i,
       /\[FILTER\]\[(?:Block|Pass)\]\[[^\]]{0,60}\]\[@S:R=|Local User \(MAC=[^)]{0,30}\): \d|\[IPF-[^\]]{0,60}\] (?:PASS|BLOCK) src ip |\[FILTER\] (?:PASS|BLOCK) src ip |\[H2L\]\[(?:UP|DOWN)\]\[/,
@@ -1197,13 +1342,16 @@
       while (start < b.length && !b[start]) start++;
       b = narrow(b.subarray(start));
       if (!isText(b)) return false;
-      const lines = new TextDecoder("utf-8").decode(b).split("\n");
+      const all = new TextDecoder("utf-8").decode(b);
+      if (cloudJson(all)) return true;
+      const lines = all.split("\n");
       if (lines.length > 1) lines.pop();
       let n = 0, seen = 0;
       for (const line of lines.slice(0, 600)) {
         const l = line.replace(/\r$/, "").slice(0, 4000);
         if (!l.trim()) continue;
         seen++;
+        if (AWS_HEAD.test(l) && l.indexOf("srcaddr") >= 0) return true;
         // CEF is a shape of its own that many products write. Only Citrix is read from it here.
         if (!(l.indexOf("CEF:0|") >= 0 && l.indexOf("CEF:0|Citrix|") < 0) && MARKS.some((m) => m.test(l))) { if (l.startsWith("#") || ++n >= 3) return true; }
       }
@@ -1215,7 +1363,9 @@
     // ---- counting. One of these for each log.
     function analysis() {
       const outs = new Map(), insides = new Map(), ins = new Map(), ways = new Map(), scans = new Map(), pairsOf = new Map(), reached = new Map(), logins = [], fails = new Map(), changes = new Map(), threats = new Map(), ports = new Map(), kinds = new Map();
-      let n = 0, conns = 0, from = 0, to = 0, left = 0, bytes = false, unknown = 0, locals = 0, zoned = 0, lostLogins = 0;
+      let n = 0, conns = 0, from = 0, to = 0, left = 0, bytes = false, unknown = 0, locals = 0, zoned = 0, lostLogins = 0, skipped = 0;
+      // What inside servers sent back in the answering lines of a flow log, by service and outside address.
+      const answered = new Map();
       const span = (o, t, line) => { if (!t) return; if (!o.first || t < o.first) { o.first = t; o.line = line; } if (t > o.last) o.last = t; };
       const fresh = () => ({ n: 0, first: 0, last: 0, line: 0 });
       const get = (map, key, make, most) => { let v = map.get(key); if (!v) { if (map.size >= most) return null; map.set(own(key), (v = make())); } return v; };
@@ -1231,8 +1381,14 @@
         if (r.dport < 1024 || PORTS[r.dport] || r.dport === 8080) return false;
         return r.sport < 1024 || SERVICE.has(r.sport) || (r.syn === 0 && !!PORTS[r.sport]);
       }
+      // A flow log writes each direction. Where it does not say which one started it, a line from a well-known port
+      // to a high one is the answer.
+      function answers(r) {
+        if (r.syn >= 0) return r.syn === 0;
+        return r.sport > 0 && r.dport >= 1024 && (r.sport < 1024 || SERVICE.has(r.sport) || !!PORTS[r.sport]);
+      }
       function connection(r, line) {
-        const t = r.t, fromOut = foreign(r.src), toOut = foreign(r.dst), back = reply(r), counts = r.sort === "conn";
+        const t = r.t, fromOut = foreign(r.src), toOut = foreign(r.dst), back = r.flow ? answers(r) : reply(r), counts = r.sort === "conn";
         const ip = fromOut && toOut ? (r.dir === "out" ? r.dst : r.src) : fromOut ? r.src : toOut ? r.dst : "";
         const inward = ip && ip === r.src;
         // Bytes that left and came, seen from the network behind the firewall.
@@ -1247,6 +1403,14 @@
           span(o, t, line);
           o.sent += gone; o.received += came; o.moved += r.moved;
         }
+        if (r.flow && o) {
+          const service = PORTS[back ? r.sport : r.dport];
+          if (service && service.into) {
+            if (back && toOut && r.sent) { const a = get(answered, service.g + " " + ip, () => ({ n: 0 }), MOST.ips); if (a) a.n += r.sent; }
+            // The later lines of a connection that was let in carry its bytes.
+            else if (!counts && inward) { const e = ins.get(service.g + " " + ip); if (e) { e.sent += gone; e.received += came; } }
+          }
+        }
         if (!counts) return;
         const fine = !back && !GROUP.test(r.dst) && !LOOP.test(r.dst), rule = r.dport ? PORTS[r.dport] : null;
         if (fine && r.act === 1 && inward && r.dir !== "out" && r.dport && (r.proto !== "udp" || r.dport === 3389)) {
@@ -1255,7 +1419,7 @@
           if (p) { p.n++; if (p.ips.size < 10000) p.ips.add(ip); }
           if (rule && rule.into) {
             const e = get(ins, rule.g + " " + ip, () => ({ ...fresh(), ip, group: rule.g, port: r.dport, to: r.dst, sent: 0, received: 0 }), MOST.ips);
-            if (e) { e.n++; span(e, t, line); e.sent += gone; e.received += came; }
+            if (e) { e.n++; span(e, t, line); e.sent += gone; e.received += came; if (r.flow) { e.flow = true; e.on = own(r.on); } }
           }
         }
         if (o && o.ports === r.dst + ":" + r.dport && r.act === 1) o.noteN++;
@@ -1263,13 +1427,15 @@
           if (!o.note) { o.note = `reached from ${r.src} on ${portText(r.dport)}`; o.ports = r.dst + ":" + r.dport; o.noteN = 1; }
           if (rule && rule.out && r.proto !== "udp") {
             const e = get(ways, `${rule.g} ${r.src} ${ip}`, () => ({ ...fresh(), ip, src: r.src, group: rule.g, port: r.dport, sent: 0 }), MOST.ips);
-            if (e) { e.n++; span(e, t, line); e.sent += r.sent; }
+            if (e) { e.n++; span(e, t, line); e.sent += r.sent; if (r.flow) e.on = own(r.on); }
           }
           if (!BEATS.has(r.dport) && r.syn !== 0 && t) {
             const who = get(reached, ip, () => new Set(), MOST.ips);
             if (who && who.size < 4) who.add(r.src);
             const p = get(pairsOf, `${r.src} ${ip} ${r.dport}`, () => ({ ...fresh(), ip, src: r.src, port: r.dport, at: 0, gaps: 0, mean: 0, spread: 0, back: 0 }), MOST.pairs);
-            if (p) {
+            // A flow log writes a long connection again and again at even times. Only a new one is a call.
+            if (p && !(r.flow && p.sport === r.sport)) {
+              if (r.flow) p.sport = r.sport;
               p.n++; span(p, t, line);
               // How even the time between one and the next is. Several at once are one beat.
               const gap = p.at ? Math.abs(t - p.at) : 0;
@@ -1284,7 +1450,7 @@
         }
         if (r.act === 2 && fine && r.syn !== 0 && r.dport && r.src && (local(r.src) || (fromOut && r.dir !== "out"))) {
           const s = get(scans, r.src, () => ({ ...fresh(), ip: r.src, ports: new Set(), hosts: new Set(), far: new Set() }), MOST.ips);
-          if (s) { s.n++; span(s, t, line); if (toOut && !fromOut) { if (s.far.size < 1000) s.far.add(r.dst); } else { if (s.ports.size < 1000) s.ports.add(r.dport); if (s.hosts.size < 1000) s.hosts.add(r.dst); } }
+          if (s) { s.n++; span(s, t, line); if (toOut && !fromOut) { if (s.far.size < 1000) s.far.add(r.dst); } else { if (s.ports.size < 1000) s.ports.add(r.dport); if (r.dst && s.hosts.size < 1000) s.hosts.add(r.dst); } }
         }
         if (o && !o.note && r.act === 2) o.note = "only refused";
         if (o && o.note === "only refused" && r.act === 1) o.note = "";
@@ -1292,6 +1458,7 @@
 
       function see(r, line, kind) {
         n++;
+        if (r.skip) skipped++;
         if (kind) kinds.set(kind, (kinds.get(kind) || 0) + 1);
         const t = r.t;
         if (t) { if (!from || t < from) from = t; if (t > to) to = t; if (r.local) locals++; else zoned++; }
@@ -1341,9 +1508,11 @@
           all.sort((a, b) => b.sent + b.received - a.sent - a.received || strongest(a, b));
           const lone = all.length > 10 ? all.slice(0, 5) : all;
           for (const e of lone) {
-            const rule = PORTS[e.port];
-            put(e, { kind: "fw-in", what: `Let in from the internet to ${rule.words}`, host: e.ip, sign: group, level: rule.into, sent: e.sent,
-              detail: `${e.ip} was let in to ${e.to} ${portText(e.port)}, ${plural(e.n, "time")}` + (e.sent || e.received ? `; ${size(e.sent)} went out to it and ${size(e.received)} came in` : "") });
+            const rule = PORTS[e.port], back = answered.get(e.group + " " + e.ip), sent = e.sent + (back ? back.n : 0);
+            // A flow log's one direction can be all there is, so only what it holds is said.
+            const moved = e.flow ? [sent ? `${size(sent)} went out to it` : "", e.received ? `${size(e.received)} came in` : ""].filter(Boolean).join(" and ") : sent || e.received ? `${size(sent)} went out to it and ${size(e.received)} came in` : "";
+            put(e, { kind: "fw-in", what: `Let in from the internet to ${rule.words}`, host: e.ip, sign: group, level: rule.into, sent,
+              detail: `${e.ip} was let in to ${e.to}${e.on ? " (" + e.on + ")" : ""} ${portText(e.port)}, ${plural(e.n, "time")}` + (moved ? `; ${moved}` : "") });
           }
           if (all.length > 10) {
             const rest = all.slice(5), sum = { n: 0, first: 0, last: 0, line: 0 };
@@ -1367,7 +1536,7 @@
         for (const { e, hosts } of most(out, "connections out on unusual ports")) {
           const rule = PORTS[e.port], unsaid = e.unsaid === e.n;
           put(e, { kind: "fw-out", what: unsaid ? `An inside machine tried to reach the internet on ${rule.words}` : hosts > 1 ? `An inside machine reached many internet addresses on ${rule.words}` : `Let out to the internet on ${rule.words}`, host: hosts > 1 ? e.src : e.ip, sign: rule.g, level: rule.out, sent: e.sent,
-            detail: `${e.src} ${unsaid ? "went for" : "was let out to"} ${hosts > 1 ? count(hosts) + " internet addresses" : e.ip} on ${portText(e.port)}, ${plural(e.n, "time")}` + (unsaid ? ". The log does not say whether it was let through" : "") + (e.sent ? `; ${size(e.sent)} sent` : "") });
+            detail: `${e.src}${e.on && hosts === 1 ? " (" + e.on + ")" : ""} ${unsaid ? "went for" : "was let out to"} ${hosts > 1 ? count(hosts) + " internet addresses" : e.ip} on ${portText(e.port)}, ${plural(e.n, "time")}` + (unsaid ? ". The log does not say whether it was let through" : "") + (e.sent ? `; ${size(e.sent)} sent` : "") });
         }
         // Scans from inside. The internet does this to every firewall all day, so that is only listed.
         const lookers = [];
@@ -1467,6 +1636,10 @@
         if (unknown) notes.push(`${plural(unknown, "line")} do not say whether the connection was let through, so they are counted as neither.`);
         if (ins.size || ports.size) notes.push("Let through means the firewall passed it. It does not show that the machine behind it answered.");
         if (n && !bytes) notes.push("This log does not record how much was sent, so a large transfer cannot be seen in it.");
+        if (kinds.has("AWS VPC flow log") || kinds.has("AWS transit gateway flow log")) notes.push("AWS writes a line for each direction and does not say who started a connection. A line from a well-known port to a high one is taken as the answer, and only a line towards a well-known service port counts as somebody being let in.");
+        if (kinds.has("AWS transit gateway flow log")) notes.push("A transit gateway's log does not say whether a security rule let a connection through.");
+        if (kinds.has("Google VPC flow log")) notes.push("Google writes these from a sample of the packets: a quiet connection can be missing and the byte counts are estimates. A line from a well-known port to a high one is taken as the answer to a connection.");
+        if (skipped) notes.push(`AWS says that it left records out ${plural(skipped, "time")} (SKIPDATA), so this log is not complete.`);
         return { events, lists, seen };
       }
       const name = () => { let best = "", most = 0; for (const [k, v] of kinds) if (v > most) { best = k; most = v; } return best; };
@@ -1506,6 +1679,52 @@
         end() { if (have) emit(carry.subarray(0, have), carryAt); have = 0; },
       };
     }
+    // Records of JSON out of pieces of any size: the items of a list, the lines of a file, or the items of the list in
+    // { "records": [ ... ] }. Only the record being read is held. on(bytes, where it starts, the line it starts on).
+    function cutter(wrapped, on, tooBig) {
+      const stack = [];
+      let inside = false, escaped = false, line = 1, at = 0, depth = -1, start = 0, first = 0, parts = [], have = 0;
+      const place = () => (stack.length === 0 ? !wrapped : stack.length === 1 ? stack[0] === 91 : wrapped && stack.length === 2 && stack[0] === 123 && stack[1] === 91);
+      function keep(b) {
+        have += b.length;
+        if (have > MOST.record) parts = [];
+        else parts.push(b.slice());
+      }
+      return {
+        push(b) {
+          let from = depth >= 0 ? 0 : -1;
+          for (let i = 0; i < b.length; i++) {
+            const c = b[i];
+            if (c === 10) line++;
+            if (inside) {
+              if (escaped) escaped = false;
+              else if (c === 92) escaped = true;
+              else if (c === 34) inside = false;
+            } else if (c === 34) inside = true;
+            else if (c === 123 || c === 91) {
+              if (c === 123 && depth < 0 && place()) { depth = stack.length; from = i; start = at + i; first = line; parts = []; have = 0; }
+              if (stack.length < 200) stack.push(c);
+            } else if (c === 125 || c === 93) {
+              stack.pop();
+              if (depth >= 0 && stack.length <= depth) {
+                keep(b.subarray(from, i + 1));
+                if (have > MOST.record) tooBig();
+                else {
+                  const all = new Uint8Array(have);
+                  let n = 0;
+                  for (const p of parts) { all.set(p, n); n += p.length; }
+                  on(all, start, first);
+                }
+                depth = -1; parts = [];
+              }
+            }
+          }
+          if (depth >= 0) keep(b.subarray(from));
+          at += b.length;
+        },
+        end() { return depth >= 0; },
+      };
+    }
     function placed(given) {
       const g = given || {};
       return { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, ""), size: +g.size || 0, modified: +g.modified || 0 };
@@ -1514,7 +1733,8 @@
     // ---- reading. each(r, line number, where it starts, the kind) is told about every line that was read.
     function reading(where, each, order) {
       const work = analysis(), lines = parser(!!order && order.dayFirst), r = record(), notes = [], feed = feeder(block);
-      let number = 0, odd = 0, wide = null, first = true;
+      let number = 0, odd = 0, wide = null, first = true, json = null, big = 0;
+      const utf8 = new TextDecoder("utf-8");
       // pfSense's own files are known by their names when the start of them says nothing yet.
       if (/^(?:system|auth)\.log/i.test(where.name) && /pfsense|opnsense/i.test(where.folder)) lines.box();
       function block(text, bytes, at) {
@@ -1535,14 +1755,53 @@
           else if (line.charCodeAt(0) !== 35) odd++;
         }
       }
+      function told(text, at, start, length) {
+        const kind = lines.parse(text, r);
+        if (kind) { work.see(r, at, kind); if (each) each(r, at, start, kind, length); } else odd++;
+        return kind;
+      }
+      // One record of a cloud's JSON. Azure's flow logs hold many flows in each.
+      function oneRecord(bytes, start, at) {
+        const s = utf8.decode(bytes);
+        let o;
+        try { o = JSON.parse(s); if (o && typeof o.message === "string" && o.message.charCodeAt(0) === 123) o = JSON.parse(o.message); } catch (e) { odd++; return; }
+        const list = (v) => (Array.isArray(v) ? v : []);
+        const nsg = o && o.properties && o.properties.flows, vnet = o && o.flowRecords && o.flowRecords.flows;
+        if (!nsg && !vnet) { told(s, at, start, bytes.length); return; }
+        const id = String(o.targetResourceID || o.resourceId || ""), on = tidy(id.slice(id.lastIndexOf("/") + 1), 80);
+        let from = 0;
+        for (const f of list(nsg || vnet)) for (const g of list(f && (nsg ? f.flows : f.flowGroups))) {
+          const rule = tidy(nsg ? f.rule : g && g.rule, 100);
+          for (const t of list(g && g.flowTuples)) {
+            if (typeof t !== "string" || t.length > 300) { odd++; continue; }
+            // Where the flow stands in the file, so that the table can show it.
+            const here = s.length === bytes.length ? s.indexOf(t, from) : -1;
+            if (here >= 0) from = here + t.length;
+            const kind = lines.parse(t, r);
+            if (!kind) { odd++; continue; }
+            r.rule = rule; r.on = on;
+            work.see(r, at, kind);
+            if (each) each(r, at, here >= 0 ? start + here : start, kind, here >= 0 ? t.length : bytes.length);
+          }
+        }
+      }
       const pass = (b) => {
-        if (first) { first = false; const w = widths(b); if (w) wide = new TextDecoder(w); }
-        feed.push(wide ? new TextEncoder().encode(wide.decode(b, { stream: true })) : b);
+        let text = b;
+        if (first) { const w = widths(b); if (w) wide = new TextDecoder(w); }
+        if (wide) text = new TextEncoder().encode(wide.decode(b, { stream: true }));
+        if (first) {
+          first = false;
+          const head = utf8.decode(text.subarray(0, MOST.head));
+          if (cloudJson(head)) json = cutter(/^\uFEFF?\s*\{[\s\S]{0,4000}?"(?:records|logEvents|events)"\s*:\s*\[/.test(head), oneRecord, () => { big++; });
+        }
+        if (json) json.push(text); else feed.push(text);
       };
       return {
         push: pass,
         end() {
-          feed.end();
+          if (!json) feed.end();
+          else if (json.end()) notes.push("The file ends in the middle of a record, which is left out.");
+          if (big) notes.push(`${plural(big, "record")} of more than ${size(MOST.record)} ${big === 1 ? "was" : "were"} not read.`);
           if (!work.n) return null;
           let now = where.modified > REAL ? where.modified : 0;
           const yearless = work.to >= FAR;
@@ -1553,7 +1812,7 @@
           if (work.locals > work.zoned) notes.push("This log is written in the firewall's own local time and does not say which time zone, so its times can be hours away from UTC.");
           else notes.push("The times are in UTC.");
           const out = work.finish(file, fix, notes);
-          if (odd && work.conns) notes.push(`${plural(odd, "line")} ${odd === 1 ? "was" : "were"} not a firewall line this reader knows.`);
+          if (odd && work.conns) notes.push(`${plural(odd, json ? "record" : "line")} ${odd === 1 ? "was" : "were"} not a firewall ${json ? "record" : "line"} this reader knows.`);
           const result = { what: `Firewall log (${kind})`, records: work.n, notes, events: out.events, lists: out.lists, seen: out.seen };
           if (work.from) { const a = fix(work.from), b = fix(work.to); result.from = Math.min(a, b); result.to = Math.max(a, b); }
           return { result, fix };
@@ -1611,14 +1870,16 @@
       text = circular(text) || text;
       // One entry for each line, in columns of numbers: an object for each of millions of lines would not fit.
       let room = Math.max(1024, Math.min(text.length >> 6, 1 << 22)), n = 0;
-      const types = { at: Float64Array, line: Uint32Array, t: Float64Array, src: Uint32Array, dst: Uint32Array, port: Uint16Array, proto: Uint8Array, action: Uint8Array, rule: Uint32Array };
+      const types = { len: Uint32Array, at: Float64Array, line: Uint32Array, t: Float64Array, src: Uint32Array, dst: Uint32Array, port: Uint16Array, proto: Uint8Array, action: Uint8Array, rule: Uint32Array };
       const col = {};
       for (const k of Object.keys(types)) col[k] = new types[k](room);
       const grow = () => { room *= 2; for (const k of Object.keys(types)) { const next = new types[k](room); next.set(col[k]); col[k] = next; } };
       const table = (most) => { const ids = new Map([["", 0]]), list = [""]; return { list, of(v) { let i = ids.get(v); if (i === undefined) { if (list.length >= most) return 0; i = list.length; v = own(v); ids.set(v, i); list.push(v); } return i; } }; };
       const hosts = table(1 << 20), protos = table(255), rules = table(100000);
-      const each = (r, number, at) => {
+      // `len` is for a record of a cloud's JSON: it does not end where its line does.
+      const each = (r, number, at, kind, length) => {
         if (n >= room) grow();
+        col.len[n] = length || 0;
         col.at[n] = at; col.line[n] = number; col.t[n] = r.t;
         const signs = r.sort === "login" || r.sort === "change" || r.sort === "carried";
         col.src[n] = hosts.of(signs ? r.ip : r.src); col.dst[n] = hosts.of(r.dst); col.port[n] = r.dport; col.proto[n] = protos.of(r.proto); col.rule[n] = rules.of(tidy(r.rule, 80));
@@ -1656,6 +1917,7 @@
       for (const l of utf8.decode(text.subarray(0, MOST.head)).split("\n").slice(0, 200)) lines.parse(l.replace(/\r$/, ""), r);
       lines.box();
       function textOf(row) {
+        if (col.len[row]) return utf8.decode(text.subarray(col.at[row], col.at[row] + Math.min(col.len[row], MOST.carry)));
         const a = col.at[row], most = Math.min(text.length, a + MOST.carry);
         let e = text.indexOf(10, a);
         if (e < 0 || e > most) e = most;
@@ -1695,9 +1957,10 @@
             let lo = row, hi = next;
             while (lo < hi) { const mid = (lo + hi) >> 1; if (col.at[mid] <= place) lo = mid + 1; else hi = mid; }
             row = Math.max(first, lo - 1);
-            const stopAt = text.indexOf(10, col.at[row]);
+            const stopAt = col.len[row] ? col.at[row] + col.len[row] : text.indexOf(10, col.at[row]);
             if (stopAt < 0 || place < stopAt) hits[row] = 1;
-            const e = part.indexOf("\n", m.index);
+            // On to what comes after this row: the next line, or the next record.
+            const e = col.len[row] ? Math.max(m.index, stopAt - base - 1) : part.indexOf("\n", m.index);
             if (e < 0) break;
             re.lastIndex = e + 1;
           }
