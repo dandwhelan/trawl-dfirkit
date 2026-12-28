@@ -1,6 +1,7 @@
 // Runs docs/evidence/nas.js in Node on made-up files and prints what it read, as JSON.
 // tests/test_evidence_nas.py reads it. Every name, number and address here is made up.
 // Usage: node evidence_nas.js <repo> read      every box, telling and ordinary
+//        node evidence_nas.js <repo> formats   lines of the other layouts, which files are claimed, and the -wal file
 //        node evidence_nas.js <repo> look      what is shown when a file is opened
 //        node evidence_nas.js <repo> damaged   cut short, scrambled and hostile files: nothing may hang or crash
 //        node evidence_nas.js <repo> large     a large log, pushed a piece at a time
@@ -166,6 +167,64 @@ if (what === "read") {
   // Something far too odd to be a web page's table.
   R.read(M.lines(["<table><tr><th>Time</th><th>User</th><th>Event</th></tr>" + "</tr".repeat(300000)]), place("synology_log.html", ""));
   process.stdout.write(JSON.stringify({ results, knows, bundles, variants, notOurs: NOT_OURS }), () => process.exit(0));
+} else if (what === "formats") {
+  const q = (kind, rest, tail) => `<30>Mar 12 02:00:0${tail || 0} nas01 qulogd[9]: ${kind} log: ${rest}`;
+  const who = (u, ip) => `Users: ${u}, Source IP: ${ip}, Computer name: pc1`;
+  const veeam = (id, extra, text) => `2026-03-12T02:00:00+00:00 <14> bk01 Veeam_MP [categoryId=0 instanceId=${id} ${extra} VbrHostName="bk01" VbrVersion="13.0.0.1" Version="1" Description="${text}"]`;
+  const person = 'UserName="EXAMPLE\\j.example"';
+  const onefs = (op, ...rest) => `<30>1 2026-03-12T02:00:00+00:00 isi-1(id1) audit_protocol 51 - - S-1-5-21-1-2-3-1001|10|System|36|${FAR}|SMB|${op}|${rest.join("|")}`;
+  const texts = {
+    qnap: [q("conn", `${who("admin", FAR)}, Connection type: HTTPS, Accessed resources: ---, Action: Login Success` + q("conn", `${who("admin", FAR)}, Connection type: HTTPS, Accessed resources: ---, Action: Login Success`, 1)),
+      q("event", `${who("admin", FAR)}, Application: Users, Category: General, Content: [Users] Changed the password of user "j.example".`, 2),
+      q("event", `Users: ---, Source IP: ---, Computer name: ---, Application: Storage, Category: Snapshot, Content: [Storage] Deleted snapshot "daily-1". Volume: DataVol1.`, 3),
+      q("event", `${who("admin", FAR)}, Application: Storage, Category: Snapshot, Content: [Storage] Deleted snapshot "daily-2". Volume: DataVol1, Reason: none.`, 4)],
+    synology: [`<14>Mar 12 02:00:00 DS920 System SYSTEM:#011Host [${FAR}] was blocked via [SSH].`,
+      "<14>Mar 12 02:00:01 DS920 Connection: User [admin] from [198.51.100.9] logged in successfully via [SSH].",
+      "<14>Mar 12 02:00:02 DS920 System admin:#011User [x1] was added the group [administrators].",
+      "<14>Mar 12 02:00:03 DS920 System admin:#011System successfully deleted User [s.sample].",
+      `<14>Mar 12 02:00:04 DS920 WinFileService Event: rename, Path: /photo/a.jpg -> /photo/a.jpg.deadbolt, File/Folder: File, Size: 1 MB, User: admin, IP: ${FAR}`,
+      `<14>Mar 12 02:00:05 DS920 WinFileService Event: write, Path: /photo/README_FOR_DECRYPT.txt, File/Folder: File, Size: 1 KB, User: admin, IP: ${FAR}`],
+    veeam: [veeam(28200, person, "Backup repository vault-a has been deleted."), veeam(10050, 'UserName="NT AUTHORITY\\SYSTEM"', "VM 'vm1' restore point has been removed."),
+      veeam(10050, person, "VM 'vm1' restore point has been deleted."), veeam(42400, person, "Four-eyes authorization has been disabled by EXAMPLE\\j.example."),
+      veeam(44001, `SourceIpAddress="${FAR}"`, "Token request was denied: an authentication has failed."), veeam(41800, `Endpoint="${FAR}:5000" ${person}`, "Failed attempt to delete backup."),
+      veeam(190, "", "Backup job 'nightly' finished with Success.")],
+    onefs: [onefs("DELETE", "SUCCESS", "FILE", "1", "/ifs/data/a.docx"), onefs("RENAME", "SUCCESS", "FILE", "2", "/ifs/data/b.docx", "/ifs/data/b.docx.deadbolt"),
+      onefs("LOGON", "SUCCESS", "x"), onefs("OPEN", "SUCCESS", "0x1", "3", "FILE", "OPENED", "/ifs/data/c.docx")],
+    pure: [`<14>Mar 12 02:00:00 array1-ct0 purity.audit: [100] purevol eradicate vol1. User: 'j.example' Location '${FAR}'`,
+      "<14>Mar 12 02:00:01 array1-ct0 purity.audit: [101] purevol list. User: 'j.example' Location '192.168.1.20'"],
+    ontap: [`2026-03-12T02:00:00Z cluster-01 [kern_audit:info:3903] 8503e8 :: cluster-01:ssh :: ${FAR}:40000 :: cluster-01:admin :: Login Attempt :: Error: Authentication failed.`],
+    truenas: M.truenas([{ t: T, user: "j.example", ip: HOME, event: "CREATE", data: { parameters: { CreateDisposition: "OPEN" }, file: { path: "d/!!!README.txt" } } }]),
+  };
+  const out = { formats: {}, mine: {}, others: {} };
+  for (const [key, lines] of Object.entries(texts)) {
+    const bytes = lines instanceof Uint8Array ? lines : M.lines(lines);
+    out.formats[key] = R.read(bytes, place(key + ".log", ""));
+    out.mine[key] = R.mine(bytes);
+  }
+  for (const [key, lines] of Object.entries({
+    sshd: ["Mar 12 02:00:00 host sshd[1]: Accepted password for x from 203.0.113.7 port 1 ssh2"],
+    words: ["The user [x] logged in. A shared folder was made on the NAS. Snapshot deleted.", "conn log: see the manual"],
+    list: ["Name,Size,Modified", "audit_protocol.log,10,2026-01-01", "purity.audit,5,2026-01-01"],
+    brackets: ["[app:db.open:error]: could not open"],
+    json: ['{"events": "@cee:{\\"TNAUDIT\\": 1}"}'],
+    settings: ["[System]", "Model = TS-453D"],
+  })) out.others[key] = R.mine(M.lines(lines));
+  out.others.empty = R.mine(new Uint8Array(0));
+  out.mine.database = R.mine(FILES.qnapConn[1]) && R.mine(FILES.synoXfer[1]);
+  out.others.database = R.mine(FILES.synoConn[1]);
+  // A -wal file made by hand: the newer copy of the second page is put over the first one.
+  const small = (user) => M.synoConn([conn(T, user, FAR, signedIn(user, FAR))], sql);
+  const before = small("before1"), after = small("after22"), size = (before[16] << 8) | before[17] || 65536;
+  const changed = [];
+  for (let at = 0; at < after.length; at += size) if (!Buffer.from(after.subarray(at, at + size)).equals(Buffer.from(before.subarray(at, at + size)))) changed.push(at / size + 1);
+  const wal = new Uint8Array(32 + (changed.length + 1) * (24 + size)), put = (at, n) => { wal[at] = n >>> 24; wal[at + 1] = (n >>> 16) & 255; wal[at + 2] = (n >>> 8) & 255; wal[at + 3] = n & 255; };
+  put(0, 0x377f0682); put(8, size); put(16, 11); put(20, 22);
+  changed.forEach((page, i) => { const at = 32 + i * (24 + size); put(at, page); if (i === changed.length - 1) put(at + 4, after.length / size); put(at + 8, 11); put(at + 12, 22); wal.set(after.subarray((page - 1) * size, page * size), at + 24); });
+  // A frame left from before the file was last started again is not used.
+  const stale = 32 + changed.length * (24 + size);
+  put(stale, 1); put(stale + 4, 1); put(stale + 8, 1); put(stale + 12, 2);
+  out.wal = [R.read(before, FILES.synoConn[0]).events[0].who, R.read(before, { ...FILES.synoConn[0], wal }).events[0].who, R.read(before, { ...FILES.synoConn[0], wal: wal.subarray(0, 100) }).events[0].who];
+  process.stdout.write(JSON.stringify(out), () => process.exit(0));
 } else if (what === "look") {
   const out = {};
   for (const key of ["synoConn", "synoXfer", "qnapEvents", "csv", "html", "autorun", "synoInfo", "netgear", "ontap"]) {

@@ -130,11 +130,30 @@ class NasEvidence(unittest.TestCase):
 
     def test_which_files(self):
         knows = self.out["knows"]
-        for path in ("var\\log\\messages", "var\\log\\auth.log", "etc\\crontab", "var\\log\\audit\\audit.log", "history", "windows\\system32\\winevt\\logs\\security.evtx", "system_log.csv", "var\\log\\syslog", "version", "audit-mlog-txt.gz"):
+        for path in ("var\\log\\messages", "var\\log\\auth.log", "etc\\crontab", "var\\log\\audit\\audit.log", "history", "windows\\system32\\winevt\\logs\\security.evtx", "system_log.csv", "var\\log\\syslog", "version"):
             self.assertFalse(knows.pop(path), path)
         self.assertEqual([], [p for p, yes in knows.items() if not yes])
         self.assertEqual(["Synology support file (debug.dat)", "QNAP diagnostic file", "Netgear ReadyNAS log bundle (Download Logs)", "TrueNAS debug file", "NetApp log collection", ""], self.out["bundles"])
         self.assertEqual([None] * len(self.out["notOurs"]), self.out["notOurs"])
+
+    def test_other_layouts(self):
+        out = node("formats")
+        def got(name):
+            return sorted((e["kind"], e["sign"], e["level"], e["who"], e["host"]) for e in out["formats"][name]["events"])
+        self.assertEqual({k: True for k in out["mine"]}, out["mine"])
+        self.assertEqual({k: False for k in out["others"]}, out["others"])
+        # Two records on one line, and the box deleting its own old snapshot is no attack.
+        self.assertEqual(5, out["formats"]["qnap"]["records"])
+        self.assertEqual([("nas-account", "changed", "high", "admin", FAR), ("nas-destroyed", "destroyed", "high", "admin", FAR), ("nas-signin", "internet", "medium", "admin", FAR)], got("qnap"))
+        self.assertEqual([("nas-account", "deleted", "medium", "admin", ""), ("nas-admin", "rights", "medium", "admin", ""), ("nas-files", "ransom-note", "high", "admin", FAR),
+            ("nas-guess", "guessing", "low", "", FAR), ("nas-signin", "internet", "medium", "admin", "198.51.100.9")], got("synology"))
+        person = "EXAMPLE\\j.example"
+        self.assertEqual([("nas-destroyed", "destroyed", "high", person, ""), ("nas-destroyed", "destroyed", "high", person, ""), ("nas-destroyed", "destroyed", "medium", person, FAR),
+            ("nas-guard-off", "protection-off", "high", person, "")], got("veeam"))
+        self.assertEqual([("nas-signin", "internet", "medium", "S-1-5-21-1-2-3-1001", FAR)], got("onefs"))
+        self.assertEqual([("nas-destroyed", "destroyed", "high", "j.example", FAR)], got("pure"))
+        self.assertEqual([], got("truenas"))
+        self.assertEqual(["before1", "after22", "before1"], out["wal"])
 
     def test_no_secret_is_shown(self):
         self.assertNotIn(SECRET, json.dumps(self.results))
