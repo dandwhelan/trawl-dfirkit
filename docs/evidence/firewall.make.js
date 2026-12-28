@@ -23,6 +23,9 @@
 // Writers: pfsense, pfsense5424, opnsense, iptables, ufw, fortigate, asa, paloalto, checkpoint, sonicwall, sophos,
 // watchguard, mikrotik, windows, netgear, draytek, stormshield, barracuda, sophosutm. circular(bytes, size) makes
 // pfSense's old circular file of any of them.
+// Cloud logs, which have connections and no sign-ins: aws (both directions, with `custom` the header of a file of
+// S3's and `transit` a transit gateway's lines), azurensg and azurevnet (one document of records), azurefirewall,
+// googleflow (both directions) and googlefirewall (a list).
 (function (root) {
   "use strict";
   (root.TRAWL_MAKERS || (root.TRAWL_MAKERS = {})).firewall = function maker() {
@@ -266,6 +269,64 @@
       view.setUint32(4, wrap, true); view.setUint32(8, next, true); view.setUint32(12, most, true); view.setUint32(16, 0, true);
       return out;
     }
-    return { items, pfsense, pfsense5424, opnsense, iptables, ufw, fortigate, asa, paloalto, checkpoint, sonicwall, sophos, watchguard, mikrotik, windows, netgear, draytek, stormshield, barracuda, sophosutm, circular };
+    // ---- cloud providers
+    const secs = (e) => Math.floor(e.t);
+    const only = (e) => e.src !== undefined && !e.login && !e.change && !e.threat;
+    const PROTO = { tcp: 6, udp: 17, icmp: 1 };
+    // A flow log writes what went and what came back, each as a line of its own.
+    const bothWays = (e) => (e.act === "block" || e.oneWay ? [e] : [e, { ...e, back: true, src: e.dst, dst: e.src, sport: e.dport, dport: e.sport, sent: e.rcvd }]);
+    const eni = (e) => "eni-0123456789abcdef0";
+    function awsFields(e) {
+      return { version: 2, "account-id": "123456789012", "interface-id": eni(e), srcaddr: e.src, dstaddr: e.dst, srcport: e.sport, dstport: e.dport, protocol: PROTO[e.proto] || 6, packets: 10, bytes: e.act === "block" ? 40 : e.sent, start: secs(e), end: secs(e) + 60, action: e.act === "block" ? "REJECT" : "ACCEPT", "log-status": "OK",
+        "tcp-flags": e.proto !== "tcp" ? "-" : e.back ? 18 : 2, "flow-direction": inside(e.src) ? "egress" : "ingress", "resource-type": "TransitGateway", "tgw-id": "tgw-0123456789abcdef0", "tgw-attachment-id": "tgw-attach-0123456789abcdef0", type: "IPv4" };
+    }
+    const V2 = "version account-id interface-id srcaddr dstaddr srcport dstport protocol packets bytes start end action log-status".split(" ");
+    const TGW = "version resource-type account-id tgw-id tgw-attachment-id tgw-src-vpc-account-id tgw-dst-vpc-account-id tgw-src-vpc-id tgw-dst-vpc-id tgw-src-subnet-id tgw-dst-subnet-id tgw-src-eni tgw-dst-eni tgw-src-az-id tgw-dst-az-id tgw-pair-attachment-id srcaddr dstaddr srcport dstport protocol packets bytes start end log-status type packets-lost-no-route packets-lost-blackhole packets-lost-mtu-exceeded packets-lost-ttl-expired tcp-flags region flow-direction pkt-src-aws-service pkt-dst-aws-service".split(" ");
+    const awsLine = (names, e, more) => { const f = { ...awsFields(e), ...more }; return names.map((n) => (f[n] === undefined ? "-" : f[n])).join(" "); };
+    function aws(o = {}) {
+      const names = o.custom ? o.custom.split(" ") : o.transit ? TGW : V2;
+      return bytes((o.custom ? [o.custom] : []).concat(items(o).filter(only).flatMap((e) => bothWays(e).map((x) => awsLine(names, x, o.transit ? { version: 6 } : {})))));
+    }
+    const SUB = "/SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/EXAMPLE/PROVIDERS/MICROSOFT.NETWORK/";
+    const chunks = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, (i + 1) * n));
+    // The same flows as tuples: one that begins and one that ends, which carries the bytes.
+    function tuples(e, vnet) {
+      const way = inside(e.src) ? "O" : "I", head = vnet ? [secs(e) * 1000, e.src, e.dst, e.sport, e.dport, PROTO[e.proto] || 6, way] : [secs(e), e.src, e.dst, e.sport, e.dport, e.proto === "udp" ? "U" : "T", way];
+      const state = (s, a, b) => (vnet ? [...head, s, "NX", a === "" ? 0 : 3, a || 0, b === "" ? 0 : 3, b || 0] : [...head, e.act === "block" ? "D" : "A", s, a === "" ? "" : 3, a, b === "" ? "" : 3, b]).join(",");
+      if (e.act === "block") return [state(vnet ? "D" : "B", "", "")];
+      return [state("B", "", ""), state("E", e.sent, e.rcvd)];
+    }
+    const flowList = (o) => items(o).filter(only);
+    function byRule(list, vnet) {
+      const rules = [["DefaultRule_DenyAllInBound", list.filter((e) => e.act === "block")], ["UserRule_example", list.filter((e) => e.act !== "block")]];
+      return rules.filter(([, l]) => l.length).map(([rule, l]) => ({ rule, tuples: l.flatMap((e) => tuples(e, vnet)) }));
+    }
+    function azurensg(o = {}) {
+      const records = chunks(flowList(o), 200).map((list) => ({ time: iso(list[0].t) + "Z", category: "NetworkSecurityGroupFlowEvent", resourceId: SUB + "NETWORKSECURITYGROUPS/EXAMPLE-NSG", operationName: "NetworkSecurityGroupFlowEvents",
+        properties: { Version: 2, flows: byRule(list).map((g) => ({ rule: g.rule, flows: [{ mac: "00005E005301", flowTuples: g.tuples }] })) } }));
+      return bytes([JSON.stringify({ records })]);
+    }
+    function azurevnet(o = {}) {
+      const records = chunks(flowList(o), 200).map((list) => ({ time: iso(list[0].t) + "Z", flowLogVersion: 4, category: "FlowLogFlowEvent", targetResourceID: SUB + "virtualNetworks/example-vnet", operationName: "FlowLogFlowEvent",
+        flowRecords: { flows: [{ aclID: "00000000-0000-0000-0000-000000000000", flowGroups: byRule(list, true).map((g) => ({ rule: g.rule, flowTuples: g.tuples })) }] } }));
+      return bytes([JSON.stringify({ records }, null, 2)]);
+    }
+    function azurefirewall(o = {}) {
+      return bytes(flowList(o).map((e) => {
+        const dnat = e.act !== "block" && !inside(e.src) && inside(e.dst), proto = e.proto.toUpperCase();
+        const msg = dnat ? `${proto} request from ${e.src}:${e.sport} to 203.0.113.1:${e.dport} was DNAT'ed to ${e.dst}:${e.dport}` : `${proto} request from ${e.src}:${e.sport} to ${e.dst}:${e.dport}. Action: ${e.act === "block" ? "Deny" : "Allow"}. `;
+        return JSON.stringify({ category: "AzureFirewallNetworkRule", operationName: dnat ? "AzureFirewallNatRuleLog" : "AzureFirewallNetworkRuleLog", properties: { msg }, resourceId: SUB + "AZUREFIREWALLS/EXAMPLE-FW", time: iso(e.t) + ".000000Z" });
+      }));
+    }
+    function googleflow(o = {}) {
+      return bytes(flowList(o).flatMap((e) => bothWays(e).map((x) => JSON.stringify({ insertId: "x", jsonPayload: { connection: { src_ip: x.src, src_port: x.sport, dest_ip: x.dst, dest_port: x.dport, protocol: PROTO[x.proto] || 6 }, reporter: inside(x.dst) ? "DEST" : "SRC", disposition: x.act === "block" ? "DROPPED" : "ALLOWED", bytes_sent: String(x.act === "block" ? 0 : x.sent), start_time: iso(x.t) + "Z", end_time: iso(x.t) + "Z" },
+        logName: "projects/example/logs/compute.googleapis.com%2Fvpc_flows", resource: { type: "gce_subnetwork" }, timestamp: iso(x.t) + "Z" }))));
+    }
+    function googlefirewall(o = {}) {
+      return bytes([JSON.stringify(flowList(o).map((e) => ({ jsonPayload: { connection: { src_ip: e.src, src_port: e.sport, dest_ip: e.dst, dest_port: e.dport, protocol: PROTO[e.proto] || 6 }, disposition: e.act === "block" ? "DENIED" : "ALLOWED", rule_details: { reference: "network:default/firewall:example", direction: inside(e.src) && !inside(e.dst) ? "EGRESS" : "INGRESS" }, instance: { vm_name: "example-vm" } },
+        logName: "projects/example/logs/compute.googleapis.com%2Ffirewall", timestamp: iso(e.t) + "Z" })), null, 2)]);
+    }
+
+    return { items, aws, azurensg, azurevnet, azurefirewall, googleflow, googlefirewall, pfsense, pfsense5424, opnsense, iptables, ufw, fortigate, asa, paloalto, checkpoint, sonicwall, sophos, watchguard, mikrotik, windows, netgear, draytek, stormshield, barracuda, sophosutm, circular };
   };
 })(typeof window !== "undefined" ? window : globalThis);

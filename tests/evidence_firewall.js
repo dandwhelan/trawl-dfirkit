@@ -5,6 +5,7 @@
 //        node evidence_firewall.js <repo> lines     lines written out by hand, in the shapes the makers do not write
 //        node evidence_firewall.js <repo> look      the log viewer
 //        node evidence_firewall.js <repo> more      the later makes: a story, an ordinary day, lines read back
+//        node evidence_firewall.js <repo> cloud     cloud providers' flow logs: a story, ordinary days, lines read back
 //        node evidence_firewall.js <repo> damaged   cut short, scrambled and hostile files, and pieces of every size
 const path = require("path");
 const [root, what] = process.argv.slice(2);
@@ -104,7 +105,61 @@ const FIELDS = [
 ];
 const citrixLine = (date, user, ip) => `<134> ${date}:10:00:00 GMT NS1 0-PPE-0 : default AAA LOGIN_FAILED 1 0 : User ${user} - Client_ip ${ip} - Failure_reason "bad"`;
 
-if (what === "more") {
+// The cloud logs: [name, writer, options].
+const CLOUDS = [["aws", "aws"], ["aws-custom", "aws", { custom: "version vpc-id interface-id srcaddr dstaddr srcport dstport protocol bytes start end tcp-flags flow-direction action log-status" }], ["aws-transit", "aws", { transit: true }], ["azurensg", "azurensg"], ["azurevnet", "azurevnet"], ["azurefirewall", "azurefirewall"], ["googleflow", "googleflow"], ["googlefirewall", "googlefirewall"]];
+const msgLine = `2 123456789012 eni-0123456789abcdef0 ${O} 10.0.0.5 4444 3389 6 10 840 1772849400 1772849460 ACCEPT OK`;
+const gcp = (payload, more) => JSON.stringify({ jsonPayload: { connection: { src_ip: O, src_port: 4444, dest_ip: R5, dest_port: 3389, protocol: 6 }, ...payload }, timestamp: "2026-03-07T02:10:00Z", ...more });
+const azure = (category, properties) => JSON.stringify({ time: "2026-03-07T02:10:00.000Z", category, resourceId: "/x/AZUREFIREWALLS/EXAMPLE-FW", properties });
+// One record of each layout: [name, lines].
+const CLOUD_FIELDS = [
+  ["aws-v2", [msgLine]],
+  ["aws-cloudwatch", [`2026-03-07T02:10:00.000Z ${msgLine}`]],
+  ["aws-message", [JSON.stringify({ message: msgLine })]],
+  ["aws-events", [JSON.stringify({ events: [{ timestamp: 1, message: msgLine }] })]],
+  ["aws-custom", ["srcaddr dstaddr srcport dstport protocol start action", `${O} ${R5} 4444 3389 6 1772849400 ACCEPT`]],
+  ["aws-nat", ["srcaddr dstaddr srcport dstport protocol start action pkt-srcaddr pkt-dstaddr", `10.0.9.9 ${R5} 4444 3389 6 1772849400 ACCEPT ${O} -`]],
+  ["nsg-tuple", [JSON.stringify({ properties: { flows: [{ rule: "r", flows: [{ flowTuples: [`1772849400,${O},${R5},4444,3389,T,I,A`] }] }] }, resourceId: "/x/NSG" })]],
+  ["vnet-tuple", [JSON.stringify({ flowRecords: { flows: [{ flowGroups: [{ rule: "r", flowTuples: [`1772849400000,${O},${R5},4444,3389,6,I,B,NX,0,0,0,0`] }] }] } })]],
+  ["azfw-msg", [azure("AzureFirewallNetworkRule", { msg: `TCP request from ${O}:4444 to ${R5}:3389. Action: Allow. ` })]],
+  ["azfw-dnat", [azure("AzureFirewallNetworkRule", { msg: `TCP request from ${O}:4444 to 198.51.100.1:33890 was DNAT'ed to ${R5}:3389. Policy: p. Rule: r` })]],
+  ["azfw-time", [JSON.stringify({ time: "3/7/2026 3:10:00 AM +01:00", category: "AZFWNetworkRule", properties: { SourceIp: O, SourcePort: 4444, DestinationIp: R5, DestinationPort: 3389, Protocol: "TCP", Action: "Allow", Rule: "r" } })]],
+  ["azfw-nat-table", [azure("AZFWNatRule", { SourceIp: O, SourcePort: 4444, DestinationIp: "198.51.100.1", DestinationPort: 33890, TranslatedIp: R5, TranslatedPort: 3389, Protocol: "TCP" })]],
+  ["google-flow", [gcp({ reporter: "DEST", bytes_sent: "840" }, { logName: "projects/example/logs/compute.googleapis.com%2Fvpc_flows" })]],
+  ["google-firewall", [gcp({ disposition: "ALLOWED", rule_details: { direction: "INGRESS" } })]],
+];
+
+if (what === "cloud") {
+  const story = [
+    { t: "01:00:00", src: BAD, dst: "10.0.0.5", dport: 3389, sport: 40000 },
+    { t: "02:20:00", src: "10.0.0.5", dst: "198.51.100.23", dport: 4444, sent: 2e9, rcvd: 100 },
+    { t: "03:00:00", src: "10.0.0.9", dst: "10.0.1.1", dport: 1, ports: 40, act: "block" },
+  ];
+  const makes = {};
+  for (const [name, w, extra] of CLOUDS) {
+    const bytes = M[w]({ items: story, ...extra }), r = R.read(bytes, where("x.log")), ordinary = [];
+    for (let seed = 1; seed <= 4; seed++) ordinary.push(brief(R.read(M[w]({ seed, quiet: 2500, ...extra }), where("x.log"))));
+    const table = R.look(bytes, where("x.log")), found = table.view({ q: BAD, limit: 20 });
+    const big = M[w]({ items: story, quiet: 1500, ...extra }), log = R.open(where("x.log"));
+    for (let i = 0; i < big.length; i += 777) log.push(big.slice(i, i + 777));
+    makes[name] = { what: r.what, events: brief(r), mine: R.mine(bytes.subarray(0, 65536)), ordinary, notes: r.notes, found: found.total, pieces: JSON.stringify(log.end()) === JSON.stringify(R.read(big, where("x.log"))) };
+  }
+  const fields = {};
+  for (const [name, lines] of CLOUD_FIELDS) {
+    const bytes = file(...lines), r = R.read(bytes, where("x.log")), row = r && R.look(bytes, where("x.log")).view({ limit: 1 }).rows[0];
+    fields[name] = r && { cells: row.cells.slice(0, 5), mine: R.mine(bytes) };
+  }
+  // What answers, and what is written again and again, must give nothing.
+  const line = (t, src, dst, sport, dport, flags) => `2 123456789012 eni-0123456789abcdef0 ${src} ${dst} ${sport} ${dport} 6 10 840 ${t} ${t + 60} ACCEPT OK`;
+  const t0 = 1772841600, quiet = {};
+  const ask = (name, lines) => { const r = R.read(file(...lines), where("x.log")); quiet[name] = r ? r.events.map((e) => e.kind) : null; };
+  ask("answers", [8443, 10000, 5900, 4444, 9001].map((p, i) => line(t0 + i, O, "10.0.0.5", 443, p)));
+  ask("served", [line(t0, "10.0.0.5", O, 443, 4444)]);
+  ask("long", Array.from({ length: 40 }, (_, i) => line(t0 + i * 600, "10.0.0.5", "198.51.100.9", 50000, 8081)));
+  ask("calls", Array.from({ length: 40 }, (_, i) => line(t0 + i * 600, "10.0.0.5", "198.51.100.9", 50000 + i, 8081)));
+  ask("nothing", [`2 123456789012 eni-0123456789abcdef0 - - - - - - - ${t0} ${t0 + 60} - NODATA`, `2 123456789012 eni-0123456789abcdef0 - - - - - - - ${t0} ${t0 + 60} - SKIPDATA`]);
+  const other = R.mine(file(JSON.stringify({ firewall_name: "f", event: { event_type: "netflow", timestamp: "x", src_ip: O } }), JSON.stringify({ protoPayload: { methodName: "x" }, logName: "a" })));
+  out({ makes, fields, quiet, other, big: (() => { const r = R.read(file(`{"records":[{"flowRecords":{"x":"${"y".repeat(1 << 24)}"}},{"flowRecords":{"flows":[{"flowGroups":[{"flowTuples":["1772849400,${O},${R5},4444,3389,6,I,B,NX,0,0,0,0"]}]}]}}]}`), where("x.log")); return r && { records: r.records, said: r.notes.filter((n) => /were not read|was not read/.test(n)).length }; })() });
+} else if (what === "more") {
   const story = [
     { t: "01:00:00", src: BAD, dst: "10.0.0.5", dport: 3389 },
     { t: "02:00:00", login: { ok: false, user: "backup", ip: BAD }, times: 8 },
@@ -262,8 +317,9 @@ if (what === "more") {
     runs++; slowest = Math.max(slowest, Date.now() - start);
   };
   const pieces = (bytes, next) => { const log = R.open(where("x.log")); for (let i = 0; i < bytes.length;) { const n = next(); const piece = bytes.slice(i, i + n); log.push(piece); piece.fill(0); i += n; } return JSON.stringify(log.end()); };
-  for (const w of [...WRITERS, ...MORE]) {
-    const bytes = M[w]({ quiet: 150, items: BUSY });
+  for (const w of [...WRITERS, ...MORE, ...CLOUDS.map(([name]) => name)]) {
+    const [, make, extra] = CLOUDS.find(([name]) => name === w) || [w, w];
+    const bytes = M[make]({ quiet: 150, items: BUSY, ...extra });
     for (let i = 0; i < 8; i++) run(w + " cut", bytes.subarray(random(bytes.length), bytes.length - random(bytes.length >> 1)));
     for (let i = 0; i < 8; i++) { const b = bytes.slice(); for (let k = 0; k < 200; k++) b[random(b.length)] = random(256); run(w + " scrambled", b); }
     for (const [kind, b] of [["plain", bytes], ["circular", M.circular(bytes, 30000)]]) {
@@ -277,8 +333,9 @@ if (what === "more") {
   const top = "Mar  7 02:00:00 fw1 ";
   const HOSTILE = ["filterlog: " + "1".repeat(19000), "filterlog: " + "1,".repeat(9000), "%ASA-6-302013: Built inbound TCP connection 1 for " + "a:".repeat(9000), "%ASA-5-111008: User '" + "' executed '".repeat(1500), "IN= SRC=1 DST=2 " + "[".repeat(19000), "devname=" + "a.".repeat(9000), "type=" + "a".repeat(19000), "logid=" + '"\\'.repeat(9000),
     "id=firewall sn=" + "a=".repeat(9000), 'product:"' + "a ".repeat(9000), 'msg_id="' + " Allow tcp".repeat(1800), "in:a out:".repeat(2000) + "proto ->", "password=".repeat(2000), "key ".repeat(4000) + "executed", "Successful login for user '".repeat(700), "sshd[".repeat(3800), ",TRAFFIC,".repeat(2000), "<" + "1".repeat(19000), " ".repeat(19000), '"'.repeat(19000), "://".repeat(6000), "Configuration Change: " + "a@".repeat(9000),
-    "[DoS attack: ".repeat(1400), "[LAN access from remote] from " + "1:".repeat(9000), "[admin login] " + "Mar 1 ".repeat(3000), "[FILTER][Block][".repeat(1200), "[CSM][Block]" + "[@S:R=1:1, ".repeat(1600), "[PPTP] [1:".repeat(1800), "Allow: type=LIN|".repeat(1200), "LOGIN ATTEMPT: ".repeat(1200), "-PPE-1 " + "01/01/2026:00:00:00 ".repeat(900), 'fw="x" tz=+0000 startime="x" logtype="'.repeat(500)];
+    "[DoS attack: ".repeat(1400), "[LAN access from remote] from " + "1:".repeat(9000), "[admin login] " + "Mar 1 ".repeat(3000), "[FILTER][Block][".repeat(1200), "[CSM][Block]" + "[@S:R=1:1, ".repeat(1600), "[PPTP] [1:".repeat(1800), "Allow: type=LIN|".repeat(1200), "LOGIN ATTEMPT: ".repeat(1200), "-PPE-1 " + "01/01/2026:00:00:00 ".repeat(900), 'fw="x" tz=+0000 startime="x" logtype="'.repeat(500), '{"flowTuples":' + "[".repeat(5000), '{"jsonPayload":'.repeat(1000), "srcaddr dstaddr " + "a ".repeat(9000), "2 123456789012 eni-0123456789abcdef0 " + "1 ".repeat(9000) + "OK"];
   for (const s of HOSTILE) run("hostile " + s.slice(0, 40), enc.encode((top + "check_reload_status: x\n") + (top + s + "\n").repeat(40)));
+  for (const t of ['{"flowTuples":["' + "1,".repeat(200000), '{"records":[{"flowRecords":{"flows":[{"flowGroups":[{"flowTuples":[1,null,{}]}]},null,7]}}]}', '[{"jsonPayload":{"connection":null}},{"jsonPayload":{"connection":{"src_ip":{},"dest_ip":[]},"reporter":"SRC"}}]', '{"category":"AZFWNetworkRule","properties":{"msg":"' + "TCP request from ".repeat(3000) + '"}}', '{"flowTuples":0}' + '"'.repeat(100000)]) run("hostile json " + t.slice(0, 30), enc.encode(t));
   run("one line", enc.encode("filterlog: " + "x".repeat(3e6)));
   out({ runs, failed, uneven, slowest });
 }
