@@ -83,6 +83,13 @@ function secrets() {
   return out;
 }
 
+// The same log as a British and an American machine writes it.
+function dates() {
+  const line = (day) => `${day}\t9:12:44\tDeleted \tEXAMPLE\\sam\tC:\\Windows\\explorer.exe\tC:\\Temp\\one-${day.replace(/\W/g, "")}.exe\tExample.One (Trojan)`;
+  const told = (...days) => { const r = read(new TextEncoder().encode(days.map(line).join("\r\n") + "\r\n"), "OnAccessScanLog.txt"); return [r.events.map((e) => new Date(e.t * 1000).toISOString().slice(0, 10)).pop(), r.notes.filter((n) => /day first/.test(n)).length]; };
+  return { over: told("28/02/2026", "04/03/2026"), american: told("02/28/2026", "03/04/2026"), order: told("09/03/2026", "10/03/2026", "01/04/2026"), american_order: told("03/09/2026", "03/10/2026", "04/01/2026"), nothing: told("03/04/2026"), dots: told("03.04.2026") };
+}
+
 function look() {
   const bytes = make.eset([{ t: "01:00:00", name: "Trojan.One", done: "stopped" }, { t: "02:00:00", name: "Trojan.Two", done: "left", file: "C:\\b\\two.exe" }]);
   const v = R.look(bytes, where("eset.log"));
@@ -130,6 +137,6 @@ function damaged() {
   return out;
 }
 
-const parts = { formats, more, secrets, look, damaged };
+const parts = { formats, more, dates, secrets, look, damaged };
 const text = JSON.stringify(parts[part]());
 process.stdout.write(text, () => process.exit(0));

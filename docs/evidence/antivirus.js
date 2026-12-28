@@ -90,6 +90,28 @@
     }
     const NONE = { t: 0, local: false };
     const offset = (z) => { const m = /^([+-])(\d\d):?(\d\d)$/.exec(z || ""); return m ? (m[1] === "+" ? 1 : -1) * (m[2] * 3600 + m[3] * 60) : 0; };
+    // 03/04/2026 is April in Britain and March in America, and these programs write it the way the machine is set. The whole
+    // file says which: a number over 12 settles it, and if there is none, the order in which the lines never go back in time.
+    let dayFirst = false;
+    function orderOf(text) {
+      const rx = /(?:^|[\t ,;"])(\d{1,2})([/.])(\d{1,2})\2(\d{4})(?=[\t ,;"]|$)/gm;
+      let first = 0, second = 0, dots = 0, n = 0, dm = 0, md = 0, wasDm = 0, wasMd = 0;
+      for (let m; n < 200000 && (m = rx.exec(text));) {
+        const a = +m[1], b = +m[3], y = m[4] * 10000;
+        if (!a || !b || a > 31 || b > 31 || (a > 12 && b > 12)) continue;
+        n++;
+        if (m[2] === ".") dots++;
+        if (a > 12) first++; else if (b > 12) second++;
+        const asDm = y + b * 100 + a, asMd = y + a * 100 + b;
+        if (asDm < wasDm) dm++;
+        if (asMd < wasMd) md++;
+        wasDm = asDm; wasMd = asMd;
+      }
+      if (!n) return { day: false, note: "" };
+      if (first || second) return { day: first > second, note: first && second ? "Some dates in this log have the day first and some the month, so dates in it can be wrong." : "" };
+      if (dm !== md) return { day: dm < md, note: `The dates in this log could be read day first or month first. ${dm < md ? "Day" : "Month"} first is taken, because the lines are in order of time that way.` };
+      return { day: dots * 2 > n, note: "The dates in this log could be read day first or month first, and nothing in it says which. " + (dots * 2 > n ? "Day" : "Month") + " first is taken, so check one against another record." };
+    }
     // Whatever way a program writes a time. `zoneless` says whether one with no zone is local time or UTC.
     function when(v, zoneless) {
       if (v === undefined || v === null || v === "") return NONE;
@@ -107,12 +129,12 @@
       // "Tue Jul 30 23:34:49 2013"
       m = /^(?:[A-Z][a-z]{2},? )?([A-Z][a-z]{2}) +(\d{1,2}) (\d\d):(\d\d):(\d\d) (\d{4})/.exec(s);
       if (m) return { t: time(+m[6], MONTHS[m[1].toLowerCase()], +m[2], +m[3], +m[4], +m[5]), local };
-      // "7/30/2013 10:22:48 AM". The day is first only when the first number cannot be a month.
+      // "7/30/2013 10:22:48 AM", or with the day first (orderOf).
       m = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4}),? +(\d{1,2}):(\d\d):(\d\d)(?: ?([AP])\.?M\.?)?/i.exec(s);
       if (m) {
-        const dayFirst = +m[1] > 12;
+        const day = +m[1] > 12 || (+m[2] <= 12 && dayFirst);
         const h = m[7] ? (+m[4] % 12) + (m[7].toUpperCase() === "P" ? 12 : 0) : +m[4];
-        return { t: time(+m[3], (dayFirst ? +m[2] : +m[1]) - 1, dayFirst ? +m[1] : +m[2], h, +m[5], +m[6]), local };
+        return { t: time(+m[3], (day ? +m[2] : +m[1]) - 1, day ? +m[1] : +m[2], h, +m[5], +m[6]), local };
       }
       return NONE;
     }
@@ -967,8 +989,10 @@
       return n;
     }
     // The work on one file. row(kind, text) is told about every line or object that was read.
-    function reading(where, row) {
-      const work = gather(), notes = [];
+    function reading(where, row, start) {
+      const work = gather(), notes = [], head = start.subarray(0, MOST.whole), order = orderOf(new TextDecoder(widths(head) || "utf-8").decode(head));
+      dayFirst = order.day;
+      if (order.note) notes.push(order.note);
       let odd = 0, records = 0, wide = null, begun = false, what = "";
       const kinds = new Map();
       const lines = parser((r) => { work.put(r); if (row) row.record(r); });
@@ -1067,12 +1091,12 @@
           if (log) { log.push(b); return; }
           held.push(b.slice()); // the piece can be used again by whoever gave it
           have += b.length;
-          if (have > MOST.whole) { log = reading(where, row); log.push(join()); }
+          if (have > MOST.whole) { const all = join(); log = reading(where, row, all); log.push(all); }
         },
         end() {
           if (log) return log.end(where.name);
           if (!have) return null;
-          const all = join(), one = reading(where, row);
+          const all = join(), one = reading(where, row, all);
           const narrowed = widths(all) ? all : all.subarray(0, 4096);
           if (!widths(all) && !isText(narrowed)) { if (!isVirlog(all)) return null; one.virlogWhole(all); } else one.whole(all);
           return one.end(where.name);

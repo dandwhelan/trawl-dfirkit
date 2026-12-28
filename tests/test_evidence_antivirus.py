@@ -97,6 +97,10 @@ class AntivirusTests(unittest.TestCase):
         self.assertIn("A threat that was never seen leaves no line.", got["notes"])
         self.assertTrue(any("local time" in n for n in got["notes"]))
 
+    def test_day_or_month_first_is_what_the_whole_file_says(self):
+        self.assertEqual(node("dates"), {"over": ["2026-03-04", 0], "american": ["2026-03-04", 0], "order": ["2026-04-01", 1],
+                                         "american_order": ["2026-04-01", 1], "nothing": ["2026-03-04", 1], "dots": ["2026-04-03", 1]})
+
     def test_no_secret_is_shown(self):
         for name, shown in node("secrets"):
             with self.subTest(writer=name):

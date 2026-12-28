@@ -345,6 +345,14 @@
       look: "Start with the alerts marked high. Then pick one inside machine and read everything it did around that time.",
       more: [["Suricata's eve.json", "https://docs.suricata.io/en/latest/output/eve/eve-json-format.html"], ["Zeek's logs", "https://docs.zeek.org/en/master/logs/index.html"]],
     },
+    antivirus: {
+      name: "Logs of virus protection",
+      what: "A program that looks for viruses writes down what it found: the name it gives it, the file, the account, and what it did about it. In a company its console collects this from every machine and can be saved as a table.",
+      why: "It often saw the intruder first. A tool that was caught on one machine says which machines to look at next, and when.",
+      cannot: "What it did not know. No line about a file is no proof that the file is harmless. The times are often the machine's own local time, and old lines are dropped after some weeks.",
+      where: "Symantec: C:\\ProgramData\\Symantec\\Symantec Endpoint Protection\\CurrentVersion\\Data\\Logs. Sophos: C:\\ProgramData\\Sophos. ESET: export from Tools, Log files. Malwarebytes: C:\\ProgramData\\Malwarebytes\\MBAMService. From a console: the page with threats or detections, saved as CSV or JSON.",
+      look: "Sort by time and read the names. Look for the first find and for the same name on other machines. Then look for lines that say the protection was stopped or told to skip a folder.",
+    },
     nas: {
       name: "Logs of a storage box (NAS or SAN)",
       what: "A storage box keeps its own logs of who signed in, what was changed in its settings and, when switched on, which files were read, written, renamed and deleted. Synology and QNAP keep them in small databases and can export them. Netgear, TrueNAS and NetApp write lines of text. A support file (Synology's debug.dat, QNAP's diagnostic file, ReadyNAS's Download Logs) packs many of them together.",

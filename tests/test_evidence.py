@@ -243,7 +243,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(evidence["journal"], {"seen": 6, "kept": 4, "dropped": 0, "first": made_at, "last": gone_at, "paths": False})
         self.assertEqual(evidence["bin"], {"records": 2})
         self.assertEqual({k: v["files"] for k, v in evidence["kinds"].items()},
-                         {"index": 0, "journal": 1, "prefetch": 0, "bin": 3, "registry": 2, "srum": 1, "ual": 0, "logs": 1, "links": 0, "tasks": 0, "history": 0, "browser": 0, "tools": 0, "linux": 0, "weblog": 0, "defender": 0, "wmi": 0, "cloud": 0, "firewall": 0, "device": 0, "nas": 0, "sensor": 0, "anylog": 0, "live": 0, "other": 0})
+                         {"index": 0, "journal": 1, "prefetch": 0, "bin": 3, "registry": 2, "srum": 1, "ual": 0, "logs": 1, "links": 0, "tasks": 0, "history": 0, "browser": 0, "tools": 0, "linux": 0, "weblog": 0, "defender": 0, "wmi": 0, "cloud": 0, "firewall": 0, "device": 0, "nas": 0, "antivirus": 0, "sensor": 0, "anylog": 0, "live": 0, "other": 0})
         rows = [(row["t"], row["source"], row["what"], row["name"], row["other"], row["known"]) for row in got["events"]["rows"]]
         self.assertEqual(rows, [
             (made_at, "journal", "Created", "rclone.exe", "", False),

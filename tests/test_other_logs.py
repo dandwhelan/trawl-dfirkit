@@ -178,6 +178,20 @@ class LogsByThemselves(Case):
                 self.assertGreater(said[0][2], 0)
                 self.assertEqual([x for x in said if x != said[0]], [])
 
+    def test_what_virus_protection_found(self):
+        """An export of the console has every machine: one finding for each threat, and which machines it was on."""
+        def threat(machine, name, action, n):
+            return json.dumps({"event_type": "Threat_Event", "ipv4": f"10.0.0.{n}", "hostname": machine, "occured": f"11-Mar-2026 09:0{n}:00", "threat_type": "Trojan", "threat_name": name,
+                               "object_uri": "file:///C:/Users/sam/AppData/Local/Temp/one.exe", "action_taken": action, "username": "EXAMPLE\\sam"})
+        text = "\n".join([threat("desk-1.example.com", "Win32/Example.Backdoor", "Deleted", 1), threat("desk-2.example.com", "Win32/Example.Backdoor", "Deleted", 2),
+                          threat("desk-3.example.com", "Win32/Sample.B", "Retained", 3), threat("desk-4.example.com", "Eicar test file", "Deleted", 4)]) + "\n"
+        _, (evidence, found) = self.open({"export.json": text.encode()}, [["evidence"], ["findings"]])
+        self.assertEqual([(f["kind"], f["records"]) for f in evidence["more"]["files"]], [("antivirus", 4)])
+        by = {f["rule"]: f for f in found["findings"]}
+        self.assertEqual(sorted(by), ["ev-av-left", "ev-av-serious", "ev-av-unwanted"])
+        self.assertIn("On 2 machines: desk-1.example.com, desk-2.example.com", by["ev-av-serious"]["event"]["detail"])
+        self.assertIn("desk-3", by["ev-av-left"]["event"]["detail"])
+
     def test_a_log_nobody_knows_is_a_table(self):
         summary, (evidence, kit, table) = self.open({"jobs.log": odd_log()}, [["evidence"], ["toolkit"], ["look", {"path": "jobs.log"}]])
         self.assertEqual(self.kinds(evidence), {"anylog": 1})
