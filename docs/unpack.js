@@ -1407,13 +1407,14 @@
       if (!m) return null;
       const mode = m[2], again = m[1].endsWith(" ($FILE_NAME)"); // the same file, with its other set of times
       let path = m[1].replace(/ \(deleted(?:-realloc)?\)$/, "");
-      const gone = path !== m[1];
+      const gone = path !== m[1], dead = mode.startsWith("l") && path.endsWith(" -> /dev/null");
       // A link is "name -> target", and UAC leaves a quote after the name.
       if (mode.startsWith("l")) path = path.split(path.includes("' -> ") ? "' -> " : " -> ")[0];
       // On Linux a backslash is part of a name, not a separator, so it is written %5C.
       if (path.startsWith("/")) path = path.replace(/\\(['"\\])/g, "$1").replaceAll("\\", "%5C");
       // Whether somebody may run it: "-rwxr-xr-x" as UAC writes it, "r/rrwxr-xr-x" as fls does.
       return { path, again, gone, folder: mode.startsWith("d"), link: mode.startsWith("l"), runs: /^(?:-|[r-]\/r)(?=.*[xst])[-rwxsStT]{9}$/.test(mode), size: Number(m[4]),
+        void: dead, plain: /^(?:-|[r-]\/r)/.test(mode), // a link to nothing, and an ordinary file
         empty: m[4] === "0" && !gone && /^(?:-|[r-]\/r)/.test(mode), // an ordinary file that is there and holds nothing
         owner: Number(m[3]), open: /^(?:-|[r-]\/r).*w.$/.test(mode), // whose it is, by number, and whether every account may change it
         accessed: unixTime(m[5]), modified: unixTime(m[6]), changed: unixTime(m[7]), created: unixTime(m[8]) };

@@ -45,6 +45,8 @@ class Entry(NamedTuple):
     runs: bool = False   # Linux: somebody may run it. Only a bodyfile says so
     link: bool = False   # Linux: a symbolic link, which holds nothing itself. Only a bodyfile says so
     empty: bool = False  # an ordinary file that is there and holds nothing. Only a bodyfile says so for sure
+    void: bool = False   # Linux: a symbolic link to /dev/null, so that what is written to it is gone
+    plain: bool = False  # Linux: an ordinary file and no folder, link or device
 
 
 FORMATS = {
@@ -401,7 +403,8 @@ def _read_body(path: Path, include_deleted: bool = False, traces: bool = False) 
             folder, _, leaf = full.rpartition("\\")
             yield Entry(folder, leaf, int(size), _unix_time(modified), "", _unix_time(created), _unix_time(changed),
                         "", gone, False, _unix_time(accessed), bool(_BODY_RUNS.match(mode)), mode.startswith("l"),
-                        size == "0" and not gone and bool(_BODY_FILE.match(mode)))
+                        size == "0" and not gone and bool(_BODY_FILE.match(mode)),
+                        mode.startswith("l") and whole.endswith(" -> /dev/null"), bool(_BODY_FILE.match(mode)))
 
 
 def _read_text(path: Path) -> Iterator[Entry]:

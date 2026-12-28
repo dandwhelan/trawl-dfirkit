@@ -488,7 +488,7 @@ window.JEB_WORKER = function jebWorker() {
       if (r.check === "backdated" && !(back && zero)) continue;
       if (r.check === "after-disk" && !A.afterDisk.test(low)) continue;
       if (r.check === "turned" && !name.includes("\u202e")) continue;
-      if (r.check === "runs" && !more.runs) continue;
+      if ((r.check === "runs" && !more.runs) || (r.check === "void" && !more.void) || (r.check === "plain" && !more.plain)) continue;
       if (r.id === "encrypted-files" && more.link) continue; // a link holds nothing that could be encrypted
       const at = clockOf(r, created, modified, changed, born, accessed);
       const key = i + "|" + path + "\\" + low + "|" + gone, old = L.spots.get(key);
@@ -915,6 +915,8 @@ window.JEB_WORKER = function jebWorker() {
   // Files somebody other than root may change, for "Root starts a file that another account may change" (rootStarts). People's own
   // folders are left out: what lies there is always theirs.
   const SCRIPT_FILE = /\.(?:sh|bash|php\d?|phar|py|pl|rb|js|jar|lua)$/i, OWN_PLACES = /^\/(?:home|tmp|var\/tmp|dev|proc|sys|run|snap|media|mnt|var\/lib\/(?:docker|containerd|lxcfs|kubelet))\//;
+  // Where only packages and root put things. What somebody unpacks for themselves is in /usr/local, /usr/src or /opt.
+  const SYSTEM_PLACES = /^\/(?:usr\/(?!local\/|src\/|lib\/node_modules\/)|bin\/|sbin\/|lib\w*\/|etc\/|boot\/|dev\/(?!pts\/|shm\/|mqueue\/))/;
   // kit]
   // A bodyfile: the list of every file that UAC, fls and MFTECmd write. OPEN.bodyRow has what each part of a line is.
   function bodyReader(includeDeleted) {
@@ -928,8 +930,15 @@ window.JEB_WORKER = function jebWorker() {
         const cut = full.lastIndexOf("\\"), folder = cut < 0 ? "" : full.slice(0, cut), name = full.slice(cut + 1);
         // [kit
         if (E && !r.gone && (r.path === "/etc/passwd" || r.path === "/etc/ld.so.preload")) E.saw.add(r.path);
+        if (E && r.owner > 0 && !r.gone && !r.link && SYSTEM_PLACES.test(r.path)) {
+          const one = E.strangers.get(r.owner) || { n: 0, runs: 0, t: 0, some: [] };
+          one.n++; if (r.runs) one.runs++;
+          one.t = Math.max(one.t, secondsOf(r.changed || r.modified) || 0);
+          if (one.some.length < 6 && (r.runs || one.some.length < 3)) one.some.push(r.path);
+          if (E.strangers.size < 5000) E.strangers.set(r.owner, one);
+        }
         if (E && (r.owner > 0 || r.open) && !r.gone && !r.link && E.theirs.size < 200000 && (r.runs || SCRIPT_FILE.test(r.path)) && !OWN_PLACES.test(r.path)) E.theirs.set(r.path, r.open ? "Every account may change it" : `It belongs to account number ${r.owner} and not to root`);
-        const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed, runs: r.runs, link: r.link, empty: r.empty };
+        const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed, runs: r.runs, link: r.link, empty: r.empty, void: r.void, plain: r.plain };
         if (r.gone && !includeDeleted) { if (A) spot(-1, folder, name, r.size, r.modified, more); }
         else addFile(folder, name, r.size, r.modified, "", more);
         // kit]
@@ -1555,7 +1564,7 @@ window.JEB_WORKER = function jebWorker() {
   const MADE = 1, GONE = 2, NAMED = 4, WAS = 8, WROTE = 16, TIMES = 32, FOLDER = 128;
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
-    bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null, asRoot: [], theirs: new Map(), saw: new Set(), beneath: null,
+    bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null, asRoot: [], strangers: new Map(), theirs: new Map(), saw: new Set(), beneath: null,
     more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), portable: new Set(), seen: new Map(), dropped: 0, zone: null, clock: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
@@ -2277,6 +2286,26 @@ window.JEB_WORKER = function jebWorker() {
       told.add(r.path);
       E.more.events.push({ t: r.t, src: "linux", kind: "root-starts", what: "Root starts a file that another account may change", who: "", folder: p.folder, name: p.name, bare: false, detail: `${whose}. The time is when ${r.from.split(",")[0]}, which starts it, last changed`,
         from: r.from, command: r.command, decoded: "", browser: "", profile: "", sent: 0, received: 0, local: false, host: "", ref: "", began: 0, path: r.at, sign: "" });
+    }
+  }
+
+  // Files in the system's own folders whose owner is a number that no account has. An archive keeps the number of whoever packed it, so
+  // this is what is left when root unpacks somebody else's tools there. Packages give their files to root or to an account they make.
+  async function strangers() {
+    const list = E.sources.find((s) => /(?:^|\\)etc$/i.test(s.folder) && s.name === "passwd" && s.size > 0 && s.size < 4e6);
+    if (!list || !E.strangers.size) return;
+    let text;
+    try { text = new TextDecoder().decode(await wholeOf(list, 4e6, () => {})); } catch (e) { if (e instanceof RangeError) throw e; return; }
+    const known = new Set([...text.matchAll(/^[^:\n]{1,100}:[^:\n]*:(\d{1,10}):/gm)].map((m) => +m[1]));
+    // Accounts of a domain are in no file here, and their numbers are high. So are those systemd lends to a service.
+    if (!known.has(0) || /^\+/m.test(text)) return;
+    for (const [owner, one] of [...E.strangers].sort((a, b) => a[0] - b[0])) {
+      if (known.has(owner) || owner >= 60000 || !one.runs || !one.t) continue;
+      const first = tidy(one.some[one.some.length - 1], "");
+      if (!first || !first.name) continue;
+      E.more.events.push({ t: one.t, src: "linux", kind: "stranger", what: "Files in the system's own folders belong to an account that does not exist", who: "", folder: first.folder, name: first.name, bare: false,
+        detail: `${one.n.toLocaleString("en-GB")} ${one.n === 1 ? "file belongs" : "files belong"} to account number ${owner}, which is not in /etc/passwd, and ${one.runs.toLocaleString("en-GB")} of them can be run. Some of them: ${one.some.join(", ")}`.slice(0, 400),
+        from: `the file list and ${list.name}`, command: "", decoded: "", browser: "", profile: "", sent: 0, received: 0, local: false, host: "", ref: "", began: 0, path: list.path, sign: String(owner) });
     }
   }
 
@@ -3280,6 +3309,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That anybody did. Programs are often set up like this by mistake.",
       next: "Open the file and read what it does. Hold the day it last changed against the other findings, then give it to root.",
       pick: (e) => e.src === "linux" && e.kind === "root-starts" && e.folder + "\\" + e.name },
+    { id: "ev-nix-stranger", question: "ran", weight: 2, needs: "nixfiles", learn: "nixlogs", title: "Files among Linux's own belong to an account that does not exist",
+      shows: "Files that can be run lie in folders that only the system fills, and their owner is a number that no account on this machine has. That number came with them: an archive keeps the owner it was packed by, so somebody with the rights of root unpacked one here.",
+      cannot: "That they are harmful. Some makers of software pack their files carelessly, and an account can have been deleted since.",
+      next: "Look at the files named, and list all files with this owner (find / -uid and the number). Hold the time against the sign-ins and the other findings.",
+      pick: (e) => e.src === "linux" && e.kind === "stranger" && "owner " + e.sign },
     { id: "ev-nix-reverse", question: "remote", weight: 3, needs: "linux", learn: "shellhistory", title: "A command handed a shell to another machine",
       shows: "A command joined a shell to a network connection. Most go out to somebody who waits (a reverse shell), which a firewall that only looks at what comes in lets through. Some wait on a port here for whoever connects. Either way the other end can type commands on this machine.",
       cannot: "That it connected. Testers use the same lines, and so do lessons on security.",
@@ -4588,6 +4622,7 @@ window.JEB_WORKER = function jebWorker() {
     if (X.files.some((f) => f.kind === "linux" && /^(?:Name server log \(|System log, with)/.test(f.what))) have.add("dnslog");
     // What UAC saw while the machine was running. Without its lists nothing was looked for, so the rules are not offered.
     if (X.files.some((f) => f.kind === "linux" && /^Network connections/.test(f.what))) have.add("netlist");
+    if (E.strangers.size) have.add("nixfiles");
     if (E.beneath || X.files.some((f) => f.kind === "linux" && /^Running programs \(\/proc/.test(f.what))) have.add("livelist");
     wentFurther(X.events);
     // A rule that goes by hashes is only offered when there was a list, and something to hold against it.
@@ -4977,6 +5012,7 @@ window.JEB_WORKER = function jebWorker() {
         count(kind).files++; count(kind).read++;
       } catch (e) { failed(s, e instanceof RangeError ? new ListingError("Not read a second time: the browser ran out of memory for it.") : e); }
     }
+    await strangers();
     orderMore();
   }
 
