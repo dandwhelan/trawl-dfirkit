@@ -215,6 +215,42 @@ class Read(unittest.TestCase):
         servers = [r["text"] for r in rows(self.got("gaia.ok"), "DNS and log servers")]
         self.assertEqual(servers, ["DNS server 192.0.2.53"])
 
+    def test_switches(self):
+        nxos = self.got("nxos.bad")
+        self.assertEqual((fact(nxos, "Version"), fact(nxos, "Host name")), ("Cisco NX-OS 10.4(5)", "NX-EXAMPLE"))
+        self.assertEqual([r["text"] for r in rows(nxos, "Administrators")], ["admin: full rights (role network-admin)", "viewer: role network-operator"])
+        self.assert_marked(nxos, "Scripts and scheduled tasks", "copy-out")
+        other = " | ".join(r["text"] for r in rows(nxos, "Other things to check"))
+        for word in ("Telnet", "plain HTTP", "1 set up, 1 of them able to change settings), beside version 3"):
+            self.assertIn(word, other)
+        cx = self.got("aoscx.bad")
+        self.assertEqual(fact(cx, "Version"), "Aruba AOS-CX FL.10.13.1101")
+        self.assertIn("admin: full rights (group administrators)", [r["text"] for r in rows(cx, "Administrators")])
+        aoss = self.got("aoss.bad")
+        self.assertEqual((fact(aoss, "Version"), fact(aoss, "Model")), ("Aruba AOS-S YA.16.02.0012", "J9773A"))
+        self.assertEqual({r["text"] for r in rows(aoss, "Administrators")}, {"viewer: read only (operator)", "admin: full rights (manager)", "backup: group backup"})
+        self.assertNotIn("Telnet", json.dumps(self.got("aoss.ok")["lists"]))
+        comware = self.got("comware.bad")
+        self.assertEqual(fact(comware, "Version"), "HPE Comware 7.1.070, Release 6126P15")
+        self.assertEqual(rows(comware, "Administrators")[0]["text"], "admin: may use ssh, terminal, full rights (role network-admin)")
+        self.assertEqual(rows(comware, "VPN and local accounts and groups")[0]["text"], "Network access account remote: may use sslvpn")
+        self.assert_marked(comware, "Logging that is switched off", "switched off")
+        self.assert_marked(self.got("netgear.bad"), "Other things to check", "community string")
+        tp = self.got("tplink.bad")
+        self.assertEqual(rows(tp, "Administrators")[0]["text"], "admin: full rights (privilege admin)")
+        self.assertIn("Telnet", json.dumps(tp["lists"]))
+        self.assertNotIn("Telnet", json.dumps(self.got("tplink.ok")["lists"]))
+
+    def test_show_version_ftd_and_product_info(self):
+        ios = self.got("iosversion.ok")
+        self.assertEqual((ios["what"], fact(ios, "Version"), fact(ios, "Model")), ("Cisco show version", "Cisco IOS XE 17.9.4a", "C9300-24P"))
+        self.assertEqual(fact(self.got("ftdversion.ok"), "Version"), "Cisco Firepower Threat Defense 7.0.1, build 84")
+        ftd = self.got("ftd.bad")
+        self.assertEqual(fact(ftd, "Version"), "Cisco Firepower Threat Defense 7.0.1")
+        self.assert_marked(ftd, "Sign-in pages open to the internet", "ssh")
+        pf = self.got("pfinfo.ok")
+        self.assertEqual((fact(pf, "Version"), fact(pf, "Serial number")), ("pfSense 2.7.2-RELEASE", "1234…90AB"))
+
     def test_other_files_are_left_alone(self):
         for other in self.all["others"]:
             with self.subTest(other["s"][:40]):
