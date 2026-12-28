@@ -248,8 +248,9 @@ Frontend (`frontend/src/`):
   on a phone the folders only stay open for steps marked `side`. With evidence there
   is also the tutorial, `startTour("steps")`: each of its steps has a `place` it
   opens, one with nothing to ring is passed over, and the page goes back to where
-  it was at the end. `welcome` in `docs/app.js` is shown on the first visit and
-  starts it on a made-up break-in (`start: "tour"`). Both are offered once per
+  it was at the end. `welcome` in `docs/app.js` ("How it works") starts it on a
+  made-up break-in (`start: "tour"`). It opens by itself on a first visit only in Trawl
+  PII Check; here the first case that is opened offers the tutorial (`offerTour`), once per
   browser, remembered under the `trawl-dfir-tour-offered` localStorage key.
 - "What counts as High, Medium and Low" in the Help menu is `labelIndex` in
   `web/explorer.js`. Each version gives it `source.index()`: the website from
@@ -323,7 +324,7 @@ Frontend (`frontend/src/`):
   one, the same every time; with no id it is `full`, the long one, which has every kind
   of finding. A story's random numbers are its place in the list, so add new ones
   at the end. What each story should be read as is in `tests/stories.json`
-  (facts and the ordinary look-alikes), kept in step by `tests/test_stories.py`. "Pick another" on the start page lists them and opens the chosen one on
+  (facts and the ordinary look-alikes), kept in step by `tests/test_stories.py`. Cards on the start page, each with the story's `tag`, open the chosen one on
   Investigate (`start: "investigate"` in `Explorer.open`). A new kind of rule
   is worth a file or two there. Keep it made up.
 - A case for testing AI models can be a JSON file of plain records (`tools/ai_test/cases/`), read by `tools/ai_test/case.js`,
@@ -372,9 +373,16 @@ Frontend (`frontend/src/`):
   `tests/test_install.py`.
 - The start page is `docs/index.html` with `docs/home.css` and the example in `docs/preview.css`, which only the
   kit has; what both sites share of it stays in `web/explorer.css`. Keep it short: what Trawl does, where to drop a
-  file, the collector, three facts about files. The long words about files are `docs/privacy.html`. The lines of the
+  file, break-ins to try, what to collect, the look-up, three facts about files. The long words about files are `docs/privacy.html`. The lines of the
   example are steps of the "paste" story in `docs/sample.js`: change both. The Windows versions and the size said
   beside the collector's download have to match `collector/README.md` and the release.
+- The six cards on the start page are in the page itself, in the words of `docs/sample.js` (tested), so that they show at once;
+  `app.js` adds the others from there. "What do you have?" is radio buttons and a part for each (`data-have`), shown by
+  `docs/home.css` alone: a new choice needs its button, its part and its line there. What it says of other people's programs
+  and clouds was checked against their own pages in December 2026. ESXi's logs are copied with `scp`, because UAC can miss
+  them there (its issue 473). The look-up is `docs/lookup.js` (`TRAWL_LOOKUP`), over the same `docs/fieldnotes.js` as the
+  Toolkit's `notes` and `codes`: keep its credit and the link on each answer. On a phone the example comes before the place
+  to drop a file (the end of `docs/home.css`).
 - The start page waits for five small scripts. All the others are in `<template id="rest">` in `docs/index.html`, which a
   browser neither fetches nor runs: `fetchRest` in `docs/app.js` puts them on the page, in that order, once it has loaded.
   A new script goes in the template, unless the start page cannot be drawn without it. Until `here` is true, `RULES`,

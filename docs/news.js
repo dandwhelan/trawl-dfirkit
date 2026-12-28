@@ -8,6 +8,9 @@
 window.TRAWL_NEWS = [
   { date: "2026-12-28", items: [
     { kind: "better", name: "A faster start page", words: "The start page now works as soon as you see it, also on a phone. It loads the little it needs first and the rest of Trawl just after, and it no longer jumps while it loads." },
+    { kind: "new", name: "What do you have?", words: "Pick a Windows machine, a Linux server, an ESXi host, a firewall, a cloud account or a share on the start page, and it says what to collect and how." },
+    { kind: "new", name: "Look up a code without a case", words: "Type an event number, a sign-in type, an error code or the name of a record on the start page to read what it means and where it is kept." },
+    { kind: "better", name: "Break-ins to try, on the start page", words: "Six of the fifteen made-up break-ins now have a card on the start page, and one press shows the others. The pop-up on a first visit is gone." },
     { kind: "new", name: "Logs by themselves", words: "Drop a log with nothing around it, packed or not, and Trawl tells whose it is by reading it. A log it does not know opens as a table to search and sort." },
     { kind: "new", name: "Add files to an open case", words: "Drop more files on an open case, such as the firewall's log, and Trawl reads everything again on one time line. Your marks, notes and dates stay." },
     { kind: "new", name: "Firewall logs", words: "Trawl reads the logs of FortiGate, Palo Alto, Cisco, SonicWall, Sophos, WatchGuard, Check Point, pfSense and more: who was let in, what went out and who changed the rules." },

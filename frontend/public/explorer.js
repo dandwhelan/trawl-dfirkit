@@ -2759,7 +2759,7 @@ window.Explorer = (() => {
       await openFolder(n.f.seq);
       // [kit
       // The demo of a break-in opens on Investigate.
-      if (start === "investigate" && modes) go({ place: "investigate", folder: at().folder });
+      if (start === "investigate" && modes) { await go({ place: "investigate", folder: at().folder }); offerTour(); }
       // A list of what is still set to run, opened by itself, is on the Evidence page.
       else if (start === "evidence" && modes) go({ place: "evidence", folder: at().folder });
       // A file that was asked for in the Toolkit was read: back there, on what it became.
