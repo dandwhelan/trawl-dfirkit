@@ -227,7 +227,7 @@
         return e.login.ok ? `${at} user="${e.login.user}" src=${e.login.ip} msg="SSL tunnel created" logtype="xvpn"` : `${at} user="${e.login.user}" src=${e.login.ip} method="OPENVPN" error=3 msg="Authentication Failed" logtype="auth"`;
       }
       if (e.change) {
-        const said = e.change.what === "rules" ? "CONFIG FILTER ACTIVATE" : e.change.what === "backup" ? "CONFIG BACKUP list=all" : "SYSTEM IDENT";
+        const said = e.change.what === "rules" ? "CONFIG FILTER ACTIVATE" : "SYSTEM IDENT";
         return `${at} error=0 user="${e.change.user || "admin"}" address=${e.change.ip || "10.0.0.20"} sessionid=5 msg="${said}" logtype="server"`;
       }
       if (e.threat) return `${at} pri=1 ipproto=tcp src=${e.threat.src} srcport=50000 dst=${e.threat.dst} dstport=443 action=${e.threat.blocked ? "block" : "pass"} msg="${e.threat.name}" logtype="alarm"`;
@@ -251,7 +251,7 @@
     // ---- Sophos UTM 9: the packet filter and the authentication daemon.
     const sophosutm = writer((e) => {
       const at = `${day(e.t).replace(/-/g, ":")}-${clock(e.t)} utm `;
-      if (e.login) return `${at}aua[100]: id="300${e.login.ok ? 4 : 5}" severity="${e.login.ok ? "info" : "warn"}" sys="System" sub="auth" name="Authentication ${e.login.ok ? "successful" : "failed"}" srcip="${e.login.ip}" host="" user="${e.login.user}" caller="${e.login.vpn ? "sslvpn" : "webadmin"}" engine="local"`;
+      if (e.login) return `${at}aua[100]: id="300${e.login.ok ? 4 : 5}" severity="${e.login.ok ? "info" : "warn"}" sys="System" sub="auth" name="Authentication ${e.login.ok ? "successful" : "failed"}" srcip="${e.login.ip}" host="" user="${e.login.user}" caller="${e.login.vpn ? "openvpn" : "webadmin"}" engine="local"`;
       if (e.change || e.threat) return "";
       return `${at}ulogd[100]: id="200${e.act === "block" ? 1 : 2}" severity="info" sys="SecureNet" sub="packetfilter" name="Packet ${e.act === "block" ? "dropped" : "accepted"}" action="${e.act === "block" ? "drop" : "accept"}" fwrule="1" srcip="${e.src}" dstip="${e.dst}" proto="${e.proto === "udp" ? 17 : 6}" srcport="${e.sport}" dstport="${e.dport}"`;
     });

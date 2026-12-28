@@ -595,10 +595,10 @@
           }
         } else if (kind === "xvpn" && k.user && (bad || /tunnel (?:opened|created)/i.test(said))) login(r, !bad, k.user, k.src, "the VPN", true);
         else if (kind === "server") {
-          // The administration log: who ran which command, from which address, and whether it worked.
+          // The administration log: who ran which command, from which address, and whether it worked. Of the commands,
+          // only the one the documents give as changing the rules is counted.
           r.src = address(k.address || k.src); r.user = tidy(k.user, 100);
-          if (!(+k.error > 0) && /^CONFIG (?:FILTER|NAT|SLOT) ACTIVATE\b/i.test(said)) change(r, "rules", k.user, k.address, tidy(mask(said, true), 200));
-          else if (!(+k.error > 0) && /^CONFIG BACKUP\b/i.test(said)) change(r, "backup", k.user, k.address, tidy(mask(said, true), 200));
+          if (!(+k.error > 0) && /^CONFIG FILTER ACTIVATE\b/i.test(said)) change(r, "rules", k.user, k.address, tidy(mask(said, true), 200));
         } else if (k.src && k.dst && kind !== "vpn" && kind !== "xvpn") {
           if (kind === "alarm") { const stopped = k.action === "block"; named(k, r, 0); const src = r.src, dst = r.dst, sport = r.sport, dport = r.dport; threat(r, said, stopped, k.pri === "1" ? "medium" : "low"); r.src = src; r.dst = dst; r.sport = sport; r.dport = dport; }
           else if (named(k, r, verdict(k.action || ""))) { r.sent = bytesOf(k.sent); r.rcvd = bytesOf(k.rcvd); r.rule = k.ruleid ? "rule " + k.ruleid : ""; }
@@ -715,9 +715,10 @@
         if (utm) stamp(r, `${utm[1]}-${utm[2]}-${utm[3]}`, utm[4], ""); else head(line, r);
         r.msg = tidy(mask([k.name, k.caller, k.reason].filter(Boolean).join(" ")), 300);
         const ok = k.name === "Authentication successful", caller = k.caller || "";
-        const admin = /webadmin|ssh|console|confd/i.test(caller), vpn = /vpn|l2tp|pptp|ipsec|cisco|portal/i.test(caller);
-        if (ok || k.name === "Authentication failed") login(r, ok, k.user, k.srcip, admin ? "management" : /portal/i.test(caller) ? "the user portal" : vpn ? "the VPN" : "the network", vpn && !admin);
-        else r.src = address(k.srcip);
+        // Other programs ask it too, for people who only browse, so only the callers that are known are sign-ins here.
+        const service = caller === "webadmin" ? "management" : caller === "openvpn" ? "the VPN" : caller === "portal" ? "the user portal" : "";
+        if (service && (ok || k.name === "Authentication failed")) login(r, ok, k.user, k.srcip, service, caller !== "webadmin");
+        else { r.src = address(k.srcip); r.user = tidy(k.user, 100); }
         return "Sophos";
       }
 
