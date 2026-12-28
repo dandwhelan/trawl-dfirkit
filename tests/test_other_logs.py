@@ -165,6 +165,19 @@ class LogsByThemselves(Case):
         _, (evidence,) = self.open({"case.zip": zipped({"var/log/squid/access.log": squid, "var/log/apache2/access.log": web, "var/log/auth.log": sshd()})}, [["evidence"]])
         self.assertEqual(self.kinds(evidence), {"sensor": 1, "weblog": 1, "linux": 1})
 
+    def test_a_log_saved_in_another_way_reads_the_same(self):
+        """PowerShell writes two bytes for each letter, and Windows ends a line with two characters."""
+        table = '_time,_raw\r\n' + "".join(f'x,"{line}"\r\n' for line in firewall().decode().splitlines())
+        audit = "".join(f'type=SYSCALL msg=audit(17731900{i}.123:{i}): arch=c000003e syscall=59 success=yes exit=0 pid=9{i} auid=1000 uid=0 comm="ls" exe="/usr/bin/ls" key=(null)\n' for i in range(10, 40))
+        for name, data in {"gate.txt": firewall(), "jobs.log": odd_log(), "signs.txt": sshd(), "splunk.csv": table.encode(), "audit.txt": audit.encode()}.items():
+            text, said = data.decode(), []
+            for way in (data, text.replace("\r\n", "\n").replace("\n", "\r\n").encode(), text.encode("utf-8-sig"), text.encode("utf-16"), gzip.compress(text.encode("utf-16"))):
+                _, (evidence, found, look) = self.open({name + (".gz" if way[:2] == b"\x1f\x8b" else ""): way}, [["evidence"], ["findings"], ["look", {"path": name + (".gz" if way[:2] == b"\x1f\x8b" else "")}]])
+                said.append([[(f["kind"], f["what"], f["records"], f["from"], f["to"]) for f in evidence["more"]["files"]], sorted((f["rule"], f["event"]["what"], f["event"]["detail"]) for f in found["findings"]), look["total"]])
+            with self.subTest(name):
+                self.assertGreater(said[0][2], 0)
+                self.assertEqual([x for x in said if x != said[0]], [])
+
     def test_a_log_nobody_knows_is_a_table(self):
         summary, (evidence, kit, table) = self.open({"jobs.log": odd_log()}, [["evidence"], ["toolkit"], ["look", {"path": "jobs.log"}]])
         self.assertEqual(self.kinds(evidence), {"anylog": 1})

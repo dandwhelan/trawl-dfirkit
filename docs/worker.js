@@ -1791,8 +1791,26 @@ window.JEB_WORKER = function jebWorker() {
       return null;
     };
   }
+  // A log that PowerShell saved again has two bytes for each letter, which its first two say. The readers get it as it was.
+  const wideOf = (b) => (b && b.length > 1 ? (b[0] === 0xff && b[1] === 0xfe ? "utf-16le" : b[0] === 0xfe && b[1] === 0xff ? "utf-16be" : "") : "");
+  async function narrow(next) {
+    let first = await next();
+    const wide = wideOf(first), words = wide ? new TextDecoder(wide) : null, to = new TextEncoder();
+    let ended = false;
+    return async () => {
+      while (!ended) {
+        const chunk = first || (await next());
+        first = null;
+        if (!wide) return chunk;
+        if (!chunk) ended = true;
+        const got = to.encode(chunk ? words.decode(chunk, { stream: true }) : words.decode());
+        if (got.length) return got;
+      }
+      return null;
+    };
+  }
   async function streamOf(s, onRead) {
-    const next = await unpacked(await openSource(s, onRead, Infinity));
+    const next = await narrow(await unpacked(await openSource(s, onRead, Infinity)));
     return s.wrap ? unwrapped(next, s.wrap) : next;
   }
   async function allOf(s, onRead) {
@@ -5896,6 +5914,7 @@ window.JEB_WORKER = function jebWorker() {
         for (let chunk; (chunk = await next());) { parts.push(chunk); have += chunk.length; if (have > MOST_WHOLE) return said("This file is too large to open in the browser."); }
         bytes = join(parts, have);
       }
+      if (!s.wrap && wideOf(bytes) && (MAY_BE_PACKED.has(s.kind) || s.guess)) bytes = new TextEncoder().encode(new TextDecoder(wideOf(bytes)).decode(bytes));
       let session = s.kind === "prefetch" ? lookPrefetch(bytes, s.name) : s.kind === "bin" ? lookBin(bytes, s.name) : null;
       const order = [s.kind === "other" && s.guess ? "anylog" : READER_OF[s.kind], ...(/\.evtx$/i.test(s.name) ? ["evtx"] : bytes.length > 4 && u32(bytes, 0) === 0x66676572 ? ["registry"] : []), "text", "anylog"];
       for (const id of new Set(order)) {
