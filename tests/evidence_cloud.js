@@ -5,6 +5,7 @@
 //        node evidence_cloud.js <repo> damaged   cut short, scrambled and hostile files: nothing may hang or crash
 //        node evidence_cloud.js <repo> large     a 40 MB audit log, read in pieces
 //        node evidence_cloud.js <repo> services  the other services, each in its own layout
+//        node evidence_cloud.js <repo> audit     audit logs of clusters, password vaults, identity and work services
 const path = require("path");
 const [root, what] = process.argv.slice(2);
 if (+process.versions.node.split(".")[0] < 20) process.exit(3);
@@ -248,6 +249,174 @@ if (what === "services") {
     out[name] = got ? { records: got.records, events: got.events.map((e) => [e.level, e.sign]).sort(), who: got.events.map((e) => e.user || e.who || "") } : null;
     if (got && JSON.stringify(got).includes(S)) out[name].leak = true;
   }
+  process.stdout.write(JSON.stringify(out), () => process.exit(0));
+}
+
+// ---------------------------------------------------------------- audit logs of clusters, vaults, identity and work services
+if (what === "audit") {
+  const iso = (t) => new Date(t * 1000).toISOString();
+  const jl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+
+  // Kubernetes
+  const kube = (verb, resource, user, ip, more, ref) => Object.assign({ kind: "Event", apiVersion: "audit.k8s.io/v1", level: "RequestResponse", stage: "ResponseComplete", verb, user: { username: user }, sourceIPs: [ip], userAgent: "kubectl/v1.30",
+    objectRef: Object.assign({ resource, namespace: "shop", name: "web" }, ref || {}), responseStatus: { code: 200 }, requestReceivedTimestamp: iso(T), stageTimestamp: iso(T), requestURI: "/api/v1/namespaces/shop/" + resource }, more || {});
+  const SA = "system:serviceaccount:shop:builder", ANON = "system:anonymous", CTL = "system:serviceaccount:kube-system:daemon-set-controller";
+  const podExec = (user, command) => kube("create", "pods", user, BAD, { requestURI: "/api/v1/namespaces/shop/pods/web/exec?" + command.map((c) => "command=" + encodeURIComponent(c)).join("&") + "&container=web" }, { subresource: "exec" });
+  const hostPod = { requestObject: { spec: { containers: [{ name: "c", image: "example/tool", securityContext: { privileged: true } }], volumes: [{ name: "host", hostPath: { path: "/" } }] } } };
+  const bind = (role, to) => ({ requestObject: { roleRef: { name: role }, subjects: [{ kind: "User", name: to }] } });
+
+  // 1Password, Bitwarden, LastPass, Vault
+  const opIn = (category, t) => ({ uuid: "u", session_uuid: "s", timestamp: iso(t || T), category, type: category === "success" ? "credentials_ok" : "password_secret_bad", target_user: { email: A }, client: { app_name: "1Password", ip_address: BAD }, location: { country: "NL" } });
+  const opUse = (action, item, t) => ({ uuid: "u" + item, timestamp: iso(t || T), used_version: 1, vault_uuid: "v1", item_uuid: "item" + item, user: { email: A }, client: { ip_address: BAD }, action });
+  const opAudit = (action, type) => ({ uuid: "a", timestamp: iso(T), actor_uuid: "x", actor_details: { email: ADMIN }, action, object_type: type, object_uuid: "o1", session: { ip: BAD } });
+  const bw = (type, i, t) => ({ object: "event", type, date: iso(t || T), actingUserId: "u-1", itemId: "i" + (i || 0), ipAddress: BAD });
+  const lp = (Action, Data, t) => ({ Time: iso(t || T).slice(0, 19).replace("T", " "), Username: A, IP_Address: BAD, Action, Data: Data || "" });
+  const vault = (operation, path, more, error) => Object.assign({ time: iso(T), type: "response", auth: { display_name: "userpass-alex", client_token: "hmac-sha256:" + S, policies: ["default"] }, request: { id: "r", operation, path, remote_address: BAD }, response: {} }, more || {}, error ? { error } : {});
+
+  // CyberArk, Delinea, BeyondInsight
+  const ark = (action, file, issuer, t) => ({ format: "elastic", version: "1.0", syslog: { audit_record: { IsoTimestamp: iso(t || T), Vendor: "Cyber-Ark", MessageID: "295", Action: action, Message: action, Issuer: issuer || "alex", Safe: "Servers", File: file || "root", Station: BAD } } });
+  const cef = (name, item) => `May 12 09:00:00 SS01 CEF:0|Thycotic Software|Secret Server|11.0|10004|${name}|2|msg=Made up event suid=2 suser=alex src=${BAD} rt=Mar 12 2026 09:00:00 fileId=${item} fname=Item ${item}`;
+  const insight = { AuditID: 1, ActionType: "Add", Section: "Users", UserName: ADMIN, IPAddress: BAD, CreateDate: iso(T) };
+
+  // Identity services
+  const kc = (type, more) => Object.assign({ time: T * 1000, type, realmId: "shop", clientId: "web", userId: "u-1", ipAddress: BAD, details: { username: A } }, more || {});
+  const kcAdmin = (operationType, resourceType, representation) => ({ time: T * 1000, realmId: "shop", authDetails: { userId: "admin-1", ipAddress: BAD }, operationType, resourceType, resourcePath: "users/u-1", representation });
+  const kcLine = (type, error) => `2026-03-12 09:00:00,000 WARN  [org.keycloak.events] (default task-1) type="${type}", realmId="shop", clientId="web", userId="u-1", ipAddress="${BAD}"${error ? `, error="${error}"` : ""}, username="${A}"`;
+  const ak = (action, context) => ({ pk: "p", action, app: "authentik.events", client_ip: BAD, created: iso(T), context: context || {}, user: { email: A, username: "alex" } });
+  const au = { log_id: "90020260312090000000000000000000001", data: { date: iso(T), type: "s", ip: BAD, user_name: A, client_name: "Shop" } };
+  const p1 = (type, status) => ({ id: "i", recordedAt: iso(T), actors: { user: { name: "alex" } }, action: { type, description: type.replace(/[._]/g, " ").toLowerCase() }, resources: [{ name: A }], result: { status: status || "SUCCESS" } });
+  const pf = (event, status) => `2026-03-12 09:00:00,123| tid:abc| ${event}| alex| ${BAD}| app| conn| SAML20| sso| IdP| ${status}| adapter| | 12`;
+  const tp = (event, more) => Object.assign({ event, code: "T1000I", time: iso(T), user: "alex", "addr.remote": BAD + ":5000", cluster_name: "example", success: true }, more || {});
+
+  // Work services
+  const glAudit = (details) => ({ id: 1, author_id: 2, entity_id: 3, entity_type: "Project", created_at: iso(T), details: Object.assign({ author_name: "Alex", ip_address: BAD, target_details: "shop/web" }, details) });
+  const glApi = (path, status) => ({ time: iso(T), severity: "INFO", duration_s: 0.1, method: "GET", path, status, remote_ip: BAD, username: "alex", ua: "git/2" });
+  const atl = (action) => ({ id: "1", type: "events", attributes: { time: iso(T), action, actor: { email: A }, location: { ip: BAD } } });
+  const dc = (action) => ({ timestamp: iso(T), author: { name: "alex", type: "user" }, auditType: { action, category: "Security" }, affectedObjects: [{ name: "shop" }], changedValues: [], source: BAD });
+  const zoomOp = (action, category, detail) => ({ time: iso(T), operator: ADMIN, category_type: category, action, operation_detail: detail });
+  const zoomIn = { email: A, time: iso(T), type: "Sign in", ip_address: BAD, client_type: "Browser", version: "1" };
+  const sfIn = (Status) => ({ attributes: { type: "LoginHistory" }, LoginTime: iso(T), SourceIp: BAD, Status, LoginType: "Application", UserId: "005000000000001" });
+  const sfSetup = (Display) => ({ attributes: { type: "SetupAuditTrail" }, CreatedDate: iso(T), Section: "Security Controls", Action: "change", Display, CreatedById: "005000000000001" });
+  const zs = (action, category, resource, result) => ({ sourcetype: "zscalernss-audit", event: { time: "Thu Mar 12 09:00:00 2026", recordid: "1", action, category, resource, adminid: ADMIN, clientip: BAD, result: result || "SUCCESS", auditlogtype: "ZIA" } });
+  const cf = (type, resource) => ({ actor: { email: ADMIN, ip: BAD, type: "user" }, action: { type, result: true }, owner: { id: "o" }, resource: { type: resource }, when: iso(T), id: "1", metadata: {}, newValue: "", oldValue: "" });
+
+  // Azure Graph
+  const graph = (path, i, t, ua, app) => ({ time: iso(t || T + i), category: "MicrosoftGraphActivityLogs", operationName: "Microsoft Graph Activity", resourceId: "/TENANTS/1/PROVIDERS/MICROSOFT.AADIAM", tenantId: "1", callerIpAddress: BAD,
+    properties: { requestMethod: "GET", requestUri: "https://graph.microsoft.com/v1.0/" + path, responseStatusCode: 200, appId: app || "app-1", userId: "user-1", userAgent: ua || "made-up/1" } });
+  const through = (at) => many(150, (i) => graph(["users", "groups", "directoryRoles"][i % 3], i, at + i));
+
+  const CASES = {
+    "k8s exec by a person": [podExec(A, ["ls"])],
+    "k8s exec reading a token": [podExec(SA, ["cat", "/var/run/secrets/kubernetes.io/serviceaccount/token"])],
+    "k8s all secrets listed": [kube("list", "secrets", A, BAD, {}, { namespace: "", name: "" })],
+    "k8s secrets read without signing in": [kube("get", "secrets", ANON, BAD)],
+    "k8s anonymous let in": [kube("get", "pods", ANON, BAD)],
+    "k8s cluster admin": [kube("create", "clusterrolebindings", SA, BAD, bind("cluster-admin", "eve"), { namespace: "" })],
+    "k8s rights for everybody": [kube("create", "clusterrolebindings", A, BAD, bind("view", "system:anonymous"), { namespace: "" })],
+    "k8s host pod": [kube("create", "pods", A, BAD, hostPod)],
+    "k8s token": [kube("create", "serviceaccounts", SA, BAD, {}, { subresource: "token" })],
+    "k8s audit settings removed": [kube("delete", "configmaps", A, BAD, {}, { name: "audit-policy" })],
+    "k8s refused and then let in": many(25, (i) => kube("list", "secrets", ANON, BAD, { responseStatus: { code: 403 }, stageTimestamp: iso(T + i) })).concat([kube("list", "pods", SA, BAD, { stageTimestamp: iso(T + 100) })]),
+    "k8s controllers": [kube("create", "pods", CTL, "10.0.0.2", hostPod), kube("list", "secrets", "system:kube-controller-manager", "10.0.0.2", {}, { namespace: "", name: "" }), kube("create", "serviceaccounts", "system:node:n1", "10.0.0.3", {}, { subresource: "token" }),
+      kube("get", "configmaps", ANON, BAD, {}, { namespace: "kube-public", name: "cluster-info" })],
+    "1password refused then in": many(21, (i) => opIn("credentials_failed", T + i)).concat([opIn("success", T + 60)]),
+    "1password export": [opUse("export", 1)],
+    "1password many reveals": many(40, (i) => opUse("reveal", i, T + i)),
+    "1password mfa off": [opAudit("dsblmfa", "user")],
+    "bitwarden export and second check off": [bw(1007), bw(1003)],
+    "bitwarden a few copies": many(5, (i) => bw(1111, i)),
+    "lastpass export": [lp("Log in"), lp("Export"), lp("Open Secure Note", "note")],
+    "vault audit device off": [vault("delete", "sys/audit/file")],
+    "vault ordinary": [vault("read", "secret/data/shop/db"), vault("update", "auth/userpass/login/alex")],
+    "vault many secrets": many(40, (i) => vault("read", "secret/data/item" + i)),
+    "cyberark many passwords": many(30, (i) => ark("Retrieve password", "acct" + i, "alex", T + i)),
+    "cyberark machine account": many(30, (i) => ark("Retrieve password", "acct" + i, "PasswordManager", T + i)),
+    "cyberark new owner": [ark("Add Owner", "x")],
+    "beyondinsight": [insight],
+    "keycloak second check removed": [kc("LOGIN"), kc("REMOVE_TOTP")],
+    "keycloak admin role": [kcAdmin("CREATE", "REALM_ROLE_MAPPING", '[{"name":"admin"}]')],
+    "keycloak events off": [kcAdmin("UPDATE", "REALM", '{"eventsEnabled":false}')],
+    "authentik": [ak("login"), ak("impersonation_started"), ak("model_created", { model: { model_name: "user", name: "eve" } })],
+    "auth0 single": [au],
+    "pingone": [p1("PASSWORD.CHECK_SUCCEEDED"), p1("POLICY.DELETED")],
+    "teleport": [tp("user.login"), tp("session.command", { path: "/bin/ls", server_hostname: "web" })],
+    "gitlab": [glAudit({ custom_message: "Disabled two factor authentication" }), glAudit({ change: "visibility", from: "private", to: "public" })],
+    "gitlab api ordinary": [glApi("/api/v4/projects", 200), glApi("/api/v4/user", 401)],
+    "atlassian": [atl("user_login"), atl("api_token_created")],
+    "atlassian data center": [dc("Audit log retention removed"), dc("User created")],
+    "zoom": [zoomIn, zoomOp("Disable", "Security", "Two-Factor Authentication disabled")],
+    "salesforce": [sfIn("Success"), sfSetup("Disabled two-factor authentication for profile")],
+    "zscaler": [zs("SIGN_IN", "LOGIN", "admin"), zs("DELETE", "USER_MANAGEMENT", "SAML_SETTINGS")],
+    "cloudflare": [cf("login", "user"), cf("delete", "logpush_job")],
+    "graph read through once": through(T),
+    "graph every day": through(T).concat(through(T + DAY), through(T + 2 * DAY)),
+    "graph ordinary": many(30, (i) => graph("users", i)),
+    "graph attack tool": [graph("users", 0, T, "azurehound/v2")],
+  };
+  const LINES = {
+    "keycloak log": [kcLine("LOGIN"), "2026-03-12 09:00:00,000 INFO  [org.keycloak.services] (main) made up line", kcLine("REMOVE_TOTP")],
+    "delinea": [cef("USER - LOGIN", 1), cef("SECRET - EXPORT", 2)],
+    "cyberark syslog": [`<5>1 2026-03-12T09:00:00Z VAULT ${JSON.stringify(ark("Add Owner", "x"))}`],
+    "pingfederate": [pf("AUTHN_ATTEMPT", "success"), pf("AUTHN_ATTEMPT", "failure")],
+  };
+  const told = (r) => r && r.events.map((e) => [e.level, e.sign]).sort();
+  const out = { results: {}, shapes: [], wrapped: [], records: {} };
+  for (const [name, rows] of Object.entries(CASES)) {
+    const got = read(name.replace(/ /g, "-") + ".json", jl(rows));
+    out.results[name] = told(got);
+    out.records[name] = got && [got.records, rows.length];
+    const whole = JSON.stringify(got && got.events.map((e) => [e.t, e.sign, e.who, e.count]));
+    for (const [shape, text] of [["array", JSON.stringify(rows)], ["pretty", JSON.stringify(rows, null, 2)]]) {
+      const other = read("x", text);
+      if (JSON.stringify(other && other.events.map((e) => [e.t, e.sign, e.who, e.count])) !== whole) out.shapes.push(name + " " + shape);
+    }
+    for (const one of [JSON.stringify(rows[0]), JSON.stringify(rows[0], null, 2)]) if (!R.mine(bytes(one)) || !read("x", one)) out.shapes.push(name + " one record");
+    const inPiece = inPieces(bytes(jl(rows)), 777, "x");
+    if (JSON.stringify(inPiece && inPiece.events.map((e) => [e.t, e.sign, e.who, e.count])) !== whole) out.shapes.push(name + " pieces");
+    // In a log system's export the line is read, not the record round it: the worker unwraps it.
+    if (name !== "keycloak admin role") for (const field of ["message", "original"]) if (R.mine(bytes(jl(rows.slice(0, 3).map((r) => (field === "message" ? { "@timestamp": iso(T), message: JSON.stringify(r) } : { event: { original: JSON.stringify(r) } })))))) out.wrapped.push(name + " " + field);
+  }
+  for (const [name, rows] of Object.entries(LINES)) out.results[name] = told(read(name.replace(/ /g, "-") + ".log", rows.join("\n") + "\n"));
+  const list = read("x", JSON.stringify({ kind: "EventList", apiVersion: "audit.k8s.io/v1", metadata: {}, items: CASES["k8s cluster admin"] }));
+  out.eventlist = told(list);
+  const aks = { time: iso(T), category: "kube-audit", operationName: "x", resourceId: "/SUBSCRIPTIONS/1/RESOURCEGROUPS/a", properties: { log: JSON.stringify(podExec(SA, ["id"])) } };
+  out.aks = told(read("x", jl([aks])));
+  out.counted = read("x", jl(CASES["vault ordinary"])).records;
+
+  // An ordinary month of a cluster, a vault and a directory.
+  const month = [];
+  for (let d = 0; d < 28; d++) {
+    const t = T - 28 * DAY + d * DAY;
+    for (const r of CASES["k8s controllers"].concat([podExec(A, ["ls"]), kube("get", "secrets", SA, "10.0.0.5"), kube("list", "secrets", "system:serviceaccount:monitoring:operator", "10.0.0.6", {}, { namespace: "", name: "" }), kube("update", "daemonsets", "system:serviceaccount:deploy:ci", "10.0.0.7", hostPod)])) month.push(Object.assign({}, r, { stageTimestamp: iso(t), requestReceivedTimestamp: iso(t) }));
+  }
+  const usualVault = many(28, (d) => many(30, (i) => Object.assign(vault("read", "secret/data/item" + i), { time: iso(T - (28 - d) * DAY + i) }))).flat().slice(30);
+  out.month = [jl(month), jl(many(28, (d) => [opIn("success", T - d * DAY), opUse("fill", d % 5, T - d * DAY)]).flat()), jl(many(28, (d) => through(T - (28 - d) * DAY)).flat())]
+    .map((text) => read("x", text).events.filter((e) => e.level !== "low").map((e) => [e.level, e.sign, e.detail]));
+  // A vault application that reads the same thirty secrets every day is told at most for the first day it was seen.
+  out.vaultDaily = read("x", jl(usualVault)).events.filter((e) => e.level !== "low").length;
+
+  // Nothing secret comes out, in the events or when the export is opened.
+  const secretObject = { kind: "Secret", data: { password: S }, stringData: { key: S } };
+  const hidden = [
+    jl([kube("create", "secrets", A, BAD, { requestObject: secretObject, responseObject: secretObject }, {}), podExec(SA, ["mysql", "--password=" + S]),
+      kube("create", "pods", A, BAD, { requestObject: { spec: { containers: [{ env: [{ name: "DB_PASSWORD", value: S }] }] } } }),
+      kube("patch", "secrets", A, BAD, { requestObject: { data: { other: S } } })]),
+    jl([vault("update", "secret/data/x", { request: { id: "r", operation: "update", path: "secret/data/x", remote_address: BAD, data: { value: S } }, response: { data: { value: S } } })]),
+    jl([tp("session.command", { path: "/usr/bin/tool", argv: ["--token", S] })]),
+    jl([zs("CREATE", "USER_MANAGEMENT", "USER")].map((r) => (r.event.postaction = { password: S }, r))),
+  ];
+  out.secrets = hidden.map((text) => {
+    const seen = R.look(bytes(text), where("x")), view = seen.view({});
+    const rows = view.rows.map((r, i) => seen.view({ offset: i, limit: 1 }).rows[0]);
+    return JSON.stringify([rows, read("x", text)]).includes(S);
+  });
+
+  // Azure's web server, flow and firewall logs are another reader's.
+  const azure = (category) => ({ time: iso(T), category, operationName: "x", resourceId: "/SUBSCRIPTIONS/1/PROVIDERS/MICROSOFT.NETWORK/X", correlationId: "c", callerIpAddress: BAD, properties: {} });
+  const categories = ["ApplicationGatewayAccessLog", "ApplicationGatewayFirewallLog", "FrontDoorAccessLog", "FrontDoorWebApplicationFirewallLog", "AppServiceHTTPLogs", "NetworkSecurityGroupFlowEvent", "FlowLogFlowEvent",
+    "AzureFirewallNetworkRule", "AzureFirewallApplicationRule", "AzureFirewallDnsProxy", "AZFWNetworkRule", "AZFWApplicationRule", "AZFWNatRule", "AZFWThreatIntel", "AZFWIdpsSignature", "AZFWDnsQuery", "applicationgatewayaccesslog"];
+  out.azure = categories.filter((c) => [JSON.stringify(azure(c)), jl([azure(c), azure(c)]), JSON.stringify({ records: [azure(c)] })].some((text) => R.mine(bytes(text))));
+  out.azureMixed = R.mine(bytes(JSON.stringify({ records: [azure("AppServiceHTTPLogs"), azure("AuditLogs")] })));
   process.stdout.write(JSON.stringify(out), () => process.exit(0));
 }
 
