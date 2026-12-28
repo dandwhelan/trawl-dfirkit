@@ -74,7 +74,7 @@ class ListTest(unittest.TestCase):
 class PageTest(unittest.TestCase):
     def test_the_start_page_loads_it_and_it_makes_the_button(self):
         page = (DOCS / "index.html").read_text(encoding="utf-8")
-        self.assertIn('<script src="news.js"></script>', page)
+        self.assertIn('<script defer src="news.js"></script>', page)
         script = (DOCS / "news.js").read_text(encoding="utf-8")
         self.assertIn('"#start > header"', script)
         self.assertIn('className: "news-button"', script)

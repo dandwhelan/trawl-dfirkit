@@ -370,11 +370,20 @@ Frontend (`frontend/src/`):
   touched (PII Check shares the address), and it takes over only when the page asks,
   never with a case open. The page's policy still has `connect-src 'none'`.
   `tests/test_install.py`.
-- The start page is `docs/index.html` with `docs/home.css` and the example in `docs/preview.{js,css}`, which only the
+- The start page is `docs/index.html` with `docs/home.css` and the example in `docs/preview.css`, which only the
   kit has; what both sites share of it stays in `web/explorer.css`. Keep it short: what Trawl does, where to drop a
   file, the collector, three facts about files. The long words about files are `docs/privacy.html`. The lines of the
   example are steps of the "paste" story in `docs/sample.js`: change both. The Windows versions and the size said
   beside the collector's download have to match `collector/README.md` and the release.
+- The start page waits for five small scripts. All the others are in `<template id="rest">` in `docs/index.html`, which a
+  browser neither fetches nor runs: `fetchRest` in `docs/app.js` puts them on the page, in that order, once it has loaded.
+  A new script goes in the template, unless the start page cannot be drawn without it. Until `here` is true, `RULES`,
+  `Explorer` and the rest do not exist, so nothing may use them while `app.js` starts: that goes in `settle()`. Whatever
+  opens something goes through `load` or `scriptsFor`, which wait on the reading screen, and a button that stays on the
+  start page through `whenHere`. A script tag outside the template needs `defer`: the page's policy is in a `<meta>`,
+  which makes Chrome fetch the others one after another. What a script adds to the start page needs its room kept in
+  `docs/home.css`, or the page jumps. Trawl PII Check's page has no template and loads everything at once.
+  `tests/test_start_page.py`.
 - "What's new" on the start page is `docs/news.js` (the kit's own): the list is `TRAWL_NEWS` at its top, with the
   button and the box under it. Every change a user of the website, the collector or the local app can notice adds a
   line there in the same pull request: `kind` (`new`, `better`, `fixed`), a short `name` and one plain sentence,

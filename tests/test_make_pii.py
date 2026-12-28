@@ -39,7 +39,7 @@ class SharedFiles(unittest.TestCase):
         cls.shared = make_pii.shared()
 
     def test_the_kit_keeps_what_only_it_has(self):
-        for name in ("backend/artefacts.py", "docs/evidence/registry.js", "web/toolkit.js", "web/learn.js", "docs/preview.js", "docs/targets.js", "tests/test_evidence.py", "tools/make_pii.py"):
+        for name in ("backend/artefacts.py", "docs/evidence/registry.js", "web/toolkit.js", "web/learn.js", "docs/preview.css", "docs/targets.js", "tests/test_evidence.py", "tools/make_pii.py"):
             self.assertTrue((ROOT / name).is_file(), name)
             self.assertNotIn(name, self.shared)
         self.assertFalse([name for name in self.shared if name.startswith("collector/")])

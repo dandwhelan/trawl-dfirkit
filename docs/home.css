@@ -1,6 +1,10 @@
 /* The start page of the kit, and the page about your files (privacy.html). What both Trawl sites share is in explorer.css. */
 .home { max-width:1200px; }
 .home section { margin-top:72px; } .home h2 { font-size:30px; } .home h2 + p { font-size:17px; }
+/* Room for what the scripts put in: the two buttons at the end of the header, and the folder where a file is dropped.
+   Without it the page moves down under the reader when they come. */
+#start > header { min-height:52px; } #drop-art { flex:none; width:92px; height:77px; }
+@media (max-width:560px) { #start > header { min-height:90px; align-content:flex-start; } }
 .home > header a.brand { display:flex; align-items:center; gap:10px; color:inherit; text-decoration:none; }
 
 /* What's new: the button at the far right of the header, and its box. */
