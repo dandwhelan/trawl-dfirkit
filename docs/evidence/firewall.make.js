@@ -21,7 +21,8 @@
 //   threat   { name, src, dst, blocked, severity }
 //   line     a whole line of your own, with {t} where the time goes
 // Writers: pfsense, pfsense5424, opnsense, iptables, ufw, fortigate, asa, paloalto, checkpoint, sonicwall, sophos,
-// watchguard, mikrotik, windows. circular(bytes, size) makes pfSense's old circular file of any of them.
+// watchguard, mikrotik, windows, netgear, draytek, stormshield, barracuda, sophosutm. circular(bytes, size) makes
+// pfSense's old circular file of any of them.
 (function (root) {
   "use strict";
   (root.TRAWL_MAKERS || (root.TRAWL_MAKERS = {})).firewall = function maker() {
@@ -191,6 +192,70 @@
     const windows = writer((e) => (e.login || e.change || e.threat ? "" : `${day(e.t)} ${clock(e.t)} ${e.act === "block" ? "DROP" : "ALLOW"} ${e.proto.toUpperCase()} ${e.src} ${e.dst} ${e.sport} ${e.dport} 60 ${e.proto === "tcp" ? "S 1 0 64240" : "- - - -"} - - - ${inside(e.dst) ? "RECEIVE" : "SEND"} 4`),
       () => ["#Version: 1.5", "#Software: Microsoft Windows Firewall", "#Time Format: Local", "#Fields: date time action protocol src-ip dst-ip src-port dst-port size tcpflags tcpsyn tcpack tcpwin icmptype icmpcode info path pid", ""]);
 
+    // ---- Netgear: what comes in from outside and who signs in; newest first, in the router's own words.
+    const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const worded = (t) => `${DAYS[d(t).getUTCDay()]}, ${MONTHS[d(t).getUTCMonth()]} ${two(d(t).getUTCDate())},${d(t).getUTCFullYear()} ${clock(t)}`;
+    const netgearSay = (e) => {
+      const at = worded(e.t);
+      if (e.login) return `[${e.login.vpn || !inside(e.login.ip) ? "remote" : "admin"} login${e.login.ok ? "" : " failure"}] from source ${e.login.ip}, ${at}`;
+      if (e.change) return e.change.what === "log-cleared" ? `[Log Cleared] from source ${e.change.ip || "10.0.0.20"}, ${at}` : "";
+      if (e.threat) return "";
+      if (!inside(e.src)) return e.act === "block" ? `[DoS Attack: ACK Scan] from source: ${e.src}, port ${e.sport}, ${at}` : `[LAN access from remote] from ${e.src}:${e.sport} to ${e.dst}:${e.dport}, ${at}`;
+      if (inside(e.dst)) return `[DHCP IP: (${e.src})] to MAC address 00:00:5e:00:53:01, ${at}`;
+      return e.proto === "udp" ? `[UPnP set event: add_nat_rule] from source ${e.src}, ${at}` : `[Site allowed: www.example.com] from source ${e.src}, ${at}`;
+    };
+    const netgear = (o = {}) => bytes(items(o).reverse().map((e) => (e.line !== undefined ? e.line.replace("{t}", worded(e.t)) : netgearSay(e))).filter(Boolean));
+
+    // ---- DrayTek Vigor: the filter, the user access log and VPN sign-ins.
+    const draytek = writer((e) => {
+      const at = `<134>${bsd(e.t)} Vigor: `;
+      if (e.login) {
+        if (!e.login.vpn) return "";
+        return at + (e.login.ok ? `[H2L][UP][IPsec][@1:${e.login.user} from ${e.login.ip}]` : `[PPTP][Radius/LDAP][0:${e.login.user}][@${e.login.ip}] Radius authentication fail`);
+      }
+      if (e.change || e.threat) return "";
+      if (inside(e.src) && e.act !== "block" && (e.dport === 443 || e.dport === 80)) return `${at}Local User (MAC=00-00-5E-00-53-01): ${e.src}:${e.sport} -> ${e.dst}:${e.dport} (TCP)Web`;
+      const way = !inside(e.src) ? "WAN->LAN/RT" : inside(e.dst) ? "LAN/RT->LAN/RT" : "LAN/RT/VPN->WAN";
+      return `${at}[FILTER][${e.act === "block" ? "Block" : "Pass"}][${way}, 1:00:00 ][@S:R=2:1, ${e.src}:${e.sport}->${e.dst}:${e.dport}][${e.proto.toUpperCase()}][HLen=20, TLen=52${e.proto === "tcp" ? ", Flag=S, Seq=1, Ack=0, Win=64240" : ""}]`;
+    });
+
+    // ---- Stormshield
+    const stormshield = writer((e) => {
+      const when = `${day(e.t)} ${clock(e.t)}`, at = `id=firewall time="${when}" fw="SN000EXAMPLE" tz=+0000 startime="${when}"`;
+      if (e.login) {
+        if (!e.login.vpn) return `${at} src=${e.login.ip} user="${e.login.user}" domain="" msg="SSH authentication ${e.login.ok ? "success on the firewall" : "failed: bad password"}" logtype="auth"`;
+        return e.login.ok ? `${at} user="${e.login.user}" src=${e.login.ip} msg="SSL tunnel created" logtype="xvpn"` : `${at} user="${e.login.user}" src=${e.login.ip} method="OPENVPN" error=3 msg="Authentication Failed" logtype="auth"`;
+      }
+      if (e.change) {
+        const said = e.change.what === "rules" ? "CONFIG FILTER ACTIVATE" : "SYSTEM IDENT";
+        return `${at} error=0 user="${e.change.user || "admin"}" address=${e.change.ip || "10.0.0.20"} sessionid=5 msg="${said}" logtype="server"`;
+      }
+      if (e.threat) return `${at} pri=1 ipproto=tcp src=${e.threat.src} srcport=50000 dst=${e.threat.dst} dstport=443 action=${e.threat.blocked ? "block" : "pass"} msg="${e.threat.name}" logtype="alarm"`;
+      return `${at} pri=5 srcif="Ethernet0" ipproto=${e.proto} src=${e.src} srcport=${e.sport} dst=${e.dst} dstport=${e.dport} sent=${e.sent} rcvd=${e.rcvd} action=${e.act === "block" ? "block" : "pass"} logtype="${e.act === "block" ? "filter" : "connection"}"`;
+    });
+
+    // ---- Barracuda CloudGen: the activity log, with names or with values alone, and the sign-ins to the box.
+    const barracuda = (o = {}) => {
+      const at = (t, level) => `<14>${iso(t)}+00:00 cgf1 cgf1/box_Firewall_Activity: ${level} cgf1 `;
+      const say = (e) => {
+        if (e.login) return `${at(e.t, "Security")}` + (e.login.ok ? `boxconfig[100]: Login ${e.login.user} from ${e.login.ip} : Allowed.` : `LOGIN ATTEMPT: Login from ${e.login.ip}: Denied: Firewall Rule MGMT`);
+        if (e.change || e.threat) return "";
+        const type = !inside(e.src) ? "IFWD" : "FWD", did = e.act === "block" ? "Block" : "Allow";
+        const v = [type, e.proto.toUpperCase(), "p1", e.src, e.sport, "00:00:5e:00:53:01", e.dst, e.dport, "", "p2", "EXAMPLE-RULE", "", "", "", "0", "1", String(e.rcvd), String(e.sent), "1", "1", ""];
+        const names = ["type", "proto", "srcIF", "srcIP", "srcPort", "srcMAC", "dstIP", "dstPort", "dstService", "dstIF", "rule", "info", "srcNAT", "dstNAT", "duration", "count", "receivedBytes", "sentBytes", "receivedPackets", "sentPackets", "user"];
+        return `${at(e.t, "Info")}${did}: ${o.values ? v.join("|") + "||||||" : v.map((x, i) => `${names[i]}=${x}`).join("|")}`;
+      };
+      return writer(say)(o);
+    };
+
+    // ---- Sophos UTM 9: the packet filter and the authentication daemon.
+    const sophosutm = writer((e) => {
+      const at = `${day(e.t).replace(/-/g, ":")}-${clock(e.t)} utm `;
+      if (e.login) return `${at}aua[100]: id="300${e.login.ok ? 4 : 5}" severity="${e.login.ok ? "info" : "warn"}" sys="System" sub="auth" name="Authentication ${e.login.ok ? "successful" : "failed"}" srcip="${e.login.ip}" host="" user="${e.login.user}" caller="${e.login.vpn ? "openvpn" : "webadmin"}" engine="local"`;
+      if (e.change || e.threat) return "";
+      return `${at}ulogd[100]: id="200${e.act === "block" ? 1 : 2}" severity="info" sys="SecureNet" sub="packetfilter" name="Packet ${e.act === "block" ? "dropped" : "accepted"}" action="${e.act === "block" ? "drop" : "accept"}" fwrule="1" srcip="${e.src}" dstip="${e.dst}" proto="${e.proto === "udp" ? 17 : 6}" srcport="${e.sport}" dstport="${e.dport}"`;
+    });
+
     // pfSense's circular file: the text goes round a fixed space, and the footer says where it has got to.
     function circular(log, size) {
       const most = (size || 511488) - 20, out = new Uint8Array(most + 20);
@@ -201,6 +266,6 @@
       view.setUint32(4, wrap, true); view.setUint32(8, next, true); view.setUint32(12, most, true); view.setUint32(16, 0, true);
       return out;
     }
-    return { items, pfsense, pfsense5424, opnsense, iptables, ufw, fortigate, asa, paloalto, checkpoint, sonicwall, sophos, watchguard, mikrotik, windows, circular };
+    return { items, pfsense, pfsense5424, opnsense, iptables, ufw, fortigate, asa, paloalto, checkpoint, sonicwall, sophos, watchguard, mikrotik, windows, netgear, draytek, stormshield, barracuda, sophosutm, circular };
   };
 })(typeof window !== "undefined" ? window : globalThis);
