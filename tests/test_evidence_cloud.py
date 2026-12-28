@@ -214,5 +214,68 @@ class OtherServices(unittest.TestCase):
                 self.assertNotIn("leak", got[name])
 
 
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class AuditLogs(unittest.TestCase):
+    """Clusters, password vaults, identity services, work services and Azure's Graph logs, all made up."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.out = node("audit")
+        if cls.out is None:
+            raise unittest.SkipTest("Node is older than 20")
+
+    def test_what_each_case_is_told_as(self):
+        expected = {
+            "k8s exec by a person": [(L, "remote-command")], "k8s exec reading a token": [(M, "remote-command")],
+            "k8s all secrets listed": [(M, "search")], "k8s secrets read without signing in": [(H, "search")],
+            "k8s anonymous let in": [(M, "risky-sign-in")], "k8s cluster admin": [(M, "admin-role")],
+            "k8s rights for everybody": [(H, "admin-role")], "k8s host pod": [(M, "remote-command")],
+            "k8s token": [(M, "app-credential")], "k8s audit settings removed": [(H, "audit-off")],
+            "k8s refused and then let in": [(M, "password-spray")], "k8s controllers": [],
+            "1password refused then in": [(H, "password-guessed")], "1password export": [(M, "search-export")],
+            "1password many reveals": [(M, "download-many")], "1password mfa off": [(M, "mfa-off")],
+            "bitwarden export and second check off": [(M, "mfa-off"), (M, "search-export")], "bitwarden a few copies": [],
+            "lastpass export": [(M, "search-export")], "vault audit device off": [(H, "audit-off")], "vault ordinary": [],
+            "vault many secrets": [(M, "download-many")], "cyberark many passwords": [(M, "download-many")],
+            "cyberark machine account": [], "cyberark new owner": [(L, "role")], "beyondinsight": [(L, "account-new")],
+            "keycloak second check removed": [(L, "mfa-removed")], "keycloak admin role": [(M, "admin-role")],
+            "keycloak events off": [(M, "audit-off")], "keycloak log": [(L, "mfa-removed")],
+            "authentik": [(L, "account-new"), (L, "impersonation")], "auth0 single": [], "pingone": [(M, "policy-off")],
+            "pingfederate": [], "teleport": [(L, "remote-command")], "delinea": [(M, "search-export")],
+            "cyberark syslog": [(L, "role")], "gitlab": [(M, "made-public"), (M, "mfa-off")], "gitlab api ordinary": [],
+            "atlassian": [(L, "app-credential")], "atlassian data center": [(H, "audit-off"), (L, "account-new")],
+            "zoom": [(M, "mfa-off")], "salesforce": [(M, "mfa-off")], "zscaler": [(M, "policy-off")],
+            "cloudflare": [(H, "audit-off")], "graph read through once": [(M, "search")],
+            "graph every day": [(L, "search")], "graph ordinary": [], "graph attack tool": [(M, "search")],
+        }
+        self.assertEqual(sorted(expected), sorted(self.out["results"]))
+        for name, want in expected.items():
+            with self.subTest(name):
+                self.assertIsNotNone(self.out["results"][name], "not recognised")
+                self.assertEqual(want, [tuple(e) for e in self.out["results"][name]])
+
+    def test_every_shape_and_wrapper(self):
+        self.assertEqual([], self.out["shapes"])
+        # A log system's export is left alone, so that the worker unwraps the lines in it.
+        self.assertEqual([], self.out["wrapped"])
+        self.assertEqual([["medium", "admin-role"]], self.out["eventlist"])
+        self.assertEqual([["medium", "remote-command"]], self.out["aks"])
+        for name, (read, written) in self.out["records"].items():
+            with self.subTest(name):
+                self.assertEqual(written, read)
+        self.assertEqual(2, self.out["counted"])
+
+    def test_an_ordinary_month_has_no_warning(self):
+        self.assertEqual([[], [], []], self.out["month"])
+        self.assertEqual(0, self.out["vaultDaily"])
+
+    def test_secrets_are_hidden(self):
+        self.assertEqual([False] * 4, self.out["secrets"])
+
+    def test_azure_web_and_firewall_logs_are_left_to_their_readers(self):
+        self.assertEqual([], self.out["azure"])
+        self.assertTrue(self.out["azureMixed"])
+
+
 if __name__ == "__main__":
     unittest.main()
