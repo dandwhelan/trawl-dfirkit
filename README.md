@@ -733,11 +733,12 @@ the tour the first time.
 ## Light and dark
 
 Trawl opens in Pine, a dark green. The sun or moon button at the top goes between
-light and dark. The arrow beside it has four dark shades, none of them black:
-Pine, Slate, Graphite and Plum. It can also follow the device. The choice is
-remembered in that browser.
+the last dark and the last light theme you wore. The arrow beside it lists them
+all. Eight are dark, none of them black: Pine, Slate, Graphite, Plum, Ocean,
+Indigo, Wine and Cocoa. Five are light: Daylight, Paper, Sage, Lilac and High
+contrast. It can also follow the device. The choice is remembered in that browser.
 
-![The Toolkit in Slate, with the list of shades open](screenshots/shades.jpg)
+![The Toolkit in Slate, with the list of themes open](screenshots/shades.jpg)
 
 ## Whole-drive listings
 
@@ -955,7 +956,7 @@ in.
 - **Expanded PII detection** — keyword-based patterns across 12 categories (legal, government ID, personal identifiers, contact info, tax/payroll, financial, health, employment, education, credentials, IT security) with density-weighted scoring. Patterns live in SQLite and are editable.
 - **Startup skip** — `data/*.json` files are hashed on startup; unchanged files are skipped (no reimport), keeping boot fast even with a large `data/` directory
 - **SQLite database** — all imported exports stored with full tree and PII signals; enables fast listing, searching, and querying across imports
-- **Dark / light mode** — toggle in the top nav; respects system preference on first visit
+- **Themes** — eight dark and five light, from the button in the top nav; Pine until something is picked
 - **Keyboard shortcuts** — `?` opens a cheatsheet; `g d / g s / g c` navigate to dashboard / settings / compare; `⌘K` or `/` focuses search
 - **Error boundary + toasts** — graceful error UI and non-blocking notifications
 - **Single-command startup** — `python3 app.py` serves the pre-built React frontend and API
