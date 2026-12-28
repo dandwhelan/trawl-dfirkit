@@ -28,7 +28,8 @@ copied across; never change those files over there.
 - A new forensic part in a shared file needs marks. `tests/test_make_pii.py` fails
   if a mark has no partner, if what is left is not JavaScript or Python, or if a
   forensic word is left on the page. Run the other repository's tests too.
-- `FILES` in the script says what is shared, `KIT_ONLY` what is not. The other
+- `FILES` in the script says what is shared, `KIT_ONLY` what is not. A new test is
+  shared unless `KIT_ONLY` names it, and so is a script it runs. The other
   one's README, CLAUDE.md, `docs/index.html` and pictures are its own.
 - Both sites have the same address, so what each keeps in the browser has a name
   of its own (`trawl-dfir-…` here, `trawl-…` there; the script changes them). The
