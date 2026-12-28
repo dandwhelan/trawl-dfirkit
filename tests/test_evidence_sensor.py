@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import time
 import unittest
 from functools import lru_cache
 from pathlib import Path
@@ -125,6 +126,78 @@ class SensorLook(unittest.TestCase):
         self.assertFalse(out["secret"])
         self.assertTrue(out["hidden"])
         self.assertEqual(3, out["full"]["total"])
+
+
+RADIUS = ("dts", "odbc", "ias", "ise", "radiuslog", "detail")
+MAIL = ("esa", "cef", "forti", "amavis", "rspamd", "exim", "cuda", "tap", "pod", "mime", "mime2")
+WEB = ("umbDns", "umbProxy", "umbIp", "forcepoint")
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class SensorServers(unittest.TestCase):
+    """RADIUS servers, Cisco Umbrella, Forcepoint and mail gateways, each on made-up lines."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.out = node("servers")
+
+    def test_each_is_known_and_shows_no_secret(self):
+        for name, both in self.out.items():
+            for day in ("told", "ordinary"):
+                if day not in both:
+                    continue
+                self.assertTrue(both[day]["mine"], (name, day))
+                self.assertFalse(both[day]["secret"], (name, day))
+                self.assertEqual(2026, time.gmtime(both[day]["from"]).tm_year, (name, day))
+
+    def test_an_ordinary_day_tells_nothing(self):
+        for name, both in self.out.items():
+            self.assertEqual([], both["ordinary"]["events"], name)
+            self.assertTrue(both["ordinary"]["records"], name)
+
+    def test_a_sign_in_from_the_internet_after_refusals(self):
+        for name in RADIUS:
+            r = self.out[name]["told"]
+            self.assertEqual([("sensor-signin", "after-tries", "high")], kinds(r["events"]), name)
+            event = r["events"][0]
+            self.assertEqual("198.51.100.7", event["host"], name)
+            self.assertIn("backup", event["who"], name)
+            self.assertIn("after 6 refused tries", event["detail"], name)
+            self.assertEqual([["198.51.100.7", 1, 6]], r["seen"], name)
+            self.assertTrue(r["what"].startswith("Sign-in server log"), name)
+            # The first line read back.
+            self.assertEqual(("Sign-in", "198.51.100.7", "Stopped or refused"), (r["row"]["sort"], r["row"]["src"], r["row"]["action"]), name)
+            self.assertIn("backup", r["row"]["what"], name)
+            # Six tries from a device with no address are not very many.
+            self.assertEqual([], self.out[name]["inside"], name)
+
+    def test_umbrella_and_forcepoint(self):
+        level = {"umbDns": "medium", "umbProxy": "high", "umbIp": "high", "forcepoint": "high"}
+        for name in WEB:
+            r = self.out[name]["told"]
+            self.assertEqual([("sensor-alert", "trojan", level[name])], kinds(r["events"]), name)
+            self.assertEqual("10.0.0.50", r["row"]["src"], name)
+        self.assertEqual("203.0.113.66", self.out["umbIp"]["told"]["row"]["dst"])
+        self.assertEqual("Admin change", self.out["umbAudit"]["ordinary"]["row"]["sort"])
+        self.assertEqual(2, self.out["umbAudit"]["ordinary"]["records"])
+
+    def test_mail_with_a_threat(self):
+        delivered = {"esa", "cef", "amavis", "tap", "pod", "mime"}
+        for name in MAIL:
+            r = self.out[name]["told"]
+            self.assertEqual([("sensor-mail", "malware", "medium" if name in delivered else "low")], kinds(r["events"]), name)
+            event = r["events"][0]
+            self.assertEqual("bad@example.net", event["sender"], name)
+            self.assertEqual("Mail", r["row"]["sort"], name)
+            self.assertTrue(r["what"].startswith("Mail gateway log"), name)
+            self.assertNotIn("\\", event["file"], name)
+            if name != "exim":
+                self.assertEqual("backup@example.com", event["to"][0], name)
+            if name not in ("exim", "amavis", "rspamd"):
+                self.assertEqual("Invoice", event["subject"], name)
+        esa = self.out["esa"]["told"]["events"][0]
+        self.assertEqual((2, "198.51.100.7"), (esa["count"], esa["host"]))
+        self.assertEqual(("a.zip", "c" * 64), (self.out["tap"]["told"]["events"][0]["file"], self.out["tap"]["told"]["events"][0]["hash"]))
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
