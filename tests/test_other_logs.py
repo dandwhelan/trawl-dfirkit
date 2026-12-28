@@ -474,6 +474,21 @@ def sign_in(minute: int, who: str, ip: str, ok: bool) -> dict:
             "userAgent": "Mozilla/5.0", "responseElements": {"ConsoleLogin": "Success" if ok else "Failure"}, "additionalEventData": {"MFAUsed": "Yes"}, "eventType": "AwsConsoleSignIn", **({} if ok else {"errorMessage": "Failed authentication"})}
 
 
+class LargeLogInAnArchive(Case):
+    def test_a_log_too_large_to_keep_at_first(self):
+        # Nine megabytes with a name that says nothing, in an archive that can only be read from start to end.
+        log = firewall(10) + b"".join(b"Mar 11 09:%02d:%02d fw kernel: nothing to see on line %07d of this log, which is long\n" % (i // 60 % 60, i % 60, i) for i in range(110000))
+        self.assertGreater(len(log), 9_000_000)
+        box = io.BytesIO()
+        with tarfile.open(fileobj=box, mode="w:gz") as t:
+            for name, body in (("export/readme.txt", b"made up\n"), ("export/thursday.log", log)):
+                info = tarfile.TarInfo(name)
+                info.size = len(body)
+                t.addfile(info, io.BytesIO(body))
+        _, (evidence,) = self.open({"export.tar.gz": box.getvalue()}, [["evidence"]])
+        self.assertEqual([(f["kind"], f["name"]) for f in evidence["more"]["files"] if f["kind"] == "firewall"], [("firewall", "thursday.log")])
+
+
 class PartsOfOneLog(Case):
     """A cloud service writes its log as a small file for each few minutes. They are read as one."""
 

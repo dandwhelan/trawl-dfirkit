@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-jfdQWD95unhDzPPH5Njmlu3VJeNzmNLqS1VjGyqTpHY=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-fscG96MbpqHiv72K9PhbWbeEUR0uaS7RlcbeT2CEdLw=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-5FaevEA70XBdzi7dnT6ACnPI3nlhMT2L0T5VFHWc050='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-jfdQWD95unhDzPPH5Njmlu3VJeNzmNLqS1VjGyqTpHY=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-+MecztNKo0YFtoyHSNsanJFN2d9X9mHYfZiTXrdcAdU=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-5FaevEA70XBdzi7dnT6ACnPI3nlhMT2L0T5VFHWc050='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5833,7 +5833,8 @@ window.JEB_WORKER = function jebWorker() {
         const members = (await zipDirectory(file)).map((m) => ({ path: m.name, size: m.size, packed: m.packed, when: m.when, zip: file, m }));
         for (const s of OPEN ? await innerTars(await innerZips(members, opening), opening) : members) out.push(s);
       } else if (OPEN && OPEN.kind(magic) === "7z") {
-        for (const s of await innerTars(await sevenFiles(file, opening), opening, (boxes) => sevenAgain(file, opening, boxes))) out.push(s);
+        const again = (boxes) => sevenAgain(file, opening, boxes);
+        for (const s of await innerTars(/*[kit*/await largeLogs(/*kit]*/await sevenFiles(file, opening)/*[kit*/, again)/*kit]*/, opening, again)) out.push(s);
       } else if (OPEN && (await isTar(file, magic))) {
         for (const s of await tarFiles(file, magic, opening, true)) out.push(s);
       } else {
@@ -5928,6 +5929,20 @@ window.JEB_WORKER = function jebWorker() {
     return OPEN.isTar(join(parts, have));
   }
 
+  // [kit
+  // A large file nobody knows by its name is not kept while such an archive is read, which is right for a collection of a whole
+  // machine. An archive of logs alone is read once more for them, the smallest first.
+  async function largeLogs(list, bytesFor) {
+    const machine = (s) => { const p = placeOf(s.inside || s.path); return p.drive || COLLECTED.has(p.kind) || BODYFILE.test(s.path) || /(?:^|\/)(?:var\/log|etc|proc|vmkernel)\//i.test(s.path); };
+    let have = 0;
+    const left = list.filter((s) => !s.file && s.size > 0 && /\.(?:csv|tsv|json|jsonl|ndjson|log|txt|xml|syslog|out)(?:[.-]\d{1,8})?$/i.test(s.path)).sort((a, b) => a.size - b.size).filter((s) => (have += s.size) <= KEEP_READ);
+    if (!left.length || list.some(machine)) return list;
+    const got = await bytesFor(left);
+    for (const s of left) if (got.has(s)) { s.file = got.get(s); s.packed = s.size; }
+    return list;
+  }
+  // kit]
+
   // UAC's folder for the machine's own files is not part of their paths. Its bodyfile is the list of every file.
   const insideTar = (name) => name.replace(/^(?:\.\/)?(?:\[root\]\/)?/, "");
   const BODYFILE = /(?:^|\/)bodyfile\/bodyfile\.txt$/;
@@ -5976,13 +5991,15 @@ window.JEB_WORKER = function jebWorker() {
       return { path: f.name, inside: insideTar(f.name), size: f.size, packed: bytes ? f.size : 0, when: f.when, file: bytes, tar: true };
     });
     // Those that are wanted after all are read in a second go: most archives have none.
-    return !deep ? list : innerTars(list, opening, async (boxes) => {
+    if (!deep) return list;
+    const later = async (boxes) => {
       const names = new Map(boxes.map((s) => [s.path, s])), all = new Map();
       const again = await OPEN.untar(await openSource({ file, ...how }, opening("Unpacking the archive inside it", file.size), MAX_TAR), (name) => names.has(name), MAX_INNER);
       if (again.blob.size) await kept(again.blob);
       for (const f of again.files) if (f.at >= 0 && names.has(f.name)) all.set(names.get(f.name), again.blob.slice(f.at, f.at + f.size));
       return all;
-    });
+    };
+    return innerTars(/*[kit*/await largeLogs(/*kit]*/list/*[kit*/, later)/*kit]*/, opening, later);
   }
 
   // A Blob the browser had no room for is only found out when it is read.
@@ -8099,7 +8116,10 @@ window.JEB_WORKER = function jebWorker() {
   const joined = (e) => e.what.startsWith("Joined"); // Quick Assist's page for a session, and not the one for its end
   const SET_SHOWS = "A scheduled job, a service or a start-up script runs something from a hidden folder or one that anyone can write to, or does what intruders' commands do: download and run in one go, hand out a shell, mine cryptocurrency. Or a library is put into every program.";
   const SET_NEXT = "Read the whole file, and collect what it starts. Then look for who signed in, or what the web server was asked, just before the file changed.";
-  const CLOUD_KEY = (e) => e.sign + " " + e.who + " " + e.host;
+  // What stolen keys are used for comes from many addresses, and is one matter for the account whose keys they are.
+  const KEYS_USED = /^(?:aws-probe|aws-root|refused-many|machines-many)$/;
+  const CLOUD_KEY = (e) => e.sign + " " + e.who + (KEYS_USED.test(e.sign) ? "" : " " + e.host);
+  const fromPlaces = (g) => { const all = new Set((g.all || [g.e]).map((e) => e.host).filter(Boolean)); return all.size > 1 ? ` From ${all.size.toLocaleString("en-GB")} addresses.` : ""; };
   const CLOUD = (e, kinds, levels) => kinds.split(" ").includes(e.kind.slice(6)) && e.kind.startsWith("cloud-") && levels.includes(e.level[0]) && CLOUD_KEY(e);
   // One finding for each name virus protection gave, whatever machines and files it was in.
   const avKey = (e) => (e.threat || e.what).toLowerCase();
@@ -9191,12 +9211,12 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A sign-in that worked and that an owner seldom makes: by a program and not a browser, by a device code from an address with nothing else ordinary, marked as a high risk, or with keys tried out by an attacker's tool.",
       cannot: "Who was at the keyboard. Some programs a company writes itself sign in like this.",
       next: "Ask the owner about that time and address. If it was not them, end their sessions, change the password, check the ways of passing the second check, then read all this account did from that address.",
-      pick: (e) => CLOUD(e, "program device-code risky aws-probe", "h") },
+      sum: fromPlaces, pick: (e) => CLOUD(e, "program device-code risky aws-probe", "h") },
     { id: "ev-cloud-signin-odd", question: "remote", weight: 2, needs: "cloud", learn: "cloud", title: "A sign-in worth asking about",
       shows: "A sign-in by an old mail protocol that asks for no second check, one Microsoft or Google marked as risky, or the AWS root account or a console without a second check.",
       cannot: "Whether it was the owner. Old printers, mail programs and travel cause these too.",
       next: "Ask the owner. Look for changes to mail rules and sign-in methods on the same account afterwards.",
-      pick: (e) => CLOUD(e, "program legacy device-code risky aws-signin aws-root", "m") },
+      sum: fromPlaces, pick: (e) => CLOUD(e, "program legacy device-code risky aws-signin aws-root", "m") },
     { id: "ev-cloud-password-in", question: "creds", weight: 3, needs: "cloud", learn: "cloud", title: "Passwords were tried, and one got in",
       shows: "Many wrong passwords, or a second check refused again and again, and then a sign-in that worked.",
       cannot: "Where the password came from. A device with an old password can look like guessing.",
@@ -9217,8 +9237,8 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "How much was sent. A message trace shows that.",
       next: "Turn it off once it is noted, then run a message trace for the address mail was sent to.",
       pick: (e) => CLOUD(e, "forwarding", "hm") },
-    { id: "ev-cloud-secrets", question: "creds", weight: 3, needs: "cloud", learn: "cloud", title: "Very many secrets or passwords were read from a vault",
-      shows: "Within an hour one account read far more secrets of a cluster or a password vault than it does at other times, or read them from an address behind a sign-in Trawl warns about.",
+    { id: "ev-cloud-secrets", question: "creds", weight: 3, needs: "cloud", learn: "cloud", title: "Very many secrets or passwords were read or asked for",
+      shows: "Within an hour one account read far more secrets of a cloud, a cluster or a password vault than it does at other times, read them from an address behind a sign-in Trawl warns about, or asked for the passwords of many machines.",
       cannot: "Whether it was meant. A backup, a move to another vault or a new program can read them all as well.",
       next: "Ask the owner of the account. If nobody can explain it, change every secret that was read, not only the account's own password.",
       pick: (e) => CLOUD(e, "secrets", "hm") },
@@ -9227,6 +9247,16 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Why. A program with an old key, or an administrator who puts its rights right, looks the same.",
       next: "Look at what the account named was allowed to do, and at everything it did after that.",
       pick: (e) => CLOUD(e, "refused", "hm") },
+    { id: "ev-cloud-probed", question: "creds", weight: 2, needs: "cloud", learn: "cloud", title: "Keys were tried out on many services of a cloud",
+      shows: "One address asked for twenty or more different things within an hour and was refused them. Somebody who holds a stolen key and does not know what it is good for does this, mostly with a tool.",
+      cannot: "What the key was good for. Requests that were let through are not in this count.",
+      next: "Find whose key it is and make it invalid. Then read what the same account was let do, from any address.",
+      sum: fromPlaces, pick: (e) => CLOUD(e, "probed", "hm") },
+    { id: "ev-cloud-machines", question: "ran", weight: 3, needs: "cloud", learn: "cloud", title: "Very many cloud machines were started, or tried",
+      shows: "One account asked for machine after machine within an hour, in several regions or with most requests refused. This is what stolen keys are used for first: mining cryptocurrency at the owner's cost.",
+      cannot: "What ran on the machines. A large test or a system that grows by itself can ask for many as well, mostly in one region.",
+      next: "Look at every region for machines nobody knows and stop them. Make the key invalid, and look at the bill.",
+      sum: fromPlaces, pick: (e) => CLOUD(e, "machines", "hm") },
     { id: "ev-cloud-mail-taken", question: "left", weight: 3, needs: "cloud", learn: "cloud", title: "Mail or files were reached from a suspicious address",
       shows: "Mail was read, files were downloaded or mail was sent from an address that is behind a sign-in Trawl warns about.",
       cannot: "What the reader did with it. MailItemsAccessed says what was fetched, not what was read with the eyes.",
@@ -9238,7 +9268,7 @@ window.JEB_WORKER = function jebWorker() {
       next: "Ask the owner. Read one of the messages or look at which files they were.",
       pick: (e) => CLOUD(e, "downloads mail-sent search", "m") },
     { id: "ev-cloud-kept-access", question: "persist", weight: 2, needs: "cloud", learn: "cloud", title: "A way to keep getting in was added",
-      shows: "An app password, a change to the second check, an application let in with rights to mail or files, a new administrator, full rights in AWS or data opened to others.",
+      shows: "An app password, a change to the second check, an application let in with rights to mail or files, a new administrator, full rights in AWS, a role others can take, or data, a port or a program opened to others.",
       cannot: "Whether the owner or an administrator meant to do it.",
       next: "Ask who did it. Remove what nobody can explain: a password reset alone does not remove an application or an app password.",
       pick: (e) => CLOUD(e, "mfa consent app app-credential role account mailbox-access device aws-key aws-admin aws-exposed", "hm") },
@@ -9271,7 +9301,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Ordinary looking changes: mailbox rules, new accounts and guests, roles, sign-in methods, applications and policies. Most of these are daily work.",
       cannot: "Which of them nobody meant to make.",
       next: "Read them beside the time of anything Trawl warns about.",
-      pick: (e) => CLOUD(e, "mail-rule forwarding mfa consent app app-credential role account mailbox-access device policy search aws-key audit-off command link alert refused", "l") },
+      pick: (e) => CLOUD(e, "mail-rule forwarding mfa consent app app-credential role account mailbox-access device policy search aws-key aws-exposed audit-off command link alert refused probed", "l") },
     // ---- firewalls and routers
     { id: "ev-fw-in", question: "remote", weight: 3, needs: "firewall", learn: "firewall", title: "The firewall let the internet in to remote control or a database",
       shows: "An address on the internet was let through to Remote Desktop, file sharing, VNC, telnet, Windows remote management or a database. These are not meant to be open to everybody.",

@@ -265,6 +265,8 @@ RULES = {
     "ev-cloud-command": ("T1651",),
     "ev-cloud-secrets": ("T1555.005", "T1555.006"),
     "ev-cloud-refused": (),
+    "ev-cloud-probed": ("T1580", "T1526"),
+    "ev-cloud-machines": ("T1578.002", "T1496.001"),
     "ev-any-gap": (),
     "ev-fw-in": ("T1133",),
     "ev-fw-in-ssh": ("T1133",),

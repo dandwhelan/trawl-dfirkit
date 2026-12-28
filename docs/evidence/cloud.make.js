@@ -55,8 +55,8 @@
     const traceCsv = (list) => csv(["Received", "SenderAddress", "RecipientAddress", "Subject", "Status", "ToIP", "FromIP", "Size", "MessageId"],
       list.map((m, i) => [iso(m.t), m.from, m.to, m.subject || "Made up subject", "Delivered", "", m.ip || "", 1200, "<" + i + "@example.com>"]));
 
-    const cloudTrail = (list) => JSON.stringify({ Records: list.map((e, i) => Object.assign({ eventVersion: "1.09", eventTime: iso(e.t) + "Z", eventSource: (e.service || "iam") + ".amazonaws.com", eventName: e.name, awsRegion: "eu-west-1", sourceIPAddress: e.ip || "203.0.113.10", userAgent: e.ua || "aws-cli/2.17 Python/3.11 Windows/10", eventID: id(i), eventType: "AwsApiCall",
-      userIdentity: e.identity === "Root" ? { type: "Root", principalId: "000000000000", arn: "arn:aws:iam::000000000000:root" } : { type: e.identity || "IAMUser", userName: e.user || "sample.user", arn: "arn:aws:iam::000000000000:user/" + (e.user || "sample.user") },
+    const cloudTrail = (list) => JSON.stringify({ Records: list.map((e, i) => Object.assign({ eventVersion: "1.09", eventTime: iso(e.t) + "Z", eventSource: (e.service || "iam") + ".amazonaws.com", eventName: e.name, awsRegion: e.region || "eu-west-1", sourceIPAddress: e.ip || "203.0.113.10", userAgent: e.ua || "aws-cli/2.17 Python/3.11 Windows/10", eventID: id(i), eventType: "AwsApiCall",
+      userIdentity: e.identity === "Root" ? { type: "Root", principalId: "000000000000", arn: "arn:aws:iam::000000000000:root" } : { type: e.identity || "IAMUser", accountId: "123456789012", userName: e.user || "sample.user", arn: "arn:aws:iam::123456789012:user/" + (e.user || "sample.user") },
       requestParameters: e.request || null, responseElements: e.response || null }, e.error ? { errorCode: e.error } : {}, e.extra ? { additionalEventData: e.extra } : {})) });
 
     const googleCsv = (list) => csv(["Date", "Event", "Description", "Actor", "IP address"], list.map((e) => [iso(e.t) + "+00:00", e.event, e.description || e.event, e.user, e.ip || "203.0.113.20"]));

@@ -645,6 +645,9 @@ Frontend (`frontend/src/`):
   one matter with a `level`, and the rules are `ev-fw-*`, `ev-device-*`, `ev-nas-*`, `ev-av-*`, `ev-sensor-*` and `ev-cloud-*`. Every internet address goes in `seen`,
   and `crossed` holds them against the findings. A log can hold two kinds: `HOLDS` has the lines that ask for a second reading.
   Try a change on real samples, and never copy one into the repository: tests have made-up lines only.
+- What is worth a word of its own in AWS is `AWS_ACTS` in the cloud reader, judged in `amazon`; what only counts by the hundred is `aws` there (`starts`,
+  `asked`, `refused`, by the hour). A new act needs both, a telling case and an ordinary one in `tests/evidence_cloud.js`. What a request takes back
+  (`remove`) is no sharing. Our own words must not say "password is", because what follows is hidden.
 - Cloud logs that come as thousands of small files are read as one (`setOf`, `setsOf`, `readSet` in the worker), because a slow attack is in none of them
   alone. Only names a cloud service itself makes put files together, never names that are merely alike. A reader's `next()` starts the next file, and an event's
   `at` is the file it is in. When nothing comes of a set, its files are read one by one as before.

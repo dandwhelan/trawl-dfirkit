@@ -149,6 +149,24 @@
     const PROGRAM = /\b(axios|node-fetch|undici|python-requests|python-urllib|aiohttp|go-http-client|fasthttp|okhttp|curl|wget|libwww-perl|httpclient|node)\b|(BAV2ROPC)/i;
     function program(ua) { const m = PROGRAM.exec(ua); return m ? (m[2] ? "BAV2ROPC" : m[1].toLowerCase()) : ""; }
     const LEGACY = /imap|pop3?\b|smtp|other clients|exchange web services|\bmapi\b|autodiscover|outlook anywhere|offline address/i;
+    const DENIED = /denied|unauthori[sz]ed|forbidden/i;
+    // What is worth a word of its own in AWS. Everything else is only counted.
+    const AWS_ACTS = /^(?:GetCallerIdentity|ConsoleLogin|StopLogging|DeleteTrail|UpdateTrail|PutEventSelectors|DeleteFlowLogs|PutBucketLifecycle(?:Configuration)?|(?:Delete|Update)Detector|(?:Stop|Delete)ConfigurationRecorder|DeletePublishingDestination|DisassociateFrom(?:Master|Administrator)Account|DisableSecurityHub|LeaveOrganization|CreateAccessKey|(?:Create|Update)LoginProfile|CreateUser|DeactivateMFADevice|Attach(?:User|Role|Group)Policy|Put(?:User|Role|Group)Policy|CreatePolicy(?:Version)?|CreateRole|UpdateAssumeRolePolicy|CreateTrustAnchor|Create(?:SAML|OpenIDConnect)Provider|ModifySnapshotAttribute|ModifyImageAttribute|ModifyDB(?:Cluster)?SnapshotAttribute|PutBucketPolicy|PutBucketAcl|Delete(?:Bucket)?PublicAccessBlock|AuthorizeSecurityGroupIngress|AddPermission\d*(?:v\d+)?|CreateFunctionUrlConfig|SendCommand|StartSession|SendSerialConsoleSSHPublicKey|ModifyInstanceAttribute)$/;
+    // Ports meant for whoever runs a machine, and databases.
+    const CLOSED = [22, 23, 135, 139, 445, 1433, 1521, 2375, 3306, 3389, 5432, 5900, 5985, 5986, 6379, 9200, 11211, 27017];
+    // The ports of a rule that lets the whole internet in, from a request to AWS. "all" for every one.
+    function openedPorts(req) {
+      const rows = [req, ...(Array.isArray(req.ippermissions && req.ippermissions.items) ? req.ippermissions.items.slice(0, 100) : [])], out = new Set();
+      for (const x of rows) {
+        if (!x || typeof x !== "object") continue;
+        const from = [text(x.cidrip), text(x.cidripv6), str(x.ipranges || ""), str(x.ipv6ranges || "")].join(" ");
+        if (!/(?:^|[^\d.])0\.0\.0\.0\/0|(?:^|[\s"])::\/0/.test(from)) continue;
+        const a = Number(x.fromport), b = Number(x.toport), every = text(x.ipprotocol) === "-1" || (a <= 0 && b >= 65535) || a === -1;
+        if (every) { out.add("all"); continue; }
+        for (const port of CLOSED) if (port >= a && port <= b) out.add(String(port));
+      }
+      return [...out];
+    }
     const PROBE = /kali|trufflehog|pacu|parrot|scoutsuite|cloudfox|enumerate-iam/i;
     const APPS = { "d3590ed6-52b3-4102-aeff-aad2292ab01c": "Microsoft Office", "29d9ed98-a469-4536-ade2-f981bc1d605e": "Microsoft Authentication Broker", "00000002-0000-0ff1-ce00-000000000000": "Office 365 Exchange Online",
       "00000003-0000-0ff1-ce00-000000000000": "Office 365 SharePoint Online", "00000003-0000-0000-c000-000000000000": "Microsoft Graph", "04b07795-8ddb-461a-bbee-02f9e1bf7b46": "Azure CLI", "1950a258-227b-4e31-a9cf-717495945fc2": "Azure PowerShell",
@@ -310,7 +328,7 @@
       const error = tidy(pick(o, "errorcode"), 80);
       const failed = !!error || /fail/i.test(text(res.consolelogin));
       return { t, type: "aws", op, who, ip: address(pick(o, "sourceipaddress")), result: failed ? error || "Failure" : "Success", app: tidy(text(o.eventsource).replace(".amazonaws.com", ""), 40), ua: tidy(pick(o, "useragent"), 300), failed, identity: kind,
-        service: text(pick(o, "eventtype")) === "AwsServiceEvent" || !!id.invokedby, req, extra,
+        service: text(pick(o, "eventtype")) === "AwsServiceEvent" || !!id.invokedby, req, extra, region: tidy(pick(o, "awsregion"), 30), account: text(pick(id, "accountid") || pick(o, "recipientaccountid")),
         details: [tidy(pick(o, "awsregion"), 30), req.username ? "User " + tidy(req.username, 60) : "", req.policyarn ? tidy(req.policyarn, 120) : "", req.name ? "Name " + tidy(req.name, 60) : "", req.bucketname ? "Bucket " + tidy(req.bucketname, 60) : "", tidy(pick(o, "useragent"), 120)].filter(Boolean).join(", ") };
     }
 
@@ -707,7 +725,10 @@
       else if (/UpdateSink|CreateExclusion/i.test(method)) it = say("audit-off", "gcp-logging-changed", "medium", "Logging in Google Cloud was changed");
       else if (/firewalls\.(insert|patch|update)$/i.test(method) && /0\.0\.0\.0\/0/.test(JSON.stringify(p.request || ""))) it = say("aws-exposed", "opened", "low", "A firewall rule is open to the whole internet");
       else if (/setMetadata|setCommonInstanceMetadata/i.test(method)) it = say("command", "vm-metadata", "low", "Start-up settings of machines were changed");
-      return note(t, method, who, ip, failed ? "Failure" : "Success", text(p.servicename).replace(".googleapis.com", ""), ua, detail, it);
+      const it_ = note(t, method, who, ip, failed ? "Failure" : "Success", text(p.servicename).replace(".googleapis.com", ""), ua, detail, it);
+      // Google writes one record when a request comes in and one when it is done.
+      if (it_ && /\binstances\.(?:insert|bulkinsert)$/i.test(method) && !(obj(o.operation).last === true && obj(o.operation).first !== true)) it_.start = { region: (/\/(?:zones|regions)\/([a-z]+-[a-z]+\d+)/i.exec(resource) || [])[1] || "", size: text(obj(p.request).machinetype).split("/").pop() };
+      return it_;
     }
 
     // Google Workspace's Reports API. One activity can hold several events.
@@ -1500,7 +1521,7 @@
         let a = accounts.get(name);
         if (!a) {
           if (accounts.size >= MOST.accounts) { skipped = true; return null; }
-          accounts.set(name, (a = { name, first: 0, ips: new Map(), travel: new Map(), mfa: [], secrets: new Map(), graph: new Map(), reads: new Map(), readFirst: 0, readApps: new Map(), down: new Map(), gone: new Map(), sent: new Map() }));
+          accounts.set(name, (a = { name, first: 0, ips: new Map(), travel: new Map(), mfa: [], secrets: new Map(), graph: new Map(), starts: new Map(), refused: new Map(), asked: new Map(), reads: new Map(), readFirst: 0, readApps: new Map(), down: new Map(), gone: new Map(), sent: new Map() }));
         }
         return a;
       }
@@ -1539,6 +1560,31 @@
       // Operations that can be a matter of their own.
       const MATTERS = /^(?:searchcreated|searchstarted|searchqueryperformed_ediscovery|searchexported|searchexportdownloaded|viewedsearchexported|searchpreviewed|addmailboxpermissions|add-mailboxpermission|anonymouslinkcreated|companylinkcreated)$/i;
       function act(r) { if (actions.length < MOST.actions) actions.push(r); else skipped = true; }
+      // One hour of one account: ``things`` is what it was about.
+      function hourly(map, key, t, r, line, thing, app) {
+        let b = map.get(key);
+        if (!b) { if (map.size >= 3000) return null; map.set(key, (b = { n: 0, bad: 0, denied: 0, first: 0, last: 0, line, ip: r.ip, app: app || r.app, appid: r.appid, things: new Set(), more: new Map() })); }
+        b.n++;
+        if (r.failed || r.result === "Failure") b.bad++;
+        if (DENIED.test(r.result)) b.denied++;
+        span(b, t);
+        if (thing && b.things.size < 2000) b.things.add(thing);
+        return b;
+      }
+      // What AWS's own records count towards: machines started, secrets read, things asked for and refused.
+      function aws(a, r, line) {
+        const t = r.t, req = r.req, hour = Math.floor(t / 3600), here = r.ip + " " + hour;
+        if (r.op === "RunInstances") started(a, r, line, r.region, text(req.instancetype));
+        const which = r.failed || r.service ? "" : r.op === "GetSecretValue" ? text(req.secretid) : r.op === "GetParameter" && req.withdecryption === true ? text(req.name) : "";
+        const several = r.failed || r.service ? [] : r.op === "BatchGetSecretValue" ? req.secretidlist : r.op === "GetParameters" && req.withdecryption === true ? req.names : [];
+        for (const one of [which, ...(Array.isArray(several) ? several.slice(0, 50) : [])]) if (one) hourly(a.secrets, String(hour), t, r, line, tidy(str(one).split(":secret:").pop(), 200), "AWS");
+        if (r.op === "GetPasswordData" || (r.op === "DescribeInstanceAttribute" && /userdata/i.test(text(req.attribute)))) hourly(a.asked, here, t, r, line, text(req.instanceid));
+        if (r.failed && r.ip && DENIED.test(r.result)) hourly(a.refused, here, t, r, line, r.op);
+      }
+      function started(a, r, line, region, size_) {
+        const b = r.service ? null : hourly(a.starts, r.ip + " " + Math.floor(r.t / 3600), r.t, r, line, region);
+        if (b && size_ && (b.more.has(size_) || b.more.size < 200)) b.more.set(size_, (b.more.get(size_) || 0) + 1);
+      }
 
       function see(r, line) {
         if (!r.companion) n++;
@@ -1601,16 +1647,13 @@
         }
         if (r.type === "secret" || r.type === "graph") {
           const map = r.type === "secret" ? a.secrets : a.graph, key = (r.type === "graph" ? r.appid + " " : "") + Math.floor(t / 3600);
-          let b = map.get(key);
-          if (!b) { if (map.size >= 3000) return; map.set(key, (b = { n: 0, first: 0, last: 0, line, ip: r.ip, app: r.app, appid: r.appid, things: new Set() })); }
-          b.n++;
-          span(b, t);
-          if (b.things.size < 2000) b.things.add(r.object || r.thing);
+          hourly(map, key, t, r, line, r.object || r.thing);
           return;
         }
 
         const p = r.ip ? pairOf(a, r.ip) : null;
         if (p) span(p, t);
+        if (r.start) started(a, r, line, r.start.region, r.start.size);
         if (r.result === "Failure") { if (r.type === "change" || r.type === "command") failedActions++; if (r.type !== "aws" && r.type !== "note") return; }
         if (r.type === "read") {
           const key = r.ip + "\n" + r.appid;
@@ -1634,6 +1677,7 @@
           if (r.failed) { if (p.fails.length < MOST.times) p.fails.push(t, line); }
           else { p.ok++; if (!p.okFirst || t < p.okFirst) p.okFirst = t; if (p.oks.length < MOST.times) p.oks.push(t, line); }
         }
+        if (r.type === "aws") { aws(a, r, line); if (AWS_ACTS.test(r.op) || r.identity === "Root") act(r); return; }
         act(r);
       }
 
@@ -1873,6 +1917,26 @@
             tell("secrets " + a.name + Math.floor(b.first / 3600), { t: b.last, first: b.first, line: b.line, kind: "cloud-secrets", sign: s ? "secrets-suspect" : "secrets-many", who: a.name, host: b.ip, count: b.things.size, level: s ? "high" : "medium", what: "Very many secrets were read in a short time",
               detail: `${count(b.things.size)} different secrets of ${b.app} read by ${a.name} within an hour` + (middle ? `, when a usual hour has ${count(middle)}` : "") + (s ? `. The address ${s.why}` : "") });
           }
+          for (const b of a.asked.values()) {
+            if (b.things.size < 10) continue;
+            tell("asked " + a.name + b.first, { t: b.last, first: b.first, line: b.line, kind: "cloud-secrets", sign: "machine-passwords", who: a.name, host: b.ip, count: b.n, level: "medium", what: "The passwords or start-up scripts of many machines were asked for",
+              detail: `${plural(b.things.size, "machine")} asked about within an hour` + (b.bad ? `, and ${b.bad === b.n ? "every request was refused" : plural(b.bad, "request") + " refused"}` : ". Start-up scripts often hold passwords") });
+          }
+          // Machines started by the dozen where most are refused, or all over the world, are what stolen keys are used for first.
+          for (const b of a.starts.values()) {
+            const far = b.things.size;
+            if (!(b.n >= 20 && b.bad * 2 >= b.n && (far >= 3 || b.denied >= 5)) && !(b.n >= 10 && far >= 4)) continue;
+            const sizes = [...b.more].sort((m, k) => k[1] - m[1] || (m[0] < k[0] ? -1 : 1)).slice(0, 4).map(([k]) => k), got = b.n - b.bad;
+            tell("starts " + a.name + b.ip, { t: b.last, first: b.first, line: b.line, kind: "cloud-machines", sign: "machines-many", who: a.name, host: b.ip, count: b.n, level: "high", what: got ? "Very many machines were started in a short time" : "Somebody tried to start very many machines, and was refused",
+              detail: `${plural(b.n, "request")} within an hour${far > 1 ? ` in ${plural(far, "region")}` : ""}${sizes.length ? ", for sizes such as " + sizes.join(", ") : ""}. ${got ? `${plural(got, "request")} went through` : "None went through"}` });
+          }
+          // Somebody who holds a key and does not know what it is good for asks for everything.
+          const wide = [...a.refused.values()].filter((b) => b.things.size >= 20);
+          for (const b of wide) {
+            const days = new Set(wide.filter((o) => o.ip === b.ip).map((o) => Math.floor(o.first / 86400))).size;
+            tell("probed " + a.name + b.ip, { t: b.last, first: b.first, line: b.line, kind: "cloud-probed", sign: "refused-many", who: a.name, host: b.ip, count: b.n, level: days >= 4 ? "low" : "medium", what: "Keys were tried out on many different things, and refused",
+              detail: `${count(b.things.size)} different kinds of request refused within an hour, such as ${[...b.things].slice(0, 5).join(", ")}` + (days >= 4 ? ". This address does so on several days, as a checking service with too few rights would" : "") });
+          }
           // A program that reads the whole directory every day is at its work. One that does so once is worth a look.
           const through = [...a.graph.values()].filter((b) => b.n >= 100 && b.things.size >= 3);
           for (const b of through) {
@@ -1903,6 +1967,17 @@
         }));
         standing.sort((m, k) => (m.text < k.text ? -1 : 1));
         list("Mailbox rules as they stand now", standing);
+
+        // An account that hides mail, sends it away or stops the recording is in the wrong hands. What it changed around that time is no daily work.
+        const worst = new Map();
+        for (const e of events.values()) if (e.level === "high" && e.who && /^cloud-(?:mail-rule|forwarding|audit-off|machines)$/.test(e.kind)) { const list_ = worst.get(e.who); if (list_) list_.push(e); else worst.set(e.who, [e]); }
+        for (const e of worst.size ? events.values() : []) {
+          if (e.level !== "low" || !/^cloud-(?:role|mailbox-access|account|app|app-credential|consent|mfa|device|aws-key|mail-rule)$/.test(e.kind)) continue;
+          const near = (worst.get(e.who) || []).find((w) => w.t >= e.first - 86400 && w.first <= e.t + 86400);
+          if (!near) continue;
+          e.level = "medium";
+          e.detail = cut(e.detail, 420) + `. Within a day the same account did this as well: ${near.what.charAt(0).toLowerCase()}${near.what.slice(1)}`;
+        }
 
         let out = [...events.values()].sort((a, b) => a.t - b.t || a.first - b.first || (a.sign < b.sign ? -1 : a.sign > b.sign ? 1 : 0) || (a.who < b.who ? -1 : a.who > b.who ? 1 : 0) || (a.host < b.host ? -1 : 1));
         if (out.length > MOST.events) { notes.push(`${count(out.length - MOST.events)} older events are left out.`); out = out.slice(-MOST.events); }
@@ -2051,7 +2126,7 @@
         const bad = BAD_APPS.test(app), watched = WATCHED_APPS.test(app);
         const level = bad ? "high" : watched || (scopes.length && !admin) ? "medium" : "low";
         say({ kind: "cloud-consent", sign: bad || watched ? "consent-known-tool" : "consent", level, what: admin ? "An application was approved for the whole organisation" : "An account let an application in",
-          detail: `Application "${tidy(app, 80)}"${scopes.length ? " may use " + scopes.slice(0, 8).join(", ") : ""}. It keeps that access after the password is changed` + (bad || watched ? ". This application has been named in reports of stolen mail" : "") });
+          detail: `Application "${tidy(app, 80)}"${scopes.length ? " may use " + scopes.slice(0, 8).join(", ") : ""}. It keeps that access after a password reset` + (bad || watched ? ". This application has been named in reports of stolen mail" : "") });
         return;
       }
       if (/add (?:delegated permission grant|app role assignment)/.test(op)) { say({ kind: "cloud-app", sign: "permission", level: "low", what: "An application was given permissions", detail: [about, tidy(all(), 160)].filter(Boolean).join(". ") }); return; }
@@ -2060,8 +2135,8 @@
       if (op === "invite external user") { say({ kind: "cloud-account", sign: "guest", level: "low", what: "A guest from outside was invited", detail: about }); return; }
       if (/^add (?:eligible |scoped )?member to role/.test(op)) {
         const role = tidy(unquote(props.roledisplayname || props.roletemplateid || ""), 80), power = POWER.test(role);
-        const born = created.get(target.upn), young = power && born && r.t >= born && r.t - born <= 86400;
-        say({ kind: "cloud-role", sign: young ? "new-account-admin" : power ? "admin-role" : "role", level: young ? "medium" : "low", what: young ? "A new account was made an administrator" : "An account was given a role", detail: `${whom || "An account"} was given ${role || "a role"}` + (young ? ", within a day of the account being made" : "") });
+        const born = created.get(target.upn), young = power && born && r.t >= born && r.t - born <= 86400, top = /^(?:global|company|privileged role) administrator$/i.test(role);
+        say({ kind: "cloud-role", sign: young ? "new-account-admin" : power ? "admin-role" : "role", level: young || top ? "medium" : "low", what: young ? "A new account was made an administrator" : top ? "An account was given the highest rights there are" : "An account was given a role", detail: `${whom || "An account"} was given ${role || "a role"}` + (young ? ", within a day of the account being made" : "") });
         return;
       }
       if (/conditional access policy|^(?:add|update|delete) policy$/.test(op)) {
@@ -2073,7 +2148,7 @@
         return;
       }
       if (/disable security defaults/.test(op)) { say({ kind: "cloud-policy", sign: "policy-off", level: "medium", what: "Security defaults were switched off", detail: about }); return; }
-      if (/^(?:register device|add registered owner to device|add device)$/.test(op)) { say({ kind: "cloud-device", sign: "device", level: "low", what: "A device was joined or registered", detail: `${about}. A registered device can keep access after the password is changed` }); }
+      if (/^(?:register device|add registered owner to device|add device)$/.test(op)) { say({ kind: "cloud-device", sign: "device", level: "low", what: "A device was joined or registered", detail: `${about}. A registered device can keep access after a password reset` }); }
     }
 
     function other(r, done) {
@@ -2100,20 +2175,46 @@
         else if (!r.failed && r.identity === "Root") say({ kind: "cloud-aws-root", sign: "aws-root", level: "medium", what: "The root account signed in to the console", detail: named });
         return;
       }
+      const off = /^(?:StopLogging|DeleteTrail|DeleteDetector|StopConfigurationRecorder|DeleteConfigurationRecorder|DeletePublishingDestination|DisassociateFrom(?:Master|Administrator)Account|DisableSecurityHub|LeaveOrganization)$/.test(op);
+      if (r.failed && off) say({ kind: "cloud-audit-off", sign: "aws-logging-tried", level: "medium", what: op === "LeaveOrganization" ? "Somebody tried to take the AWS account out of its organisation" : "Somebody tried to stop the recording or watching of what happens in AWS", detail: `${op}, which failed: ${r.result}. ${named}` });
       if (r.failed) return;
-      if (/^(?:StopLogging|DeleteTrail|DeleteDetector|StopConfigurationRecorder|DeleteConfigurationRecorder)$/.test(op)) say({ kind: "cloud-audit-off", sign: "aws-logging-off", level: "high", what: op === "DeleteDetector" ? "Threat detection (GuardDuty) was removed" : "Recording of what happens in AWS was stopped or removed", detail: `${op}. ${named}` });
+      if (op === "LeaveOrganization") say({ kind: "cloud-audit-off", sign: "aws-left", level: "high", what: "The AWS account was taken out of its organisation", detail: `The rules and the recording set for the whole organisation no longer hold. ${named}` });
+      else if (op === "UpdateDetector") { if (req.enable === false) say({ kind: "cloud-audit-off", sign: "aws-logging-off", level: "high", what: "Threat detection (GuardDuty) was switched off", detail: named }); }
+      else if (/^(?:DeletePublishingDestination|DisassociateFrom(?:Master|Administrator)Account|DisableSecurityHub)$/.test(op)) say({ kind: "cloud-audit-off", sign: "aws-watch-changed", level: "medium", what: "The watching of an AWS account was cut down", detail: `${op}. ${named}` });
+      else if (/^PutBucketLifecycle/.test(op)) {
+        const days = Math.min(...[...str(req).matchAll(/"expiration"\s*:\s*\{[^{}]*?"days"\s*:\s*"?(\d+)/g)].map((m) => Number(m[1])));
+        if (days <= 7 && /trail|log|audit/i.test(text(req.bucketname))) say({ kind: "cloud-audit-off", sign: "aws-logs-expire", level: "medium", what: "Files in a bucket of logs are now deleted after a few days", detail: `After ${plural(days, "day")}. ${named}` });
+      } else if (op === "PutEventSelectors" && /"includemanagementevents"\s*:\s*false/.test(str(req)) && !/"includemanagementevents"\s*:\s*true/.test(str(req))) say({ kind: "cloud-audit-off", sign: "aws-logging-cut", level: "medium", what: "Changes are no longer recorded by a trail of AWS", detail: `${op}. ${named}` });
+      else if (/^(?:StopLogging|DeleteTrail|DeleteDetector|StopConfigurationRecorder|DeleteConfigurationRecorder)$/.test(op)) say({ kind: "cloud-audit-off", sign: "aws-logging-off", level: "high", what: op === "DeleteDetector" ? "Threat detection (GuardDuty) was removed" : "Recording of what happens in AWS was stopped or removed", detail: `${op}. ${named}` });
       else if (/^(?:UpdateTrail|PutEventSelectors|DeleteFlowLogs)$/.test(op)) say({ kind: "cloud-audit-off", sign: "aws-logging-changed", level: op === "DeleteFlowLogs" ? "medium" : "low", what: "Logging in AWS was changed", detail: `${op}. ${named}` });
       else if (op === "CreateAccessKey") say({ kind: "cloud-aws-key", sign: "aws-key", level: "low", what: "A new access key was made", detail: `For ${tidy(req.username || r.who, 80)}` });
       else if (/^(?:CreateLoginProfile|UpdateLoginProfile)$/.test(op)) say({ kind: "cloud-aws-key", sign: "aws-password", level: "low", what: "A console password was set for a user", detail: `For ${tidy(req.username || r.who, 80)}` });
       else if (op === "CreateUser") say({ kind: "cloud-account", sign: "account-new", level: "low", what: "A new AWS user was made", detail: named });
+      else if (op === "DeactivateMFADevice") say({ kind: "cloud-mfa", sign: "mfa-off", level: "medium", what: "The second check at sign-in was switched off for an account", detail: `For ${tidy(req.username || r.who, 80)}` });
+      else if (op === "CreateTrustAnchor") say({ kind: "cloud-aws-key", sign: "aws-trust-anchor", level: "medium", what: "Whoever has a certificate of a certain maker can now sign in to AWS", detail: `IAM Roles Anywhere, a way in without a user or a password. ${named}` });
+      else if (/^Create(?:SAML|OpenIDConnect)Provider$/.test(op)) say({ kind: "cloud-aws-key", sign: "aws-provider", level: "low", what: "Another sign-in service was trusted by AWS", detail: `${op}. ${named}` });
+      else if (/^(?:CreateRole|UpdateAssumeRolePolicy)$/.test(op)) {
+        const doc = str(req.policydocument || req.assumerolepolicydocument || ""), all = /"(?:AWS|Principal)"\s*:\s*\[?\s*"\*"/i.test(doc) && !/"Condition"/i.test(doc);
+        const away = [...new Set([...doc.matchAll(/arn:aws[\w-]*:(?:iam|sts)::(\d{12}):|"AWS"\s*:\s*"(\d{12})"/g)].map((m) => m[1] || m[2]))].filter((id) => r.account && id !== r.account);
+        if (all || away.length) say({ kind: "cloud-aws-key", sign: "aws-role-trust", level: all || op !== "CreateRole" ? "medium" : "low", what: all ? "A role in AWS can now be taken by anybody" : "A role in AWS can now be taken from another account", detail: `Role ${tidy(req.rolename, 80)}${away.length ? ", by account " + away.slice(0, 3).join(", ") : ""}. ${op}` });
+      } else if (op === "AuthorizeSecurityGroupIngress") {
+        const ports = openedPorts(req);
+        if (ports.length) say({ kind: "cloud-aws-exposed", sign: "aws-port-open", level: "medium", what: "Remote control or a database was opened to the whole internet", detail: `${ports[0] === "all" ? "Every port" : "Port " + ports.slice(0, 6).join(", ")} of security group ${tidy(req.groupid || req.groupname, 60)}. ${r.region}` });
+      } else if (/^AddPermission\d*/.test(op) || op === "CreateFunctionUrlConfig") {
+        if (op === "CreateFunctionUrlConfig" ? /^none$/i.test(text(req.authtype)) : text(req.principal) === "*" && !req.sourcearn && !req.sourceaccount) say({ kind: "cloud-aws-exposed", sign: "aws-function-open", level: "medium", what: "Anybody can now start a program in AWS (Lambda)", detail: `Function ${tidy(text(req.functionname).split(":").pop(), 80)}. ${op}` });
+      } else if (op === "SendCommand") { if (!r.service && /^(?:arn:.*\/)?AWS-Run(?:ShellScript|PowerShellScript|RemoteScript)$/.test(text(req.documentname))) say({ kind: "cloud-command", sign: "remote-command", level: "medium", what: "A command was run on machines from AWS", detail: `${text(req.documentname)} on ${tidy((Array.isArray(req.instanceids) ? req.instanceids : []).slice(0, 5).join(", ") || "machines chosen by their tags", 160)}. ${r.region}` }); }
+      else if (op === "StartSession") say({ kind: "cloud-command", sign: "remote-session", level: "low", what: "A session on a machine was opened from AWS", detail: `${tidy(req.target, 80)}. ${r.region}` });
+      else if (op === "SendSerialConsoleSSHPublicKey") say({ kind: "cloud-command", sign: "remote-console", level: "medium", what: "The console of a machine was opened from AWS", detail: `${tidy(req.instanceid, 80)}. ${r.region}` });
+      else if (op === "ModifyInstanceAttribute") { if (req.userdata !== undefined) say({ kind: "cloud-command", sign: "start-script", level: "medium", what: "The script a machine runs when it starts was changed from AWS", detail: `${tidy(req.instanceid, 80)}. It runs as the machine's highest account. ${r.region}` }); }
       else if (/^(?:Attach(?:User|Role|Group)Policy|Put(?:User|Role|Group)Policy|CreatePolicy|CreatePolicyVersion)$/.test(op)) {
         const doc = str(req.policydocument || "");
         const admin = /AdministratorAccess|IAMFullAccess/.test(str(req.policyarn || "")) || /"Action"\s*:\s*\[?\s*"\*(?::\*)?"/.test(doc) && /"Effect"\s*:\s*"Allow"/.test(doc);
         if (admin) say({ kind: "cloud-role", sign: "aws-admin", level: "medium", what: "Full administrator rights were given", detail: `${op}. ${named}` });
-      } else if (/^(?:ModifySnapshotAttribute|ModifyImageAttribute|ModifyDBSnapshotAttribute|PutBucketPolicy|PutBucketAcl|DeletePublicAccessBlock|DeleteBucketPublicAccessBlock)$/.test(op)) {
-        const all = str(req);
+      } else if (/^(?:ModifySnapshotAttribute|ModifyImageAttribute|ModifyDB(?:Cluster)?SnapshotAttribute|PutBucketPolicy|PutBucketAcl|DeletePublicAccessBlock|DeleteBucketPublicAccessBlock)$/.test(op)) {
+        // What is taken back is in the same request, and is no sharing.
+        const all = str({ ...req, valuestoremove: undefined, launchpermission: { ...(req.launchpermission || {}), remove: undefined }, createvolumepermission: { ...(req.createvolumepermission || {}), remove: undefined } });
         const open = /"Principal"\s*:\s*(?:\\?"\*|\{\s*"AWS"\s*:\s*"\*)|AllUsers|"(?:group|valuestoadd)"\s*:\s*\[?\s*"all"/i.test(all) || /PublicAccessBlock/.test(op);
-        const shared = /"userid"\s*:\s*"\d{12}"/i.test(all);
+        const shared = /"userid"\s*:\s*"\d{12}"|"valuestoadd"\s*:\s*\[?\s*"\d{12}"/i.test(all);
         if (open || shared) say({ kind: "cloud-aws-exposed", sign: "aws-exposed", level: "medium", what: shared && !open ? "A copy of a disk or database was shared with another AWS account" : "Data was opened to everybody", detail: `${op}. ${named}` });
       }
       if (r.identity === "Root" && !r.service) say({ kind: "cloud-aws-root", sign: "aws-root", level: "medium", what: "The root account was used", detail: `${op}. ${named}` });
