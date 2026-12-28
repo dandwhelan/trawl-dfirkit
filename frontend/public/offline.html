@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-gLbU5a/mlO3bMysvVv6ZdTX+OhWCqwONFb/akyJRhAk=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-YhiJ9uNsXnU6AeBNMCny7B7XjvJvtZ9Upge4vvfJ9Qs=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-5FaevEA70XBdzi7dnT6ACnPI3nlhMT2L0T5VFHWc050='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-Z4h51WkJPVe5ylDhtlMsrQtJCMiqDkiU4AIqOfNBAes=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-YhiJ9uNsXnU6AeBNMCny7B7XjvJvtZ9Upge4vvfJ9Qs=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-q/wuXUZG9d2V+KLf1iqBfHr7HGYtbLhpydmCEROkQxs='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -432,7 +432,6 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 .dropzone { display:flex; align-items:center; gap:22px; background:var(--panel); border:2px dashed var(--h3); border-radius:20px; padding:22px 26px; cursor:pointer; box-shadow:var(--shadow); transition:border-color .15s, transform .15s; } .dropzone:hover, .over .dropzone { border-color:var(--accent); border-style:solid; } .over .dropzone { transform:scale(1.02); } .dropzone .folder-art { width:92px; } .dropzone .sheet { transition:transform .25s; } .dropzone:hover .sheet, .over .sheet { transform:translateY(-7px); } .dropzone b { display:block; font-size:21px; line-height:1.3; } .dropzone:focus-within { outline:3px solid var(--accent); outline-offset:3px; }
 .countries { margin-top:16px; font-size:15px; } .countries summary { cursor:pointer; color:var(--soft); } .countries summary b { color:var(--ink); font-weight:600; } .countries p { margin:10px 0; color:var(--soft); max-width:60ch; } .countries > div { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px 22px; } .countries fieldset { border:0; padding:0; margin:0; display:grid; gap:6px; align-content:start; } .countries legend { font-size:13px; font-weight:650; color:var(--soft); text-transform:uppercase; letter-spacing:.04em; padding:0; margin-bottom:6px; }
 /* [kit */
-.stories { margin-top:18px; border:1px solid var(--line); border-radius:14px; padding:16px 18px 18px; background:var(--panel); } .stories h3 { margin:0; font-size:19px; } .stories p { margin:4px 0 0; font-size:15px; color:var(--soft); }
 .story-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; margin-top:14px; }
 .story-list button { display:grid; gap:2px; align-content:start; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--side); } .story-list button:hover { border-color:var(--accent); background:var(--hover); }
 .story-list b { font-size:16px; } .story-list small { font-size:13.5px; color:var(--soft); } .story-list span { font-size:14.5px; margin-top:4px; }
@@ -4602,7 +4601,7 @@ window.Explorer = (() => {
       await openFolder(n.f.seq);
       // [kit
       // The demo of a break-in opens on Investigate.
-      if (start === "investigate" && modes) go({ place: "investigate", folder: at().folder });
+      if (start === "investigate" && modes) { await go({ place: "investigate", folder: at().folder }); offerTour(); }
       // A list of what is still set to run, opened by itself, is on the Evidence page.
       else if (start === "evidence" && modes) go({ place: "evidence", folder: at().folder });
       // A file that was asked for in the Toolkit was read: back there, on what it became.

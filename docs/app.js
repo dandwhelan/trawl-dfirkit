@@ -637,14 +637,15 @@
   }
   // kit]
 
-  // How it works, in three steps: shown the first time somebody comes here, and from the link at the top after that.
   // [kit
+  // How it works, in three steps, from the link at the top. It does not open by itself: the page has the example and the break-ins.
   // It says where to go, and can start the tutorial on made-up data. Closing it in any way counts as an answer.
   const STEPS = [
     ["Collect from the machine", "Run Trawl\u2019s collector on it. It only reads, and gives you one zip. A collection from KAPE, CyLR, Velociraptor or UAC works too, and so does a plain list of files. The start page has the collector."],
     ["Drop it on this page", "It is read inside this tab. Nothing is uploaded."],
     ["Work through five steps", "Evidence, Triage, Investigate, Toolkit and Report run left to right along the top. In a hurry, go straight to Investigate and its checklist."]];
   // kit]
+  // pii: // How it works, in three steps: shown the first time somebody comes here, and from the link at the top after that.
   // pii: // It says where to go, and can start the tour on made-up files. Closing it in any way counts as an answer.
   // pii: const STEPS = [
   // pii:   ["Make a list of the files", "One command does it, on Windows, Linux or a NAS. It copies names, sizes and dates, and opens nothing. The start page has each command, under How to get a listing."],
@@ -1404,11 +1405,25 @@
   // kit]
   // pii: $("demo").onclick = () => load({ made: {} });
   // [kit
-  $("demo-investigate").onclick = () => whenHere(() => {
-    $("stories").hidden = !$("stories").hidden;
-    $("demo-investigate").ariaExpanded = String(!$("stories").hidden);
-    if (!$("stories").hidden) $("stories").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  // The break-ins on the page, and the others when they are asked for.
+  const openStory = (button) => { button.onclick = () => load({ made: { story: button.dataset.story } }); return button; };
+  $("stories").querySelectorAll("button").forEach(openStory);
+  $("demo-more").onclick = () => whenHere(() => {
+    const shown = new Set(["paste", ...[...$("stories").children].map((b) => b.dataset.story)]); // paste is the example at the top
+    const others = window.JEB_SAMPLE.stories.filter((s) => !shown.has(s.id)).map((s) => {
+      const button = el("button", { type: "button" }, el("small", {}, s.tag), el("b", {}, s.title), el("span", {}, s.line.split(" Modelled on")[0]));
+      button.dataset.story = s.id;
+      return openStory(button);
+    });
+    $("stories").append(...others);
+    $("demo-more").remove();
+    others[0]?.focus();
   });
+  // The look-up. What was typed too early is answered when the lists are here.
+  const lookUp = () => $("lookup").value.trim() || here ? whenHere(() => window.TRAWL_LOOKUP.show($("lookup").value, $("lookup-said"), $("lookup-found"), el)) : null;
+  $("lookup").oninput = lookUp;
+  $("lookup-try").querySelectorAll("button").forEach((b) => { b.onclick = () => { $("lookup").value = b.textContent; lookUp(); }; });
+  $("to-lookup").onclick = () => { $("lookup").scrollIntoView({ block: "center" }); $("lookup").focus({ preventScroll: true }); };
   // kit]
 
   // Once, when every script is here: what the start page could not show or do without them.
@@ -1418,10 +1433,6 @@
     drawCountries();
     // [kit
     try { listsOff = cleanOff(JSON.parse(localStorage.getItem("trawl-dfir-lists-off"))); } catch { /* storage is off, or holds something else */ }
-    // The made-up break-ins: one button each, shown when asked for.
-    $("stories").append(el("h3", {}, "Pick a made-up break-in"), el("p", {}, "Fifteen made-up break-ins, each as a collection: a file list and the records the machine keeps. Thirteen are one made-up Windows drive with different ways in, one is a Linux web server and one an ESXi host. Each opens on the time line, and The story at the top says what happened."),
-      el("div", { className: "story-list" }, ...window.JEB_SAMPLE.stories.map((s) => el("button", { type: "button", onclick: () => load({ made: { story: s.id } }) },
-        el("b", {}, s.title), el("small", {}, s.days), el("span", {}, s.line)))), $("demo"));
     // kit]
   }
 
@@ -1445,10 +1456,11 @@
     const first = window.TRAWL_LESSONS.find((l) => l.story);
     load({ made: { story: first.story }, lesson: { id: first.id, walk: false } });
   };
-  $("collect-copy").onclick = async () => {
-    try { await navigator.clipboard.writeText($("collect-line").textContent); $("collect-copy").textContent = "Copied"; }
-    catch { getSelection().selectAllChildren($("collect-line")); $("collect-copy").textContent = "Press Ctrl+C"; }
-    setTimeout(() => { $("collect-copy").textContent = "Copy"; }, 2000);
+  for (const button of document.querySelectorAll(".collect-run button")) button.onclick = async () => {
+    const line = button.previousElementSibling;
+    try { await navigator.clipboard.writeText(line.textContent); button.textContent = "Copied"; }
+    catch { getSelection().selectAllChildren(line); button.textContent = "Press Ctrl+C"; }
+    setTimeout(() => { button.textContent = "Copy"; }, 2000);
   };
   // kit]
   // pii: const show = Visuals.dots($("show"), window.JEB_SAMPLE.cells, null);
@@ -1469,7 +1481,7 @@
     if (!pending.aside && (!pending.real || pending.handles)) resume(false);
   } else {
     toHome();
-    if (!toured) welcome();
+    // pii: if (!toured) welcome();
     // [kit
     tellInstall();
     // kit]

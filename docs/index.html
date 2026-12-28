@@ -38,6 +38,7 @@
   <header>
     <span class="brand" id="brand"><img src="favicon.svg" alt="" width="30" height="30">Trawl DFIR Kit</span>
     <button id="how" type="button" class="link">How it works</button>
+    <button id="to-lookup" type="button" class="link">Look up a code</button>
     <button id="settings" type="button" class="link">Settings</button>
     <a href="https://github.com/dandwhelan/trawl-dfirkit" target="_blank" rel="noopener noreferrer">GitHub</a>
   </header>
@@ -46,6 +47,7 @@
     <div>
       <h1>Work out what happened on a machine</h1>
       <p class="lead">Drop in a collection from Windows, Linux or VMware ESXi. Add the logs of a firewall, a storage box or a cloud account. Trawl puts them on one time line, explains what stands out and writes the report.</p>
+      <p class="on-phone">On a phone, look round the example below. For a real case, open this page on a computer: a collection is too large for a phone.</p>
       <label class="dropzone" for="file"><span id="drop-art"></span><span><b>Drop a collection, a file list or a log here</b><small>or click to choose files. Nothing is uploaded.</small><input id="file" type="file" class="sr" multiple><input id="more" type="file" class="sr" multiple tabindex="-1" aria-hidden="true">
 <input id="review" type="file" class="sr" accept=".json,application/json" tabindex="-1" aria-hidden="true"></span></label>
       <details class="fold">
@@ -83,36 +85,130 @@
       </ol>
       <div class="show-end">
         <button id="demo-story" type="button" class="second-button">Open this break-in</button>
-        <button id="demo-investigate" type="button" class="link" aria-expanded="false" aria-controls="stories">Pick another</button>
-        <button id="demo-learn" type="button" class="link">Learn what each kind of break-in looks like</button>
       </div>
     </div>
-    <div id="stories" class="stories" hidden><button id="demo" type="button" class="link">Try made-up business files</button></div>
   </section>
-  <section class="collect">
-    <div class="collect-say">
-      <img class="logo" src="favicon.svg" alt="" width="76" height="76">
-      <h2>Collect from a Windows machine</h2>
-      <p>Trawl's own collector gathers the records this page reads into one zip, and lists what is still set to run on the machine. It only reads, and uploads nothing.</p>
-      <div class="collect-get">
-        <a class="collect-button" href="https://github.com/dandwhelan/trawl-dfirkit/releases/latest/download/trawl-collect.exe" rel="noopener noreferrer">Download the collector</a>
-        <a href="https://github.com/dandwhelan/trawl-dfirkit/releases/latest/download/Collect-Trawl.ps1" rel="noopener noreferrer">or the PowerShell script</a>
-      </div>
-      <p class="collect-small">7 MB, nothing to install. For Windows 10 and 11, Server 2016 and later. It is not signed, so Windows may warn you.</p>
-      <p class="collect-small">On Server 2008 to 2012 R2, use <a href="https://github.com/dandwhelan/trawl-dfirkit/releases/latest/download/trawl-collect-old-servers.exe" rel="noopener noreferrer">the program for older servers</a> (64-bit). It has not been tried on a real one yet, so test it first.</p>
+  <section class="try">
+    <h2>Try another made-up break-in</h2>
+    <p>Each opens as a whole case. Work out what happened, then press The story at the top to check yourself.</p>
+    <!-- Six of the stories in sample.js, in its words (tests/test_start_page.py). app.js adds the others when they are asked for. -->
+    <div id="stories" class="story-list">
+      <button type="button" data-story="backup"><small>Ransomware</small><b>A VPN sign-in, then the backups (Akira)</b><span>An account the firewall uses is signed in with from the VPN, on the backup server. Passwords, copies out, then nothing left to restore.</span></button>
+      <button type="button" data-story="webshell"><small>Web shell</small><b>A web site with a hole in it (IIS, ASPX web shell)</b><span>The staff web site takes a file it should not. A script page gives a stranger a command line on the server.</span></button>
+      <button type="button" data-story="vpn"><small>Stolen password</small><b>A stolen VPN password (FortiGate)</b><span>Someone signs in to the firewall's VPN as a member of staff. The firewall keeps its own logs, so this drive only shows what came next.</span></button>
+      <button type="button" data-story="helpdesk"><small>Fake IT support</small><b>IT support calls on Teams (Quick Assist)</b><span>A flood of mail, then a helpful call from "IT". Nobody breaks in: a person is talked into giving control.</span></button>
+      <button type="button" data-story="roller"><small>Linux server</small><b>A blog that runs commands (Apache Roller)</b><span>A flaw in a Linux blog server lets one request run commands. Then come a miner, a password used again and a new administrator.</span></button>
+      <button type="button" data-story="esxi"><small>VMware ESXi</small><b>The host under the servers (ESXi)</b><span>Somebody with the root password of the host that runs the other servers switches them off and locks their disks.</span></button>
     </div>
-    <ol class="collect-steps">
-      <li><h3>Put it on a USB drive</h3><p>That keeps the zip off the drive you are collecting from.</p></li>
-      <li><h3>Right-click it and choose “Run as administrator”</h3><p>It asks what to collect, from which drives and where to save. Enter takes the usual answer. To skip the questions, type this at an administrator prompt:</p><div class="collect-run"><code id="collect-line">trawl-collect.exe -out E:\case</code><button id="collect-copy" type="button">Copy</button></div></li>
-      <li><h3>Drop the zip on this page</h3><p>Collections from KAPE, CyLR, Velociraptor and UAC open here too.</p></li>
-      <li class="collect-all"><a href="https://github.com/dandwhelan/trawl-dfirkit/tree/main/collector" target="_blank" rel="noopener noreferrer">Everything it collects, and its options</a></li>
-    </ol>
+    <div class="show-end">
+      <button id="demo-more" type="button" class="second-button">Show the other eight</button>
+      <button id="demo-learn" type="button" class="link">Learn what each kind of break-in looks like</button>
+      <button id="demo" type="button" class="link">Try made-up business files</button>
+    </div>
   </section>
-  <details class="fold lists">
-    <summary>Only have a drive or a share? Make a file list with one command</summary>
-    <p>Type your Windows folder, then copy a command. They list names, sizes and dates, and do not open or change any files.</p>
-    <div id="ways"></div>
-  </details>
+  <!-- home.css shows the part whose data-have is picked, so this needs no script. -->
+  <section class="have">
+    <h2 id="have">What do you have?</h2>
+    <p>Pick one to see what to collect. The logs of a firewall or a cloud account can go with a machine’s collection, on one time line.</p>
+    <div class="picks" role="radiogroup" aria-labelledby="have">
+      <label><input type="radio" name="have" value="windows" checked><span>Windows machine</span></label>
+      <label><input type="radio" name="have" value="linux"><span>Linux server</span></label>
+      <label><input type="radio" name="have" value="esxi"><span>ESXi host</span></label>
+      <label><input type="radio" name="have" value="firewall"><span>Firewall</span></label>
+      <label><input type="radio" name="have" value="cloud"><span>Cloud account</span></label>
+      <label><input type="radio" name="have" value="share"><span>Only a drive or share</span></label>
+    </div>
+    <div class="collect" data-have="windows">
+      <div class="collect-say">
+        <img class="logo" src="favicon.svg" alt="" width="76" height="76">
+        <h3>Collect from a Windows machine</h3>
+        <p>Trawl's own collector gathers the records this page reads into one zip, and lists what is still set to run on the machine. It only reads, and uploads nothing.</p>
+        <div class="collect-get">
+          <a class="collect-button" href="https://github.com/dandwhelan/trawl-dfirkit/releases/latest/download/trawl-collect.exe" rel="noopener noreferrer">Download the collector</a>
+          <a href="https://github.com/dandwhelan/trawl-dfirkit/releases/latest/download/Collect-Trawl.ps1" rel="noopener noreferrer">or the PowerShell script</a>
+        </div>
+        <p class="collect-small">7 MB, nothing to install. For Windows 10 and 11, Server 2016 and later. It is not signed, so Windows may warn you.</p>
+        <p class="collect-small">On Server 2008 to 2012 R2, use <a href="https://github.com/dandwhelan/trawl-dfirkit/releases/latest/download/trawl-collect-old-servers.exe" rel="noopener noreferrer">the program for older servers</a> (64-bit). It has not been tried on a real one yet, so test it first.</p>
+      </div>
+      <ol class="collect-steps">
+        <li><h4>Put it on a USB drive</h4><p>That keeps the zip off the drive you are collecting from.</p></li>
+        <li><h4>Right-click it and choose “Run as administrator”</h4><p>It asks what to collect, from which drives and where to save. Enter takes the usual answer. To skip the questions, type this at an administrator prompt:</p><div class="collect-run"><code>trawl-collect.exe -out E:\case</code><button type="button">Copy</button></div></li>
+        <li><h4>Drop the zip on this page</h4><p>Collections from KAPE, CyLR, Velociraptor and UAC open here too.</p></li>
+        <li class="collect-all"><a href="https://github.com/dandwhelan/trawl-dfirkit/tree/main/collector" target="_blank" rel="noopener noreferrer">Everything it collects, and its options</a></li>
+      </ol>
+    </div>
+    <div class="collect" data-have="linux">
+      <div class="collect-say">
+        <h3>Collect from a Linux server</h3>
+        <p>UAC, a free collector for Linux, gathers the logs, a list of every file and what is running into one <code>.tar.gz</code>. Trawl opens it as it is.</p>
+        <div class="collect-get">
+          <a class="collect-button" href="https://github.com/tclahr/uac/releases/latest" target="_blank" rel="noopener noreferrer">Get UAC</a>
+          <a href="https://tclahr.github.io/uac-docs" target="_blank" rel="noopener noreferrer">and how it works</a>
+        </div>
+        <p class="collect-small">UAC is not ours. It is by Thiago Canozzo Lahr, under the Apache 2.0 licence. It is a script, so there is nothing to install.</p>
+      </div>
+      <ol class="collect-steps">
+        <li><h4>Unpack it on a USB drive or a network share</h4><p>That keeps the collection off the disk you are collecting from.</p></li>
+        <li><h4>Run it as root, from its own folder</h4><p>End with the folder to save to, which has to be there already.</p><div class="collect-run"><code>sudo ./uac -p ir_triage /mnt/usb</code><button type="button">Copy</button></div></li>
+        <li><h4>Drop the .tar.gz on this page</h4><p>Only have the logs? Drop a copy of <code>/var/log</code>, packed or not.</p></li>
+      </ol>
+    </div>
+    <div class="collect" data-have="esxi">
+      <div class="collect-say">
+        <h3>Copy the logs of an ESXi host</h3>
+        <p>The host under the virtual machines keeps its own logs: who signed in, what was typed, and which machines were switched off. Copying them writes nothing to the host.</p>
+        <p class="collect-small">UAC runs on ESXi too and adds a list of every file, but it <a href="https://github.com/tclahr/uac/issues/473" target="_blank" rel="noopener noreferrer">can miss the logs</a>. Copy them this way as well.</p>
+        <p class="collect-small">Trawl has been tried on few real ESXi hosts, so check what it says against the logs themselves.</p>
+      </div>
+      <ol class="collect-steps">
+        <li><h4>Switch SSH on</h4><p>In the host’s web client, right-click Host, then Services, Enable Secure Shell (SSH). Note the time, because it shows in the logs, and switch it off when you are done.</p></li>
+        <li><h4>Copy the log folder to your computer</h4><p>Type this in a terminal, with the host’s own name or address. If an old host refuses, put <code>-O</code> after <code>scp</code>.</p><div class="collect-run"><code>scp -r root@esxi-host:/var/run/log esxi-logs</code><button type="button">Copy</button></div></li>
+        <li><h4>Drop the folder on this page</h4><p>Collect the virtual machines one by one, like any other Windows or Linux machine.</p></li>
+      </ol>
+    </div>
+    <div class="collect" data-have="firewall">
+      <div class="collect-say">
+        <h3>Save the logs of a firewall</h3>
+        <p>It saw who came in and where data went, even when the machines’ own records are gone. Trawl reads FortiGate, Palo Alto, Cisco, SonicWall, Sophos, WatchGuard, Check Point, pfSense and more.</p>
+        <div class="collect-get">
+          <a href="https://github.com/dandwhelan/trawl-dfirkit#logs-of-other-machines" target="_blank" rel="noopener noreferrer">Every make it reads</a>
+        </div>
+        <p class="collect-small">Passwords and keys in these files stay hidden. Few logs from real break-ins are public, so this part is less tried than Windows.</p>
+      </div>
+      <ol class="collect-steps">
+        <li><h4>Save the log first</h4><p>A busy firewall writes over its own log. If it sends its lines to a log server, take them from there.</p></li>
+        <li><h4>Save its settings too</h4><p>A settings backup or tech support file shows odd administrators and VPN accounts, and rules that are open to the internet.</p></li>
+        <li><h4>Drop them on this page</h4><p>By themselves, or on an open case. Trawl then puts everything on one time line.</p></li>
+      </ol>
+    </div>
+    <div class="collect" data-have="cloud">
+      <div class="collect-say">
+        <h3>Save the logs of a cloud account</h3>
+        <p>A break-in to a mailbox leaves nothing on any computer. Only the cloud’s own logs show it, and they are deleted after a while, so save them before anything else.</p>
+        <p class="collect-small"><a href="https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-reports-data-retention" target="_blank" rel="noopener noreferrer">Entra ID keeps sign-ins</a> for 7 days on the free plan and 30 days with P1 or P2. <a href="https://learn.microsoft.com/en-us/purview/audit-solutions-overview" target="_blank" rel="noopener noreferrer">Microsoft 365 keeps its audit log</a> for 180 days, and longer with some licences.</p>
+      </div>
+      <ol class="collect-steps">
+        <li><h4>Microsoft 365</h4><p>In the Microsoft Purview portal, open Audit, search the days in question, then export the results.</p></li>
+        <li><h4>Entra ID</h4><p>In the Entra admin centre, under Monitoring &amp; health, download the Sign-in logs and the Audit logs as CSV or JSON.</p></li>
+        <li><h4>AWS and Google Workspace</h4><p>Copy the CloudTrail folder out of its S3 bucket as it is. In the Google admin console, export from Audit and investigation.</p></li>
+        <li><h4>Drop them on this page</h4><p>Thousands of small files are fine. Okta, Duo, GitHub and others open too.</p></li>
+      </ol>
+    </div>
+    <div class="have-list" data-have="share">
+      <h3>Make a list of the files</h3>
+      <p>With only a drive or a share, a list of its files still shows a lot. Type your Windows folder, then copy a command. They list names, sizes and dates, and do not open or change any files.</p>
+      <div id="ways"></div>
+    </div>
+  </section>
+  <section class="lookup">
+    <h2><label for="lookup">Look something up</label></h2>
+    <p>An event number, a sign-in type, an error code or the name of a record. You need no case for it.</p>
+    <input id="lookup" type="search" placeholder="4625" maxlength="80" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="lookup-from">
+    <p id="lookup-try" class="small">For example <button type="button" class="link">4625</button> <button type="button" class="link">logon type 10</button> <button type="button" class="link">0xC0000234</button> <button type="button" class="link">shimcache</button></p>
+    <p id="lookup-said" class="small" role="status"></p>
+    <ul id="lookup-found"></ul>
+    <p id="lookup-from" class="small">Read in this tab, from the <a href="https://jwdfir.com/field-notes/" target="_blank" rel="noopener noreferrer">field notes</a> and <a href="https://jwdfir.com/tools/windows-event-reference/" target="_blank" rel="noopener noreferrer">event reference</a> of Joseph Williams (JWDFIR), with permission.</p>
+  </section>
   <section class="yours">
     <h2>Your files stay with you</h2>
     <ul class="facts">
@@ -145,6 +241,7 @@
 <script src="lessons.js"></script>
 <script src="learnview.js"></script>
 <script src="fieldnotes.js"></script>
+<script src="lookup.js"></script>
 <script src="hashes.js"></script>
 <script src="evidence/registry.js"></script>
 <script src="evidence/registry.make.js"></script>

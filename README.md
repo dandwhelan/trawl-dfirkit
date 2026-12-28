@@ -435,7 +435,8 @@ In Triage, a file behind one of the stronger findings carries a badge, and
 **Signs to investigate** in the side list counts them.
 
 To see it without a listing of your own, open the browser-only version and
-click **Open this break-in**, or **Pick another**. There are fifteen. On a
+click **Open this break-in**, or one of the cards under it. **Show the other
+eight** brings the rest: there are fifteen. On a
 made-up Windows drive there are a pasted command (ClickFix),
 an ASPX web shell on an IIS web site, Remote Desktop open to the internet, a
 stolen VPN password, TeamViewer with a weak password, a fake invoice that
@@ -704,13 +705,19 @@ There are three ways. None of them sends anything anywhere.
 
 ## The tutorial and Help
 
-The first time someone opens the website, **How Trawl works** says it in three
-steps: collect from the machine, drop it on the page, work through the five
-steps. **Show me on a made-up break-in** then goes through Evidence, Triage,
-Investigate, Toolkit and Report, ringing the part to look at and saying what it
-is for. **Skip** ends it at any point. The answer is remembered in that browser,
-so it is asked once, and **How it works** at the top of the start page brings it
-back.
+**How it works**, at the top of the start page, says it in three steps: collect
+from the machine, drop it on the page, work through the five steps. **Show me on
+a made-up break-in** then goes through Evidence, Triage, Investigate, Toolkit and
+Report, ringing the part to look at and saying what it is for. **Skip** ends it at
+any point. The first case somebody opens offers the same tutorial, once per
+browser.
+
+**What do you have?** on the start page says what to collect from a Windows
+machine, a Linux server, an ESXi host, a firewall, a cloud account or a share.
+**Look something up**, below it, explains an event number, a sign-in type, an
+error code or a record with no case open, from the
+[JWDFIR field notes](https://jwdfir.com/field-notes/). What you type stays in the
+tab.
 
 ![The tutorial, at the step about reading one finding](screenshots/tutorial.jpg)
 

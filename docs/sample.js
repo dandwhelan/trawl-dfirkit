@@ -243,7 +243,7 @@ window.JEB_SAMPLE = (() => {
 
   const STORIES = [
     {
-      id: "paste", title: "A pasted command (ClickFix)", days: "3 to 5 March",
+      id: "paste", title: "A pasted command (ClickFix)", days: "3 to 5 March", tag: "Pasted command",
       line: "A fake human-check page has someone paste a command. Saved passwords go first, then the staff files.",
       took: [5, 22, /\\(HR|Payroll)\\/],
       steps: [
@@ -294,7 +294,7 @@ window.JEB_SAMPLE = (() => {
       },
     },
     {
-      id: "webshell", title: "A web site with a hole in it (IIS, ASPX web shell)", days: "7 to 9 March",
+      id: "webshell", title: "A web site with a hole in it (IIS, ASPX web shell)", days: "7 to 9 March", tag: "Web shell",
       line: "The staff web site takes a file it should not. A script page gives a stranger a command line on the server.",
       took: [9, 0, /\\Customers\\/],
       steps: [
@@ -351,7 +351,7 @@ window.JEB_SAMPLE = (() => {
       },
     },
     {
-      id: "rdp", title: "Remote Desktop open to the internet", days: "15 March",
+      id: "rdp", title: "Remote Desktop open to the internet", days: "15 March", tag: "Remote Desktop",
       line: "An old account with a weak password is guessed. One night, start to finish, ending with the logs cleared.",
       took: [15, 4, /\\(HR|Payroll|Finance\\Bank)\\/],
       steps: [
@@ -408,7 +408,7 @@ window.JEB_SAMPLE = (() => {
       },
     },
     {
-      id: "vpn", title: "A stolen VPN password (FortiGate)", days: "10 to 12 March",
+      id: "vpn", title: "A stolen VPN password (FortiGate)", days: "10 to 12 March", tag: "Stolen password",
       line: "Someone signs in to the firewall's VPN as a member of staff. The firewall keeps its own logs, so this drive only shows what came next.",
       took: [11, 22, /\\(HR|Payroll|Finance)\\/],
       steps: [
@@ -467,7 +467,7 @@ window.JEB_SAMPLE = (() => {
       },
     },
     {
-      id: "teamviewer", title: "TeamViewer left with a weak password", days: "20 to 21 March",
+      id: "teamviewer", title: "TeamViewer left with a weak password", days: "20 to 21 March", tag: "Remote support tool",
       line: "The IT supplier's TeamViewer has been here since 2024. One Friday night someone else uses it.",
       took: [21, 0, /\\(HR|Payroll|Finance\\Bank)\\/],
       steps: [
@@ -515,7 +515,7 @@ window.JEB_SAMPLE = (() => {
       },
     },
     {
-      id: "screenconnect", title: "A fake invoice that installs ScreenConnect", days: "16 to 18 March",
+      id: "screenconnect", title: "A fake invoice that installs ScreenConnect", days: "16 to 18 March", tag: "Fake invoice",
       line: "An email attachment is a remote support tool pointed at someone else's server. Everything after is done through it.",
       took: [18, 22, /\\(Customers|Finance\\Bank)\\/],
       steps: [
@@ -570,7 +570,7 @@ window.JEB_SAMPLE = (() => {
       },
     },
     {
-      id: "full", title: "The long one: two weeks, everything at once", days: "2 to 20 March",
+      id: "full", title: "The long one: two weeks, everything at once", days: "2 to 20 March", tag: "Everything at once",
       line: "A pasted command, a remote control tool, passwords, other servers, ways back in, packing, sending and clearing up. Nearly every kind of finding is in it.",
       took: [12, 22, /\\(HR|Payroll|Finance\\Bank)\\/],
       steps: [
@@ -781,7 +781,7 @@ window.JEB_SAMPLE = (() => {
     // ---- The stories below are modelled on real intrusions of 2025 and 2026. Names, addresses and times are made up.
     // They come after "full", so the seven above keep their random numbers.
     {
-      id: "nemesiis", title: "One web request, then ransomware (NemesIIS)", days: "11 to 12 March",
+      id: "nemesiis", title: "One web request, then ransomware (NemesIIS)", days: "11 to 12 March", tag: "Ransomware",
       line: "A flaw in ASP.NET lets one request run a program. Nothing is uploaded and nobody signs in. Modelled on reports of NemesIIS (CVE-2026-142748), December 2026.",
       took: [12, 0, /^$/],
       steps: [
@@ -835,7 +835,7 @@ window.JEB_SAMPLE = (() => {
       },
     },
     {
-      id: "installer", title: "A searched-for admin tool, then the domain (Akira)", days: "16 to 17 March",
+      id: "installer", title: "A searched-for admin tool, then the domain (Akira)", days: "16 to 17 March", tag: "Fake download",
       line: "An administrator searches for a tool and takes it from a lookalike site. This server is also the domain controller. Modelled on reports of Bumblebee and Akira, 2025 and 2026.",
       took: [17, 11, /\\(HR|Payroll|Finance)\\/],
       steps: [
@@ -913,7 +913,7 @@ window.JEB_SAMPLE = (() => {
     },
     // This one joins two reported campaigns. No report said what starts the program again, so here nothing does.
     {
-      id: "helpdesk", title: "IT support calls on Teams (Quick Assist)", days: "19 March",
+      id: "helpdesk", title: "IT support calls on Teams (Quick Assist)", days: "19 March", tag: "Fake IT support",
       line: "A flood of mail, then a helpful call from \"IT\". Nobody breaks in: a person is talked into giving control. Modelled on reports of Teams calls, 2025 and 2026.",
       took: [19, 10, /^$/],
       steps: [
@@ -966,7 +966,7 @@ window.JEB_SAMPLE = (() => {
       },
     },
     {
-      id: "package", title: "A developer's package install (npm)", days: "24 to 25 March",
+      id: "package", title: "A developer's package install (npm)", days: "24 to 25 March", tag: "Poisoned package",
       line: "A library the project uses was published with something extra for a few hours. An ordinary install runs it. Modelled on reports of the npm axios compromise, March 2026.",
       took: [24, 8, /^$/],
       steps: [
@@ -1029,7 +1029,7 @@ window.JEB_SAMPLE = (() => {
       },
     },
     {
-      id: "backup", title: "A VPN sign-in, then the backups (Akira)", days: "22 March",
+      id: "backup", title: "A VPN sign-in, then the backups (Akira)", days: "22 March", tag: "Ransomware",
       line: "An account the firewall uses is signed in with from the VPN, on the backup server. Passwords, copies out, then nothing left to restore. Modelled on reports of SonicWall and Akira, 2025.",
       took: [22, 2, /\\(HR|Payroll|Finance)\\/],
       steps: [
@@ -1096,7 +1096,7 @@ window.JEB_SAMPLE = (() => {
       },
     },
     {
-      id: "sqli", title: "A search box that talks to the database (SQL injection)", days: "13 to 14 March",
+      id: "sqli", title: "A search box that talks to the database (SQL injection)", days: "13 to 14 March", tag: "SQL injection",
       line: "Words typed into the staff web site's search reach SQL Server as orders, and the database is told to run programs. Modelled on public reports of SQL injection attacks in general.",
       took: [13, 23, /\\(Customers|Finance)\\/],
       steps: [
@@ -1161,7 +1161,7 @@ window.JEB_SAMPLE = (() => {
     },
     // The next two are not the Windows drive: each has ``nix`` in place of ``tell`` and ``left``.
     {
-      id: "roller", title: "A blog that runs commands (Apache Roller)", days: "14 to 15 December", linux: true,
+      id: "roller", title: "A blog that runs commands (Apache Roller)", days: "14 to 15 December", tag: "Linux server", linux: true,
       line: "A flaw in a Linux blog server lets one request run commands. Then come a miner, a password used again and a new administrator. Modelled on reports of attacks on Apache Roller (CVE-2026-129448), November 2026.",
       steps: [
         ["Mon 14 Dec, 03:05", "An address outside reads the blog, then sends data to its XML-RPC page, roller-services/xmlrpc, where the flaw is. The server answers 500, then 200. The log keeps no more than that."],
@@ -1248,7 +1248,7 @@ window.JEB_SAMPLE = (() => {
       },
     },
     {
-      id: "esxi", title: "The host under the servers (ESXi)", days: "18 March", linux: true,
+      id: "esxi", title: "The host under the servers (ESXi)", days: "18 March", tag: "VMware ESXi", linux: true,
       line: "Somebody with the root password of the host that runs the other servers switches them off and locks their disks. Modelled on public reports of ransomware against VMware ESXi in general.",
       steps: [
         ["Wed 18 Mar, 01:38", "root signs in to the host's web page from 10.0.0.31, a workstation inside, and SSH is switched on."],
@@ -2049,7 +2049,7 @@ window.JEB_SAMPLE = (() => {
   }
   // A test's own case beside these: tools/ai_test/case.js makes one from a file of plain records.
   const beside = (make) => STORIES.push({ took: [2, 0, /^$/], steps: [], hidden: true, line: "", title: "A case", ...make({ server, add, ran, ranAt, lock, profile, home, local, roam, seconds, stampOf, RECENT_LIST, SHARED, PLACES, SIDS }) });
-  return { beside, cells: [...cells.values()], stories: STORIES.filter((s) => !s.hidden).map(({ id, title, days, line, steps }) => ({ id, title, days, line, steps })), file, collection };
+  return { beside, cells: [...cells.values()], stories: STORIES.filter((s) => !s.hidden).map(({ id, title, tag, days, line, steps }) => ({ id, title, tag, days, line, steps })), file, collection };
   // kit]
   // pii: return {
   // pii:   cells: [...cells.values()],

@@ -1,4 +1,5 @@
 """The start page comes up with a few small scripts, and app.js fetches the others after it (fetchRest)."""
+import html
 import json
 import re
 import shutil
@@ -88,6 +89,52 @@ class StartPage(unittest.TestCase):
         self.assertEqual(got["ran"], ["a.js", "c.js", "b.js"])
         self.assertEqual([said[:4] for said in got["said"]], [["rejected", "rejected", False, 0]] * 2 + [["fulfilled", "fulfilled", True, 1]] * 2)
         self.assertIn("try again", got["said"][0][4])
+
+    @unittest.skipUnless(NODE, "needs Node")
+    def test_the_cards_say_what_the_stories_say(self):
+        run = "global.window = {}; require(process.argv[1] + '/sample.js'); process.stdout.write(JSON.stringify(window.JEB_SAMPLE.stories))"
+        stories = json.loads(subprocess.run([NODE, "-e", run, str(DOCS)], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+        self.assertTrue(all(s["tag"] for s in stories))
+        cards = re.findall(r'<button type="button" data-story="(\w+)"><small>(.*?)</small><b>(.*?)</b><span>(.*?)</span></button>', self.body)
+        told = {s["id"]: (s["tag"], s["title"], s["line"].split(" Modelled on")[0]) for s in stories}
+        for name, *words in cards:
+            self.assertEqual(tuple(html.unescape(w) for w in words), told[name])
+        # The cards, the example at the top, and the others that the button brings.
+        self.assertNotIn("paste", [c[0] for c in cards])
+        self.assertIn(f"Show the other {['six', 'seven', 'eight', 'nine', 'ten'][len(stories) - len(cards) - 1 - 6]}<", self.body)
+
+    def test_every_choice_has_its_part(self):
+        picks = re.findall(r'<input type="radio" name="have" value="(\w+)"', self.body)
+        self.assertEqual(picks, re.findall(r'data-have="(\w+)"', self.body))
+        self.assertEqual(self.body.count(" checked>"), 1)
+        style = (DOCS / "home.css").read_text(encoding="utf-8")
+        for one in picks:
+            self.assertRegex(style, r'\.have:has\(\[value="%s"\]:checked\) > \.[\w-]+(?:\[data-have="%s"\])? \{ display:' % (one, one))
+
+    def test_nothing_opens_by_itself_on_a_first_visit(self):
+        self.assertNotRegex(self.app, r"(?m)^\s*if \(!toured\) welcome\(\);")
+        self.assertIn('$("how").onclick = welcome;', self.app)
+
+    @unittest.skipUnless(NODE, "needs Node")
+    def test_the_look_up(self):
+        asked = {
+            "4625": "4625", "event id 4625": "4625", "what does 4688 mean": "4688", "1102 cleared": "1102", "logon type 10": "10", "type 3": "3",
+            "0xC0000234": "0xC0000234", "c000006a": "0xC000006A", "kerberos 0x18": "0x18", "%%2313": "%%2313",
+            "shimcache": "ShimCache (AppCompatCache)", "wtmp": "wtmp, btmp and utmp", "Prefetch": "Prefetch", "xyzzy": None, "  ": None, "<b>": None,
+        }
+        run = ("global.window = {}; for (const f of ['fieldnotes', 'lookup']) require(process.argv[1] + '/' + f + '.js');"
+               "process.stdout.write(JSON.stringify(JSON.parse(process.argv[2]).map((q) => window.TRAWL_LOOKUP.find(q, window.TRAWL_NOTES).slice(0, 8))))")
+        got = json.loads(subprocess.run([NODE, "-e", run, str(DOCS), json.dumps(list(asked))], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+        for (typed, first), found in zip(asked.items(), got):
+            with self.subTest(typed):
+                self.assertEqual(first, (found[0]["code"] or found[0]["name"]) if found else None)
+                for one in found:
+                    self.assertTrue(one["href"].startswith("https://jwdfir.com/"))
+        # Ten is ten: the hexadecimal 0x10 is sixteen.
+        self.assertNotIn("0x10", [one["code"] for one in got[list(asked).index("logon type 10")]])
+
+    def test_the_look_up_says_whose_words_they_are(self):
+        self.assertIn("Joseph Williams (JWDFIR), with permission", self.body)
 
 
 if __name__ == "__main__":
