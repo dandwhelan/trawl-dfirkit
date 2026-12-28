@@ -1104,7 +1104,7 @@
   {
     "id": "antivirus",
     "name": "Antivirus and backups",
-    "question": "What did Microsoft Defender see, and were the backups touched?",
+    "question": "What did the virus protection see, and were the backups touched?",
     "items": [
       {
         "id": "defender-log",
@@ -1119,6 +1119,27 @@
         "where": ["C:\\ProgramData\\Microsoft\\Windows Defender\\Scans\\History\\Service\\DetectionHistory\\**"],
         "why": "One record for each thing Defender caught; the caught files themselves are not taken.",
         "kind": "defender", "tools": "both", "switch": "", "server": false
+      },
+      {
+        "id": "antivirus-logs",
+        "name": "Logs of other virus protection",
+        "where": [
+          "C:\\ProgramData\\Symantec\\Symantec Endpoint Protection\\*\\Data\\Logs\\*.log",
+          "C:\\ProgramData\\Symantec\\Symantec Endpoint Protection\\*\\Data\\Logs\\AV\\*.log",
+          "C:\\ProgramData\\Sophos\\Sophos Anti-Virus\\logs\\SAV.txt",
+          "C:\\ProgramData\\ESET\\ESET Security\\Logs\\virlog.dat",
+          "C:\\ProgramData\\ESET\\ESET NOD32 Antivirus\\Logs\\virlog.dat",
+          "C:\\ProgramData\\McAfee\\DesktopProtection\\*.txt",
+          "C:\\ProgramData\\McAfee\\Endpoint Security\\Logs\\*_Activity.log",
+          "C:\\ProgramData\\Malwarebytes\\MBAMService\\ScanResults\\*.json",
+          "C:\\ProgramData\\Malwarebytes\\MBAMService\\RtpDetections\\*.json",
+          "C:\\Program Files (x86)\\Trend Micro\\*\\Misc\\pccnt35.log",
+          "C:\\Program Files\\Trend Micro\\*\\Misc\\pccnt35.log",
+          "C:\\Windows\\Debug\\mrt.log",
+          "C:\\Windows\\Debug\\msert.log"
+        ],
+        "why": "What Symantec, Sophos, ESET, McAfee, Malwarebytes, Trend Micro or Microsoft's removal tool found here, and whether it was removed; never what they caught.",
+        "kind": "antivirus", "tools": "both", "switch": "", "server": false
       },
       {
         "id": "veeam-logs",

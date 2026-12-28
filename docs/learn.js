@@ -311,10 +311,10 @@
     },
     cloud: {
       name: "Cloud audit and sign-in logs",
-      what: "Microsoft 365, Entra ID, AWS and Google Workspace each keep a record of who signed in, from where, and what was changed, read or downloaded. An administrator exports it as CSV or JSON.",
+      what: "Microsoft 365, Entra ID, AWS and Google Workspace each keep a record of who signed in, from where, and what was changed, read or downloaded. So do sign-in services (Okta, Auth0, Keycloak), password vaults (1Password, Bitwarden, HashiCorp Vault, CyberArk) and Kubernetes. An administrator exports it as CSV or JSON.",
       why: "A mail break-in leaves nothing on any computer. The sign-in, the mailbox rule, the mail that was read and the forwarding are only here.",
       cannot: "Who was at the keyboard. Only what was switched on is recorded, it is kept for a limited time (often 30 to 180 days), and some kinds need a paid licence.",
-      where: "Microsoft Purview, Audit, Export; the Entra admin centre, Sign-in logs and Audit logs, Download; Get-InboxRule and a message trace in Exchange; the S3 bucket of a CloudTrail trail; the Google admin console, Audit and investigation",
+      where: "Microsoft Purview, Audit, Export; the Entra admin centre, Sign-in logs and Audit logs, Download; Get-InboxRule and a message trace in Exchange; the S3 bucket of a CloudTrail trail; the Google admin console, Audit and investigation; the file named by --audit-log-path on a Kubernetes control plane, or the cloud's own log of the cluster",
       look: "Sort by time, pick one account and one address, and read everything from the first sign-in that does not fit.",
       more: [["Export audit log records", "https://learn.microsoft.com/en-us/purview/audit-log-export-records"], ["Investigate with MailItemsAccessed", "https://learn.microsoft.com/en-us/purview/audit-log-investigate-accounts"]]
     },

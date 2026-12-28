@@ -1859,7 +1859,7 @@
             const others = hours.filter((o) => o !== b).map((o) => o.things.size).sort((m, k) => m - k), middle = others.length ? others[others.length >> 1] : 0;
             const s = b.ip && suspects.get(b.ip);
             if (!(s && b.things.size >= 5) && !(b.things.size >= 25 && b.things.size >= middle * 5)) continue;
-            tell("secrets " + a.name + Math.floor(b.first / 3600), { t: b.last, first: b.first, line: b.line, kind: "cloud-downloads", sign: s ? "download-suspect" : "download-many", who: a.name, host: b.ip, count: b.things.size, level: s ? "high" : "medium", what: "Very many secrets were read in a short time",
+            tell("secrets " + a.name + Math.floor(b.first / 3600), { t: b.last, first: b.first, line: b.line, kind: "cloud-secrets", sign: s ? "secrets-suspect" : "secrets-many", who: a.name, host: b.ip, count: b.things.size, level: s ? "high" : "medium", what: "Very many secrets were read in a short time",
               detail: `${count(b.things.size)} different secrets of ${b.app} read by ${a.name} within an hour` + (middle ? `, when a usual hour has ${count(middle)}` : "") + (s ? `. The address ${s.why}` : "") });
           }
           // A program that reads the whole directory every day is at its work. One that does so once is worth a look.
@@ -1877,7 +1877,7 @@
           const after = tenth && c.yes.filter((x) => x[0] >= tenth && x[0] - tenth <= 3600).sort((m, k) => m[0] - k[0])[0];
           if (!after) continue;
           const before = c.yes.some((x) => x[0] < c.no[0][0]);
-          tell("refused " + ip, { t: after[0], first: c.no[0][0], line: after[2], kind: "cloud-spray", sign: "password-spray", who: after[1], host: ip, count: c.no.length, level: before ? "low" : "medium", what: "Many requests were refused, and then one was let through",
+          tell("refused " + ip, { t: after[0], first: c.no[0][0], line: after[2], kind: "cloud-refused", sign: "refused-then-in", who: after[1], host: ip, count: c.no.length, level: before ? "low" : "medium", what: "Many requests were refused, and then one was let through",
             detail: `${plural(c.no.length, "refused request")} to ${after[3]} from ${ip}, then one by ${after[1] || "an account"} that was allowed` + (before ? ". The address had been let in before" : "") });
         }
 

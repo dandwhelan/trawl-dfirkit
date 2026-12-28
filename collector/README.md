@@ -449,12 +449,13 @@ What was set up to run again, or changed to stay hidden?
 
 ### Antivirus and backups
 
-What did Microsoft Defender see, and were the backups touched?
+What did the virus protection see, and were the backups touched?
 
 | What | Where | Why |
 | --- | --- | --- |
 | Microsoft Defender log | `C:\ProgramData\Microsoft\Windows Defender\Support\MPLog-*.log` | A long record of programs Defender looked at, with their paths, kept for months. |
 | Microsoft Defender detections | `C:\ProgramData\Microsoft\Windows Defender\Scans\History\Service\DetectionHistory\**` | One record for each thing Defender caught; the caught files themselves are not taken. |
+| Logs of other virus protection | `C:\ProgramData\Symantec\Symantec Endpoint Protection\*\Data\Logs\*.log`<br>`C:\ProgramData\Symantec\Symantec Endpoint Protection\*\Data\Logs\AV\*.log`<br>`C:\ProgramData\Sophos\Sophos Anti-Virus\logs\SAV.txt`<br>and 10 more | What Symantec, Sophos, ESET, McAfee, Malwarebytes, Trend Micro or Microsoft's removal tool found here, and whether it was removed; never what they caught. |
 | Veeam backup logs (servers) | `C:\ProgramData\Veeam\Backup\Svc.VeeamBackup*.log`<br>`C:\ProgramData\Veeam\Backup\Audit\*` | Intruders go for the backups first, and this log can show passwords being read out of the backup server. |
 
 ### Web servers

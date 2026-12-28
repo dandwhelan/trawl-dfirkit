@@ -263,6 +263,8 @@ RULES = {
     "ev-cloud-changes": (),
     "ev-cloud-alert": (),
     "ev-cloud-command": ("T1651",),
+    "ev-cloud-secrets": ("T1555.005", "T1555.006"),
+    "ev-cloud-refused": (),
     "ev-any-gap": (),
     "ev-fw-in": ("T1133",),
     "ev-fw-in-ssh": ("T1133",),

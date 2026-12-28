@@ -177,6 +177,7 @@
     "T1555.003": ["Credentials from Password Stores: Credentials from Web Browsers", ["credential-access"]],
     "T1555.004": ["Credentials from Password Stores: Windows Credential Manager", ["credential-access"]],
     "T1555.005": ["Credentials from Password Stores: Password Managers", ["credential-access"]],
+    "T1555.006": ["Credentials from Password Stores: Cloud Secrets Management Stores", ["credential-access"]],
     "T1556": ["Modify Authentication Process", ["defense-impairment", "persistence", "credential-access"]],
     "T1556.003": ["Modify Authentication Process: Pluggable Authentication Modules", ["defense-impairment", "persistence", "credential-access"]],
     "T1558": ["Steal or Forge Kerberos Tickets", ["credential-access"]],

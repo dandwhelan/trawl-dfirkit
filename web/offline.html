@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-IHVIzcpOXy4M4ZtGW2XjtisEfGCrG6hvrirfDWYgkqE=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-owVKnSJLPdwyxPU+WOAyEvPV2M0BnJdWqnOxuvBr5vk=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-5FaevEA70XBdzi7dnT6ACnPI3nlhMT2L0T5VFHWc050='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-P9Y9f++wf74gLV2P7DyzsGpokhmxdL9Oedu+RT/JjiE=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-bP1k9z4130v2WVpiv7dKpwRG8oZS2XsHu6lYOhbYR+8=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-5FaevEA70XBdzi7dnT6ACnPI3nlhMT2L0T5VFHWc050='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -4008,7 +4008,7 @@ window.Explorer = (() => {
       ["antivirus", "What other virus protection found", "Virus protection logs", "the logs that Symantec, Sophos, ESET, McAfee, Malwarebytes, Trend Micro and others keep on the machine, and exports from their consoles, CrowdStrike and SentinelOne among them", "What was found, in which file, and whether it was removed or left. And whether somebody switched the protection off or told it to skip a folder. Microsoft Defender has a row of its own."],
       ["sensor", "What the network's own guards saw", "Sensor, proxy, mail and sign-in logs", "logs of Snort, Suricata, Zeek, Squid, ProxySG, Forcepoint, Cisco Umbrella or Zscaler, name servers, mail gateways (Cisco, FortiMail, Proofpoint, Mimecast, Barracuda, Exim), and RADIUS servers (Windows NPS, Cisco ISE, FreeRADIUS)", "Break-ins that worked, machines that called out the way malware does, mail with malware that was delivered, sign-ins after many refusals, and data carried out in names."],
       ["nas", "What happened on the storage box", "Storage box logs", "the support file or log export of Synology, QNAP, Netgear ReadyNAS, TrueNAS, NetApp, PowerScale or Pure, and the events of a Veeam backup server", "Who signed in to it, which files were deleted or renamed by the hundred, and whether snapshots and backups were deleted."],
-      ["cloud", "What happened in the cloud account", "Cloud logs", "exports from Microsoft Purview, Entra ID, Exchange, AWS CloudTrail and Google Workspace, as CSV or JSON", "Sign-ins, mailbox rules, forwarding, mail that was read, and rights that were given."],
+      ["cloud", "What happened in the cloud account", "Cloud logs", "exports from Microsoft Purview, Entra ID, Exchange, AWS CloudTrail, Google Workspace, Okta and other sign-in services, the audit log of Kubernetes, and those of password vaults such as 1Password, Bitwarden and HashiCorp Vault", "Sign-ins, mailbox rules, forwarding, mail that was read, secrets that were read, and rights that were given."],
       ["anylog", "What any other log says", "Other logs", "any text log with times in it, dropped by itself or beside a collection", "Each opens in the Toolkit as a table to search and sort, and its internet addresses are held against the rest of the case."],
       ["tools", "Remote control sessions, and where copies went", "Remote tool logs and settings", "AnyDesk and TeamViewer logs, rclone.conf, setupapi.dev.log, saved .rdp files and SSH keys", "Remote control sessions, where a copying tool was set up to send to, and USB drives being set up."],
     ];
@@ -4017,7 +4017,7 @@ window.Explorer = (() => {
     const EVIDENCE_TOOL = { journal: "journal", prefetch: "prefetch", bin: "bin", registry: "remembered", srum: "network", logs: "logs", links: "opened", tasks: "starts", history: "lists", browser: "browser", tools: "remote", linux: "commands", weblog: "web", defender: "caught", wmi: "starts", live: "live", cloud: "cloud", firewall: "firewall", device: "device", nas: "nas", antivirus: "antivirus", sensor: "sensor", anylog: "anylog" };
     // The items of the collector's own list (collector/targets.json) behind each kind.
     const LOOKED = { journal: ["journal"], prefetch: ["prefetch"], bin: ["recycle-bin"], registry: ["registry-system", "registry-users"], srum: ["srum"], ual: ["user-access"], logs: ["event-logs"], links: ["recent", "startup"], tasks: ["task-files"], history: ["powershell-history"], browser: ["chromium-history", "firefox-history", "web-cache", "extensions"],
-      weblog: ["iis-logs", "http-errors", "apache-logs", "nginx-logs", "tomcat-logs", "exchange-logs"], defender: ["defender-history"], wmi: ["wmi"] };
+      weblog: ["iis-logs", "http-errors", "apache-logs", "nginx-logs", "tomcat-logs", "exchange-logs"], defender: ["defender-history"], antivirus: ["antivirus-logs"], wmi: ["wmi"] };
     const COLLECTOR = "https://github.com/dandwhelan/trawl-dfirkit/tree/main/collector";
     // What the collector found still set to run, for someone to look at before anything else.
     // The collector's words for turning something off are shown only when they are one of its own sentences with a plain
@@ -9145,6 +9145,16 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "How much was sent. A message trace shows that.",
       next: "Turn it off once it is noted, then run a message trace for the address mail was sent to.",
       pick: (e) => CLOUD(e, "forwarding", "hm") },
+    { id: "ev-cloud-secrets", question: "creds", weight: 3, needs: "cloud", learn: "cloud", title: "Very many secrets or passwords were read from a vault",
+      shows: "Within an hour one account read far more secrets of a cluster or a password vault than it does at other times, or read them from an address behind a sign-in Trawl warns about.",
+      cannot: "Whether it was meant. A backup, a move to another vault or a new program can read them all as well.",
+      next: "Ask the owner of the account. If nobody can explain it, change every secret that was read, not only the account's own password.",
+      pick: (e) => CLOUD(e, "secrets", "hm") },
+    { id: "ev-cloud-refused", question: "creds", weight: 2, needs: "cloud", learn: "cloud", title: "Many requests were refused, and then one was let through",
+      shows: "One address was refused again and again by a service's programming interface, and within an hour a request of its was allowed.",
+      cannot: "Why. A program with an old key, or an administrator who puts its rights right, looks the same.",
+      next: "Look at what the account named was allowed to do, and at everything it did after that.",
+      pick: (e) => CLOUD(e, "refused", "hm") },
     { id: "ev-cloud-mail-taken", question: "left", weight: 3, needs: "cloud", learn: "cloud", title: "Mail or files were reached from a suspicious address",
       shows: "Mail was read, files were downloaded or mail was sent from an address that is behind a sign-in Trawl warns about.",
       cannot: "What the reader did with it. MailItemsAccessed says what was fetched, not what was read with the eyes.",
@@ -9180,8 +9190,8 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Whether the service is right. Its mark is its own guess, apart from a report by the person.",
       next: "Open the alert in that service, then read what the same account and address did around that time.",
       pick: (e) => CLOUD(e, "alert", "hm") },
-    { id: "ev-cloud-command", question: "ran", weight: 2, needs: "cloud", learn: "cloud", title: "Something was run or wiped on a machine from the cloud",
-      shows: "A command was run on a virtual machine or a managed device from a cloud console, or a device was told to erase itself.",
+    { id: "ev-cloud-command", question: "ran", weight: 2, needs: "cloud", learn: "cloud", title: "Something was run or wiped on a machine or in a container from outside it",
+      shows: "A command was run on a virtual machine, a managed device or a running container from a console, a container was started that can reach the machine under it, or a device was told to erase itself.",
       cannot: "What the command did. Read that on the machine.",
       next: "Ask the account named. Look at the machine's own records for that time.",
       pick: (e) => CLOUD(e, "command", "hm") },
@@ -9189,7 +9199,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Ordinary looking changes: mailbox rules, new accounts and guests, roles, sign-in methods, applications and policies. Most of these are daily work.",
       cannot: "Which of them nobody meant to make.",
       next: "Read them beside the time of anything Trawl warns about.",
-      pick: (e) => CLOUD(e, "mail-rule forwarding mfa consent app app-credential role account mailbox-access device policy search aws-key audit-off command link alert", "l") },
+      pick: (e) => CLOUD(e, "mail-rule forwarding mfa consent app app-credential role account mailbox-access device policy search aws-key audit-off command link alert refused", "l") },
     // ---- firewalls and routers
     { id: "ev-fw-in", question: "remote", weight: 3, needs: "firewall", learn: "firewall", title: "The firewall let the internet in to remote control or a database",
       shows: "An address on the internet was let through to Remote Desktop, file sharing, VNC, telnet, Windows remote management or a database. These are not meant to be open to everybody.",
@@ -10476,7 +10486,7 @@ window.JEB_WORKER = function jebWorker() {
     { id: "web", group: "In and out", name: "Web server logs", what: "Requests worth reading from the logs of IIS, Apache, nginx or Tomcat. Each log can be opened whole.", unit: "records", learn: "weblog", made: "web server log", kinds: ["weblog"],
       n: () => count(E.more.events, (e) => e.src === "weblog"), table: () => eventTable((e) => e.src === "weblog", [eventCells.t, eventCells.what, ["page", "Page", "path", (e) => e.page], ["host", "From", "text", (e) => e.host], ["times", "Requests", "number", (e) => e.times], eventCells.detail], [["kind", "Kind", (e) => WEB_SIGNS[e.kind] || e.what], ["host", "From", (e) => e.host], ["level", "Weight", (e) => ({ high: "Look at first", medium: "Worth a look" })[e.level] || "Usual on the internet"]],
         { text: (e) => [e.what, e.page, e.host, e.who, e.detail].join("\n"), way: (e) => ({ t: e.t, mark: e.level === "high" ? "Look at this first" : e.level === "medium" ? "Worth a look" : "", ...(E.byPath.has(e.path) && opens(E.byPath.get(e.path)) ? { open: e.path } : {}) }) }) },
-    ...[["cloud", "Cloud logs", "Sign-ins, mailbox rules and changes worth reading, from exports of Microsoft 365, Entra ID, AWS and Google Workspace.", "export of a cloud service's audit or sign-in log"],
+    ...[["cloud", "Cloud logs", "Sign-ins, mailbox rules and changes worth reading, from Microsoft 365, Entra ID, AWS, Google, Okta, Kubernetes, password vaults and other services.", "export of a cloud service's audit or sign-in log"],
       ["firewall", "Firewall logs", "What a firewall let in and out, refused, or had changed on it. Each log can be opened whole.", "firewall log"],
       ["sensor", "Sensor, proxy, mail and sign-in logs", "What Snort, Suricata or Zeek warned of, what a web proxy passed, what a mail gateway found, who a RADIUS server let in, and the names computers asked for. Each log can be opened whole.", "log of a network sensor, a proxy, a name server, a mail gateway or a RADIUS server"],
       ["antivirus", "Virus protection logs", "What Symantec, Sophos, ESET, Trend Micro and other protection programs found, on this machine or in an export from their console.", "log of a virus protection program"],
