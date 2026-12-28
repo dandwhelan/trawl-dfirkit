@@ -1,7 +1,9 @@
 // Reads what intrusion sensors, proxies and name servers on a network wrote down, and says what stands out: Snort
 // (syslog, fast, full, CSV and JSON), Suricata (eve.json and fast.log), Zeek (tab separated and JSON), Squid, Blue Coat
-// and Symantec ProxySG, Sophos UTM web proxy, Zscaler, the Windows DNS debug log and DHCP server log, CoreDNS and
-// Infoblox. docs/evidence/README.md has the contract. BIND and dnsmasq on a Linux machine are read by linux.js.
+// and Symantec ProxySG, Sophos UTM web proxy, Zscaler, Forcepoint, Cisco Umbrella, the Windows DNS debug log and DHCP
+// server log, CoreDNS and Infoblox. Also the RADIUS servers that let people in to VPNs and Wi-Fi (Windows NPS and IAS,
+// Cisco ISE, FreeRADIUS) and mail gateways (Cisco, FortiMail, Barracuda, Proofpoint, Mimecast, Postfix with amavis,
+// rspamd, Exim). docs/evidence/README.md has the contract. BIND and dnsmasq on a Linux machine are read by linux.js.
 //
 //   TRAWL_READERS.sensor().read(bytes, where)    the whole result
 //   TRAWL_READERS.sensor().open(where)           { push(bytes), end() } for a log too large to hold whole
@@ -18,14 +20,18 @@
 //   sensor-inside    one inside machine reached very many inside machines on file sharing, Remote Desktop or SSH
 //   sensor-dns       very many long names were asked for under one domain
 //   sensor-download  a program or script was fetched over plain HTTP from a bare address
-//   sensor-signin    a sign-in over SSH or Remote Desktop from the internet that Zeek says worked
+//   sensor-signin    a sign-in over SSH or Remote Desktop from the internet that Zeek says worked, or one a RADIUS
+//                    server accepted from the internet, or after very many refused tries. `who` is the account
+//   sensor-mail      a mail with malware or a phishing address: `sign` "malware" or "phish", `level` "medium" when it was
+//                    delivered and "low" when it was stopped or the log does not say. `count` is how many got it,
+//                    `sender`, `to`, `subject`, `file` (a name, never a path) and `hash` (SHA-256) as far as known
 // The result also has `seen`: each address that is not private, to hold against the other records. `sent` is what went
 // out to it and `received` what came in from it, in bytes, where the log says.
 // Passwords, keys, cookies, what a packet carried and the part of a web address after "?" are never returned.
 (function (root) {
   "use strict";
   function reader() {
-    const MOST = { head: 65536, block: 1 << 20, line: 200000, carry: 1 << 19, whole: 1 << 24, seen: 100000, ips: 100000, pairs: 100000, alerts: 20000, domains: 20000, longs: 1000, signins: 5000, events: 200, apart: 10, rows: 200, cell: 300 };
+    const MOST = { head: 65536, block: 1 << 20, line: 200000, carry: 1 << 19, whole: 1 << 24, seen: 100000, ips: 100000, pairs: 100000, alerts: 20000, domains: 20000, longs: 1000, signins: 5000, messages: 100000, threats: 5000, tried: 100000, events: 200, apart: 10, rows: 200, cell: 300 };
     const HIDDEN = "(hidden)";
     const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
     const plural = (n, one, many) => count(n) + " " + (n === 1 ? one : many || one + "s");
@@ -44,8 +50,23 @@
     const HIDE_JSON = /"(payload|payload_printable|packet|b64_data|b64url|b64referer|http_request_body(?:_printable)?|http_response_body(?:_printable)?|request_body|response_body|post_body|password|passwd|pwd|cookie|client_cookie|set_cookie|set-cookie|authorization|proxy_authorization|community)"(\s*:\s*)(?:"(?:[^"\\]|\\.)*"?|\[[^\]]*\])/gi;
     const HIDE_HEADER = /("name"\s*:\s*"(?:proxy-)?(?:authorization|cookie|set-cookie)"\s*,\s*"value"\s*:\s*)"(?:[^"\\]|\\.)*"?/gi;
     const HIDE_SAID = /\b((?:[\w.-]{0,30}?)(?:password|passwd|pwd|passphrase|secret|token|api-?key|cookie|authorization|sessionid))(=|: ?)("[^"]*"?|(?:basic |bearer )?[^\s,;&"'\]]+)/gi;
+    // FreeRADIUS writes the password that was tried after the name, "[name/password]", and attributes one to a line.
+    const bracketAt = (s) => {
+      const a = s.search(/Login (?:OK|incorrect)/);
+      if (a < 0) return -1;
+      const why = /^Login (?:OK|incorrect) \(/.test(s.slice(a, a + 24)), i = s.indexOf(why ? "): [" : ": [", a);
+      return i < 0 ? -1 : i + (why ? 4 : 3);
+    };
+    function hideLogin(s) {
+      const open = bracketAt(s);
+      if (open < 0) return s;
+      const slash = s.indexOf("/", s.startsWith("host/", open) ? open + 5 : open), end = s.lastIndexOf("] (from client ");
+      if (slash < 0 || (end >= 0 && slash > end)) return s;
+      return s.slice(0, slash + 1) + HIDDEN + (end < 0 ? "" : s.slice(end));
+    }
+    const HIDE_ATTR = /^(\t(?:[\w-]{0,40}(?:Password|Secret|MPPE|CHAP|Key)[\w-]{0,40}|State|EAP-Message|Message-Authenticator) = )[^\n]*/gim;
     function mask(s) {
-      return String(s).replace(HIDE_JSON, (_, name, mid) => '"' + name + '"' + mid + '"' + HIDDEN + '"').replace(HIDE_HEADER, (_, before) => before + '"' + HIDDEN + '"')
+      return hideLogin(String(s)).replace(HIDE_ATTR, "$1" + HIDDEN).replace(HIDE_JSON, (_, name, mid) => '"' + name + '"' + mid + '"' + HIDDEN + '"').replace(HIDE_HEADER, (_, before) => before + '"' + HIDDEN + '"')
         .replace(/\?(?![\s"'|,)\]?])[^\s"'|<>\\]+/g, "?" + HIDDEN).replace(/:(\\?\/\\?\/)[^\s/@?#"]{1,200}@/g, ":$1" + HIDDEN + "@")
         .replace(HIDE_SAID, (_, name, mid) => name + mid + HIDDEN);
     }
@@ -156,7 +177,7 @@
     const record = () => ({});
     function clear(r) {
       r.t = 0; r.local = false; r.sort = ""; r.act = 0; r.src = r.dst = ""; r.sport = r.dport = 0; r.proto = ""; r.sent = r.rcvd = 0;
-      r.name = r.sid = r.cls = r.note = r.host = r.url = r.method = r.mime = r.user = r.qtype = r.direction = ""; r.status = 0; r.ok = false; r.hide = null; r.sign = "";
+      r.name = r.sid = r.cls = r.note = r.host = r.url = r.method = r.mime = r.user = r.qtype = r.direction = ""; r.status = 0; r.ok = false; r.hide = null; r.sign = ""; r.mail = null;
     }
     function fields(line, most) {
       // Words parted by spaces, with "quoted words" kept together and their quotes taken off.
@@ -164,9 +185,9 @@
       for (let m = re.exec(line); m && out.length < (most || 100); m = re.exec(line)) out.push(m[2] !== undefined ? m[2] : m[1]);
       return out;
     }
-    function csv(line) {
+    function csv(line, most) {
       const out = [];
-      for (let i = 0; i <= line.length && out.length < 100;) {
+      for (let i = 0; i <= line.length && out.length < (most || 100);) {
         if (line.charCodeAt(i) !== 34) { let e = line.indexOf(",", i); if (e < 0) e = line.length; out.push(line.slice(i, e)); i = e + 1; continue; }
         let e = i + 1, part = "";
         for (;;) { const k = line.indexOf('"', e); if (k < 0) { part += line.slice(e); e = line.length; break; } part += line.slice(e, k); if (line.charCodeAt(k + 1) !== 34) { e = k + 1; break; } part += '"'; e = k + 2; }
@@ -249,6 +270,8 @@
         try { o = JSON.parse(line.charCodeAt(line.length - 1) === 44 ? line.slice(0, -1) : line); } catch (e) { return ""; }
         if (!o || typeof o !== "object" || Array.isArray(o)) return "";
         if (typeof o.event_type === "string" && o.timestamp) return eve(o, r);
+        const mail = mailJson(o, r);
+        if (mail) return mail;
         // AWS Network Firewall wraps Suricata's own record.
         if (o.firewall_name && o.event && typeof o.event.event_type === "string") return eve(o.event, r);
         if (typeof o.sourcetype === "string" && o.sourcetype.startsWith("zscalernss-") && o.event) return zscaler(o.sourcetype.slice(11), o.event, r);
@@ -525,14 +548,411 @@
         return "Snort";
       }
 
+      // ---- RADIUS servers, which let people in to VPNs and Wi-Fi: Windows NPS and IAS, Cisco ISE and FreeRADIUS
+      // Why NPS refused, by the reason code Microsoft documents. 1, 4, 5 and 6 are the server's own trouble: nobody was refused.
+      const WHY = { 2: "access denied", 3: "malformed request", 7: "no such domain", 8: "no such user", 16: "wrong user name or password", 17: "password change failed", 18: "sign-in method not supported", 19: "no password stored for this method", 32: "local users only", 33: "password must be changed", 34: "account disabled", 35: "account expired", 36: "account locked out", 37: "outside logon hours", 38: "account restriction", 48: "no network policy matched", 49: "no connection request policy matched", 64: "dial-in locked out", 65: "dial-in disabled", 66: "sign-in method not allowed", 67: "calling station not allowed", 68: "outside dial-in hours", 69: "called station not allowed", 70: "port type not allowed", 71: "restriction not allowed" };
+      // Who was calling. A network card's address looks like an IPv6 one and is none.
+      const caller = (s) => { const v = String(s || "").replace(/\[\d+\]$/, ""); return /^(?:[0-9a-f]{2}[:.-]){5}[0-9a-f]{2}(?::|$)/i.test(v) ? "" : address(v); };
+      function signin(r, s) {
+        r.sort = "signin"; r.ok = s.ok; r.act = s.ok ? 1 : s.no ? 2 : 0;
+        const a = caller(s.from) || caller(s.station);
+        r.src = a; r.sid = tidy(a ? "" : s.station, 64); r.user = tidy(s.user, 100);
+        const nas = address(s.nas);
+        r.dst = inside(nas) ? nas : "";
+        r.host = tidy(s.through, 100);
+        r.method = s.server;
+        r.name = tidy([s.ok ? "Accepted" : s.no ? "Refused" : s.other || "Request", r.user, r.sid && "from " + r.sid, r.host && "at " + r.host, s.why && "(" + s.why + ")"].filter(Boolean).join(" "), 260);
+        return s.server;
+      }
+      function nps(r, get) {
+        const type = +get("packet-type"), reason = +get("reason-code") || 0;
+        const trouble = type === 3 && (reason === 1 || (reason >= 4 && reason <= 6));
+        return signin(r, { server: "Windows NPS", ok: type === 2, no: type === 3 && !trouble, other: type === 1 ? "Asked" : type === 4 ? "Accounting" : trouble ? "Server trouble" : "Request",
+          why: type === 3 ? WHY[reason] || "reason " + reason : "", user: get("sam-account-name") || get("user-name"), from: get("tunnel-client-endpt"), station: get("calling-station-id"), nas: get("nas-ip-address"), through: get("client-friendly-name") || get("nas-identifier") });
+      }
+      function usDate(r, date, clockTime) {
+        const d = /^(\d\d?)\/(\d\d?)\/(\d{4})$/.exec(date), t = /^(\d\d?):(\d\d):(\d\d)/.exec(clockTime);
+        if (!d || !t) return false;
+        let mo = +d[1], day = +d[2];
+        if (mo > 12) { mo = +d[2]; day = +d[1]; }
+        r.t = time(+d[3], mo - 1, day, +t[1], +t[2], +t[3]); r.local = true;
+        return true;
+      }
+      const XML = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
+      const TAG = /<([A-Za-z0-9-]{1,60}) data_type="\d">([^<]{0,400})</g;
+      function npsXml(line, r) {
+        const o = Object.create(null);
+        TAG.lastIndex = 0;
+        for (let m = TAG.exec(line), k = 0; m && k < 120; m = TAG.exec(line), k++) o[m[1].toLowerCase()] = m[2].replace(/&(lt|gt|amp|quot|apos);/g, (_, n) => XML[n]);
+        const t = /^(\S+) (\S+)$/.exec(o.timestamp || "");
+        if (!t || !o["packet-type"] || !usDate(r, t[1], t[2])) return "";
+        return nps(r, (k) => o[k] || "");
+      }
+      // The database-compatible layout: the columns in the order Microsoft documents them.
+      const ODBC = { "packet-type": 4, "user-name": 5, "calling-station-id": 8, "nas-identifier": 11, "nas-ip-address": 12, "client-friendly-name": 16, "reason-code": 25, "tunnel-client-endpt": 46 };
+      function npsOdbc(line, r) {
+        const v = csv(line);
+        if (v.length < 26 || !usDate(r, v[2], v[3])) return "";
+        return nps(r, (k) => (ODBC[k] === undefined ? "" : v[ODBC[k]] || ""));
+      }
+      // The IAS layout: six fields, then pairs of a number and a value.
+      const IAS = { 1: "user-name", 4: "nas-ip-address", 31: "calling-station-id", 32: "nas-identifier", 66: "tunnel-client-endpt", 4128: "client-friendly-name", 4129: "sam-account-name", 4136: "packet-type", 4142: "reason-code" };
+      function npsIas(line, r) {
+        const v = csv(line, 400);
+        if (v.length < 8 || !usDate(r, v[2], v[3])) return "";
+        const o = Object.create(null);
+        o["nas-ip-address"] = v[0]; o["user-name"] = v[1];
+        for (let i = 6; i + 1 < v.length; i += 2) if (IAS[v[i]] && !o["_" + v[i]]) { o["_" + v[i]] = true; o[IAS[v[i]]] = v[i + 1]; }
+        if (!o["packet-type"]) return "";
+        return nps(r, (k) => o[k] || "");
+      }
+      const ISE = /\bCISE_(Passed_Authentications|Failed_Attempts) \d{6,12} \d+ (\d+) /;
+      const ISE_HEAD = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d(?:\.\d+)?) ([+-]\d\d:\d\d) \d+ (\d+) \w+ ([^,]{0,200})/;
+      function ise(line, r, m) {
+        // A long record is cut into parts, and only the first says when and what.
+        if (+m[2]) return "-";
+        const rest = line.slice(m.index + m[0].length), h = ISE_HEAD.exec(rest);
+        if (!h) return "-";
+        iso(r, h[1] + "T" + h[2] + h[3]);
+        const o = Object.create(null);
+        for (const part of rest.split(/, (?=[A-Za-z][\w .-]{0,40}=)/).slice(1, 200)) { const e = part.indexOf("="), k = part.slice(0, e); if (o[k] === undefined) o[k] = part.slice(e + 1).replace(/,\s*$/, ""); }
+        const ok = /^Passed-Authentication: Authentication succeeded/.test(h[5]), no = /^Failed-Attempt: Authentication failed/.test(h[5]);
+        return signin(r, { server: "Cisco ISE", ok, no, other: h[5].replace(/^[\w-]+: /, ""), why: no ? (o.FailureReason || "").replace(/^\d+ /, "") : "",
+          user: o.UserName || o["User-Name"], from: o["Tunnel-Client-Endpoint"], station: o["Calling-Station-ID"], nas: o["NAS-IP-Address"] || o["Device IP Address"], through: o.NetworkDeviceName });
+      }
+      // FreeRADIUS, radius.log. What follows a "/" in the brackets is the password that was tried, and is never read.
+      const RADLOG = /^\w{3} (\w{3}) +(\d{1,2}) (\d\d):(\d\d):(\d\d) (\d{4}) : (?:Auth: )(?:\(\d+\) +)?(Login OK|Login incorrect|Invalid user)/;
+      const FROM_CLIENT = /^\] \(from client ([^\s)]{1,100}) port \d+(?: cli ([^\s)]{1,64}))?/;
+      let lastLogin = "";
+      function radiusLog(line, r, m) {
+        r.t = time(+m[6], MONTHS[m[1].toLowerCase()], +m[2], +m[3], +m[4], +m[5]); r.local = true;
+        const clean = hideLogin(line), end = clean.lastIndexOf("] (from client "), open = bracketAt(clean);
+        if (open < 0 || end < open) return "-";
+        const c = FROM_CLIENT.exec(clean.slice(end));
+        if (!c) return "-";
+        let user = clean.slice(open, end);
+        const slash = user.indexOf("/", user.startsWith("host/") ? 5 : 0);
+        if (slash >= 0) user = user.slice(0, slash);
+        const ok = m[7] === "Login OK", why = /^ \((.{0,200}?)\): \[/.exec(clean.slice(m[0].length));
+        // A sign-in inside a tunnel is written again for the tunnel around it, often as "anonymous".
+        const key = `${r.t} ${c[1]} ${c[2]} ${ok}`;
+        if (key === lastLogin) return "-";
+        lastLogin = key;
+        return signin(r, { server: "FreeRADIUS", ok, no: !ok, user, station: c[2] || "", through: c[1], why: why ? why[1] : "" });
+      }
+      // FreeRADIUS, a detail file: a date, then one attribute to a line, ended by the time in seconds.
+      const DETAIL_HEAD = /^\w{3} \w{3} +\d{1,2} \d\d:\d\d:\d\d \d{4}$/;
+      const DETAIL_KEYS = new Set(["Packet-Type", "User-Name", "Calling-Station-Id", "Tunnel-Client-Endpoint", "NAS-IP-Address", "NAS-Identifier", "Acct-Status-Type", "Timestamp"]);
+      let detail = null;
+      function detailLine(line, r) {
+        const m = /^\t([\w:-]{1,60}) = (.{0,300})/.exec(line);
+        if (!m) return "-";
+        if (!DETAIL_KEYS.has(m[1])) return "-";
+        const value = m[2].replace(/^"|"$/g, "");
+        if (m[1] !== "Timestamp") { detail[m[1]] = value; return "-"; }
+        const o = detail;
+        detail = null;
+        r.t = +value > 0 && +value < 4e9 ? Math.floor(+value) : 0;
+        if (!r.t) return "-";
+        const type = o["Packet-Type"];
+        return signin(r, { server: "FreeRADIUS", ok: type === "Access-Accept", no: type === "Access-Reject", other: o["Acct-Status-Type"] ? "Accounting " + o["Acct-Status-Type"] : type || "Request",
+          user: o["User-Name"], from: o["Tunnel-Client-Endpoint"], station: o["Calling-Station-Id"], nas: o["NAS-IP-Address"], through: o["NAS-Identifier"] });
+      }
+
+      // ---- Cisco Umbrella: CSV with no first line, by the column order Cisco documents
+      const HARM = /\b(Malware|Command and Control|Phishing|Cryptomining|Botnet)\b/i;
+      function category(r, cats, what) {
+        const m = HARM.exec(cats);
+        if (!m) return false;
+        r.sort = "alert"; r.name = tidy(`Cisco Umbrella category ${m[1]}: ${what}`, 200); r.sid = ""; r.cls = "Umbrella category";
+        r.sign = /phishing/i.test(m[1]) ? "intel" : "trojan";
+        return true;
+      }
+      // A change to the settings can go on over several lines, inside quotes.
+      let quoted = 0;
+      const oddQuotes = (s) => { let n = 0; for (let i = s.indexOf('"'); i >= 0; i = s.indexOf('"', i + 1)) n++; return n % 2 === 1; };
+      const STAMP = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
+      function umbrella(line, r) {
+        const v = csv(line);
+        if (v.length < 7) return "";
+        if (STAMP.test(v[1]) && /^(?:create|update|delete)/i.test(v[5]) && address(v[6])) {
+          iso(r, v[1] + "Z");
+          r.sort = "audit"; r.src = address(v[6]); r.user = tidy(v[2] === "null" ? "" : v[2] || v[3], 100); r.name = tidy(`${v[5]} of ${v[4]} by ${r.user || "an account not given"}`, 200);
+          if (oddQuotes(line)) quoted = 200;
+          return "Cisco Umbrella";
+        }
+        if (!STAMP.test(v[0])) return "";
+        iso(r, v[0] + "Z");
+        r.user = tidy(v[1], 100);
+        if (v.length >= 10 && /^(?:Allowed|Blocked|Proxied)$/i.test(v[5]) && !v[7].includes("/") && (address(v[3]) || address(v[4]))) {
+          r.src = address(v[3]) || address(v[4]); r.act = /blocked/i.test(v[5]) ? 2 : 1;
+          r.name = tidy(v[8].replace(/\.$/, ""), 260); r.qtype = v[6].replace(/^\d+ \((\w+)\)$/, "$1"); r.host = r.name;
+          if (!category(r, v[9], r.name)) r.sort = "dns";
+          return "Cisco Umbrella";
+        }
+        if (v.length >= 15 && /^(?:ALLOWED|BLOCKED)$/i.test(v[6])) {
+          r.src = address(v[2]) || address(v[3]); r.dst = address(v[4]); r.act = /blocked/i.test(v[6]) ? 2 : 1;
+          const url = noQuery(v[7]), web = /^(\w+):\/\/(\[[^\]]+\]|[^/:]+)(?::(\d+))?(\/.*)?$/.exec(url);
+          if (web) { r.host = tidy(web[2].toLowerCase(), 200); r.dport = port(web[3]) || (web[1].toLowerCase() === "https" ? 443 : 80); r.url = web[4] || "/"; } else r.url = url;
+          r.status = +v[10] || 0; r.sent = bytesOf(v[11]); r.rcvd = bytesOf(v[12]); r.mime = tidy(v[5], 80); r.method = tidy(v[25], 12); r.proto = "tcp";
+          r.sort = "http";
+          const none = (s) => !s || /^(?:none|clean|unknown|n\/a)$/i.test(s);
+          const virus = !none(v[16]) ? v[16] : !none(v[19]) ? v[19] : /^malicious$/i.test(v[18] || "") ? "a malicious file" : "";
+          if (virus) {
+            r.sort = "alert"; r.sid = ""; r.cls = "Umbrella file inspection"; r.sign = "trojan";
+            r.name = tidy("Cisco Umbrella file detection: " + virus + (v[28] ? " in " + v[28].replace(/^.*[\\/]/, "") : "") + (/^[0-9a-f]{64}$/i.test(v[14]) ? ", SHA-256 " + v[14].toLowerCase() : ""), 200);
+          } else category(r, v[15], r.host);
+          return "Cisco Umbrella";
+        }
+        if (v.length <= 8 && address(v[2]) && /^\d+$/.test(v[3]) && address(v[4]) && /^\d+$/.test(v[5])) {
+          r.src = address(v[2]); r.sport = port(v[3]); r.dst = address(v[4]); r.dport = port(v[5]);
+          if (!category(r, v[6], r.dst)) r.sort = "conn";
+          return "Cisco Umbrella";
+        }
+        return "";
+      }
+      // ---- Forcepoint Web Security, in the column order of its standard CSV
+      function forcepoint(line, r) {
+        const v = csv(line);
+        if (v.length < 17 || !/^(?:Allowed|Blocked)$/i.test(v[5])) return "";
+        const d = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(v[0]), t = /^(\d\d):(\d\d):(\d\d)/.exec(v[1]);
+        if (!d || !t) return "";
+        let day = +d[1], mo = +d[2];
+        if (mo > 12) { day = +d[2]; mo = +d[1]; }
+        r.t = time(+d[3], mo - 1, day, +t[1], +t[2], +t[3]); r.local = true;
+        const given = (s) => (/^(?:none|not available|-)?$/i.test(s) ? "" : s);
+        r.user = tidy(/^anonymous$/i.test(v[2]) ? "" : given(v[2]), 100);
+        const url = noQuery(v[8]), web = /^(?:(\w+):\/\/)?(\[[^\]]+\]|[^/:]+)(?::(\d+))?(\/.*)?$/.exec(url);
+        if (web) { r.host = tidy(web[2].toLowerCase(), 200); r.dport = port(web[3]) || (web[1] === "https" ? 443 : 80); r.url = web[4] || "/"; }
+        r.src = address(v[11]) || address(v[9]); r.dst = address(v[10]); r.act = /blocked/i.test(v[5]) ? 2 : 1; r.status = +v[15] || 0; r.method = tidy(v[16], 12); r.proto = "tcp";
+        r.sort = "http";
+        const threat = given(v[13]) || given(v[12]);
+        if (threat) { r.sort = "alert"; r.name = tidy("Forcepoint threat: " + threat, 200); r.sid = ""; r.cls = "Forcepoint threat"; r.sign = "trojan"; }
+        return "Forcepoint";
+      }
+
+      // ---- mail gateways. r.mail says what one line knows of one message: who sent it, who was to get it, what was found
+      //   in it, and whether it was delivered or stopped. The lines of one message are put together by its number.
+      const MAILBOX = /[^\s<>"',;()]{1,100}@[^\s<>"',;()]{1,150}/;
+      const addressee = (s) => { const m = MAILBOX.exec(String(s || "")); return m ? m[0].toLowerCase() : ""; };
+      const SHA256 = /^[0-9a-f]{64}$/i;
+      const fileName = (s) => tidy(String(s || "").replace(/^.*[\\/]/, ""), 150);
+      const webName = (u) => { const m = /^\w+:\/\/(?:[^\s/@?#]{1,200}@)?([^/:?#\s]{1,200})/.exec(String(u || "")); return m ? m[1].toLowerCase() : ""; };
+      const PHISHY = /phish/i;
+      function mailed(r, server, m) {
+        r.sort = "mail";
+        const x = r.mail = { id: m.id ? server + " " + m.id : "", from: addressee(m.from), to: [], subject: tidy(mask(String(m.subject || "")), 120), file: fileName(m.file),
+          hash: SHA256.test(m.hash || "") ? m.hash.toLowerCase() : "", threat: tidy(m.threat, 100), sign: "", state: m.state || "", ip: address(m.ip), link: webName(m.url) || "" };
+        for (const t of [].concat(m.to || []).slice(0, 200)) { const a = addressee(t); if (a) x.to.push(a); }
+        if (m.sign || x.threat) x.sign = m.sign || (PHISHY.test(x.threat) ? "phish" : "malware");
+        r.user = x.from;
+        r.src = x.ip;
+        r.act = x.state === "delivered" ? 1 : x.state === "stopped" ? 2 : 0;
+        r.name = tidy([x.to.length && "to " + x.to.slice(0, 3).join(", "), x.subject && '"' + x.subject + '"', x.file, x.threat, x.link].filter(Boolean).join(" "), 260);
+        return server;
+      }
+
+      // Cisco Secure Email Gateway
+      const CES = "Cisco Secure Email Gateway";
+      const icids = new Map();
+      function esaTime(line, r) {
+        if (!syslogHead(line, r)) { const s = /^(?:<\d{1,3}>)?(\w{3} \w{3} +\d{1,2} \d\d:\d\d:\d\d \d{4})/.exec(line); if (s) { spelled(r, s[1]); r.local = true; } }
+      }
+      const ESA = /(?:Info|Warning|Critical): +(.{0,2000})/;
+      function esa(line, r) {
+        const at = ESA.exec(line);
+        if (!at) return "";
+        const s = at[1];
+        let m;
+        esaTime(line, r);
+        if ((m = /^New SMTP ICID (\d+) .{0,200}? address ([\d.a-f:]+) /.exec(s))) { if (icids.size > 20000) icids.clear(); icids.set(m[1], m[2]); return "-"; }
+        if ((m = /^Retrospective verdict received\. SHA256: ([0-9a-f]{64}),/i.exec(s))) {
+          if (!/Verdict: MALICIOUS/.test(s)) return CES;
+          const spy = /Spyname: ([^,\s]{1,100})/.exec(s);
+          return mailed(r, CES, { hash: m[1], threat: spy ? spy[1].replace(/\.$/, "") : "a file found malicious later" });
+        }
+        if (s.startsWith("Response received for file reputation query")) {
+          const id = /, MID = (\d+)/.exec(s), d = /Disposition = (\w+), Malware = ([^,]{0,100})/.exec(s), h = /sha256 ?= ?([0-9a-f]{64})/i.exec(s), f = /File ?Name = '?(.{0,250}?)'?, MID = /.exec(s);
+          if (!id) return CES;
+          const bad = d && d[1] === "MALICIOUS";
+          return mailed(r, CES, { id: id[1], file: bad && f ? f[1] : "", hash: h && h[1], threat: bad ? (d[2] && d[2] !== "None" ? d[2] : "a malicious file") : "" });
+        }
+        if ((m = /^Message done DCID \d+ MID (\d+) to RID/.exec(s))) return mailed(r, CES, { id: m[1], state: "delivered" });
+        if ((m = /^Message aborted MID (\d+)/.exec(s))) return mailed(r, CES, { id: m[1], state: "stopped" });
+        const id = /^(?:Start )?MID (\d+)(?: |$)|^.{0,60}?\bMID (\d+)\b/.exec(s);
+        if (!id) return /^(?:Delivery start|Message finished|ICID \d+|New SMTP DCID|DCID \d+|SMTP|TLS)/.test(s) ? "-" : "";
+        const o = { id: id[1] || id[2] };
+        const rest = s.slice(id[0].length);
+        if ((m = /^ICID (\d+) (?:RID \d+ )?(From|To): <([^>]{0,250})>/.exec(rest))) { if (m[2] === "From") o.from = m[3]; else o.to = [m[3]]; o.ip = icids.get(m[1]); }
+        else if ((m = /^Subject ["'](.{0,300})["']$/.exec(rest))) o.subject = m[1];
+        else if ((m = /\battachment ['"]([^'"]{1,250})['"]/.exec(rest))) o.file = m[1];
+        else if ((m = /^antivirus positive(?: '([^']{0,100})')?/.exec(rest))) o.threat = m[1] || "a virus";
+        else if (/^interim AV verdict using \S+ VIRAL/.test(rest)) o.threat = "a virus";
+        else if (/^AMP file reputation verdict : MALICIOUS/.test(rest)) o.threat = "a malicious file";
+        else if (/quarantined? |^Dropped|Dropped by/i.test(rest)) o.state = "stopped";
+        else if (/^RID \[[\d, ]*\] Response '2\.0\.0 /.test(rest)) o.state = "delivered";
+        return mailed(r, CES, o);
+      }
+      function esaEvent(line, r) {
+        const at = line.indexOf("ESA_CONSOLIDATED_LOG_EVENT|");
+        const o = Object.create(null), body = line.slice(at), keys = /(?:^|[ |])([A-Za-z]\w{1,40})=/g;
+        const found = [];
+        for (let m = keys.exec(body); m && found.length < 200; m = keys.exec(body)) found.push([m[1], m.index, keys.lastIndex]);
+        for (let i = 0; i < found.length; i++) o[found[i][0]] = body.slice(found[i][2], i + 1 < found.length ? found[i + 1][1] : body.length).trim();
+        esaTime(line, r);
+        const end = o.endTime || o.startTime;
+        if (end && spelled(r, end)) r.local = true;
+        const bare = (s) => String(s || "").replace(/^['"]|['"]$/g, "");
+        const files = [], re = /'([^'\\{}]{1,200})': \{'AMP': \{'Verdict': '([^']{0,40})'(?:, 'fileHash': '([0-9a-f]{64})')?/g;
+        for (let m = re.exec(o.ESAAttachmentDetails || ""); m && files.length < 20; m = re.exec(o.ESAAttachmentDetails)) files.push(m);
+        const amp = o.ESAAMPVerdict === "MALICIOUS", av = o.ESAAVVerdict === "POSITIVE";
+        const file = files.find((f) => f[2] === "MALICIOUS") || (files.length === 1 ? files[0] : null);
+        const act = o.act || "";
+        return mailed(r, CES, { id: o.ESAMID, from: bare(o.suser), to: String(o.duser || "").split(/[;,]/), subject: bare(o.msg), ip: o.sourceAddress, file: (amp || av) && file ? file[1] : "", hash: file && file[3],
+          threat: amp ? "a malicious file" : av ? "a virus" : "", state: act === "DELIVERED" ? "delivered" : /^(?:QUARANTINED|DROPPED|ABORTED|BOUNCED)$/.test(act) ? "stopped" : "" });
+      }
+
+      // FortiMail
+      const FML = /(\w{1,30})=(?:"([^"]{0,1000})"|([^,\s]{0,300}))/g;
+      function fortimail(line, r) {
+        const o = Object.create(null);
+        FML.lastIndex = 0;
+        for (let m = FML.exec(line), k = 0; m && k < 80; m = FML.exec(line), k++) o[m[1]] = m[2] !== undefined ? m[2] : m[3];
+        iso(r, o.date + "T" + String(o.time || ""));
+        if (!/^(?:statistics|virus|spam)$/.test(o.type || "")) return "FortiMail";
+        const said = /^The file (.{1,250}) is infected with (.{1,100}?)\.?$/.exec(o.msg || "");
+        const d = o.disposition || "", cls = o.classifier || "";
+        const threat = o.virus || (said ? said[2] : /virus|phish|malware/i.test(cls) ? cls : "");
+        return mailed(r, "FortiMail", { id: o.session_id, from: o.from, to: String(o.to || "").split(","), subject: o.subject, ip: o.client_ip || o.src, file: said ? said[1] : "", threat,
+          state: /quarantine|reject|discard|replace/i.test(d) ? "stopped" : /\baccept\b/i.test(d) ? "delivered" : "" });
+      }
+
+      // Postfix with amavis, and rspamd
+      const AMAVIS = /\bamavis(?:d|d-new)?\[\d+\]: \([\w.-]{1,30}\) (Passed|Blocked) ([A-Z-]{2,30})(?: \(([^)]{0,200})\))?/;
+      function amavis(line, r, m) {
+        syslogHead(line, r);
+        const rest = line.slice(m.index + m[0].length), p = /<([^<>]{0,250})> -> ((?:<[^<>]{0,250}>,?){1,200})/.exec(rest), id = /\bQueue-ID: ([\w.-]{1,30})/.exec(rest), mid = /\bmail_id: ([\w+-]{1,30})/.exec(rest), ip = /\[([\d.a-f:]{3,45})\]/.exec(rest);
+        const bad = m[2] === "INFECTED";
+        return mailed(r, "Postfix with amavis", { id: mid ? mid[1] + " " + m[1] : id && id[1] + " " + m[1], from: p && p[1], to: p ? p[2].split(",") : [], ip: ip && ip[1], threat: bad ? m[3] || "a virus" : "", state: m[1] === "Passed" ? "delivered" : "stopped" });
+      }
+      const RSPAMD = /rspamd_task_write_log: id: <([^>]{0,250})>,(?: qid: <([^>]{0,60})>,)?(?: ip: ([\d.a-f:]{3,45}),)?(?: user: [^,]{0,200},)?(?: from: <([^>]{0,250})>,)? \(default: [TF] \(([a-z ]{3,20})\)/;
+      const RSPAMD_BAD = /\b(CLAM_VIRUS|[A-Z0-9_]{0,30}_VIRUS|PHISHED_OPENPHISH|PHISHED_PHISHTANK)\([^)]{0,30}\)(?:\{([^}]{0,150})\})?/;
+      function rspamd(line, r, m) {
+        if (!iso(r, line)) syslogHead(line, r);
+        const bad = RSPAMD_BAD.exec(line), to = /\brcpts?: <([^>]{0,250})>/.exec(line);
+        const phish = bad && /^PHISHED/.test(bad[1]);
+        return mailed(r, "rspamd", { id: m[2] || m[1], from: m[4], to: to ? [to[1]] : [], ip: m[3], sign: bad ? (phish ? "phish" : "") : "",
+          threat: bad ? (phish ? "an address on a list of phishing sites" : String(bad[2] || "a virus").replace(/;.*$/, "")) : "",
+          url: phish && bad[2] ? (bad[2].includes("://") ? bad[2] : "http://" + bad[2].replace(/;.*$/, "")) : "", state: /^(?:no action|add header|rewrite subject)$/.test(m[5]) ? "delivered" : "stopped" });
+      }
+
+      // Exim. Its own refusal of a message with malware is worded by whoever set it up, so it is known by those words.
+      const EXIM = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?: [+-]\d{4})?) (?:\[\d+\] )?([0-9A-Za-z]{6}-[0-9A-Za-z]{6,11}-[0-9A-Za-z]{2,4}) /;
+      function exim(line, r, m) {
+        iso(r, m[1].replace(/ ([+-]\d{4})$/, "$1"));
+        const rest = line.slice(m[0].length), ip = /\bH=[^\[]{0,200}\[([\d.a-f:]{3,45})\]/.exec(rest);
+        const o = { id: m[2], ip: ip && ip[1] };
+        let k;
+        if (rest.startsWith("<= ")) { o.from = rest.slice(3, 260).split(" ")[0]; const t = / T="((?:[^"\\]|\\.){0,300})"/.exec(rest); if (t) o.subject = t[1].replace(/\\(.)/g, "$1"); }
+        else if (/^(?:=>|->) /.test(rest)) { o.to = [rest.slice(3, 260).split(" R=")[0]]; o.state = "delivered"; }
+        else if (/\brejected\b.{0,200}\b(?:malware|virus)\b/i.test(rest)) {
+          const name = /\b(?:malware|virus)\b[^()]{0,100}\(([^)]{1,100})\)/i.exec(rest), from = /\bF=<([^>]{0,250})>/.exec(rest);
+          o.from = from && from[1]; o.threat = name ? name[1] : "malware"; o.state = "stopped";
+        }
+        return mailed(r, "Exim", o);
+      }
+
+      // Barracuda Email Security Gateway. Action 0 to 10 and the reason codes 1 and 86 (a virus) are Barracuda's.
+      const CUDA = /\b(?:inbound\/pass[12]|scan|outbound\/smtp)(?:\[\d+\])?: (?:[^\s\[]{0,200}\[([\d.a-f:]{3,45})\] )?(\d{9,10}-[\w-]{3,40}) (\d{9,10}) \d{9,10} (RECV|SCAN|SEND) /;
+      function barracuda(line, r, m) {
+        r.t = +m[3];
+        const rest = line.slice(m.index + m[0].length), v = rest.split(" ", 12);
+        const o = { id: m[2], ip: m[1] };
+        if (m[4] === "SEND") { if (v[1] === "1") o.state = "delivered"; return mailed(r, "Barracuda Email Security", o); }
+        const i = m[4] === "SCAN" ? 1 : 0;
+        o.from = v[i]; o.to = [v[i + 1]];
+        const k = i ? i + 3 : 2, action = +v[k], reason = +v[k + 1];
+        if (reason === 1 || reason === 86) { const extra = v[k + 2]; o.threat = extra && extra !== "-" && !extra.startsWith("SZ:") ? extra : "a virus"; }
+        const subject = rest.indexOf(" SUBJ:");
+        if (subject >= 0) o.subject = rest.slice(subject + 6);
+        o.state = /^(?:2|3|6|10)$/.test(v[k]) ? "stopped" : /^(?:0|4|7|8|9)$/.test(v[k]) && action >= 0 ? "delivered" : "";
+        return mailed(r, "Barracuda Email Security", o);
+      }
+
+      // Proofpoint (Targeted Attack Protection and the message log of Proofpoint on Demand) and Mimecast, as JSON
+      const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+      function tap(o, r) {
+        iso(r, text(o.messageTime || o.clickTime || o.threatTime));
+        const kind = text(o.event_type) || (o.clickTime ? "clicks" : "");
+        if (/^clicks/.test(kind)) {
+          return mailed(r, "Proofpoint", { id: "click " + text(o.GUID) + " " + text(o.id) + " " + kind, from: text(o.sender), to: list(o.recipient), ip: text(o.senderIP), url: text(o.url),
+            sign: /phish/i.test(text(o.classification)) ? "phish" : /malware/i.test(text(o.classification)) ? "malware" : "", threat: /phish|malware/i.test(text(o.classification)) ? `an address Proofpoint calls ${text(o.classification).toLowerCase()}, which was clicked` : "", state: /permitted/.test(kind) ? "delivered" : /blocked/.test(kind) ? "stopped" : "" });
+        }
+        const threats = list(o.threatsInfoMap), parts = list(o.messageParts);
+        const bad = threats.find((x) => x && /malware/i.test(text(x.classification))) || threats.find((x) => x && /phish/i.test(text(x.classification)));
+        const part = parts.find((x) => x && text(x.sandboxStatus) === "threat") || (bad && bad.threatType === "attachment" ? parts.find((x) => x && x.disposition === "attached") : null) || {};
+        const stopped = /blocked/.test(kind) || !!o.quarantineFolder || !!o.quarantineRule;
+        return mailed(r, "Proofpoint", { id: text(o.GUID) || text(o.messageID), from: text(o.fromAddress && list(o.fromAddress)[0]) || text(o.sender), to: list(o.recipient), subject: text(o.subject), ip: text(o.senderIP),
+          file: text(part.filename), hash: text(part.sha256), sign: bad ? (/malware/i.test(bad.classification) ? "malware" : "phish") : "", threat: bad ? `what Proofpoint calls ${text(bad.classification).toLowerCase()}` : "",
+          url: bad && bad.threatType === "url" ? text(bad.threat) : "", state: stopped ? "stopped" : /delivered/.test(kind) ? "delivered" : "" });
+      }
+      function pod(o, r) {
+        iso(r, text(o.ts));
+        const f = o.filter || {}, env = o.envelope || {}, head = (o.msg && (o.msg.normalizedHeader || o.msg.header)) || {};
+        const names = list(f.modules && f.modules.av && f.modules.av.virusNames).map(text).filter(Boolean);
+        const attached = list(o.msgParts).filter((x) => x && x.disposition === "attached");
+        const part = attached.length === 1 ? attached[0] : {};
+        const stopped = !!f.quarantine || /^(?:discard|reject)/i.test(text(f.disposition));
+        return mailed(r, "Proofpoint", { id: text(o.guid), from: text(env.from), to: list(env.rcpts), subject: text(list(head.subject)[0]), ip: text(o.connection && o.connection.ip),
+          file: names.length ? text(part.detectedName) : "", hash: names.length ? text(part.sha256) : "", threat: names[0] || "", state: stopped ? "stopped" : /^(?:accept|continue)/i.test(text(f.disposition)) ? "delivered" : "" });
+      }
+      function mimecast(o, r) {
+        iso(r, text(o.datetime || o.date).replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
+        const id = text(o.MsgId || o.messageId);
+        const virus = text(o.Virus), verdict = /^malicious$/i.test(text(o.scanResult)) || /^(?:malicious|unsafe)$/i.test(text(o.result));
+        const to = list(o.Rcpt || o.Recipient || o.recipientAddress || o.userEmailAddress);
+        const blocked = /block|quarantin/i.test(text(o.action) + " " + text(o.actionTriggered)) || /^(?:Rej|Hld)$/.test(text(o.Act)) || o.Delivered === false;
+        const allowed = o.Delivered === true || /^allow$/i.test(text(o.action));
+        return mailed(r, "Mimecast", { id, from: text(o.Sender || o.senderAddress || o.fromUserEmailAddress), to, subject: text(o.Subject || o.subject), ip: text(o.IP || o.SourceIP || o.sendingIp),
+          file: virus || verdict ? text(o.fileName) : "", hash: text(o.sha256 || o.fileHash), threat: virus || (verdict ? (o.url ? "an address Mimecast calls malicious" : "a file Mimecast calls malicious") : ""),
+          sign: virus ? "" : verdict && o.url ? "phish" : "", url: text(o.url), state: blocked ? "stopped" : allowed ? "delivered" : "" });
+      }
+      // Mimecast's newer layout says which sort of record it is, and gives the time in thousandths of a second.
+      function mimecastNew(o, r) {
+        const found = text(o.virusFound).replace(/^Malware detected by AV Scan policy: /, "");
+        const said = text(o.delivered);
+        const k = mimecast({ datetime: "", MsgId: o.messageId || o.processingId, Rcpt: o.recipients, Sender: o.senderEnvelope, Subject: o.subject, IP: o.senderIp, fileName: o.fileName, sha256: o.sha256,
+          Virus: found, Act: o.action, Delivered: said === "true" ? true : said === "false" ? false : undefined }, r);
+        r.t = +o.timestamp > 1e11 && +o.timestamp < 4e12 ? Math.floor(o.timestamp / 1000) : 0;
+        return k;
+      }
+      function mailJson(o, r) {
+        if (Array.isArray(o.threatsInfoMap) || (o.threatID !== undefined && (o.clickTime !== undefined || /^(?:clicks|messages?)_/.test(text(o.event_type))))) return tap(o, r);
+        if (typeof o.accountId === "string" && o.processingId !== undefined && typeof o.type === "string") return mimecastNew(o, r);
+        if (o.filter && o.envelope && (o.msg || o.guid)) return pod(o, r);
+        if ((typeof o.acc === "string" && (o.datetime || o.MsgId !== undefined || o.aCode)) || (o.messageId !== undefined && (o.scanResult !== undefined || o.actionTriggered !== undefined))) return mimecast(o, r);
+        return "";
+      }
+
+      const SERVERS = /CISE_| : |Info: |Warning: |Critical: |ESA_|device_id=FE|amavis|rspamd|postfix\/|dovecot|inbound\/|scan[\[:]|smtp[\[:]|^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?: [+-]\d{4})? (?:\[\d+\] )?\w{6}-/;
       // Which sort of line this is, and what it says.
       function parse(line, r) {
         clear(r);
         const c = line.charCodeAt(0);
+        if (quoted) { quoted = oddQuotes(line) ? 0 : quoted - 1; return "-"; }
         if (c === 35) { zeekHead(line); return "-"; }
         if (c === 123) return json(line, r);
         if (zeek && line.indexOf(sep) > 0) return zeekLine(line, r);
         let m, p;
+        if (detail && c === 9) return detailLine(line, r);
+        if (DETAIL_HEAD.test(line)) { detail = Object.create(null); return "+"; }
+        if (c === 60 && line.startsWith("<Event><Timestamp data_type=")) return npsXml(line, r);
+        if (c === 34) {
+          if (/^"[^"]{0,100}","(?:IAS|RAS)",\d\d?\/\d\d?\/\d{4},/.test(line)) return npsOdbc(line, r);
+          if (/^"\d\d\/\d\d\/\d{4}","\d\d:\d\d:\d\d",/.test(line)) return forcepoint(line, r);
+          if (/^"(?:[^"]{0,40}","){0,1}\d{4}-\d\d-\d\d \d\d:\d\d:\d\d",/.test(line)) return umbrella(line, r);
+          if (/^"Date","Time",/.test(line)) return "-";
+        }
         // The record of several lines that Snort's full form writes.
         if (full) {
           if ((m = /^\[(?:Classification: ([^\]]*)\] \[)?Priority: \d+\]/.exec(line))) { full.cls = m[1] || ""; return "-"; }
@@ -564,6 +984,21 @@
           if ((m = WINDNS.exec(line))) return windns(line, r, m);
           if (/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \d+ /.test(line)) { const k = proxysg(line, r); if (k) return k; }
           if (line.indexOf("httpproxy[") > 0) return sophos(line, r);
+        }
+        if (c >= 48 && c <= 57 && /^[\d.a-f:]{3,45},[^,]{0,200},\d\d?\/\d\d?\/\d{4},\d\d?:\d\d:\d\d,[^,]{0,40},/.test(line)) return npsIas(line, r);
+        if (SERVERS.test(line)) {
+          if ((m = ISE.exec(line))) return ise(line, r, m);
+          if (line.indexOf("CISE_") > 0) return "-";
+          if ((m = RADLOG.exec(line))) return radiusLog(line, r, m);
+          if (/^\w{3} \w{3} +\d{1,2} \d\d:\d\d:\d\d \d{4} : (?:Auth|Info|Proxy|Error|Warning): /.test(line)) return "-";
+          if (line.indexOf("ESA_CONSOLIDATED_LOG_EVENT|") >= 0) return esaEvent(line, r);
+          if (/(?:Info|Warning|Critical): +(?:(?:Start )?MID \d|New SMTP [ID]CID|Message (?:done|aborted|finished)|Delivery start|Response received for file reputation|Retrospective verdict|[ID]CID \d)/.test(line)) { const k = esa(line, r); if (k) return k; }
+          if (line.indexOf("device_id=FE") >= 0 && /\btype=(?:statistics|virus|spam|event|kevent|encrypt)\b/.test(line)) return fortimail(line, r);
+          if ((m = AMAVIS.exec(line))) return amavis(line, r, m);
+          if ((m = RSPAMD.exec(line))) return rspamd(line, r, m);
+          if (/\b(?:postfix\/[\w\/-]{1,30}|amavis|rspamd|dovecot)\[\d+\]: /.test(line)) return "-";
+          if ((m = EXIM.exec(line))) return exim(line, r, m);
+          if ((m = CUDA.exec(line))) return barracuda(line, r, m);
         }
         if (line.startsWith("ID,Date,Time,") || /Microsoft DHCP(?:v6)? Service Activity Log|^Event ID {2}Meaning/.test(line)) return "-";
         if ((p = line.indexOf("[INFO] ")) >= 0) { const k = coredns(line, r); if (k) return k; }
@@ -603,6 +1038,26 @@
       /Microsoft DHCP(?:v6)? Service Activity Log|^ID,Date,Time,Description,IP Address,Host Name,/, /^\d{2,5},\d\d\/\d\d\/\d\d,\d\d:\d\d:\d\d,(?:Started|Stopped|Assign|Renew|Release|DNS Update|Database|Authorized|DHCPV6)/,
       /\[INFO\] \S+ - \d+ \\?"[A-Z0-9]+ IN \S+ (?:udp|tcp) /, /named\[\d*\]: .*client (?:@0x\w+ )?[\d.a-f:]+#\d+.*: query: \S+ IN \w+ response: |\binfoblox\b.*named\[\d*\]: .*: query: \S+ IN /i, /\binfoblox\b.*\bdhcpd\[\d+\]: DHCP/i,
       /^\{(?=.*"QNAME")(?=.*DNSServer)/i,
+      // RADIUS servers
+      /^<Event><Timestamp data_type="4">/, /^"[^"]{0,100}","(?:IAS|RAS)",\d\d?\/\d\d?\/\d{4},\d\d?:\d\d:\d\d,\d+,/, /^[\d.a-f:]{3,45},[^,]{0,200},\d\d?\/\d\d?\/\d{4},\d\d?:\d\d:\d\d,(?:IAS|RAS|NPS),[^,]{1,100},\d+,/,
+      /\bCISE_(?:Passed_Authentications|Failed_Attempts) \d{6,12} \d+ \d+ /, /^\w{3} \w{3} +\d{1,2} \d\d:\d\d:\d\d \d{4} : Auth: (?:\(\d+\) +)?(?:Login (?:OK|incorrect)|Invalid user)/,
+      /^\t(?:Acct-Status-Type = [A-Z]|Packet-Type = Access-|NAS-IP-Address = [\d.]|NAS-Port-Type = )/,
+      // Cisco Umbrella and Forcepoint
+      /^"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d","[^"]{0,300}","(?:[^"]|""){0,600}","[\d.a-f:]*","[\d.a-f:]*","(?:Allowed|Blocked|Proxied)","(?:\d+ \()?[A-Z]+\)?",/,
+      /^"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d","[^"]{0,300}","[\d.a-f:]*","[\d.a-f:]*","[\d.a-f:]*","[^"]{0,100}","(?:ALLOWED|BLOCKED)","/,
+      /^"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d","[^"]{0,300}","[\d.a-f:]{3,45}","\d{1,5}","[\d.a-f:]{3,45}","\d{1,5}","[^"]{0,300}"(?:,"[^"]{0,300}")?$/,
+      /^"[^"]{0,40}","\d{4}-\d\d-\d\d \d\d:\d\d:\d\d","[^"]{0,200}","[^"]{0,200}", ?"[\w.-]{1,80}", ?"(?:create|update|delete)","[\d.a-f:]{3,45}"/i,
+      /^"\d\d\/\d\d\/\d{4}","\d\d:\d\d:\d\d",.{0,800}"(?:Allowed|Blocked)",/,
+      // mail gateways
+      /\bInfo: (?:Start )?MID \d+ (?:ICID \d+|RID|ready |Subject |queued |AMP |Outbreak |interim |antivirus |using engine|Message-ID |attachment )|\bInfo: Start MID \d+ ICID \d+|ESA_CONSOLIDATED_LOG_EVENT\|/,
+      /\bInfo: (?:New SMTP ICID \d+ interface |Message done DCID \d+ MID |Response received for file reputation query|Retrospective verdict received)/,
+      /\bdevice_id=FE[\w-]{4,40},.{0,100}?\btype=(?:statistics|virus|spam)\b/, /\bamavis(?:d|d-new)?\[\d+\]: \([\w.-]{1,30}\) (?:Passed|Blocked) [A-Z]/, /\brspamd_task_write_log: id: </,
+      /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?: [+-]\d{4})? (?:\[\d+\] )?[0-9A-Za-z]{6}-[0-9A-Za-z]{6,11}-[0-9A-Za-z]{2,4} (?:<= |=> |-> |\*\* |== |Completed|H=)/,
+      /\b(?:inbound\/pass[12]|scan|outbound\/smtp)(?:\[\d+\])?: .{0,120}?\b\d{9,10}-[\w-]{3,40} \d{9,10} \d{9,10} (?:RECV|SCAN|SEND) /,
+      /^\{(?=.*"threatsInfoMap"\s*:)(?=.*"(?:GUID|messageID)"\s*:)/, /^\{(?=.*"event_type"\s*:\s*"(?:clicks|messages?)_(?:blocked|permitted|delivered)")(?=.*"threatID"\s*:)/,
+      /^\{(?=.*"clickTime"\s*:)(?=.*"clickIP"\s*:)(?=.*"threatID"\s*:)/, /^\{(?=.*"accountId"\s*:)(?=.*"processingId"\s*:)(?=.*"type"\s*:\s*"(?:av|delivery|receipt|process|spam|journal|attachment protect|url protect|internal email protect)")/,
+      /^\{(?=.*"envelope"\s*:)(?=.*"filter"\s*:)(?=.*"(?:guid|msgParts)"\s*:)/, /^\{(?=.*"acc"\s*:\s*"\w+")(?=.*"(?:datetime|MsgId|aCode)"\s*:)/,
+      /^\{(?=.*"messageId"\s*:)(?=.*"(?:userEmailAddress|recipientAddress)"\s*:)(?=.*"(?:scanResult|actionTriggered)"\s*:)/,
     ];
     function isText(b) {
       const n = Math.min(b.length, 8192);
@@ -620,13 +1075,15 @@
     }
     const narrow = (b) => { const w = widths(b); return w ? new TextEncoder().encode(new TextDecoder(w).decode(b)) : b; };
     // JSON laid out over many lines: an array of records, or { "events": [ ... ] }. Each record becomes one line.
-    function laidOut(s) { return /^\ufeff?\s*(?:\[\s*\r?\n|\{\s*\r?\n\s*"events"\s*:)/.test(s); }
+    const TAPPED = { messagesDelivered: "messages_delivered", messagesBlocked: "messages_blocked", clicksPermitted: "clicks_permitted", clicksBlocked: "clicks_blocked" };
+    function laidOut(s) { return /^\ufeff?\s*(?:\[\s*\r?\n|\{\s*\r?\n\s*"events"\s*:|\{\s*(?:"queryEndTime"\s*:\s*"[^"]{0,40}"\s*,\s*)?"(?:messages|clicks)(?:Delivered|Blocked|Permitted)"\s*:)/.test(s); }
     function mine(head) {
       if (!head || !head.length) return false;
       const b = narrow(head.subarray(0, MOST.head));
       if (!isText(b)) return false;
       const all = new TextDecoder("utf-8").decode(b);
       if (all.startsWith("#separator ")) return /\n#path\t(?:conn|dns|http|ssl|files|notice|weird|intel|smb_\w+|rdp|ssh|kerberos|dce_rpc|smtp|x509|ftp|ntlm|dhcp|software|sip)\b/.test(all) || (/\n#fields\tts\t/.test(all) && /\bid\.orig_h\b/.test(all));
+      if (laidOut(all) && /"threatID"/.test(all) && /"(?:threatsInfoMap|clickTime)"/.test(all)) return true;
       if (laidOut(all)) return /"QNAME"/.test(all) && /DNSServer/i.test(all) || /"event_type"\s*:/.test(all) && /"src_ip"\s*:/.test(all) || /"id\.orig_h"\s*:/.test(all) || /zscalernss-/.test(all);
       const lines = all.split("\n");
       if (lines.length > 1) lines.pop();
@@ -634,6 +1091,8 @@
       for (const line of lines.slice(0, 600)) {
         const l = line.replace(/\r$/, "").slice(0, 8000);
         if (!l.trim()) continue;
+        // Cisco ISE writes many sorts of record beside the sign-ins, and those count neither way.
+        if (/\bCISE_[A-Z]/.test(l) && !/\bCISE_(?:Passed_Authentications|Failed_Attempts) /.test(l)) continue;
         seen++;
         if (MARKS.some((m) => m.test(l))) n++;
       }
@@ -643,7 +1102,7 @@
     const NAMES = /^(?:eve(?:[.-][\w.-]{0,40})?\.json(?:\.\d+)?|(?:snort[_-]?)?alert[_.](?:fast|full|json|csv)(?:\.txt)?(?:\.\d+)?|snortsyslog|(?:conn|dce_rpc|smb_files|smb_mapping|kerberos|weird|known_hosts_zeek)(?:[.-][\d_:-]{1,40}(?:-[\d_:-]{1,20})?)?\.log|dhcp(?:v6)?srvlog[\w-]{0,10}\.log)$/;
     function knows(at) {
       const s = String(at || "").toLowerCase(), name = s.slice(s.lastIndexOf("\\") + 1);
-      if (NAMES.test(name)) return true;
+      if (NAMES.test(name) || /(?:^|\\)system32\\logfiles\\in\d{4,8}\.log$/.test(s)) return true;
       return /(?:^|\\)(?:zeek|bro|corelight)(?:[\w.-]{0,20})\\(?:.{0,200}\\)?(?:dns|http|ssl|files|notice|intel|rdp|ssh|smtp)(?:[.-][\d_:-]{1,40})?\.log$/.test(s)
         || /(?:^|\\)(?:suricata|snort)[\w.-]{0,20}\\(?:.{0,200}\\)?(?:fast\.log|alert)(?:\.\d+)?$/.test(s) || /(?:^|\\)squid[\w.-]{0,20}\\(?:.{0,200}\\)?access\.log(?:\.\d+)?$/.test(s);
     }
@@ -664,6 +1123,9 @@
     function analysis() {
       const outs = new Map(), alerts = new Map(), pairsOf = new Map(), reached = new Map(), moved = new Map(), inner = new Map(), domains = new Map(), loads = new Map(), signins = new Map(), tried = new Map();
       const kinds = new Map(), names = new Map(), hosts = new Map(), weird = new Map(), leases = new Map(), shares = new Map();
+      // Refused tries on RADIUS servers, by the address that called, or else the account or the device.
+      const refusals = new Map(), refused = new Map(), mails = new Map(), bad = new Map(), byHash = new Map();
+      const DAY = 86400, MANY = 10;
       let n = 0, from = 0, to = 0, left = 0, locals = 0, zoned = 0, nAlerts = 0, nConns = 0, bytes = false, lost = 0;
       const span = (o, t, line) => { if (t) { if (!o.first || t < o.first) { o.first = t; o.line = line; } if (t > o.last) o.last = t; } else if (!o.line) o.line = line; };
       const get = (map, key, make, most) => { let v = map.get(key); if (v === undefined) { if (map.size >= most) { left++; return null; } v = make(); map.set(key, v); } return v; };
@@ -672,6 +1134,57 @@
       const outside = (ip) => get(outs, ip, () => ({ ...fresh(), allowed: 0, refused: 0, sent: 0, received: 0, note: "", rank: 0 }), MOST.seen);
       const RANK = { high: 3, medium: 2, low: 1 };
       const note = (o, rank, words) => { if (rank > o.rank) { o.rank = rank; o.note = words; } };
+
+      function radius(r, t, line) {
+        const src = r.src, key = src || r.user.toLowerCase() || r.sid.toLowerCase();
+        if (!key) return;
+        if (!r.ok) {
+          if (r.act !== 2) return;
+          const f = get(refusals, key, () => ({ n: 0, last: 0 }), MOST.tried);
+          if (f) { if (t - f.last > DAY) f.n = 0; f.n++; f.last = t; }
+          tally(refused, r.user || r.sid || src);
+          return;
+        }
+        const f = refusals.get(key), tries = f && t - f.last <= DAY ? f.n : 0;
+        if (f) f.n = 0;
+        const away = outsideOf(src);
+        // From inside, or from nobody knows where, a sign-in is only a matter after very many refused tries.
+        if (!away && tries < MANY) return;
+        const s = get(signins, `radius ${src || r.sid.toLowerCase()} ${r.user.toLowerCase()}`, () => ({ ...fresh(), sort: "radius", ip: src || own(r.sid), away, dst: own(r.host || r.dst), user: own(r.user), server: r.method, tries: 0 }), MOST.signins);
+        if (!s) return;
+        s.n++; span(s, t, line); s.tries = Math.max(s.tries, tries);
+        const o = away && outs.get(src);
+        if (o) note(o, 3, "signed in through a VPN or Wi-Fi server");
+      }
+      // One message is told of by several lines, so what each says is put together.
+      function message(r, t, line) {
+        const x = r.mail;
+        // A line with nothing but a number that was not seen before says nothing by itself.
+        let m = x.id ? bad.get(x.id) || mails.get(x.id) : null;
+        const known = !!m;
+        if (!known) {
+          if (!x.from && !x.to.length && !x.threat && !x.subject && !x.file && !x.hash && !x.state && !x.ip) return;
+          m = { ...fresh(), from: "", to: new Set(), subject: "", file: "", hash: "", threat: "", sign: "", state: "", ip: "", link: "" };
+        }
+        m.n++; span(m, t, line);
+        for (const k of ["from", "subject", "file", "hash", "threat", "sign", "ip", "link"]) if (!m[k] && x[k]) m[k] = own(x[k]);
+        for (const a of x.to) if (m.to.size < 1000) m.to.add(own(a));
+        // Stopped is the stronger word: a gateway also says it is done with what it put aside.
+        if (x.state && m.state !== "stopped") m.state = x.state;
+        if (x.hash && x.id) { const ids = get(byHash, x.hash, () => new Set(), MOST.threats); if (ids && ids.size < 200) ids.add(x.id); }
+        // A later verdict names the file only, so it is given to every message that had it.
+        if (!x.id && x.hash && x.threat) for (const id of byHash.get(x.hash) || []) { const o = bad.get(id) || mails.get(id); if (o && !o.threat) { o.threat = own(x.threat); o.sign = x.sign; keep(id, o); } }
+        if (!x.id && x.hash && x.threat && byHash.has(x.hash)) return;
+        const id = x.id || "line " + line;
+        if (m.threat || m.sign) keep(id, m);
+        else if (!known) { if (mails.size >= MOST.messages) mails.delete(mails.keys().next().value); mails.set(own(id), m); }
+      }
+      function keep(id, m) {
+        if (bad.has(id)) return;
+        if (bad.size >= MOST.threats) { left++; return; }
+        mails.delete(id);
+        bad.set(own(id), m);
+      }
 
       function see(r, line, kind) {
         n++;
@@ -701,6 +1214,8 @@
           const key = far || (sort === "http" && !dst ? r.host : "");
           if (key) { const m = get(moved, key, () => ({ ...fresh(), sent: 0, received: 0 }), MOST.ips); if (m) { m.n++; span(m, t, line); m.sent += up; m.received += down; bytes = true; } }
         }
+        if (sort === "signin") { radius(r, t, line); return; }
+        if (sort === "mail" && r.mail) { message(r, t, line); return; }
         if (sort === "alert") {
           nAlerts++;
           const blocked = r.act === 2, level = levelOf(r.sign, r.name, src, dst, blocked);
@@ -811,10 +1326,40 @@
             detail: `${a.name}${rule}: ${plural(a.n, "time")}, ${where}` + (ports.length && ports.length <= 3 ? `, ${ports.map(portText).join(", ")}` : ports.length > 3 ? `, ${plural(ports.length, "port")}` : "") + (a.url ? `, at ${a.url}` : "") + (a.blocked ? ". The sensor says it stopped it" : "") });
         }
         // Sign-ins that worked.
-        for (const s of [...signins.values()].sort(strongest).slice(0, 50)) {
+        for (const s of [...signins.values()].sort((a, b) => (b.tries >= 5) - (a.tries >= 5) || strongest(a, b)).slice(0, 50)) {
+          if (s.sort === "radius") {
+            const tried = s.tries >= 5, through = s.dst ? ` through ${s.dst}` : "";
+            put(s, { kind: "sensor-signin", what: s.away ? "A sign-in to a VPN or Wi-Fi from the internet that worked" : "A sign-in that worked after very many failed tries", who: s.user, host: s.ip, sign: tried ? "after-tries" : "radius", level: tried && s.away ? "high" : "medium",
+              detail: `${s.user || "An account"} signed in from ${s.ip || "a place not given"}${through}, ${plural(s.n, "time")}` + (tried ? `, after ${plural(s.tries, "refused try", "refused tries")}` : "") + `. ${s.server} accepted it` });
+            continue;
+          }
           const how = s.sort === "ssh" ? "SSH" : "Remote Desktop";
           put(s, { kind: "sensor-signin", what: `A sign-in by ${how} from the internet that worked`, host: s.ip, sign: s.tries >= 5 ? "after-tries" : s.sort, level: s.tries >= 5 ? "high" : "medium",
             detail: `${s.ip} signed in to ${s.dst} by ${how}, ${plural(s.n, "time")}` + (s.tries >= 5 ? `, after ${plural(s.tries, "failed try", "failed tries")}` : "") + ". Zeek works this out from the shape of the traffic" });
+        }
+        // Mail with malware or a phishing address: one matter for each threat and sender, delivered apart from stopped.
+        const mailed = new Map();
+        for (const m of bad.values()) {
+          const sign = m.sign || "malware", state = m.state;
+          const key = [sign, state, m.threat, m.hash || m.file, m.link, m.from].join("\n");
+          let g = mailed.get(key);
+          if (!g) mailed.set(key, (g = { ...fresh(), sign, state, threat: m.threat, file: m.file, hash: m.hash, link: m.link, from: m.from, ip: m.ip, subject: m.subject, to: new Set(), messages: 0 }));
+          g.messages++; g.n += m.n; span(g, m.first, m.line); span(g, m.last, m.line);
+          for (const a of m.to) if (g.to.size < 1000) g.to.add(a);
+          if (!g.subject) g.subject = m.subject;
+        }
+        const threats = [...mailed.values()].sort((a, b) => (b.state === "delivered") - (a.state === "delivered") || b.to.size - a.to.size || a.first - b.first);
+        if (threats.length > MOST.events) notes.push(`${count(threats.length - MOST.events)} more threats in the mail are not listed one by one.`);
+        for (const g of threats.slice(0, MOST.events)) {
+          const to = [...g.to], who = to.length ? to.slice(0, 3).join(", ") + (to.length > 3 ? ` and ${count(to.length - 3)} more` : "") : "";
+          const sender = outsideOf(g.ip) ? g.ip : g.from.slice(g.from.indexOf("@") + 1) || g.link;
+          const thing = g.sign === "phish" ? "a phishing address" : "malware";
+          const what = `A mail with ${thing}` + (g.state === "delivered" ? " was delivered" : g.state === "stopped" ? " was stopped" : ", and the log does not say if it was delivered");
+          const detail = [g.threat || (g.sign === "phish" ? "A phishing address" : "Malware"), g.file && `in the attachment ${g.file}`, g.hash && `(SHA-256 ${g.hash})`, g.link && `at ${g.link}`, g.from && `from ${g.from}`, who && `to ${who}`, g.subject && `with the subject "${g.subject}"`, g.messages > 1 && `in ${plural(g.messages, "message")}`].filter(Boolean).join(" ");
+          const count_ = Math.max(1, to.length);
+          put(g, { kind: "sensor-mail", what, who: to.length === 1 ? to[0] : "", host: sender, sign: g.sign, level: g.state === "delivered" ? "medium" : "low", count: count_, file: g.file, hash: g.hash, sender: g.from, to: to.slice(0, 10), subject: g.subject,
+            detail: detail + `. ${plural(count_, "recipient")}` });
+          if (outsideOf(g.ip)) { const o = outs.get(g.ip); if (o) note(o, g.state === "delivered" ? 3 : 2, `sent a mail with ${thing}`); }
         }
         // Programs from bare addresses.
         for (const d of [...loads.values()].sort(strongest).slice(0, 50))
@@ -864,6 +1409,7 @@
         show("Names asked for most", most(names).map(([k, v]) => ({ text: k, note: plural(v, "time") })));
         show("Web hosts visited most", most(hosts).map(([k, v]) => ({ text: k, note: plural(v, "time") })));
         show("Files and shares opened over the network", most(shares, 100).map(([k, v]) => ({ text: k, note: plural(v, "time") })));
+        show("Sign-ins refused most", most(refused).map(([k, v]) => ({ text: k, note: plural(v, "time") })));
         show("Odd things Zeek noted", most(weird).map(([k, v]) => ({ text: k, note: plural(v, "time") })));
         show("Addresses handed out", [...leases.values()].sort((a, b) => b.last - a.last).map((l) => ({ text: `${l.ip}: ${l.name || "no name"}`, note: [l.mac, plural(l.n, "time")].filter(Boolean).join(", ") })));
 
@@ -917,6 +1463,7 @@
       return { name: String(g.name || ""), modified: +g.modified || 0 };
     }
 
+    const RADIUS = /^(?:Windows NPS|Cisco ISE|FreeRADIUS)$/, MAIL = /^(?:Cisco Secure Email Gateway|FortiMail|Barracuda Email Security|Proofpoint|Mimecast|Postfix with amavis|rspamd|Exim)$/;
     // ---- reading. each(r, line number, where it starts, the kind) is told about every record that was read.
     function reading(where, each) {
       const work = analysis(), lines = parser(), r = record(), notes = [], feed = feeder(block);
@@ -967,7 +1514,7 @@
           else notes.push("The times are in UTC.");
           const out = work.finish(file, fix, notes);
           if (odd) notes.push(`${plural(odd, "line")} ${odd === 1 ? "was" : "were"} not a line this reader knows.`);
-          const result = { what: `Network sensor, proxy or name server log (${kind})`, records: work.n, notes, events: out.events, lists: out.lists, seen: out.seen };
+          const result = { what: `${RADIUS.test(kind) ? "Sign-in server log" : MAIL.test(kind) ? "Mail gateway log" : "Network sensor, proxy or name server log"} (${kind})`, records: work.n, notes, events: out.events, lists: out.lists, seen: out.seen };
           if (work.from) { const a = fix(work.from), b = fix(work.to); result.from = Math.min(a, b); result.to = Math.max(a, b); }
           return { result, fix };
         },
@@ -979,7 +1526,8 @@
       if (!laidOut(new TextDecoder("utf-8").decode(b.subarray(0, 200)))) return b;
       let all;
       try { all = JSON.parse(new TextDecoder("utf-8").decode(b)); } catch (e) { return b; }
-      const list = Array.isArray(all) ? all : all && Array.isArray(all.events) ? all.events : null;
+      let list = Array.isArray(all) ? all : all && Array.isArray(all.events) ? all.events : null;
+      if (!list && all && Object.keys(TAPPED).some((k) => Array.isArray(all[k]))) list = Object.entries(TAPPED).flatMap(([k, kind]) => (Array.isArray(all[k]) ? all[k] : []).map((x) => ({ ...x, event_type: kind })));
       return list ? new TextEncoder().encode(list.map((x) => JSON.stringify(x)).join("\n") + "\n") : b;
     }
     // Small files are held until the end, because records laid out over many lines must be read as one.
@@ -1018,7 +1566,7 @@
     }
 
     // ---- one log as a table
-    const SORTS = { alert: "Alert", conn: "Connection", http: "Web request", dns: "Name asked for", tls: "Encrypted connection", file: "File", smb: "File sharing", rdp: "Remote Desktop", ssh: "SSH", krb: "Kerberos", rpc: "Windows RPC", mail: "Mail", weird: "Odd traffic", lease: "Address handed out", "": "Other" };
+    const SORTS = { alert: "Alert", conn: "Connection", http: "Web request", dns: "Name asked for", tls: "Encrypted connection", file: "File", smb: "File sharing", rdp: "Remote Desktop", ssh: "SSH", krb: "Kerberos", rpc: "Windows RPC", mail: "Mail", weird: "Odd traffic", lease: "Address handed out", signin: "Sign-in", audit: "Admin change", "": "Other" };
     const SORT_IDS = Object.keys(SORTS);
     const ACTIONS = ["Not said", "Let through", "Stopped or refused"];
     function look(bytes, given) {
@@ -1072,7 +1620,8 @@
         const a = col.at[row];
         let e = text.indexOf(10, a);
         const next = row + 1 < n ? col.at[row + 1] : text.length;
-        // Snort's full form goes on until an empty line.
+        // A FreeRADIUS detail record goes on while its lines are indented, and Snort's full form until an empty line.
+        while (e >= 0 && e + 1 < next && text[e + 1] === 9 && e - a < 4000) e = text.indexOf(10, e + 1);
         if (text[a] === 91) { while (e >= 0 && e + 1 < next && text[e + 1] !== 10 && text[e + 1] !== 13 && e - a < 2000) e = text.indexOf(10, e + 1); }
         if (e < 0 || e > a + MOST.carry) e = Math.min(text.length, a + MOST.carry);
         return utf8.decode(text.subarray(a, e)).replace(/^[\u0000\ufeff]+|\r/g, "");
