@@ -36,7 +36,7 @@
 </div>
 <main id="start" class="start home">
   <header>
-    <span class="brand" id="brand">Trawl DFIR Kit</span>
+    <span class="brand" id="brand"><img src="favicon.svg" alt="" width="30" height="30">Trawl DFIR Kit</span>
     <button id="how" type="button" class="link">How it works</button>
     <button id="settings" type="button" class="link">Settings</button>
     <a href="https://github.com/dandwhelan/trawl-dfirkit" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -57,7 +57,7 @@
         </dl>
         <label class="check"><input id="deleted" type="checkbox"> Include deleted records ($MFT only)</label>
         <details class="countries">
-          <summary>Look for personal data from: <b id="countries-now"></b></summary>
+          <summary>Look for personal data from: <b id="countries-now">one moment</b></summary>
           <p>General English terms are always on. Each country adds its own terms and ID numbers.</p>
           <div id="countries"></div>
         </details>
@@ -65,7 +65,22 @@
     </div>
     <div class="show">
       <h2>A made-up <span class="whole">break-in</span>, as Trawl tells it</h2>
-      <div id="show"></div>
+      <!-- The example is one made-up break-in ("A pasted command" in sample.js) in the order it happened. Each line has the
+           question of Investigate it answers and that question's colour (q0 to q6). The button under it opens the real thing. -->
+      <ol class="lanes tale">
+        <li><h3>Tuesday 3 March</h3><ol>
+          <li><time>14:02</time><i class="q0" aria-hidden="true"></i><span>A pasted command runs hidden code</span><small>Tools that ran</small></li>
+          <li><time>14:07</time><i class="q3" aria-hidden="true"></i><span>A scheduled task keeps it running</span><small>Persistence</small></li>
+          <li><time>14:09</time><i class="q5" aria-hidden="true"></i><span>Saved browser passwords are opened</span><small>Passwords and keys</small></li>
+        </ol></li>
+        <li><h3>Wednesday 4 March</h3><ol>
+          <li><time>09:40</time><i class="q0" aria-hidden="true"></i><span>certutil downloads more tools</span><small>Tools that ran</small></li>
+          <li><time>21:10</time><i class="q0" aria-hidden="true"></i><span>Someone looks round with whoami</span><small>Tools that ran</small></li>
+        </ol></li>
+        <li><h3>Thursday 5 March</h3><ol>
+          <li><time>22:30</time><i class="q1" aria-hidden="true"></i><span>rclone copies HR and payroll files out</span><small>Left the network</small></li>
+        </ol></li>
+      </ol>
       <div class="show-end">
         <button id="demo-story" type="button" class="second-button">Open this break-in</button>
         <button id="demo-investigate" type="button" class="link" aria-expanded="false" aria-controls="stories">Pick another</button>
@@ -76,7 +91,7 @@
   </section>
   <section class="collect">
     <div class="collect-say">
-      <span id="collect-art"></span>
+      <img class="logo" src="favicon.svg" alt="" width="76" height="76">
       <h2>Collect from a Windows machine</h2>
       <p>Trawl's own collector gathers the records this page reads into one zip, and lists what is still set to run on the machine. It only reads, and uploads nothing.</p>
       <div class="collect-get">
@@ -113,6 +128,9 @@
   </footer>
 </main>
 <noscript><p>This page needs JavaScript.</p></noscript>
+<!-- Everything but the start page. app.js puts these scripts on the page, in this order, once the start page is up:
+     nothing in a template is fetched or run before that. A script the start page itself needs goes under it. -->
+<template id="rest">
 <script src="patterns.js"></script>
 <script src="worker.js"></script>
 <!-- [kit -->
@@ -120,7 +138,6 @@
 <script src="packs.js"></script>
 <!-- kit] -->
 <script src="unpack.js"></script>
-<script src="visuals.js"></script>
 <script src="targets.js"></script>
 <script src="toolkit.js"></script>
 <script src="explorer.js"></script>
@@ -157,11 +174,14 @@
 <script src="evidence/sensor.js"></script>
 <script src="evidence/anylog.js"></script>
 <script src="sample.js"></script>
-<script src="remember.js"></script>
-<script src="preview.js"></script>
-<script src="install.js"></script>
-<script src="news.js"></script>
 <script src="analyst.js"></script>
-<script src="app.js"></script>
+</template>
+<!-- "defer" is what has these fetched together. Chrome does not look ahead for scripts on a page that sets its security
+     policy in a <meta>, as this one has to, and would fetch one after another. -->
+<script defer src="visuals.js"></script>
+<script defer src="remember.js"></script>
+<script defer src="install.js"></script>
+<script defer src="news.js"></script>
+<script defer src="app.js"></script>
 </body>
 </html>

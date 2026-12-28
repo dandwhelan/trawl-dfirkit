@@ -1,4 +1,4 @@
-/* The example on the start page (preview.js): one made-up break-in, told in the order it happened. */
+/* The example on the start page (index.html): one made-up break-in, told in the order it happened. */
 .home .show { padding:26px 28px 24px; } .home .show h2 { font-size:20px; margin:0; } .show .whole { white-space:nowrap; }
 .tale h3 { font-size:14.5px; color:var(--soft); margin:20px 0 4px; }
 .tale li li { position:relative; display:grid; grid-template-columns:46px 12px minmax(0,1fr) auto; align-items:start; gap:0 14px; padding:7px 0; }
