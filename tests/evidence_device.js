@@ -23,6 +23,8 @@ const KINDS = {
   showtech: ["showTech", "show-tech.txt"], sonicexp: ["sonicExp", "sonicwall.exp"], tsr: ["sonicTsr", "techsupport.wri"], sophos: ["sophos", "Entities.xml"],
   watchguard: ["watchguard", "firebox.xml"], paloalto: ["paloalto", "running-config.xml"], panlog: ["panLog", "gpsvc.log"], pfsense: ["pfsense", "config.xml"], routeros: ["routeros", "export.rsc"],
   junos: ["junos", "srx.conf"], edgeos: ["edgeos", "config.boot"], unifi: ["unifiJson", "config.gateway.json"], gaia: ["gaia", "clish.txt"], zyxel: ["zyxel", "startup-config.conf"], panset: ["panSet", "pa.txt"],
+  nxos: ["nxos", "nexus.txt"], aoscx: ["aoscx", "cx.txt"], aoss: ["aoss", "aoss.cfg"], comware: ["comware", "startup.cfg"], netgear: ["netgear", "netgear.cfg"], tplink: ["tplink", "tplink.cfg"],
+  pfinfo: ["pfinfo", "Product-Info.txt"], iosversion: ["iosVersion", "show-version.txt"], ftdversion: ["ftdVersion", "sfcli.output"], ftd: ["ftdConfig", "lina.txt"],
 };
 const make = (kind, bad) => enc(M[KINDS[kind][0]]({ bad, secret: SECRET }));
 const read = (bytes, name) => R.read(bytes, where(name));
@@ -52,7 +54,9 @@ if (what === "read") {
   for (const v of ["10.2.9", "10.2.9-h1", "10.2.8-h2", "10.2.8-h3", "11.1.2-h3", "11.1.2", "10.1.4", "11.2.0"]) out.versions[v] = read(enc(M.panSystem({ version: v })), "techsupport_1.txt").lists[0].rows[0].note;
   out.forti = {};
   for (const v of ["6.4.14", "7.0.6", "7.0.16", "7.0.17", "7.2.1", "7.2.2", "7.4.3"]) out.forti[v] = read(enc(M.fortigate({ version: v })), "a.conf").lists.find((l) => l.title === "Firmware version").rows.filter((r) => r.note).length;
-  out.others = ["", "hello\n", "<?xml version=\"1.0\"?>\n<config><a/></config>", "version 1.2\nhostname x\n", "<profile><name>x</name></profile>", "QUJDREVGRw==".repeat(20), "{\"a\":1}", "# by hand\n/ip address\n", "2026-03-12 10:00:00 ALLOW TCP 192.0.2.1 192.0.2.2 1 2", "date=2026-03-01 time=04:10:00 type=\"traffic\" srcip=192.0.2.1"]
+  out.others = ["", "hello\n", "<?xml version=\"1.0\"?>\n<config><a/></config>", "version 1.2\nhostname x\n", "<profile><name>x</name></profile>", "QUJDREVGRw==".repeat(20), "{\"a\":1}", "# by hand\n/ip address\n", "2026-03-12 10:00:00 ALLOW TCP 192.0.2.1 192.0.2.2 1 2", "date=2026-03-01 time=04:10:00 type=\"traffic\" srcip=192.0.2.1",
+    "Device ID: other\nVersion :\nCisco IOS Software, C2960 Software, Version 15.0(2)SE, RELEASE\nCopyright (c) Cisco\n", "<189>Mar 12 10:00:00 r1 %SYS-5-RESTART: System restarted --\nCisco IOS Software, Version 15.4(3)\nCompiled today\n",
+    "Product Name: Widget\nSerial: 1\nfirmware version: 1.2\n", "version 7.1.070\nsysname x\n"]
     .map((s) => ({ s, mine: s ? R.mine(enc(s)) : R.mine(new Uint8Array(0)), read: read(enc(s), "x.txt") }));
   out.knows = ["running-config.xml", "opt\\pancfg\\mgmt\\saved-configs\\running-config.xml", "var\\log\\pan\\gpsvc.log", "tmp\\cli\\techsupport_1.txt", "c\\windows\\system32\\config.xml", "gpsvc.log", "c\\users\\a\\export.rsc", "x\\entities.xml"].map((p) => [p, R.knows(p)]);
   out.bundle = [
@@ -73,6 +77,8 @@ if (what === "look") {
     "set psksecret ENC X1SECRET", "set private-key X2SECRET", "set community X3SECRET", "snmp-server community X4SECRET RW", " key 7 X5SECRET", "enable secret 5 $1$ab$X6SECRET",
     "username a password 0 X7SECRET", "  wpa-psk ascii 7 X8SECRET", "crypto isakmp key X9SECRET address 203.0.113.5", "copy ftp://u:X10SECRET@203.0.113.5/a b", "password=\"X11SECRET with space\" name=a",
     "set password \"X12SECRET\"", "<phash>X13SECRET</phash>", "set auth-pwd ENC X14SECRET", " pre-shared-key X15SECRET", "ppp chap password 7 X16SECRET", "add secret=X17SECRET", "token: X18SECRET",
+    "snmp host 10.0.0.9 enable version 2c \"X19SECRET\"", "snmp-agent target-host trap address udp-domain 10.0.0.9 params securityname X20SECRET v2c", " vrrp vrid 1 authentication-mode simple plain X21SECRET",
+    "    authentication text X22SECRET", "snmpv3 user \"a\" auth sha \"X23SECRET\" priv aes \"X24SECRET\"", "radius-server encrypted-key \"X25SECRETkey=\"",
   ].map((s) => R.hide(s));
 }
 

@@ -1,7 +1,9 @@
 // Reads the tech support files and settings backups of firewalls and network boxes: Fortinet FortiGate (settings backup
 // and ``execute tac report``), Cisco ASA, IOS and IOS XE (running-config and ``show tech-support``), Juniper, EdgeOS, VyOS and UniFi gateways, Check Point Gaia, Zyxel, SonicWall (settings
 // export .exp and Tech Support Report), Sophos Firewall (Entities.xml), WatchGuard (Policy Manager's XML), Palo Alto
-// (running-config.xml, and the tech support file's gpsvc.log), pfSense and OPNsense (config.xml) and MikroTik (/export).
+// (running-config.xml, and the tech support file's gpsvc.log), pfSense and OPNsense (config.xml, and pfSense's
+// Product-Info.txt) and MikroTik (/export). Also the running-config or ``show version`` of Cisco NX-OS and FTD, Aruba
+// AOS-CX and AOS-S, HPE Comware, and Netgear and TP-Link switches.
 // A file is told by what is in it. Their traffic logs belong to the ``firewall`` reader.
 // docs/evidence/README.md has the contract. These files are full of passwords and keys: ``read`` gives named fields
 // only and passes each through ``scrub``, and ``look`` shows a file only through it or with the elements' own names.
@@ -28,7 +30,9 @@
     function hideLine(s) {
       if (s.includes("://")) s = s.replace(/(:\/\/[^\s:@\/"']{1,200}:)([^\s@"']{1,300})(?=@)/g, "$1" + HID);
       if (s.includes("</")) s = s.replace(/(<[\w-]{0,60}(?:pass|secret|key|hash|community|psk)[\w-]{0,60}>)(?!\(hidden\))[^<]+/gi, "$1" + HID);
-      s = s.replace(/\bENC\s+\S.*$/, "ENC " + HID)
+      // AOS-S writes a secret it has encrypted after "encrypted-key" and the like. It ends in "=", so this goes first.
+      s = s.replace(/(\bencrypted-(?:key|secret|password|cak)\s+)(?!\(hidden\))\S.*$/i, "$1" + HID)
+        .replace(/\bENC\s+\S.*$/, "ENC " + HID)
         .replace(/\$(?:1|5|6|8|9|y)\$[^\s"';<]+/g, HID)
         .replace(PAIR, (all, before, v) => (NO_VALUE.test(v) ? all : before + HID))
         .replace(SPACED, (all, before, v) => (NO_VALUE.test(v) || /^[=:]/.test(v) || /=\(hidden\)/.test(v) ? all : before + HID));
@@ -36,16 +40,25 @@
       s = s.replace(/^(\s*snmp-server host \S+(?: (?:vrf \S+|informs|traps|version (?:1|2c|3(?: (?:auth|noauth|priv))?)))*\s+)(?!\(hidden\))\S.*$/i, "$1" + HID)
         .replace(/(\bsnmp-server user .*?\s(?:auth|encrypted)\s).*$/i, "$1" + HID)
         .replace(/((?:\bstandby\b|\bvrrp\b|\bglbp\b|\bnhrp\b).*?\bauthentication\s+)(?!\(hidden\))\S.*$/i, "$1" + HID);
+      // Switches: SNMP version 3 users, trap receivers, Comware's trap name and routing passwords, HSRP's plain word.
+      s = s.replace(/(\bsnmp(?:v3|-agent|-server)?\s+(?:usm-)?user\s.*?\s(?:auth|authentication-mode|priv|privacy-mode)\s+)(?!\(hidden\))\S.*$/i, "$1" + HID)
+        .replace(/(\bsnmp host \S.*?\sversion (?:1|2c)\s+)(?!\(hidden\))\S.*$/i, "$1" + HID)
+        .replace(/(\bsnmp-agent target-host\b.*?\ssecurityname\s+)(?!\(hidden\))\S.*$/i, "$1" + HID)
+        .replace(/(\bauthentication-mode (?:simple|md5|hmac-[\w-]+) )(?!\(hidden\))\S.*$/i, "$1" + HID)
+        .replace(/^(\s*(?:(?:hsrp|vrrp)\s+\d+\s+)?authentication text )(?!\(hidden\))\S.*$/i, "$1" + HID);
       return s;
     }
     // Takes secrets out one line at a time, keeping track of keys and certificates that go over many lines.
     function scrubber() {
-      let pem = false, hex = false, quote = false, section = "";
+      let pem = false, hex = false, quote = false, below = false, section = "";
       return (line) => {
         if (line.length > MOST.line) line = line.slice(0, MOST.line) + "…";
         if (pem) { if (/-----END /.test(line)) pem = false; return HID; }
         if (quote) { if ((line.replace(/\\./g, "").split("\"").length - 1) % 2) quote = false; return HID; }
         const s = line.trim();
+        // Aruba AOS-S writes a password's hash on the line under the one that names it.
+        if (below) { below = false; if (/^"[^"]*"/.test(s)) return HID; }
+        if (/^(?:password|aaa authentication local-user)\b.*\bsha(?:1|256)\s*$/i.test(s)) below = true;
         // A certificate written as numbers ends at "quit". A line that is not indented means it was cut off.
         if (hex) { if (s === "quit" || s === "!" || !/^\s/.test(line)) hex = false; else return HID; }
         if (s.includes("-----BEGIN ")) {
@@ -322,8 +335,17 @@
     // https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-iosxe-webui-privesc-j22SaA4z
     const CISCO_NAMES = /^(?:cisco_tac_admin|cisco_support)$/i;
     const CISCO_NAMED = "An account name that Cisco's advisory for CVE-2023-20198 gives for intruders.";
-    function cisco(F, tech) {
-      let section = tech ? "" : "show running-config", head = "", block = [], asa = false, xe = false, version = "", http = "", httpClass = false, logNoYear = 0, model = "";
+    function cisco(F, tech, only) {
+      let ftd = false;
+      // Firepower Threat Defense says so in one line of ``show version`` and at the top of its settings.
+      const threat = (s) => {
+        const m = /^Model\s*:\s*(Cisco [^():]{0,60}?Threat Defense)[^()]{0,30}\(\d+\) Version (\d+\.\d+[.\d]*)(?: \(Build (\d+)\))?/.exec(s);
+        if (!m) return false;
+        ftd = asa = true; version = version || m[2];
+        F.fact("Model", m[1], "show version"); F.fact("Version", `Cisco Firepower Threat Defense ${m[2]}${m[3] ? ", build " + m[3] : ""}`, "show version");
+        return true;
+      };
+      let section = tech ? "" : only || "show running-config", head = "", block = [], asa = false, xe = false, version = "", http = "", httpClass = false, logNoYear = 0, model = "";
       const acls = new Map(), groups = [], statics = [];
       const user = (name, rest) => F.row("admins", `${name}${/privilege 15/.test(rest) ? ": full rights (privilege 15)" : /privilege (\d+)/.test(rest) ? ": privilege " + /privilege (\d+)/.exec(rest)[1] : ""}`, CISCO_NAMES.test(name) ? CISCO_NAMED : "", "username");
       function finish() {
@@ -348,7 +370,8 @@
         finish();
         head = s;
         F.records++;
-        if ((m = /^ASA Version (\S+)/.exec(s))) { asa = true; version = version || m[1]; F.fact("Version", "Cisco ASA " + m[1], "the settings"); }
+        if ((m = /^NGFW Version (\S+)/.exec(s))) { ftd = asa = true; version = version || m[1]; F.fact("Version", "Cisco Firepower Threat Defense " + m[1], "the settings"); }
+        else if ((m = /^ASA Version (\S+)/.exec(s))) { asa = true; version = version || m[1]; F.fact("Version", "Cisco ASA " + m[1], "the settings"); }
         else if ((m = /^version (\d+\.\d+)$/.exec(s))) F.fact("Version line in the settings", m[1], "the settings");
         else if ((m = /^hostname (\S+)/.exec(s))) host(F, m[1], "hostname");
         else if ((m = /^username (\S+)\s*(.*)$/.exec(s))) { if (!/^attributes$/.test(m[2])) user(m[1], m[2]); }
@@ -408,6 +431,10 @@
           return;
         }
         if (section === "show version") {
+          if (only) F.records++;
+          if (threat(s)) return;
+          // By itself, plain IOS gets a row for its version as well.
+          if (only && !xe && !asa && (m = /^(?:Cisco IOS Software|IOS \(tm\)).{0,200}? Version ([^,\s]+)/.exec(s))) { version = version || m[1]; F.fact("Version", "Cisco IOS " + m[1], "show version"); return; }
           if ((m = /^Cisco IOS XE Software, Version (\S+)/.exec(s))) { xe = true; version = m[1].replace(/(^|\.)0+(?=\d)/g, "$1"); F.fact("Version", "Cisco IOS XE " + version, "show version"); }
           else if ((m = /^Cisco Adaptive Security Appliance Software Version (\S+)/.exec(s))) { asa = true; version = m[1]; F.fact("Version", "Cisco ASA " + m[1], "show version"); }
           else if ((m = /^Cisco IOS Software.*Version ([^,\s]+)/.exec(s)) && !F.has("Version")) F.fact("Version", "Cisco IOS " + m[1], "show version");
@@ -439,12 +466,181 @@
         // https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-iosxe-webui-privesc-j22SaA4z
         const open = xe && http && [["17.9", "17.9.4a"], ["17.6", "17.6.6a"], ["17.3", "17.3.8a"], ["16.12", "16.12.10a"]].find(([train, fixed]) => version.startsWith(train + ".") && older(version, fixed) && (train !== "16.12" || /C(?:36|38)50/i.test(model)));
         if (version && !asa) F.row("firmware", (xe ? "IOS XE " : "IOS ") + version, open ? listed("IOS XE " + version + " with its web page on", "CVE-2023-20198", "cisco-sa-iosxe-webui-privesc-j22SaA4z") + " Cisco also gave small fixes that leave the version number as it was." : "", "show version");
-        else if (version) F.row("firmware", "ASA " + version, "", "show version");
+        else if (version) F.row("firmware", (ftd ? "FTD " : "ASA ") + version, "", "show version");
         if (http) F.row("pages", `Web page of the device is on (${http})${httpClass ? ", limited by an access list" : ""}`, "", "ip http server");
         if (logNoYear) F.note(`${plural(logNoYear, "log line")} had no year and no clock to take it from, so ${logNoYear === 1 ? "it was" : "they were"} left out of the time line.`);
         if (asa) F.note("The ArcaneDoor attacks on ASA firewalls hide in memory and leave no mark in the settings. Cisco's detection guide has the checks to run on the device.");
       }
       return { line, end };
+    }
+
+    // ---- switches: Cisco NX-OS, Aruba AOS-CX and AOS-S, HPE Comware, Netgear and TP-Link. Their settings are one
+    // line a thing, and only named fields of them are read. A community string is counted and never kept.
+    const bare = (w) => String(w || "").replace(/^"(.*)"$/, "$1");
+    const OS_NAMES = { nxos: "Cisco NX-OS", aoscx: "Aruba AOS-CX", aoss: "Aruba AOS-S", comware: "HPE Comware", netgear: "Netgear", tplink: "TP-Link" };
+    function switches(F, os) {
+      const people = new Map(), readOnly = new Set(), writers = new Set();
+      let version = "", v3 = 0, communities = 0, writable = 0, open = 0, telnet = false, http = false, local = null, applet = null;
+      const person = (name, about, kind) => {
+        name = bare(name);
+        let p = people.get(name);
+        if (!p) { if (people.size >= 2000) return null; people.set(name, p = { kind: kind || "admins", about: [] }); }
+        if (kind) p.kind = kind;
+        if (about && !p.about.includes(about) && p.about.length < 8) p.about.push(about);
+        return p;
+      };
+      const machine = (name) => host(F, bare(name), "the settings");
+      const ver = (v) => { if (v && !version) { version = v; F.fact("Version", OS_NAMES[os] + " " + v, "the settings"); } };
+      const logs = (to) => { to = bare(to); F.row("servers", "Logs are sent to " + to, "", "the settings"); F.ips(to, "Log server"); };
+      const off = (what) => F.row("logging", what, "Sign-ins and changes are not written down there.", "the settings");
+      // A community string: whether it may change settings, and whether the line itself lets every address use it.
+      const community = (write, everyone) => { communities++; if (write) writable++; if (write && everyone) open++; };
+      const address = (s) => { const m = /^(?:ip|ipv6) address (\S+)/.exec(s); if (m) F.ips(m[1], "Public address of the device"); };
+      function nxos(s) {
+        let m;
+        if (applet) { if (/^(?:event|action) /.test(s)) { if (applet.acts.length < 100) applet.acts.push(s.replace(/^action \S+ /, "")); return; } endApplet(); }
+        if ((m = /^username (\S+)\s+(.*)$/.exec(s))) {
+          const role = /\srole (\S+)/.exec(" " + m[2]);
+          if (role) person(m[1], /^(?:network|vdc)-admin$/.test(role[1]) ? "full rights (role " + role[1] + ")" : "role " + role[1]);
+          else if (/^password /.test(m[2])) person(m[1], "");
+        } else if ((m = /^(?:hostname|switchname) (\S+)/.exec(s))) machine(m[1]);
+        else if ((m = /^version (\d+\.\d+\([\w.]+\)[\w()]*)/.exec(s))) ver(m[1]);
+        else if (s === "feature telnet") telnet = true;
+        else if (/^nxapi http port \d+/.test(s)) http = true;
+        else if ((m = /^snmp-server community \S+(.*)$/.exec(s))) community(/\s(?:rw|group (?:network-admin|vdc-admin))\b/i.test(m[1]), false);
+        else if (/^snmp-server user \S+ .*\bauth /.test(s)) v3++;
+        else if ((m = /^logging server (\S+)/.exec(s))) logs(m[1]);
+        else if (s === "no logging logfile") off("Logging to the switch's own log file is switched off");
+        else if ((m = /^ip name-server (.+)$/.exec(s))) { F.row("servers", "DNS servers " + m[1], "", "ip name-server"); F.ips(m[1], "DNS server"); }
+        else if ((m = /^event manager applet (\S+)/.exec(s))) applet = { name: m[1], acts: [] };
+        else address(s);
+      }
+      // What NX-OS says about itself, in ``show version`` or as comment lines above saved settings.
+      function nxosAbout(s) {
+        let m;
+        if ((m = /^(?:NXOS|system):\s+version (\S+)/.exec(s))) ver(m[1]);
+        else if ((m = /^cisco (Nexus[^(]{0,60}?) Chassis/i.exec(s))) F.fact("Model", m[1], "show version");
+        else if ((m = /^Device name: (\S+)/.exec(s))) machine(m[1]);
+        else if ((m = /^Kernel uptime is (.+)$/.exec(s))) F.fact("Uptime", m[1], "show version");
+        else if ((m = /^Running configuration last done at: (?:\w{3} )?([A-Z][a-z]{2})\s+(\d\d?) (\d\d):(\d\d):(\d\d) (\d{4})/.exec(s))) {
+          const t = month(m[1]) ? time(m[6], month(m[1]), m[2], m[3], m[4], m[5]) : 0;
+          if (t) F.event(t, "device-config", "Settings were last changed", "", "", zoneNote(""), "low", "the top of the settings");
+        }
+      }
+      function endApplet() {
+        const all = applet.acts.join("\n");
+        const bad = /cli .*?(?:\busername\b|no logging|\baaa new|\bno aaa\b)/i.test(all) || (/cli .*?\bcopy\b/i.test(all) && addresses(all).length > 0);
+        F.row("scripts", `Embedded script ${applet.name}: ${applet.acts.join("; ")}`, bad ? "By itself it copies files away, makes accounts or changes logging." : "", "event manager applet");
+        applet = null;
+      }
+      function aoscx(s) {
+        let m;
+        if ((m = /^!Version ArubaOS-CX (\S+)/.exec(s)) || (m = /^! Version\s+: (\S+)/.exec(s))) ver(m[1]);
+        else if (s[0] === "!") return;
+        else if ((m = /^hostname (\S+)/.exec(s))) machine(m[1]);
+        else if ((m = /^user (\S+) group (\S+)/.exec(s))) person(m[1], m[2] === "administrators" ? "full rights (group administrators)" : "group " + m[2]);
+        else if (/^telnet server\b/.test(s)) telnet = true;
+        else if (/^snmp-server community \S/.test(s)) community(false, false);
+        else if (/^snmpv3 user \S/.test(s)) v3++;
+        else if ((m = /^logging (\S+\.\S+|[0-9a-f]*:[0-9a-f:]+)(?:\s|$)/i.exec(s))) logs(m[1]);
+        else if ((m = /^ip dns server-address (\S+)/.exec(s))) { F.row("servers", "DNS server " + m[1], "", "ip dns"); F.ips(m[1], "DNS server"); }
+        else address(s);
+      }
+      function aoss(s) {
+        let m;
+        if ((m = /^; (\S{3,12}) Configuration Editor; Created on release #([\w.]+)/.exec(s))) { F.fact("Model", m[1], "the first lines"); ver(m[2]); }
+        else if ((m = /^hostname ("[^"]*"|\S+)/.exec(s))) machine(m[1]);
+        else if ((m = /^(?:encrypted-)?password (manager|operator)(?: user-name ("[^"]*"|\S+))?/.exec(s))) person(m[2] || m[1], m[1] === "manager" ? "full rights (manager)" : "read only (operator)");
+        else if ((m = /^aaa authentication local-user ("[^"]*"|\S+) group ("[^"]*"|\S+)/.exec(s))) person(m[1], "group " + bare(m[2]));
+        else if (/^telnet-server\b/.test(s)) telnet = true;
+        else if (/^no telnet-server\b/.test(s)) telnet = false;
+        else if (/^web-management plaintext\b/.test(s)) http = true;
+        else if ((m = /^snmp-server community ("[^"]*"|\S+)(.*)$/.exec(s))) community(/\sunrestricted\b/.test(m[2]), false);
+        else if (/^snmpv3 user \S/.test(s)) v3++;
+        else if ((m = /^logging (\d+\.\d+\.\d+\.\d+|[0-9a-f]*:[0-9a-f:]+)(?:\s|$)/i.exec(s))) logs(m[1]);
+        else address(s);
+      }
+      function comware(s, indented) {
+        let m;
+        if (local && indented) {
+          if ((m = /^service-type (.+)$/.exec(s))) person(local, "may use " + m[1].split(/\s+/).join(", "));
+          else if ((m = /^authorization-attribute (?:.*\s)?user-role (\S+)/.exec(s))) person(local, m[1] === "network-admin" ? "full rights (role network-admin)" : "role " + m[1]);
+          else if ((m = /^authorization-attribute (?:.*\s)?level (\d+)/.exec(s))) person(local, "level " + m[1]);
+          return;
+        }
+        local = null;
+        if ((m = /^local-user (\S+)(?: class (manage|network))?$/.exec(s))) { local = bare(m[1]); person(local, "", m[2] === "network" ? "users" : "admins"); }
+        else if ((m = /^version (\d+\.\d+\.\d+, \w+ \w+)/.exec(s))) ver(m[1]);
+        else if ((m = /^sysname (\S+)/.exec(s))) machine(m[1]);
+        else if (s === "telnet server enable") telnet = true;
+        else if (s === "ip http enable") http = true;
+        else if ((m = /^snmp-agent community (read|write)\b/.exec(s))) community(m[1] === "write", false);
+        else if (/^snmp-agent usm-user v3 \S/.test(s)) v3++;
+        else if ((m = /^info-center loghost (?:vpn-instance \S+ )?(\S+\.\S+|[0-9a-f]*:[0-9a-f:]+)/i.exec(s))) logs(m[1]);
+        else if (s === "undo info-center enable") off("Logging is switched off");
+        else address(s);
+      }
+      function netgear(s) {
+        let m;
+        if ((m = /^! Firmware Version: (\S+)/.exec(s))) ver(m[1]);
+        else if ((m = /^! Model: (\S+)/.exec(s))) F.fact("Model", m[1], "the first lines");
+        else if ((m = /^! System Name: (\S+)/.exec(s))) machine(m[1]);
+        else if (s[0] === "!") return;
+        else if ((m = /^username ("[^"]*"|\S+)/.exec(s))) person(m[1], "");
+        else if ((m = /^snmp community ("[^"]*"|\S+) (.*)$/.exec(s))) community(/\brw$/.test(m[2]), /\b0\.0\.0\.0 mask 0\.0\.0\.0\b/.test(m[2]));
+        else if (/^snmp user \S/.test(s)) v3++;
+        else address(s);
+      }
+      // https://static.tp-link.com/2020/202008/20200821/1910012862_T1600G%20Series_CLI.pdf
+      function tplink(s) {
+        let m;
+        if ((m = /^!\s+Software Version\s+- (.+)$/.exec(s))) ver(m[1]);
+        else if ((m = /^!\s+Hardware Version\s+- (.+)$/.exec(s))) F.fact("Model", m[1], "the first lines");
+        else if (s[0] === "!" || s[0] === "#") return;
+        else if ((m = /^hostname ("[^"]*"|\S+)/.exec(s))) machine(m[1]);
+        else if ((m = /^user name (\S+)(?: privilege (\S+))?/.exec(s))) person(m[1], !m[2] ? "" : m[2] === "admin" ? "full rights (privilege admin)" : "privilege " + m[2]);
+        else if (s === "telnet enable") telnet = true;
+        else if (s === "ip http server") http = true;
+        else if ((m = /^snmp-server community \S+ (read-only|read-write)\b/.exec(s))) community(m[1] === "read-write", false);
+        else if (/^snmp-server user \S/.test(s)) v3++;
+        else if ((m = /^logging host index \d+ (\S+)/.exec(s))) logs(m[1]);
+        else address(s);
+      }
+      const one = { nxos, aoscx, aoss, comware, netgear, tplink }[os];
+      function line(raw) {
+        let s = raw.trim();
+        if (!s) return;
+        F.records++;
+        if (os === "nxos" && s[0] === "!") return nxosAbout(s.replace(/^!\s*/, ""));
+        if (os === "nxos" && /^(?:NXOS:|system:|cisco Nexus|Device name:|Kernel uptime)/i.test(s)) return nxosAbout(s);
+        one(s, raw[0] === " ");
+      }
+      function end() {
+        if (applet) endApplet();
+        for (const [name, p] of people) F.row(p.kind, `${p.kind === "users" ? "Network access account " : ""}${name}${p.about.length ? ": " + p.about.join(", ") : ""}`, "", "the settings");
+        if (version) F.row("firmware", OS_NAMES[os] + " " + version, "", "the version");
+        if (telnet) F.row("other", "Telnet is on, and everything typed over it crosses the network without encryption", "", "the settings");
+        if (http) F.row("other", "The web page of the device answers over plain HTTP, without encryption", "", "the settings");
+        if (communities) F.row("other", `SNMP version 1 or 2c is on (${count(communities)} set up${writable ? `, ${count(writable)} of them able to change settings` : ""})${v3 ? ", beside version 3 users" : ", and no version 3 user is set"}`,
+          open ? "The settings let every address use a community string that can change them." : "", "the settings");
+      }
+      return { line, end };
+    }
+
+    // ---- pfSense: Product-Info.txt of the status output (the rest of it that is read is config-sanitized.xml)
+    // https://github.com/pfsense/pfsense/blob/master/src/usr/local/pfSense/include/www/status_output.inc
+    function pfinfo(F) {
+      function line(raw) {
+        const m = /^([A-Za-z][\w +-]{0,40}?):\s+(\S.*)$/.exec(raw.trim());
+        if (!m) return;
+        F.records++;
+        const k = m[1], v = m[2];
+        if (k === "Product Name") F.fact("Model", v, "Product-Info.txt");
+        else if (k === "Platform") F.fact("Platform", v, "Product-Info.txt");
+        else if (k === "Serial") F.fact("Serial number", partly(v), "Product-Info.txt");
+        else if (/ version$/.test(k)) { F.fact("Version", `${k.slice(0, -8)} ${v}`, "Product-Info.txt"); F.row("firmware", `${k.slice(0, -8)} ${v}`, "", "Product-Info.txt"); }
+      }
+      return { line, end() {} };
     }
 
     // ---- MikroTik: what /export writes
@@ -1059,7 +1255,7 @@
       ["sophos", /^<Configuration\s[^>]*APIVersion=/, "Sophos Firewall settings"],
       ["watchguard", /^<profile[\s>][\s\S]{0,60000}?<(?:for-version|system-parameters|abs-policy-list|policy-list|alias-list|service-list)\b/, "WatchGuard Firebox settings"],
     ];
-    const NAMES = { fortios: "FortiGate settings", tac: "FortiGate debug report", ciscocfg: "Cisco settings", ciscotech: "Cisco show tech-support", tsr: "SonicWall Tech Support Report", exp: "SonicWall settings export", routeros: "MikroTik settings export", junos: "Juniper settings", edgeos: "EdgeOS or VyOS settings", panset: "Palo Alto settings", gaia: "Check Point Gaia settings", zyxel: "Zyxel settings", panlog: "Palo Alto tech support log" };
+    const NAMES = { fortios: "FortiGate settings", tac: "FortiGate debug report", ciscocfg: "Cisco settings", ciscotech: "Cisco show tech-support", tsr: "SonicWall Tech Support Report", exp: "SonicWall settings export", routeros: "MikroTik settings export", junos: "Juniper settings", edgeos: "EdgeOS or VyOS settings", panset: "Palo Alto settings", gaia: "Check Point Gaia settings", zyxel: "Zyxel settings", panlog: "Palo Alto tech support log", ciscover: "Cisco show version", nxos: "Cisco NX-OS settings or show version", aoscx: "Aruba AOS-CX settings", aoss: "Aruba AOS-S settings", comware: "HPE Comware settings", netgear: "Netgear switch settings", tplink: "TP-Link switch settings", pfinfo: "pfSense status output" };
     function kindOf(head, name) {
       const s = head.replace(/^\uFEFF/, "").replace(/^(?:\s|<\?[^>]*\?>|<!--[\s\S]{0,2000}?-->)+/, "");
       if (s[0] === "<") { const x = XML_ROOTS.find(([, rx]) => rx.test(s)); return x ? x[0] : ""; }
@@ -1073,7 +1269,27 @@
       if (s.length > 80 && B64.test(s.slice(0, 4096)) && expText(s.slice(0, 4096).replace(/[\s&]+/g, ""))) return "exp";
       if (/^(?:gpsvc|sslvpn_ngx_error)\.log(?:\.\d+)?$/i.test(name || "") || /^.{0,40}\d{4}[-\/]\d\d[-\/]\d\d[ T]\d\d:\d\d:\d\d.{0,300}failed to unmarshal session\(/m.test(s)) return "panlog";
       if (/^(?:hostname|model|sw-version):/m.test(s) && /^sw-version:\s*\d+\.\d+\.\d+/m.test(s) && /^serial:/m.test(s)) return "panlog";
-      return pathsKind(s);
+      return pathsKind(s) || laterKind(s);
+    }
+    // Makes that came after, told by a line that only they write, so that no file read before is taken from another.
+    function laterKind(s) {
+      const top = s.slice(0, 4000);
+      // What a neighbour says of itself over CDP or LLDP is not this device's own version or settings.
+      if (/^\s*(?:Device ID:|Device ID\s+Local|Entry address\(es\)|Chassis id:)/m.test(top)) return "";
+      if (/^!Command: (?:show (?:running|startup)-config|Checkpoint cmd)/m.test(s) || /^(?:! ?)?Cisco Nexus Operating System \(NX-OS\) Software\s*$/m.test(top)
+        || (/^version \d+\.\d+\(\d+\)/m.test(s) && /^feature [\w-]+\s*$/m.test(s) && /^(?:hostname|switchname) \S/m.test(s))) return "nxos";
+      if (/^!Version ArubaOS-CX \S/m.test(s) || /^! ArubaOS-CX\s*$/m.test(top)) return "aoscx";
+      if (/^; \S{3,12} Configuration Editor; Created on release #[A-Z]{1,2}\.\d\d\.\d\d/m.test(s)) return "aoss";
+      if (/^\s{0,4}version \d+\.\d+\.\d+, (?:Release|Feature|Alpha|Beta|Test|ESS) \w+/m.test(s) && /^\s{0,4}sysname \S/m.test(s) && /^#\s*$/m.test(s)) return "comware";
+      if (/^! System Description: NETGEAR /m.test(s)) return "netgear";
+      if (/^user name \S+ (?:privilege \S+ )?(?:secret|password) \d /m.test(s) && /^[#!]/m.test(s)) return "tplink";
+      if (/^Product Name: [^\n]{0,40}pfSense/m.test(top) && /^[^\n:]{0,40} version: \d+\.\d+/m.test(top)) return "pfinfo";
+      if (/^NGFW Version \d/m.test(s)) return "ciscocfg";
+      if ((/^Building configuration\.\.\.\s*$/m.test(top) && /^Current configuration : \d+ bytes/m.test(top)) || (/^! Last configuration change at \d\d:\d\d:\d\d /m.test(top) && /^version \d+\.\d+\s*$/m.test(s))) return "ciscocfg";
+      // ``show version`` by itself. A syslog can quote the same words, so lines of a log rule it out.
+      if (!/%[A-Z][A-Z0-9_]*-\d-[A-Z0-9_]+:/.test(top) && ((/^(?:Cisco IOS XE Software, Version |Cisco IOS Software.{0,200}? Version |Cisco Internetwork Operating System Software|Cisco Adaptive Security Appliance Software Version )/m.test(top) && /^(?:Copyright|Compiled|Technical Support)|\suptime is |\sup \d+ (?:year|week|day|hour|min)/m.test(s))
+        || /^Model\s*:\s*Cisco [^\n]{0,60}Threat Defense[^\n]{0,40} Version \d/m.test(top))) return "ciscover";
+      return "";
     }
     const utf16 = (b) => (b[0] === 0xff && b[1] === 0xfe ? "utf-16le" : b[0] === 0xfe && b[1] === 0xff ? "utf-16be" : "utf-8");
     const headText = (b) => new TextDecoder(utf16(b)).decode(b.subarray(0, 65536));
@@ -1112,7 +1328,7 @@
         if (!kind) return;
         decoder = new TextDecoder(utf16(b));
         if (WHOLE.test(kind)) whole = [];
-        else parser = kind === "fortios" || kind === "tac" ? forti(F) : kind === "ciscocfg" ? cisco(F, false) : kind === "ciscotech" ? cisco(F, true) : kind === "routeros" ? mikrotik(F) : kind === "tsr" ? tsr(F) : PATHS.test(kind) ? paths(F, kind) : panLog(F, where);
+        else parser = kind === "fortios" || kind === "tac" ? forti(F) : Object.hasOwn(OS_NAMES, kind) ? switches(F, kind) : kind === "pfinfo" ? pfinfo(F) : kind === "ciscover" ? cisco(F, false, "show version") : kind === "ciscocfg" ? cisco(F, false) : kind === "ciscotech" ? cisco(F, true) : kind === "routeros" ? mikrotik(F) : kind === "tsr" ? tsr(F) : PATHS.test(kind) ? paths(F, kind) : panLog(F, where);
         text(decoder.decode(b, { stream: true }));
       }
       return {

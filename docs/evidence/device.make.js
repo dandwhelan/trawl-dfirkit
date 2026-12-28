@@ -274,6 +274,105 @@
       ]);
     }
 
-    return { junos, edgeos, unifiJson, gaia, zyxel, panSet, fortigate, tacReport, ciscoConfig, asaConfig, showTech, sonicExp, sonicTsr, sophos, watchguard, paloalto, panLog, panSystem, pfsense, routeros };
+    // ---- switches, pfSense's Product-Info.txt and ``show version``. Every place such a file keeps a secret has one.
+    function nxos({ bad = false, secret = S } = {}) {
+      const s = secret;
+      return lines([
+        "!Command: show running-config", "!Running configuration last done at: Thu Mar 12 10:00:00 2026", "!Time: Thu Mar 12 11:00:00 2026", "", "version 10.4(5) Bios:version 01.11", "hostname NX-EXAMPLE",
+        bad && "feature telnet", "feature nxapi", bad && "nxapi http port 80",
+        `username admin password 5 $5$abc$${s}1  role network-admin`, `username viewer password 5 ${s}2  role network-operator`, `username admin sshkey ssh-rsa AAAA${s}3`,
+        `enable secret 5 $5$${s}4`, `snmp-server user admin network-admin auth md5 0x${s}5 priv 0x${s}6 localizedkey`,
+        bad && `snmp-server community ${s}7 group network-admin`, bad && `snmp-server host 10.0.0.9 traps version 2c ${s}8`,
+        `radius-server host 10.0.0.8 key 7 "${s}9"`, `tacacs-server key 7 "${s}10"`, `ntp authentication-key 1 md5 ${s}11 7`,
+        "interface Ethernet1/1", "  ip address 198.51.100.2/24", `  ip ospf message-digest-key 1 md5 3 ${s}12`, "  hsrp 1", `    authentication text ${s}13`,
+        "router bgp 65000", "  neighbor 203.0.113.9", `    password 3 ${s}14`, "logging server 10.0.0.5 5", "ip name-server 192.0.2.53",
+        bad && "event manager applet copy-out", bad && "  event syslog pattern CONFIG", bad && '  action 1.0 cli command "copy running-config tftp://203.0.113.66/nx.cfg"',
+      ]);
+    }
+
+    function aoscx({ bad = false, secret = S } = {}) {
+      const s = secret;
+      return lines([
+        "Current configuration:", "!", "!Version ArubaOS-CX FL.10.13.1101", "hostname CX-EXAMPLE",
+        `user admin group administrators password ciphertext ${s}1`, `user viewer group operators password plaintext ${s}2`,
+        `radius-server host 10.0.0.8 key ciphertext ${s}3`, `tacacs-server host 10.0.0.7 key plaintext ${s}4`,
+        bad && "telnet server vrf default", "ssh server vrf mgmt", bad && `snmp-server community ${s}5`, bad && `snmp-server host 10.0.0.9 trap version v2c community ${s}6`,
+        `snmpv3 user monitor auth sha auth-pass ciphertext ${s}7 priv aes priv-pass ciphertext ${s}8`,
+        "logging 10.0.0.5", "interface mgmt", "    ip static 10.0.0.2/24",
+      ]);
+    }
+
+    function aoss({ bad = false, secret = S } = {}) {
+      const s = secret;
+      return lines([
+        "Running configuration:", "", "; J9773A Configuration Editor; Created on release #YA.16.02.0012", "; Ver #0c:14.fc.f4", "", 'hostname "AS-EXAMPLE"',
+        'password operator user-name "viewer" sha1', ` "${s}1"`, 'password manager user-name "admin" sha1', ` "${s}2"`,
+        `encrypted-password manager user-name "admin" ${s}3=`, `password port-access user-name "dot1x" plaintext "${s}4"`,
+        'aaa authentication local-user "backup" group "backup" password sha1', ` "${s}5"`,
+        !bad && "no telnet-server", bad && "telnet-server", bad && "web-management plaintext",
+        bad && `snmp-server community "${s}6" operator unrestricted`, bad && `snmp-server host 10.0.0.9 community "${s}7" trap-level critical`,
+        `snmpv3 user "monitor" auth sha "${s}8" priv aes "${s}9"`,
+        `radius-server host 10.0.0.8 encrypted-key "${s}10="`, `radius-server key "${s}11"`, `tacacs-server encrypted-key "${s}key="`,
+        "key chain k", "   key 1", `      encrypted-key "${s}12="`, "logging 10.0.0.5", "vlan 1", '   name "DEFAULT_VLAN"', "   ip address 10.0.0.2 255.255.255.0", "   exit",
+      ]);
+    }
+
+    function comware({ bad = false, secret = S } = {}) {
+      const s = secret;
+      return lines([
+        "#", " version 7.1.070, Release 6126P15", "#", " sysname CW-EXAMPLE", "#", bad && " telnet server enable", bad && " ip http enable", bad && " undo info-center enable", " info-center loghost 10.0.0.5",
+        "#", ` super password role network-admin hash $h$6$${s}1`, "#",
+        "local-user admin class manage", ` password hash $h$6$${s}2`, " service-type ssh terminal", " authorization-attribute user-role network-admin",
+        "#", "local-user remote class network", ` password cipher $c$3$${s}3`, " service-type sslvpn", "#",
+        bad && ` snmp-agent community write cipher $c$3$${s}4`, bad && ` snmp-agent community read ${s}5`,
+        ` snmp-agent usm-user v3 monitor ops cipher authentication-mode sha $c$3$${s}6 privacy-mode aes128 $c$3$${s}7`,
+        bad && ` snmp-agent target-host trap address udp-domain 10.0.0.9 params securityname cipher $c$3$${s}8 v2c`,
+        "#", "interface Vlan-interface1", " ip address 10.0.0.2 255.255.255.0", ` vrrp vrid 1 authentication-mode simple plain ${s}9`, ` ospf authentication-mode md5 1 cipher $c$3$${s}10`,
+        "#", "radius scheme r", ` key authentication cipher $c$3$${s}11`, "#", "return",
+      ]);
+    }
+
+    function netgear({ bad = false, secret = S } = {}) {
+      const s = secret;
+      return lines([
+        "SYSTEM CONFIG FILE ::= BEGIN", "! Model: GS752TPP", "! System Description: NETGEAR 48-Port Gigabit Smart Managed Pro Switch", "! Firmware Version: 6.0.10.14 [Jul 29 2022]", "! System Name: NG-EXAMPLE",
+        "!", 'system name "NG-EXAMPLE"', "ip address 10.0.0.2 mask 255.255.255.0", `username "admin" secret encrypted ${s}1`,
+        `snmp user "monitor" "AUTH" auth md5 encrypted ${s}2`, `snmp community "${s}3" enable 0.0.0.0 mask 0.0.0.0 ${bad ? "rw" : "ro"}`, `snmp host 10.0.0.9 enable version 2c "${s}4"`,
+      ]);
+    }
+
+    function tplink({ bad = false, secret = S } = {}) {
+      const s = secret;
+      return lines([
+        "!T2600G-52TS", "#", "vlan 10", ' name "office"', "#", 'hostname "TP-EXAMPLE"', `user name admin privilege admin secret 5 ${s}1`, `user name viewer privilege operator password 7 ${s}2`,
+        `enable password 7 ${s}3`, bad ? "telnet enable" : "telnet disable", bad && "ip http server", "ip ssh server",
+        bad && `snmp-server community ${s}4 read-write viewDefault`, `snmp-server user monitor ops v3 authPriv auth sha ${s}5 priv des ${s}6`,
+        `radius-server host 10.0.0.8 key ${s}7`, "logging host index 1 10.0.0.5 6", "interface vlan 1", " ip address 10.0.0.2 255.255.255.0", "#", "end",
+      ]);
+    }
+
+    function pfinfo() {
+      return lines(["Product Name: pfSense", "Platform: Netgate 4100", "Netgate Device ID: 0123456789abcdef", "Serial: 1234567890AB", "pfSense version: 2.7.2-RELEASE", "Built On: Wed Dec 6 2023"]);
+    }
+
+    function iosVersion() {
+      return lines([
+        "router#show version", "Cisco IOS XE Software, Version 17.09.04a", "Cisco IOS Software [Cupertino], Catalyst L3 Switch Software, Version 17.9.4a, RELEASE SOFTWARE (fc3)",
+        "Technical Support: http://www.cisco.com/techsupport", "Copyright (c) 1986-2023 by Cisco Systems, Inc.", "", "IOS-EXAMPLE uptime is 2 weeks, 1 day", "cisco C9300-24P (X86) processor with 1K/2K bytes of memory.", "Processor board ID FCW00000001",
+      ]);
+    }
+
+    function ftdVersion() {
+      return lines(["-----------------[ FTD-EXAMPLE ]-----------------", "Model                     : Cisco Firepower 2110 Threat Defense (77) Version 7.0.1 (Build 84)", "UUID                      : 00000000-0000-0000-0000-000000000000"]);
+    }
+
+    function ftdConfig({ bad = false, secret = S } = {}) {
+      return lines([
+        ": Saved", ":", ": Hardware:   FPR-2110, 6000 MB RAM", ":", "NGFW Version 7.0.1 ", "!", "hostname FTD-EXAMPLE", `enable password ${secret}1 encrypted`, `username admin password ${secret}2 encrypted`,
+        `snmp-server community ${secret}3`, bad ? "ssh 0.0.0.0 0.0.0.0 outside" : "ssh 10.0.0.0 255.255.255.0 inside", "logging host inside 10.0.0.5",
+      ]);
+    }
+
+    return { nxos, aoscx, aoss, comware, netgear, tplink, pfinfo, iosVersion, ftdVersion, ftdConfig, junos, edgeos, unifiJson, gaia, zyxel, panSet, fortigate, tacReport, ciscoConfig, asaConfig, showTech, sonicExp, sonicTsr, sophos, watchguard, paloalto, panLog, panSystem, pfsense, routeros };
   };
 })(typeof window !== "undefined" ? window : globalThis);
