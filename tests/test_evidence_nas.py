@@ -155,6 +155,22 @@ class NasEvidence(unittest.TestCase):
         self.assertEqual([], got("truenas"))
         self.assertEqual(["before1", "after22", "before1"], out["wal"])
 
+    def test_endings_dates_scans_locks_and_notes(self):
+        got = node("fixes")
+        self.assertNotIn("rename-wave", got["moved"] + got["source"] + got["unknown"] + got["kept"])
+        self.assertIn("rename-wave", got["given"])
+        self.assertEqual(got["dates"], {"over": [["2026-03-12", "2026-03-13"], 0], "american": [["2026-03-12", "2026-03-13"], 0],
+                                        "newest": [["2026-03-11", "2026-03-12", "2026-04-02"], 1], "nothing": [["2026-03-04"], 1]})
+        self.assertEqual(got["scans"], [0, 0, 0, 0, 0])
+        self.assertEqual(got["finds"], [1, 1, 1])
+        self.assertEqual(got["lock"], [0, 1])
+        self.assertEqual(got["notes"], [0, 0, 1, 1])
+
+    def test_no_password_of_a_command_line(self):
+        got = node("fixes")
+        self.assertEqual(got["passwords"], [])
+        self.assertFalse(got["address"])
+
     def test_no_secret_is_shown(self):
         self.assertNotIn(SECRET, json.dumps(self.results))
         opened = node("look")

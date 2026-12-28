@@ -144,6 +144,29 @@
       };
     }
 
+    // 03/04/2026 is April in Britain and March in America, and a program writes it the way its machine is set. The whole
+    // file says which: a number over 12 settles it, and if there is none, the order in which the lines keep to one
+    // direction of time, whether the oldest or the newest is first.
+    function orderOf(text) {
+      const rx = /(?:^|[,>])"?(\d{1,2})([\/.-])(\d{1,2})\2(\d{4}|\d\d)(?=[ ,"<])/gm;
+      let first = 0, second = 0, n = 0;
+      const dm = { was: 0, up: 0, down: 0 }, md = { was: 0, up: 0, down: 0 };
+      const step = (o, v) => { if (o.was && v > o.was) o.up++; else if (o.was && v < o.was) o.down++; o.was = v; };
+      for (let m; n < 200000 && (m = rx.exec(text));) {
+        const a = +m[1], b = +m[3], y = +m[4] * 10000;
+        if (!a || !b || a > 31 || b > 31 || (a > 12 && b > 12)) continue;
+        n++;
+        if (a > 12) first++; else if (b > 12) second++;
+        step(dm, y + b * 100 + a);
+        step(md, y + a * 100 + b);
+      }
+      if (!n) return { day: null, note: "" };
+      if (first || second) return { day: first > second, note: first && second ? "Some dates in this log have the day first and some the month, so dates in it can be wrong." : "" };
+      const back = (o) => Math.min(o.up, o.down);
+      if (back(dm) !== back(md)) { const day = back(dm) < back(md); return { day, note: `The dates in this log could be read day first or month first. ${day ? "Day" : "Month"} first is taken, because the lines are in order of time that way.` }; }
+      return { day: null, note: "The dates in this log could be read day first or month first, and nothing in it says which. They are read the way the program usually writes them, so check one against another record." };
+    }
+
     // ---- what class an alert is, from the sensor's own words for it
     function classOf(cls, name) {
       const c = cls.toLowerCase(), n = name;
@@ -177,7 +200,7 @@
     const record = () => ({});
     function clear(r) {
       r.t = 0; r.local = false; r.sort = ""; r.act = 0; r.src = r.dst = ""; r.sport = r.dport = 0; r.proto = ""; r.sent = r.rcvd = 0;
-      r.name = r.sid = r.cls = r.note = r.host = r.url = r.method = r.mime = r.user = r.qtype = r.direction = ""; r.status = 0; r.ok = false; r.hide = null; r.sign = ""; r.mail = null;
+      r.name = r.sid = r.cls = r.note = r.host = r.url = r.method = r.mime = r.user = r.qtype = r.direction = ""; r.status = 0; r.ok = false; r.failed = false; r.hide = null; r.sign = ""; r.mail = null;
     }
     function fields(line, most) {
       // Words parted by spaces, with "quoted words" kept together and their quotes taken off.
@@ -198,8 +221,11 @@
     }
     const text = (v) => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "");
 
-    function parser() {
+    function parser(order) {
       const clock = years();
+      // Whether a slash date is day first, by what the whole file says, or else the way its program usually writes it.
+      let slashed = false;
+      const dayFirst = (a, b, usual) => { slashed = true; return a > 12 || (b <= 12 && (order && order.day !== null ? order.day : usual)); };
       let zeek = null, sep = "\t", path = "", full = null, fullSeen = false, elff = null;
       function snortTime(r, s) {
         const m = SNORT_T.exec(s);
@@ -390,7 +416,7 @@
           r.sort = "alert"; r.name = tidy("On a list of known bad: " + noQuery(what) + (where ? " (" + where + ")" : ""), 200); r.sid = "intel " + noQuery(what); r.cls = "Zeek intel"; r.sign = "intel";
         } else if (p === "weird") { r.sort = "weird"; r.name = tidy(g("name"), 100); }
         else if (p === "ssh") {
-          r.sort = "ssh"; r.ok = g("auth_success") === "true" || g("auth_success") === "T"; r.direction = g("direction"); r.name = g("client");
+          r.sort = "ssh"; r.ok = g("auth_success") === "true" || g("auth_success") === "T"; r.failed = g("auth_success") === "false" || g("auth_success") === "F"; r.direction = g("direction"); r.name = g("client");
         } else if (p === "rdp") { r.sort = "rdp"; r.name = g("result"); r.ok = /^success$/i.test(r.name); }
         else if (p === "smb_files") { r.sort = "smb"; r.name = tidy([g("action"), g("path"), g("name")].filter(Boolean).join(" "), 260); }
         else if (p === "smb_mapping") { r.sort = "smb"; r.name = tidy(g("path"), 260); }
@@ -512,7 +538,7 @@
       function windns(line, r, m) {
         let y = +m[3], mo = +m[1], d = +m[2];
         if (m[1].length === 4) { y = +m[1]; mo = +m[2]; d = +m[3]; }
-        else if (mo > 12) { mo = +m[2]; d = +m[1]; }
+        else if (dayFirst(mo, d, false)) { mo = +m[2]; d = +m[1]; }
         if (y < 100) y += 2000;
         let h = +m[4];
         if (m[7]) h = (h % 12) + (m[7] === "P" ? 12 : 0);
@@ -526,7 +552,8 @@
       }
       const DHCP = /^(\d{1,5}),(\d\d)\/(\d\d)\/(\d\d),(\d\d):(\d\d):(\d\d),([^,]*),([^,]*),([^,]*),([^,]*)/;
       function dhcp(line, r, m) {
-        r.t = time(2000 + +m[4], m[2] - 1, +m[3], +m[5], +m[6], +m[7]); r.local = true;
+        const day = dayFirst(+m[2], +m[3], false);
+        r.t = time(2000 + +m[4], +m[day ? 3 : 2] - 1, +m[day ? 2 : 3], +m[5], +m[6], +m[7]); r.local = true;
         const v6 = +m[1] >= 11000;
         // In the IPv6 log the columns after the name are different.
         r.name = tidy(m[8], 100); r.src = address(m[9]); r.host = tidy(m[10], 200); r.user = v6 ? "" : tidy(m[11], 40);
@@ -585,7 +612,7 @@
         const d = /^(\d\d?)\/(\d\d?)\/(\d{4})$/.exec(date), t = /^(\d\d?):(\d\d):(\d\d)/.exec(clockTime);
         if (!d || !t) return false;
         let mo = +d[1], day = +d[2];
-        if (mo > 12) { mo = +d[2]; day = +d[1]; }
+        if (dayFirst(mo, day, false)) { mo = +d[2]; day = +d[1]; }
         r.t = time(+d[3], mo - 1, day, +t[1], +t[2], +t[3]); r.local = true;
         return true;
       }
@@ -729,7 +756,7 @@
         const d = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(v[0]), t = /^(\d\d):(\d\d):(\d\d)/.exec(v[1]);
         if (!d || !t) return "";
         let day = +d[1], mo = +d[2];
-        if (mo > 12) { day = +d[2]; mo = +d[1]; }
+        if (!dayFirst(day, mo, true)) { day = +d[2]; mo = +d[1]; }
         r.t = time(+d[3], mo - 1, day, +t[1], +t[2], +t[3]); r.local = true;
         const given = (s) => (/^(?:none|not available|-)?$/i.test(s) ? "" : s);
         r.user = tidy(/^anonymous$/i.test(v[2]) ? "" : given(v[2]), 100);
@@ -1036,7 +1063,7 @@
       function heading(line) {
         if (/^#Fields: date time .*(?:sc-filter-result|s-action)/.test(line)) { elff = new Map(); line.slice(9).trim().split(/\s+/).slice(0, 100).forEach((n, i) => elff.set(n, i)); }
       }
-      return { parse(line, r) { if (line.charCodeAt(0) === 35) heading(line); return parse(line, r); }, clock };
+      return { slashed: () => slashed, parse(line, r) { if (line.charCodeAt(0) === 35) heading(line); return parse(line, r); }, clock };
     }
 
     // ---- which files are these
@@ -1071,6 +1098,7 @@
       /^\{(?=.*"envelope"\s*:)(?=.*"filter"\s*:)(?=.*"(?:guid|msgParts)"\s*:)/, /^\{(?=.*"acc"\s*:\s*"\w+")(?=.*"(?:datetime|MsgId|aCode)"\s*:)/,
       /^\{(?=.*"messageId"\s*:)(?=.*"(?:userEmailAddress|recipientAddress)"\s*:)(?=.*"(?:scanResult|actionTriggered)"\s*:)/,
     ];
+    const orderIn = (b) => orderOf(new TextDecoder("utf-8").decode(narrow(b.subarray(0, MOST.whole))));
     function isText(b) {
       const n = Math.min(b.length, 8192);
       let bad = 0;
@@ -1147,18 +1175,20 @@
       const RANK = { high: 3, medium: 2, low: 1 };
       const note = (o, rank, words) => { if (rank > o.rank) { o.rank = rank; o.note = words; } };
 
+      // Refused tries are kept with their times: only those within the day before a sign-in say anything about it.
+      const miss = (map, key, t) => { const f = get(map, key, () => [], MOST.tried); if (f && f.length < 5000) f.push(t); };
+      const missed = (map, key, t) => (map.get(key) || []).filter((x) => x <= t && t - x <= DAY).length;
       function radius(r, t, line) {
         const src = r.src, key = src || r.user.toLowerCase() || r.sid.toLowerCase();
         if (!key) return;
         if (!r.ok) {
           if (r.act !== 2) return;
-          const f = get(refusals, key, () => ({ n: 0, last: 0 }), MOST.tried);
-          if (f) { if (t - f.last > DAY) f.n = 0; f.n++; f.last = t; }
+          miss(refusals, key, t);
           tally(refused, r.user || r.sid || src);
           return;
         }
-        const f = refusals.get(key), tries = f && t - f.last <= DAY ? f.n : 0;
-        if (f) f.n = 0;
+        const tries = missed(refusals, key, t);
+        refusals.delete(key);
         const away = outsideOf(src);
         // From inside, or from nobody knows where, a sign-in is only a matter after very many refused tries.
         if (!away && tries < MANY) return;
@@ -1288,8 +1318,8 @@
           const key = `${sort} ${src} ${dst}`;
           if (r.ok) {
             const s = get(signins, key, () => ({ ...fresh(), sort, ip: src, dst, tries: 0 }), MOST.signins);
-            if (s) { s.n++; span(s, t, line); s.tries = Math.max(s.tries, tried.get(`${sort} ${src}`) || 0); const o = outside(src); if (o) note(o, 3, `signed in by ${sort === "ssh" ? "SSH" : "Remote Desktop"}`); }
-          } else if (sort === "ssh") tally(tried, `${sort} ${src}`, MOST.signins);
+            if (s) { s.n++; span(s, t, line); s.tries = Math.max(s.tries, missed(tried, `${sort} ${src}`, t)); const o = outside(src); if (o) note(o, 3, `signed in by ${sort === "ssh" ? "SSH" : "Remote Desktop"}`); }
+          } else if (sort === "ssh" && r.failed) miss(tried, `${sort} ${src}`, t);
         }
       }
 
@@ -1310,14 +1340,16 @@
 
         // Alerts. One for each rule and outside address, and one for the rest when a rule has many addresses.
         const rules = new Map();
-        for (const a of alerts.values()) { const k = `${a.level} ${a.blocked ? 1 : 0} ${a.sid} ${a.name}`; (rules.get(k) || rules.set(k, []).get(k)).push(a); }
+        // What comes from the internet is kept apart from what a machine inside did, to anybody.
+        const noise = (a) => !inside(a.ip) && a.from === a.n;
+        for (const a of alerts.values()) { const k = `${a.level} ${a.blocked ? 1 : 0} ${inside(a.ip) ? 2 : noise(a) ? 1 : 0} ${a.sid} ${a.name}`; (rules.get(k) || rules.set(k, []).get(k)).push(a); }
         const found = [];
         for (const all of rules.values()) {
           all.sort(strongest);
           // The same attack from very many addresses on the internet is the noise every public machine hears.
-          if (all.length > 5 && all[0].level === "medium" && /^(?:exploit|web|dos)$/.test(all[0].sign) && !inside(all[0].ip)) for (const a of all) a.level = "low";
+          if (all.length > 5 && all[0].level === "medium" && /^(?:exploit|web|dos)$/.test(all[0].sign) && noise(all[0])) for (const a of all) a.level = "low";
           const keep = all[0].level === "high" ? 20 : 5;
-          if (all.length <= keep) { for (const a of all) found.push({ a, addresses: 1 }); continue; }
+          if (all.length <= keep || inside(all[0].ip)) { for (const a of all) found.push({ a, addresses: 1 }); continue; }
           for (const a of all.slice(0, keep - 2)) found.push({ a, addresses: 1 });
           const rest = all.slice(keep - 2), sum = { ...rest[0], n: 0, first: 0, last: 0, line: 0, ip: "", url: "", other: "", others: 0, inside: new Set(), ports: new Set(), from: 0 };
           for (const a of rest) { sum.n += a.n; span(sum, a.first, a.line); span(sum, a.last, a.line); for (const x of a.inside) if (sum.inside.size < 100) sum.inside.add(x); for (const x of a.ports) if (sum.ports.size < 100) sum.ports.add(x); }
@@ -1329,12 +1361,15 @@
         const listed = found.slice(0, Math.min(MOST.events, room));
         if (found.length > listed.length) notes.push(`${count(found.length - listed.length)} more kinds of alert are not listed one by one. The list "Alerts by name" counts them.`);
         const SIGNS = { success: "An alert that only a break-in that worked gives", trojan: "An alert for malware", exploit: "An alert for an attempt to break in", web: "An alert for an attack on a web server", scan: "An alert for scanning", dos: "An alert for flooding", policy: "An alert about what is being used", intel: "An address or name on a list of known bad", guess: "Password guessing", other: "An alert from the sensor" };
+        // A program that looks for holes in a web site sets off one rule after another. Its alerts of one day are one visit.
+        const visits = new Map(), visit = (a) => (a.sign === "web" && a.level === "medium" && a.ip ? `visit ${Math.floor(a.last / 86400)} ${a.ip}` : "");
+        for (const { a } of listed) { const v = visit(a); if (v) visits.set(v, (visits.get(v) || 0) + 1); }
         for (const { a, addresses } of listed) {
           const boxes = [...a.inside], ports = [...a.ports];
           const machines = boxes.length ? (boxes.length <= 3 ? boxes.join(", ") : `${boxes.length >= 100 ? "100 or more" : count(boxes.length)} inside machines`) : "";
           const where = addresses > 1 ? `${count(addresses)} more outside addresses` + (machines ? ` and ${machines}` : "") : a.ip && outsideOf(a.ip) ? (machines ? (a.from === a.n ? `from ${a.ip} to ${machines}` : a.from ? `between ${a.ip} and ${machines}` : `from ${machines} to ${a.ip}`) : a.others !== 1 ? `${a.from === a.n ? "from" : "from or to"} ${a.ip}` : a.from === a.n ? `from ${a.ip} to ${a.other}` : `between ${a.ip} and ${a.other}`) : a.ip ? `from ${a.ip}` + (machines && boxes[0] !== a.ip ? ` to ${machines}` : "") : "addresses not given";
           const rule = /^\d+:\d+:\d+$/.test(a.sid) ? ` [rule ${a.sid}]` : "";
-          put(a, { kind: "sensor-alert", what: SIGNS[a.sign] || SIGNS.other, host: a.ip, sign: a.sign, level: a.level,
+          put(a, { kind: "sensor-alert", what: SIGNS[a.sign] || SIGNS.other, host: a.ip, sign: a.sign, level: a.level, ...(visits.get(visit(a)) >= 3 ? { ref: visit(a) } : {}),
             detail: `${a.name}${rule}: ${plural(a.n, "time")}, ${where}` + (ports.length && ports.length <= 3 ? `, ${ports.map(portText).join(", ")}` : ports.length > 3 ? `, ${plural(ports.length, "port")}` : "") + (a.url ? `, at ${a.url}` : "") + (a.blocked ? ". The sensor says it stopped it" : "") });
         }
         // Sign-ins that worked.
@@ -1477,8 +1512,8 @@
 
     const RADIUS = /^(?:Windows NPS|Cisco ISE|FreeRADIUS)$/, MAIL = /^(?:Cisco Secure Email Gateway|FortiMail|Barracuda Email Security|Proofpoint|Mimecast|Postfix with amavis|rspamd|Exim)$/;
     // ---- reading. each(r, line number, where it starts, the kind) is told about every record that was read.
-    function reading(where, each) {
-      const work = analysis(), lines = parser(), r = record(), notes = [], feed = feeder(block);
+    function reading(where, each, order) {
+      const work = analysis(), lines = parser(order), r = record(), notes = [], feed = feeder(block);
       let number = 0, odd = 0, wide = null, first = true, started = null, undated = 0;
       function block(text, bytes, at) {
         const same = text.length === bytes.length;
@@ -1525,6 +1560,7 @@
           if (undated) notes.push("Some lines give no time. They are put at the time the file was last changed.");
           if (work.locals > work.zoned) notes.push("This log is written in the local time of the machine that wrote it and does not say which time zone, so its times can be hours away from UTC.");
           else notes.push("The times are in UTC.");
+          if (order && order.note && lines.slashed()) notes.push(order.note);
           const out = work.finish(file, fix, notes);
           if (odd) notes.push(`${plural(odd, "line")} ${odd === 1 ? "was" : "were"} not a line this reader knows.`);
           const result = { what: `${RADIUS.test(kind) ? "Sign-in server log" : MAIL.test(kind) ? "Mail gateway log" : "Network sensor, proxy or name server log"} (${kind})`, records: work.n, notes, events: out.events, lists: out.lists, seen: out.seen };
@@ -1554,17 +1590,17 @@
           if (log) { log.push(b); return; }
           held.push(b.slice()); // the piece can be used again by whoever gave it
           have += b.length;
-          if (have > MOST.whole) { log = reading(where, each); log.push(join()); }
+          if (have > MOST.whole) { const all = join(); log = reading(where, each, orderIn(all)); log.push(all); }
         },
         next() {
-          if (!log) { log = reading(where, each); if (have) log.push(oneALine(join())); }
+          if (!log) { const all = have ? oneALine(join()) : new Uint8Array(0); log = reading(where, each, orderIn(all)); if (all.length) log.push(all); }
           return log.next();
         },
         end() {
           if (log) return log.end();
           if (!have) return null;
           const all = oneALine(join());
-          log = reading(where, each);
+          log = reading(where, each, orderIn(all));
           log.push(all);
           const got = log.end();
           return got ? { ...got, bytes: all } : null;
@@ -1604,7 +1640,7 @@
         col.src[n] = hosts.of(r.src); col.dst[n] = hosts.of(r.dst); col.port[n] = r.dport; col.action[n] = r.act; col.what[n] = whats.of(mask(cut(whatOf(r), MOST.cell)));
         n++;
       };
-      const log = reading(file, each);
+      const log = reading(file, each, orderIn(text));
       log.push(text);
       const got = log.end();
       if (!got) return null;

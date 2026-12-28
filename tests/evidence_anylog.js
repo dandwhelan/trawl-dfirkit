@@ -244,6 +244,25 @@ if (part === "layouts") {
   out.tried = tried; out.failed = failed; out.seconds = (Date.now() - t0) / 1000;
   const open = R.read(utf8(lines("time,action,note", '2024-03-13T10:00:00Z,a,"never closed', "2024-03-13T10:00:01Z,b,c", "2024-03-13T10:00:02Z,d,e")), WHERE);
   out.openQuote = open.records;
+} else if (part === "secret") {
+  const columns = ["Password", "client_secret", "api_token", "api_key", "pin", "password_hash", "hash", "session_cookie"];
+  const shown = (text, name) => {
+    const bytes = utf8(text), where = { ...WHERE, name, path: name };
+    const l = R.look(bytes, where), v = l.view({}), all = JSON.stringify([R.read(bytes, where), v, ...v.columns.map((c) => l.view({ sort: c.id }))]);
+    return { shown: all.includes("Hunter2pw"), found: l.view({ q: "Hunter2" }).total, ordinary: l.view({ q: "bob" }).total };
+  };
+  out.cases = [];
+  for (const c of columns) {
+    const rows = [0, 1, 2];
+    out.cases.push([c, "csv", shown(`timestamp,user,source_ip,status,${c}\n` + rows.map((i) => `2024-03-13 10:0${i}:00,bob,203.0.113.5,fail,Hunter2pw\n`).join(""), "a.csv")]);
+    out.cases.push([c, "json", shown(rows.map((i) => JSON.stringify({ time: `2024-03-13T10:0${i}:00Z`, user: "bob", ip: "203.0.113.5", auth_data: { [c]: "Hunter2pw" } }) + "\n").join(""), "a.json")]);
+    out.cases.push([c, "kv", shown(rows.map((i) => `time=2024-03-13T10:0${i}:00Z user=bob src=203.0.113.5 ${c}=Hunter2pw\n`).join(""), "a.log")]);
+  }
+  const plain = utf8("timestamp,user,file_hash,registry_key,key\n" + [0, 1].map((i) => `2024-03-13 10:0${i}:00,bob,0123456789abcdef0123456789abcdef,HKLM\\Software\\Example,${i + 1}\n`).join(""));
+  out.kept = R.look(plain, WHERE).view({}).rows[0].cells.slice(1);
+  const said = (l) => { const bytes = utf8(`timestamp,user,message\n2024-03-13 10:00:00,bob,"${l}"\n2024-03-13 10:00:01,bob,"${l}"\n`); return JSON.stringify([R.read(bytes, WHERE), R.look(bytes, WHERE).view({})]); };
+  out.passwords = ["curl -ubackup:Hunter2pw https://example.com/", "curl backup:Hunter2pw@files.example.com/a", "ftpput -u backup -p Hunter2pw 192.0.2.5 a b", "smbclient -U backup%Hunter2pw //192.0.2.5/share", "echo Hunter2pw | sudo -S true"].filter((l) => said(l).includes("Hunter2"));
+  out.address = said("mail SMTP:someone@example.com; date -u +%H:%M").includes("hidden");
 } else if (part === "speed") {
   const MB = +process.argv[4] || 20, chunk = [];
   for (let i = 0; i < 2000; i++) chunk.push(i % 3 ? `Mar 13 10:${two((i / 60) | 0)}:${two(i % 60)} web01 sshd[${i}]: Failed password for invalid user admin from 203.0.113.${i % 250} port ${50000 + i} ssh2` : `Mar 13 10:${two((i / 60) | 0)}:${two(i % 60)} web01 app[1]: ran /opt/made-up/job${i}.sh and the answer was fine`);

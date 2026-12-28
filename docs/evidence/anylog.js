@@ -57,8 +57,32 @@
       }
       return done ? out + s.slice(done) : s;
     }
+    // Passwords written on a command line, as scheduled tasks and scripts have them. The first group stays.
+    const ON_LINE = [
+      /((?:^|[\s"';|&])(?:-[uU](?!ser\b|r[il]\b)[ \t]*(?![+])|--(?:user|proxy-user)(?:[ \t]+|=))"[^":%\/]{1,100}[:%])(?!\(hidden\))[^"]+/g,
+      /((?:^|[\s"';|&])(?:-[uU](?!ser\b|r[il]\b)[ \t]*(?![+])|--(?:user|proxy-user)(?:[ \t]+|=))'[^':%\/]{1,100}[:%])(?!\(hidden\))[^']+/g,
+      /((?:^|[\s"';|&])(?:-[uU](?!ser\b|r[il]\b)[ \t]*(?![+])|--(?:user|proxy-user)(?:[ \t]+|=))[^\s:"'%\/]{1,100}[:%])(?!\(hidden\))[^\s"';|]+/g,
+      // user:word@host with no "://" before it.
+      /(\b(?:curl|wget|scp|sftp|ssh|rsync|lftp|ftp)\b[^|;&]*?[\s"'][\w.\\-]{1,64}:)(?!\/\/|\(hidden\))[^\s@\/"':=]{1,200}(?=@(?:[\w-]+\.)+\w)/gi,
+      /(\bsshpass\b[^|;&]*?\s-p[ \t]*)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\b(?:mysql|mariadb)[\w-]{0,12}\b[^|;&]*?\s-p)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\b(?:plink|pscp|psftp)(?:\.exe)?\b[^|;&]*?\s-pw[ \t]+)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/gi,
+      /(\b(?:ftpput|ftpget|ncftp\w{0,6})\b[^|;&]*?\s-p[ \t]+)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /((?:\blftp\b|\bopen\b)[^|;]*?\s-u[ \t]+["']?[^\s,"']{1,100},)(?!\(hidden\))[^\s"';]+/g,
+      /(\b(?:zip|unzip)\b[^|;&]*?\s-P[ \t]*)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\b7z[ar]?\b[^|;&]*?\s-p)(?!\(hidden\))(?=\S)(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\bopenssl\b[^|;&]*?\s-k[ \t]+)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\bcurl\b[^|;&]*?\s(?:-E|--cert)[ \t]+[^\s:"']{1,200}:)(?!\(hidden\))[^\s"';]+/g,
+      /(\bsmbclient[ \t]+\/\/\S+[ \t]+)(?!-|\(hidden\))[^\s"';]+/g,
+      /(\becho[ \t]+(?:-\w{1,3}[ \t]+)?["']?[\w.$-]{1,64}:)(?!\(hidden\))[^\s"'|]{1,200}(?=["']?[ \t]*\|[ \t]*(?:sudo[ \t]+)?chpasswd)/g,
+      /(\becho[ \t]+(?:-\w{1,3}[ \t]+)?)(?!\(hidden\))(?:"[^"]*"|'[^']*'|[^\s|"';]+)(?=[ \t]*\|[ \t]*(?:sudo[ \t]+-S\b|passwd\b|openssl[ \t]+passwd\b))/g,
+      // FortiOS: "execute backup config ftp <file> <server> <user> <password>", and tftp or a USB stick with a password last.
+      /(\bexecute[ \t]+(?:backup|restore)[ \t]+[\w-]+[ \t]+(?:ftp|sftp|scp)[ \t]+(?:"[^"]*"|[^\s"';]+)[ \t]+[^\s"';]+[ \t]+[^\s"';]+[ \t]+)(?!\(hidden\))[^"';\\]+/g,
+      /(\bexecute[ \t]+(?:backup|restore)[ \t]+[\w-]+[ \t]+tftp[ \t]+(?:"[^"]*"|[^\s"';]+)[ \t]+[^\s"';]+[ \t]+)(?!\(hidden\))[^"';\\]+/g,
+      /(\bexecute[ \t]+(?:backup|restore)[ \t]+[\w-]+[ \t]+usb(?:-mode)?[ \t]+(?:"[^"]*"|[^\s"';]+)[ \t]+)(?!\(hidden\))[^"';\\]+/g,
+    ];
     function maskText(s) {
-      return named(String(s)
+      return named(ON_LINE.reduce((t, find) => t.replace(find, "$1" + HIDDEN), String(s))
         // {"name": "password", "value": "…"}
         .replace(/("name"\s{0,3}:\s{0,3}"[^"\r\n]{0,60}(?:pass|pwd|secret|token|key|credential)[^"\r\n]{0,60}"\s{0,3},\s{0,3}"value"\s{0,3}:\s{0,3})"(?:\\.|[^"\\\r\n]){0,2000}"?/gi, '$1"' + HIDDEN + '"')
         .replace(/-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY[\s\S]*/g, HIDDEN)
@@ -77,12 +101,29 @@
         .replace(/(\bnet[ +]+use\b[^\r\n]{0,200}?[ +])(?!\/|\\|[A-Za-z]:|\*|\(hidden)([^\s\\]{1,80})([ +]+\/user:)/gi, "$1" + HIDDEN + "$3"));
     }
     const mask = (s) => maskText(s.length > MOST.mask ? s.slice(0, MOST.mask) : s);
+    // A column or field that holds a secret, by its name. A key can be a path or a row's number, and a hash that
+    // of a file: those are no secrets.
+    function hides(name, v) {
+      if (secret(name)) return true;
+      const own = last(String(name).slice(-80)), words = own.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/);
+      if (words.some((w) => /^(?:pin|pincode)$/.test(w))) return true;
+      if (words.some((w) => /^keys?$/.test(w))) return !/[\\/]/.test(v) && !/^\d{1,8}$/.test(v);
+      if (words.some((w) => /^(?:pw)?hash(?:es)?$/.test(w))) return !/sha|md5|imp|file|image/i.test(own) && !/^(?:SHA1|SHA256|MD5|IMPHASH)=/i.test(v);
+      return false;
+    }
     // A value under a name.
     function maskValue(name, v) {
       if (v === "") return v;
-      if (secret(name) || (/(?:^|\.)key$/i.test(name) && /^[^\s\\/]{12,}$/.test(v))) return HIDDEN;
-      return mask(v);
+      return hides(name, v) ? HIDDEN : mask(v);
     }
+    // The fields with the secret ones taken out, or null when none is secret.
+    function hiddenFields(f) {
+      let any = false;
+      const values = f.values.map((v, i) => (v && v !== "-" && f.names[i] !== undefined && hides(f.names[i], v) ? ((any = true), HIDDEN) : v));
+      return any ? { names: f.names, values } : null;
+    }
+    // A record written again from its fields: the only text of it that is shown when one of them is secret.
+    const written = (f) => f.names.map((n, i) => `${n}=${f.values[i] ?? ""}`).join(" ");
 
     // ---- times
     const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
@@ -398,7 +439,7 @@
       flatten(o, "", names, values, 0);
       for (let i = 0; i < names.length; i++) {
         const m = /^(.*?)(?:^|\.)value$/i.exec(names[i]);
-        if (m) { const j = names.indexOf((m[1] ? m[1] + "." : "") + "name"); if (j >= 0 && secret(values[j])) values[i] = HIDDEN; }
+        if (m) { const j = names.indexOf((m[1] ? m[1] + "." : "") + "name"); if (j >= 0 && hides(values[j], values[i])) values[i] = HIDDEN; }
       }
       return { names, values };
     }
@@ -654,7 +695,7 @@
         } else untimed++;
         const text = r.text;
         let safe = null; // the record with its secrets taken out, only made when something was found
-        const kept = (w) => { if (safe === null) safe = maskText(text.length > MOST.joined ? text.slice(0, MOST.joined) : text); return safe.indexOf(w) >= 0 || safe.toLowerCase().indexOf(w) >= 0; };
+        const kept = (w) => { if (safe === null) { const s = r.safe || text; safe = maskText(s.length > MOST.joined ? s.slice(0, MOST.joined) : s); } return safe.indexOf(w) >= 0 || safe.toLowerCase().indexOf(w) >= 0; };
         let ip = "", ipInside = true;
         addresses(text, (a, inside) => {
           if (!ip || (ipInside && !inside)) { ip = a; ipInside = inside; }
@@ -784,12 +825,14 @@
         flush();
         const r = blank(text, at, size, line);
         if (!f) { odd++; r.msg = text.slice(0, 2000); record(r); return; }
+        const shut = hiddenFields(f);
+        if (shut) { f = shut; r.safe = written(f); }
         r.fields = f;
         timeOf(f, r);
         const same = f.names === names;
         for (let i = 0; i < f.values.length; i++) {
           const v = f.values[i];
-          if (!v || v === "-") continue;
+          if (!v || v === "-" || v === HIDDEN) continue;
           const k = same ? roles[i] : (at_ || (at_ = new Map())).get(f.names[i]) ?? (at_.size < 5000 ? (at_.set(f.names[i], role(f.names[i])), at_.get(f.names[i])) : role(f.names[i]));
           if (!k || k === "addr") continue;
           if (!r[k] && v.length <= 120) r[k] = k === "level" ? levelWord(v) : own(v);
@@ -1113,24 +1156,30 @@
           const value = (name, i) => maskValue(name, String((layout.kind === "table" || layout.kind === "w3c" ? f.values[i] : f.values[at.get(name)]) ?? ""));
           for (const c of own_) cells.push(tidy(value(c.name, c.i)));
           f.names.slice(0, MOST.fields).forEach((name, i) => add(tidy(name, 80), value(name, i)));
-          add("Whole record", layout.kind === "kv" || layout.kind === "json" ? safe : hideColumns(f.values, safe));
+          const shut = text !== HIDDEN && hiddenFields(f);
+          add("Whole record", shut ? maskText(cut(written(shut), MOST.joined)) : safe);
         } else {
           for (const c of columns.slice(1, -1)) cells.push(shown[c.id][col[c.id][row]]);
           const msg = text === HIDDEN ? HIDDEN : mask(saidBy(text, layout.syslog));
           cells.push(tidy(msg));
-          add("Whole line", safe);
-          if (safe.indexOf("=") >= 0) { const p = pairs(cut(text, 8000)); if (p.names.length >= 3) p.names.slice(0, 60).forEach((name, i) => add(tidy(name, 60), maskValue(name, p.values[i]))); }
+          const p = safe.indexOf("=") >= 0 ? pairs(cut(text, 8000)) : { names: [], values: [] };
+          // A value under a secret name is taken out of the line as well.
+          add("Whole line", p.names.reduce((s, name, i) => (p.values[i] && hides(name, p.values[i]) ? s.split(p.values[i]).join(HIDDEN) : s), safe));
+          if (p.names.length >= 3) p.names.slice(0, 60).forEach((name, i) => add(tidy(name, 60), maskValue(name, p.values[i])));
         }
         add("Line", count(col.line[row]));
         return { cells, more };
       }
-      // A table's whole line shows the columns again, so a secret column is taken out of it too.
-      function hideColumns(values, safe) {
-        let out = safe;
-        for (let i = 0; i < names.length && i < values.length; i++) {
-          if (values[i] && secret(names[i])) { const m = mask(values[i]); out = out.split(m).join(HIDDEN); }
-        }
-        return out;
+      // Whether a line that holds the words still holds them once its secrets are taken out: a search must not say
+      // which line has a given password.
+      const MAYBE = /pass|pwd|secret|token|key|credential|cookie|hash|pin|auth|sig|sess|sid|jwt|otp|saml|ticket|nonce|csrf|connection|:\/\/|eyJ|net1?(?:\.exe)? |bearer|basic|\$\w|-p|-u |[0-9a-f]{32}:|AKIA|ASIA|gh[pousr]_|xox|sk-/i;
+      const secretColumn = layout.kind === "table" || layout.kind === "w3c" ? names.some((name) => hides(name, "value")) : false;
+      function stillThere(row, q) {
+        const text = textOf(row);
+        if (!secretColumn && !MAYBE.test(text)) return true;
+        let shown = text;
+        if (fielded) { const shut = hiddenFields(fieldsOf(text)); if (shut) shown = written(shut); }
+        return maskText(cut(shown, MOST.joined)).toLowerCase().indexOf(q.toLowerCase()) >= 0;
       }
 
       // Text looked for in the bytes as they are, a block at a time.
@@ -1154,7 +1203,7 @@
             let a = first, z = next;
             while (a < z) { const mid = (a + z) >> 1; if (col.at[mid] <= place) a = mid + 1; else z = mid; }
             const row = a - 1;
-            if (row >= first && place < col.at[row] + col.size[row] && !col.hidden[row]) { hits[row] = 1; if (row + 1 >= next) break; re.lastIndex = Math.max(re.lastIndex, col.at[row + 1] - base); }
+            if (row >= first && place < col.at[row] + col.size[row] && !col.hidden[row]) { if (stillThere(row, q)) hits[row] = 1; if (row + 1 >= next) break; re.lastIndex = Math.max(re.lastIndex, col.at[row + 1] - base); }
           }
           first = next;
         }

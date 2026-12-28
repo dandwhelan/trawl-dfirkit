@@ -264,6 +264,34 @@ class Read(unittest.TestCase):
 
 
 @unittest.skipUnless(node_ready(), "needs Node 20 or later")
+class Fixes(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.out = run("fixes")
+
+    def test_no_password_of_a_command_line(self):
+        self.assertEqual(self.out["shown"], [])
+        self.assertEqual(self.out["changed"], [])
+
+    def test_switched_off_is_listed_and_not_warned_about(self):
+        noted, off = self.out["junos"]
+        self.assertEqual([t.split(":")[0] for t in noted], ["Rule live"])
+        self.assertEqual([(t.split(":")[0], note) for t, note in off], [("Rule old, switched off", "")])
+        self.assertEqual(self.out["braces"], [0, 1, 1])
+        for got in (self.out["tikOff"], self.out["vip"]):
+            self.assertEqual([note for _, note in got], [""])
+
+    def test_every_interface_but_the_internet_one(self):
+        self.assertEqual(self.out["tik"], [0, 0, 1, 1])
+
+    def test_a_lock_file_is_not_run(self):
+        self.assertEqual(self.out["lock"], [0, 1])
+
+    def test_sonicos_versions(self):
+        self.assertEqual(self.out["sonic"], {"5.9.2.14-12o": 1, "5.9.2.14-13o": 0, "6.5.4.4-44n": 1, "6.5.4.14-109n": 1, "6.5.4.15-116n": 0, "7.0.1-5035": 1, "7.0.1-5036": 0, "7.1.2-7019": 0})
+
+
+@unittest.skipUnless(node_ready(), "needs Node 20 or later")
 class Open(unittest.TestCase):
     def test_look_shows_settings_without_secrets(self):
         out = run("look")

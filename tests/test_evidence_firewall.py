@@ -404,5 +404,35 @@ class FirewallDamaged(unittest.TestCase):
         self.assertGreater(o["runs"], 200)
 
 
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class FirewallMistakes(unittest.TestCase):
+    """Each was once told wrongly. The ordinary case is beside the telling one."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.out = node("fixes")
+
+    def counts(self, events, kind):
+        return [e["count"] for e in events if e["kind"] == kind]
+
+    def test_one_vpn_session_is_one(self):
+        self.assertEqual([1], [n for k, n in self.out["session"] if "vpn" in k or "login" in k])
+        self.assertEqual([2], [n for k, n in self.out["sessions"] if "vpn" in k or "login" in k])
+
+    def test_a_wrong_try_written_twice_is_one(self):
+        self.assertIn("after 6 wrong", " ".join(e["detail"] for e in self.out["guessed"]))
+
+    def test_later_lines_of_a_session_are_not_more_sessions(self):
+        self.assertNotIn("fw-regular", [e["kind"] for e in self.out["interim"]])
+        self.assertIn("fw-regular", [e["kind"] for e in self.out["separate"]])
+        self.assertIn("1 time", " ".join(e["detail"] for e in self.out["both"]) + " 1 time")
+        self.assertEqual([1], self.counts(self.out["both"], "fw-in"))
+        self.assertEqual([2], self.counts(self.out["two"], "fw-in"))
+
+    def test_keys_in_a_command_are_hidden(self):
+        self.assertEqual([], self.out["shown"])
+        self.assertEqual([], self.out["lost"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -27,7 +27,35 @@
     const PAIR = new RegExp("(\\b" + WORD + "\\\\?[\"']?\\s{0,5}[=:]\\s{0,5})(\\\\\"(?:[^\"\\\\]|\\\\(?!\").)*(?:\\\\\")?|\"(?:[^\"\\\\]|\\\\.)*\"?|'[^']*'?|[^\\s;,\"'\\\\}]+)", "gi");
     const SPACED = new RegExp("(\\b" + WORD + "[\"']?[ \\t]{1,20})(?![=:\\s])(\\S.*)$", "i");
     const NO_VALUE = /^(?:\(hidden\)|""|''|-+|\*+|yes|no|none|enable[d]?|disable[d]?)$/i;
+    // Passwords written on a command line, as scheduled tasks and scripts have them. The first group stays.
+    const ON_LINE = [
+      /((?:^|[\s"';|&])(?:-[uU](?!ser\b|r[il]\b)[ \t]*(?![+])|--(?:user|proxy-user)(?:[ \t]+|=))"[^":%\/]{1,100}[:%])(?!\(hidden\))[^"]+/g,
+      /((?:^|[\s"';|&])(?:-[uU](?!ser\b|r[il]\b)[ \t]*(?![+])|--(?:user|proxy-user)(?:[ \t]+|=))'[^':%\/]{1,100}[:%])(?!\(hidden\))[^']+/g,
+      /((?:^|[\s"';|&])(?:-[uU](?!ser\b|r[il]\b)[ \t]*(?![+])|--(?:user|proxy-user)(?:[ \t]+|=))[^\s:"'%\/]{1,100}[:%])(?!\(hidden\))[^\s"';|]+/g,
+      // user:word@host with no "://" before it.
+      /(\b(?:curl|wget|scp|sftp|ssh|rsync|lftp|ftp)\b[^|;&]*?[\s"'][\w.\\-]{1,64}:)(?!\/\/|\(hidden\))[^\s@\/"':=]{1,200}(?=@(?:[\w-]+\.)+\w)/gi,
+      /(\bsshpass\b[^|;&]*?\s-p[ \t]*)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\b(?:mysql|mariadb)[\w-]{0,12}\b[^|;&]*?\s-p)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\b(?:plink|pscp|psftp)(?:\.exe)?\b[^|;&]*?\s-pw[ \t]+)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/gi,
+      /(\b(?:ftpput|ftpget|ncftp\w{0,6})\b[^|;&]*?\s-p[ \t]+)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /((?:\blftp\b|\bopen\b)[^|;]*?\s-u[ \t]+["']?[^\s,"']{1,100},)(?!\(hidden\))[^\s"';]+/g,
+      /(\b(?:zip|unzip)\b[^|;&]*?\s-P[ \t]*)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\b7z[ar]?\b[^|;&]*?\s-p)(?!\(hidden\))(?=\S)(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\bopenssl\b[^|;&]*?\s-k[ \t]+)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\bcurl\b[^|;&]*?\s(?:-E|--cert)[ \t]+[^\s:"']{1,200}:)(?!\(hidden\))[^\s"';]+/g,
+      /(\bsmbclient[ \t]+\/\/\S+[ \t]+)(?!-|\(hidden\))[^\s"';]+/g,
+      /(\becho[ \t]+(?:-\w{1,3}[ \t]+)?["']?[\w.$-]{1,64}:)(?!\(hidden\))[^\s"'|]{1,200}(?=["']?[ \t]*\|[ \t]*(?:sudo[ \t]+)?chpasswd)/g,
+      /(\becho[ \t]+(?:-\w{1,3}[ \t]+)?)(?!\(hidden\))(?:"[^"]*"|'[^']*'|[^\s|"';]+)(?=[ \t]*\|[ \t]*(?:sudo[ \t]+-S\b|passwd\b|openssl[ \t]+passwd\b))/g,
+      // FortiOS: "execute backup config ftp <file> <server> <user> <password>", and tftp or a USB stick with a password last.
+      /(\bexecute[ \t]+(?:backup|restore)[ \t]+[\w-]+[ \t]+(?:ftp|sftp|scp)[ \t]+(?:"[^"]*"|[^\s"';]+)[ \t]+[^\s"';]+[ \t]+[^\s"';]+[ \t]+)(?!\(hidden\))[^"';\\]+/g,
+      /(\bexecute[ \t]+(?:backup|restore)[ \t]+[\w-]+[ \t]+tftp[ \t]+(?:"[^"]*"|[^\s"';]+)[ \t]+[^\s"';]+[ \t]+)(?!\(hidden\))[^"';\\]+/g,
+      /(\bexecute[ \t]+(?:backup|restore)[ \t]+[\w-]+[ \t]+usb(?:-mode)?[ \t]+(?:"[^"]*"|[^\s"';]+)[ \t]+)(?!\(hidden\))[^"';\\]+/g,
+    ];
+    // flock's first word is the file it locks, which says nothing of what is run.
+    const FLOCK = /(?:\/usr(?:\/local)?\/bin\/)?\bflock[ \t]{1,9}(?:-\S{1,20}[ \t]{1,9}(?:\d{1,6}[ \t]{1,9})?){0,4}(?![-\d])\S{1,200}[ \t]{1,9}(?:-c[ \t]{1,9})?/g;
+    const unlocked = (s) => String(s).replace(FLOCK, " ");
     function hideLine(s) {
+      for (const find of ON_LINE) s = s.replace(find, "$1" + HID);
       if (s.includes("://")) s = s.replace(/(:\/\/[^\s:@\/"']{1,200}:)([^\s@"']{1,300})(?=@)/g, "$1" + HID);
       if (s.includes("</")) s = s.replace(/(<[\w-]{0,60}(?:pass|secret|key|hash|community|psk)[\w-]{0,60}>)(?!\(hidden\))[^<]+/gi, "$1" + HID);
       // AOS-S writes a secret it has encrypted after "encrypted-key" and the like. It ends in "=", so this goes first.
@@ -234,10 +262,10 @@
         const all = (k) => words(s[k]);
         if (p === "system global") { host(F, one("hostname"), "config system global"); if (one("admin-forticloud-sso-login") === "enable") sso = true; }
         else if (p === "system admin") admins.push({ name, profile: one("accprofile"), trust: Object.keys(s).filter((k) => /^(?:ip6-)?trusthost\d+$/.test(k)).map((k) => words(s[k]).join(" ")).filter((v) => !/^(?:0\.0\.0\.0 0\.0\.0\.0|::\/0)$/.test(v)), two: one("two-factor"), remote: one("remote-auth") === "enable" });
-        else if (p === "system interface") interfaces.set(name, { access: all("allowaccess"), role: one("role"), ip: all("ip")[0] || "" });
+        else if (p === "system interface") interfaces.set(name, { access: all("allowaccess"), role: one("role"), ip: all("ip")[0] || "", down: one("status") === "down" });
         else if (p === "user local") F.row("users", `VPN or local user ${name}${one("status") === "disable" ? ", switched off" : ""}${one("two-factor") && one("two-factor") !== "disable" ? ", with a second factor" : ""}${one("type") && one("type") !== "password" ? ", checked by " + one("type") : ""}`, FORTI_NAMES.test(name) ? "An account name that a Fortinet advisory gives for intruders." : "", "config user local");
         else if (p === "user group") F.row("users", `Group ${name}: ${all("member").join(", ") || "no members"}`, "", "config user group");
-        else if (p === "firewall vip") objects.push({ type: "vip", name, s: { extip: one("extip"), mapped: all("mappedip").join(" "), forward: one("portforward") === "enable", ext: one("extport"), port: one("mappedport"), protocol: one("protocol") || "tcp" } });
+        else if (p === "firewall vip") objects.push({ type: "vip", name, s: { extip: one("extip"), mapped: all("mappedip").join(" "), forward: one("portforward") === "enable", ext: one("extport"), port: one("mappedport"), protocol: one("protocol") || "tcp", off: one("status") === "disable" } });
         else if (p === "firewall policy") objects.push({ type: "policy", name, s: { label: one("name"), from: all("srcintf"), to: all("dstintf"), src: all("srcaddr"), dst: all("dstaddr"), service: all("service"), action: one("action") || "deny", off: one("status") === "disable", who: all("groups").concat(all("users")), log: one("logtraffic") } });
         else if (p === "vpn ssl settings") objects.push({ type: "sslvpn", s: { from: all("source-interface"), port: one("port") || "443", off: one("status") === "disable", source: all("source-address") } });
         else if (p === "vpn ipsec phase1-interface" || p === "vpn ipsec phase1") F.row("vpn", `IPsec tunnel ${name}${one("remote-gw") ? " to " + one("remote-gw") : ", open to callers from any address"}${one("interface") ? " on " + one("interface") : ""}`, "", "config " + p);
@@ -300,16 +328,16 @@
         }
         for (const [name, i] of interfaces) {
           const ways = i.access.filter((w) => /^(?:https|http|ssh|telnet)$/.test(w));
-          if (isWan(name) && ways.length) F.row("pages", `The firewall's own sign-in (${ways.join(", ")}) answers on ${name}`, open ? `Anyone on the internet can try to sign in, and ${plural(open, "administrator")} may sign in from any address.` : "", "config system interface");
+          if (isWan(name) && ways.length) F.row("pages", `The firewall's own sign-in (${ways.join(", ")}) answers on ${name}${i.down ? ", which is switched off" : ""}`, open && !i.down ? `Anyone on the internet can try to sign in, and ${plural(open, "administrator")} may sign in from any address.` : "", "config system interface");
         }
         const vips = new Map(objects.filter((o) => o.type === "vip").map((o) => [o.name, o.s]));
         for (const [name, v] of vips) {
-          const port = v.forward ? risky(v.port || v.ext) : 0;
-          F.row("forwards", `${name}: ${v.extip}${v.forward ? ` port ${v.ext}` : ""} goes to ${v.mapped}${v.forward ? ` port ${v.port || v.ext}` : " on every port"}`, port ? `${RISKY[port]} on a machine inside can be reached through the firewall.` : "", "config firewall vip");
+          const port = v.forward && !v.off ? risky(v.port || v.ext) : 0;
+          F.row("forwards", `${name}: ${v.extip}${v.forward ? ` port ${v.ext}` : ""} goes to ${v.mapped}${v.forward ? ` port ${v.port || v.ext}` : " on every port"}${v.off ? ", switched off" : ""}`, port ? `${RISKY[port]} on a machine inside can be reached through the firewall.` : "", "config firewall vip");
         }
         let unlogged = 0;
         for (const o of objects) {
-          if (o.type === "sslvpn" && !o.s.off && o.s.from.length) F.row("pages", `SSL VPN sign-in on ${o.s.from.join(", ")}, port ${o.s.port}${o.s.source.length && !o.s.source.includes("all") ? ", from " + o.s.source.join(", ") : ""}`, "", "config vpn ssl settings");
+          if (o.type === "sslvpn" && o.s.from.length) F.row("pages", `SSL VPN sign-in on ${o.s.from.join(", ")}, port ${o.s.port}${o.s.source.length && !o.s.source.includes("all") ? ", from " + o.s.source.join(", ") : ""}${o.s.off ? ", switched off" : ""}`, "", "config vpn ssl settings");
           if (o.type !== "policy") continue;
           const p = o.s;
           if (p.action !== "accept") continue;
@@ -321,7 +349,7 @@
           let note = "";
           if (!p.off && everything) note = "It lets anything from anywhere on the internet through to any address and port.";
           else if (!p.off && any && bad && !p.who.length) note = `It lets anyone on the internet use ${bad}.`;
-          else if (!p.off && any && !p.who.length && to.some((v) => !v.forward && p.service.includes("ALL"))) note = "It opens every port of a machine inside to anyone on the internet.";
+          else if (!p.off && any && !p.who.length && to.some((v) => !v.forward && !v.off && p.service.includes("ALL"))) note = "It opens every port of a machine inside to anyone on the internet.";
           F.row("rules", `Rule ${o.name}${p.label ? ` (${p.label})` : ""}${p.off ? ", switched off" : ""}: from ${p.from.join(", ")} (${p.src.join(", ")}) to ${p.to.join(", ")} (${p.dst.join(", ")}), ${p.service.join(", ")}${p.who.length ? ", only for " + p.who.join(", ") : ""}`, note, "config firewall policy");
         }
         if (unlogged) F.row("logging", `${plural(unlogged, "rule that allows", "rules that allow")} traffic without logging it`, "", "config firewall policy");
@@ -346,16 +374,17 @@
         return true;
       };
       let section = tech ? "" : only || "show running-config", head = "", block = [], asa = false, xe = false, version = "", http = "", httpClass = false, logNoYear = 0, model = "";
-      const acls = new Map(), groups = [], statics = [];
+      const acls = new Map(), groups = [], statics = [], down = new Set();
       const user = (name, rest) => F.row("admins", `${name}${/privilege 15/.test(rest) ? ": full rights (privilege 15)" : /privilege (\d+)/.test(rest) ? ": privilege " + /privilege (\d+)/.exec(rest)[1] : ""}`, CISCO_NAMES.test(name) ? CISCO_NAMED : "", "username");
       function finish() {
         if (!head) return;
         const b = block.map((x) => x.trim()), all = b.join("\n");
         let m;
         if ((m = /^interface (\S+)/.exec(head))) {
-          const ip = /^ip address (\S+)/m.exec(all), peer = /^tunnel destination (\S+)/m.exec(all);
+          const ip = /^ip address (\S+)/m.exec(all), peer = /^tunnel destination (\S+)/m.exec(all), shut = b.includes("shutdown"), called = /^nameif (\S+)/m.exec(all);
+          if (shut && called) down.add(called[1]);
           if (ip) F.ips(ip[1], "Public address of the device");
-          if (peer) { F.row("vpn", `Tunnel ${m[1]} to ${peer[1]}`, "", head); F.ips(peer[1], "Tunnel peer"); }
+          if (peer) { F.row("vpn", `Tunnel ${m[1]} to ${peer[1]}${shut ? ", switched off" : ""}`, "", head); F.ips(peer[1], "Tunnel peer"); }
         } else if ((m = /^event manager applet (\S+)/.exec(head))) {
           const acts = b.filter((x) => /^(?:event |action )/.test(x)).map((x) => x.replace(/^action \S+ /, ""));
           const bad = /cli command ".*?(?:\busername\b|no logging|\baaa new|\bno aaa\b)/i.test(all) || (/cli command ".*?(?:\bcopy\b|\bmore\b.*\|)/i.test(all) && addresses(all).length > 0);
@@ -388,7 +417,7 @@
         } else if ((m = /^access-list (\S+) extended permit (.*)$/.exec(s))) { if (!acls.has(m[1])) acls.set(m[1], []); if (acls.get(m[1]).length < 2000) acls.get(m[1]).push(m[2]); F.ips(m[2]); }
         else if ((m = /^access-group (\S+) in interface (\S+)/.exec(s))) groups.push([m[1], m[2]]);
         else if ((m = /^ip nat inside source static (?:(tcp|udp) )?(\S+) (?:(\d+) )?(?:interface )?(\S+)(?: (\d+))?/.exec(s))) statics.push({ to: m[2], port: m[3] || "", at: m[4], from: m[5] || "" });
-        else if ((m = /^nat \(\S+\) static (\S+)(?: .*?service (tcp|udp) (\S+) (\S+))?/.exec(s))) statics.push({ to: "the object above", port: m[3] || "", at: m[1], from: m[4] || "" });
+        else if ((m = /^nat \(\S+\) static (\S+)(?: .*?service (tcp|udp) (\S+) (\S+))?/.exec(s))) statics.push({ to: "the object above", port: m[3] || "", at: m[1], from: m[4] || "", off: /\binactive\b/.test(s) });
         else if (/^object network /.test(s)) F.ips(s);
         else if ((m = /^crypto isakmp key .* address (\S+)/.exec(s))) F.ips(m[1], "VPN peer");
       }
@@ -454,13 +483,13 @@
           for (const rule of acls.get(name) || []) {
             if (!out) continue;
             const port = /^tcp any4? .*\beq (\S+)$/.exec(rule), named = port && { rdp: 3389, telnet: 23, "microsoft-ds": 445 }[port[1]], n = port && (named || risky(port[1]));
-            const every = /^ip any4? any4?(?: log.*)?$/.test(rule);
-            F.row("rules", `List ${name} on ${on}: permit ${rule}`, every ? "It lets anything from anywhere on the internet through to any address and port." : n ? `It lets anyone on the internet use ${RISKY[n]}.` : "", "access-list " + name);
+            const every = /^ip any4? any4?(?: log.*)?$/.test(rule), off = /\binactive\b/.test(rule) || down.has(on);
+            F.row("rules", `List ${name} on ${on}: permit ${rule}${off ? ", switched off" : ""}`, off ? "" : every ? "It lets anything from anywhere on the internet through to any address and port." : n ? `It lets anyone on the internet use ${RISKY[n]}.` : "", "access-list " + name);
           }
         }
         for (const s of statics) {
           const n = risky(s.port);
-          F.row("forwards", `${s.at}${s.from ? " port " + s.from : ""} goes to ${s.to}${s.port ? " port " + s.port : ""}`, n ? `${RISKY[n]} on a machine inside can be reached through the device.` : "", "nat");
+          F.row("forwards", `${s.at}${s.from ? " port " + s.from : ""} goes to ${s.to}${s.port ? " port " + s.port : ""}${s.off ? ", switched off" : ""}`, n && !s.off ? `${RISKY[n]} on a machine inside can be reached through the device.` : "", "nat");
           F.ips(s.at, "Public address of the device");
         }
         // https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-iosxe-webui-privesc-j22SaA4z
@@ -672,20 +701,23 @@
         F.records++;
         const o = pairs(verb[2]), off = o.disabled === "yes", from = menu;
         for (const [k, v] of Object.entries(o)) if (!SECRET_NAME.test(k) && !/^(?:comment|source|on-event|version)$/.test(k)) F.ips(v, /connect-to|endpoint-address|sa-dst/.test(k) ? "VPN peer" : /remote/.test(k) ? "Log server" : menu === "/ip dns" ? "DNS server" : "");
+        // Whether what comes in by the rule's interfaces can be from the internet. "!" means every other one.
+        const way = o["in-interface-list"] || o["in-interface"] || "";
+        const inward = way[0] === "!" ? /wan|ether1|pppoe/i.test(way) : /^(?:lan|bridge)/i.test(way);
         if (menu === "/system identity") host(F, o.name, from);
-        else if (menu === "/user" && verb[1] === "add") F.row("admins", `${o.name}: group ${o.group || "not said"}${o.address ? ", may sign in from " + o.address : ", may sign in from any address"}${off ? ", switched off" : ""}`, o.name === "ops" && o.group === "full" ? "CERT Polska names a full account called ops in attacks on RouterOS. Check who made it." : "", from);
-        else if (menu === "/ppp secret" && verb[1] === "add") F.row("users", `VPN account ${o.name}${o.service ? " for " + o.service : ""}${o.profile ? ", profile " + o.profile : ""}`, "", from);
+        else if (menu === "/user" && verb[1] === "add") F.row("admins", `${o.name}: group ${o.group || "not said"}${o.address ? ", may sign in from " + o.address : ", may sign in from any address"}${off ? ", switched off" : ""}`, !off && o.name === "ops" && o.group === "full" ? "CERT Polska names a full account called ops in attacks on RouterOS. Check who made it." : "", from);
+        else if (menu === "/ppp secret" && verb[1] === "add") F.row("users", `VPN account ${o.name}${o.service ? " for " + o.service : ""}${o.profile ? ", profile " + o.profile : ""}${off ? ", switched off" : ""}`, "", from);
         else if (menu === "/ip socks" && o.enabled === "yes") F.row("other", `The SOCKS proxy is on${o.port ? ", port " + o.port : ""}`, "A SOCKS proxy lets others send their traffic through the router. MikroTik has warned that intruders switch it on.", from);
         else if (menu === "/ip proxy" && o.enabled === "yes") F.row("other", `The web proxy is on${o.port ? ", port " + o.port : ""}`, "", from);
-        else if (/^\/interface (?:l2tp|pptp|sstp|ovpn)-client$/.test(menu) && verb[1] === "add") F.row("vpn", `The router calls out to ${o["connect-to"]} as ${o.name}`, o.name === "lvpn" ? "A tunnel called lvpn is a known mark of the Meris network of taken-over routers." : "", from);
-        else if (menu === "/system scheduler") F.row("scripts", `Scheduled task ${o.name}${o.interval ? " every " + o.interval : ""}: ${o["on-event"] || ""}`, scripty(o["on-event"] || "") ? "By itself it fetches from another computer, makes accounts or turns on a proxy." : "", from);
-        else if (menu === "/system script") F.row("scripts", `Script ${o.name}: ${o.source || ""}`, scripty(o.source || "") ? "It fetches from another computer, makes accounts or turns on a proxy." : "", from);
+        else if (/^\/interface (?:l2tp|pptp|sstp|ovpn)-client$/.test(menu) && verb[1] === "add") F.row("vpn", `The router calls out to ${o["connect-to"]} as ${o.name}${off ? ", switched off" : ""}`, !off && o.name === "lvpn" ? "A tunnel called lvpn is a known mark of the Meris network of taken-over routers." : "", from);
+        else if (menu === "/system scheduler") F.row("scripts", `Scheduled task ${o.name}${o.interval ? " every " + o.interval : ""}${off ? ", switched off" : ""}: ${o["on-event"] || ""}`, !off && scripty(o["on-event"] || "") ? "By itself it fetches from another computer, makes accounts or turns on a proxy." : "", from);
+        else if (menu === "/system script") F.row("scripts", `Script ${o.name}${off ? ", switched off" : ""}: ${o.source || ""}`, !off && scripty(o.source || "") ? "It fetches from another computer, makes accounts or turns on a proxy." : "", from);
         else if (menu === "/ip firewall nat" && o.action === "dst-nat") {
           const n = risky(o["to-ports"] || o["dst-port"]);
-          F.row("forwards", `${o["dst-address"] || o["in-interface-list"] || o["in-interface"] || "any address"}${o["dst-port"] ? " port " + o["dst-port"] : ""} goes to ${o["to-addresses"] || "?"}${o["to-ports"] ? " port " + o["to-ports"] : ""}${off ? ", switched off" : ""}`, n && !off && !o["src-address"] && !o["src-address-list"] ? `${RISKY[n]} on a machine inside can be reached from the internet.` : "", from);
+          F.row("forwards", `${o["dst-address"] || o["in-interface-list"] || o["in-interface"] || "any address"}${o["dst-port"] ? " port " + o["dst-port"] : ""} goes to ${o["to-addresses"] || "?"}${o["to-ports"] ? " port " + o["to-ports"] : ""}${off ? ", switched off" : ""}`, n && !off && !inward && !o["src-address"] && !o["src-address-list"] ? `${RISKY[n]} on a machine inside can be reached from the internet.` : "", from);
         } else if (menu === "/ip firewall filter" && o.chain === "input" && o.action === "accept" && o["dst-port"]) {
           const ports = o["dst-port"].split(","), ways = ports.filter((p) => /^(?:21|22|23|80|443|1080|5678|8291|8728|8729)$/.test(p));
-          const wide = !o["src-address"] && !o["src-address-list"] && /wan|ether1/i.test((o["in-interface-list"] || "") + (o["in-interface"] || "") || "wan");
+          const wide = !o["src-address"] && !o["src-address-list"] && (way[0] === "!" ? !inward : /wan|ether1/i.test((o["in-interface-list"] || "") + (o["in-interface"] || "") || "wan"));
           if (ways.length) F.row("pages", `The router accepts port ${o["dst-port"]}${o["src-address"] ? " from " + o["src-address"] : ""}${off ? ", switched off" : ""}`, wide && !off && ports.some((p) => /^(?:23|80|1080|5678|8291)$/.test(p)) ? "A way of signing in to the router, or a proxy, is open to the internet." : "", from);
         } else if (menu === "/ip dns" && o.servers) F.row("servers", "DNS servers " + o.servers, "", from);
         else if (/^\/system logging action$/.test(menu) && o.remote) F.row("servers", "Logs are sent to " + o.remote, "", from);
@@ -701,7 +733,7 @@
     // UniFi's config.boot and config.gateway.json), Palo Alto's set form, Check Point Gaia's clish and Zyxel.
     const wordsOf = (s) => [...s.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace(/\\(.)/g, "$1") : m[2] !== undefined ? m[2] : m[3]));
     // A task that runs by itself is worth a look when it runs from a folder anyone can write to, or calls out.
-    const oddTask = (s) => /(?:^|[\s"'=])\/(?:tmp|var\/tmp|dev\/shm)\//.test(s) || (/\b(?:curl|wget|fetch|nc|tftp|scp|ftp)\b|https?:\/\/|file copy/i.test(s) && addresses(s).length > 0);
+    const oddTask = (whole, s = unlocked(whole)) => /(?:^|[\s"'=])\/(?:tmp|var\/tmp|dev\/shm)\//.test(s) || (/\b(?:curl|wget|fetch|nc|tftp|scp|ftp)\b|https?:\/\/|file copy/i.test(s) && addresses(s).length > 0);
     function jsonLines(value, path, out, depth) {
       if (out.length > 100000 || depth > 20) return;
       if (value === null || typeof value !== "object") { out.push(["set", ...path, ...(value === null || value === "" ? [] : [String(value)])]); return; }
@@ -717,39 +749,52 @@
       const of = (map, key, first) => { let o = map.get(key); if (!o) { if (map.size >= 5000) return first(); map.set(key, o = first()); } return o; };
       const add = (o, k, v) => { if (v !== undefined && (o[k] = o[k] || []).length < 40) o[k].push(v); };
       const users = new Map(), policies = new Map(), pools = new Map(), servers = new Set();
+      // Junos keeps a switched-off part in the file, and can say so long after it, so its statements wait for the end.
+      const inactive = new Set(), later = [];
+      const SEP = "\u0000", sleeps = (w) => { if (inactive.size < 5000) inactive.add(w.join(SEP)); };
+      // How many words of a statement name the part of it that is switched off.
+      const depthOf = (w) => { if (inactive.size) for (let i = 1; i <= Math.min(w.length, 40); i++) if (inactive.has(w.slice(0, i).join(SEP))) return i; return Infinity; };
+      const OFF = ", switched off";
       const server = (what, address) => { if (address && !servers.has(what + address) && servers.size < 200) { servers.add(what + address); F.row("servers", `${what} ${address}`, "", "the settings"); F.ips(address, what === "Logs are sent to" ? "Log server" : "DNS server"); } };
       const cron = (name, what) => { if (what) add(of(tasks, name, () => ({})), "what", what); };
-      function junos(w) {
-        const [a, b, c, d] = w;
-        if (a === "version") F.fact("Version", "Junos " + b, "the settings");
-        else if (a === "system" && b === "host-name") host(F, c, "set system host-name");
+      function junos(w, depth) {
+        const [a, b, c, d] = w, off = depth !== Infinity;
+        if (a === "version") { if (!off) F.fact("Version", "Junos " + b, "the settings"); }
+        else if (a === "system" && b === "host-name") { if (!off) host(F, c, "set system host-name"); }
         else if (a === "system" && b === "login" && c === "user") {
+          if (off && depth > 4) return;
           const u = of(users, d, () => ({ kind: "admins" }));
+          if (off) u.off = 1;
           if (w[4] === "class") u.level = "class " + w[5];
-        } else if (a === "system" && b === "root-authentication") of(users, "root", () => ({ kind: "admins", level: "the built-in root account" }));
-        else if (a === "system" && b === "services" && c === "web-management" && w[4] === "interface") F.row("pages", `Web sign-in (${d}) on ${w[5]}`, "", "system services web-management");
-        else if (a === "system" && b === "name-server") server("DNS server", c);
-        else if (a === "system" && b === "syslog" && c === "host") server("Logs are sent to", d);
-        else if (a === "system" && b === "scripts" && w[4] === "file") cron(w[5], `${c} script`);
-        else if (a === "event-options" && b === "policy") { const i = w.indexOf("commands"); if (i > 0) for (const x of w.slice(i + 1)) if (x !== "[" && x !== "]") cron("event policy " + c, x); }
+        } else if (a === "system" && b === "root-authentication") { if (!off) of(users, "root", () => ({ kind: "admins", level: "the built-in root account" })); }
+        else if (a === "system" && b === "services" && c === "web-management" && w[4] === "interface") F.row("pages", `Web sign-in (${d}) on ${w[5]}${off ? OFF : ""}`, "", "system services web-management");
+        else if (a === "system" && b === "name-server") { if (!off) server("DNS server", c); }
+        else if (a === "system" && b === "syslog" && c === "host") { if (!off) server("Logs are sent to", d); }
+        else if (a === "system" && b === "scripts" && w[4] === "file") cron(w[5] + (off ? OFF : ""), `${c} script`);
+        else if (a === "event-options" && b === "policy") { const i = w.indexOf("commands"); if (i > 0) for (const x of w.slice(i + 1)) if (x !== "[" && x !== "]") cron("event policy " + c + (off ? OFF : ""), x); }
         else if (a === "security" && b === "zones" && c === "security-zone" && OUT_ZONE.test(d)) {
           const i = w.indexOf("system-services");
-          if (i > 0 && /^(?:https?|telnet|ssh|all)$/.test(w[i + 1]) && w[i + 2] !== "except") F.row("pages", `The firewall itself answers ${w[i + 1] === "all" ? "every service" : w[i + 1]} in the zone ${d}`, "A way of signing in to the firewall itself is open to the internet.", "security zones");
+          if (i > 0 && /^(?:https?|telnet|ssh|all)$/.test(w[i + 1]) && w[i + 2] !== "except") F.row("pages", `The firewall itself answers ${w[i + 1] === "all" ? "every service" : w[i + 1]} in the zone ${d}${off ? OFF : ""}`, off ? "" : "A way of signing in to the firewall itself is open to the internet.", "security zones");
         } else if (a === "security" && b === "policies" && c === "from-zone" && w[4] === "to-zone" && w[6] === "policy") {
+          // Part of a rule switched off (one address, say) is left out. The rule itself switched off stays, marked.
+          if (off && depth > 8) return;
           const p = of(policies, [d, w[5], w[7]].join(" "), () => ({ from: d, to: w[5], name: w[7] }));
+          if (off) p.off = 1;
           if (w[8] === "match") for (const x of w.slice(10)) if (x !== "[" && x !== "]") add(p, w[9], x);
           if (w[8] === "then" && /^(?:permit|deny|reject)$/.test(w[9])) p.action = w[9];
         } else if (a === "security" && b === "nat" && c === "destination") {
+          if (off && depth > (d === "rule-set" ? 7 : 5)) return;
           if (d === "pool" && w[5] === "address") { const p = of(pools, w[4], () => ({})); if (w[6] === "port") p.port = w[7]; else p.address = w[6]; }
           if (d === "rule-set" && w[5] === "rule") {
             const r = of(rules, "dst " + w[4] + " " + w[6], () => ({ nat: 1, name: w[6] }));
+            if (off) r.off = 1;
             if (w[7] === "match" && w[8] === "destination-address") r.at = w[9];
             if (w[7] === "match" && w[8] === "destination-port") r.port = w[9];
             if (w[7] === "match" && w[8] === "source-address" && w[9] !== "0.0.0.0/0") r.source = w[9];
             if (w[7] === "then" && w[9] === "pool") r.pool = w[10];
           }
           F.ips(w.join(" "));
-        } else if (a === "security" && b === "ike" && c === "gateway") { if (w[4] === "address") { F.row("vpn", `VPN to ${w[5]} (${d})`, "", "security ike gateway"); F.ips(w[5], "VPN peer"); } }
+        } else if (a === "security" && b === "ike" && c === "gateway") { if (w[4] === "address") { F.row("vpn", `VPN to ${w[5]} (${d})${off ? OFF : ""}`, "", "security ike gateway"); F.ips(w[5], "VPN peer"); } }
       }
       function edge(w) {
         const [a, b, c, d] = w;
@@ -758,7 +803,7 @@
         else if (a === "system" && b === "name-server") server("DNS server", c);
         else if (a === "service" && b === "dns" && c === "forwarding" && d === "name-server") server("DNS server", w[4]);
         else if (a === "system" && b === "syslog" && c === "host") server("Logs are sent to", d);
-        else if (a === "system" && b === "task-scheduler" && c === "task") { if (w[4] === "executable") cron(d, (w[5] === "path" ? "" : "with ") + w[6]); }
+        else if (a === "system" && b === "task-scheduler" && c === "task") { if (w[4] === "executable") cron(d, (w[5] === "path" ? "" : "with ") + w[6]); else if (w[4] === "disable") of(tasks, d, () => ({})).off = 1; }
         else if (a === "service" && (b === "socks" || b === "webproxy") && c) of(rules, "proxy " + b, () => ({ proxy: b }));
         else if (a === "vpn" && w.includes("local-users") && w[w.indexOf("local-users") + 1] === "username") of(users, w[w.indexOf("local-users") + 2], () => ({ kind: "users", level: "VPN account for " + b }));
         else if (a === "vpn" && b === "ipsec" && c === "site-to-site" && d === "peer") of(rules, "peer " + w[4], () => ({ peer: w[4] }));
@@ -766,6 +811,7 @@
         else if (a === "port-forward" && b === "rule") {
           const r = of(rules, "pf " + c, () => ({ nat: 1, name: "port forward " + c }));
           if (d === "original-port") r.port = w[4];
+          if (d === "disable") r.off = 1;
           if (d === "forward-to" && w[4] === "address") r.to = w[5];
           if (d === "forward-to" && w[4] === "port") r.toPort = w[5];
         } else if ((a === "service" && b === "nat" && c === "rule") || (a === "nat" && b === "destination" && c === "rule")) {
@@ -800,7 +846,7 @@
           const p = of(policies, "pan " + v[3], () => ({ name: v[3], pan: 1 }));
           if (/^(?:from|to|source|destination|application|service)$/.test(v[4])) for (const x of v.slice(5)) if (x !== "[" && x !== "]") add(p, v[4], x);
           if (v[4] === "action") p.action = v[5];
-          if (v[4] === "disabled" && v[5] === "yes") p.off = 1;
+          if (v[4] === "disabled") p.off = v[5] === "yes" ? 1 : 0;
         }
       }
       function gaia(w, raw) {
@@ -821,11 +867,12 @@
         else if (w[0] === "username") { const i = w.indexOf("user-type"); if (i > 0) of(users, w[1], () => ({ kind: w[i + 1] === "admin" ? "admins" : "users", level: "type " + w[i + 1] })); } else if (w[0] === "ip" && w[1] === "virtual-server") {
           const at = (k) => (w.indexOf(k) > 0 ? w[w.indexOf(k) + 1] : "");
           of(rules, "vs " + w[2], () => ({ nat: 1, name: w[2], at: at("original-ip"), to: at("map-to"), port: at("original-port"), toPort: at("mapped-port"), source: at("source-ip") }));
+          if (w.includes("deactivate")) rules.get("vs " + w[2]) && (rules.get("vs " + w[2]).off = 1);
         }
       }
       function take(w, raw) {
         F.records++;
-        if (os === "junos") junos(w[0] === "set" ? w.slice(1) : w);
+        if (os === "junos") { if (later.length < MOST.lines) later.push(w[0] === "set" ? w.slice(1) : w); }
         else if (os === "edgeos") edge(w[0] === "set" ? w.slice(1) : w);
         else if (os === "panset") pan(w);
         else if (os === "gaia") gaia(w, raw);
@@ -849,11 +896,14 @@
         }
         if (!s) return;
         if (/^(?:set|add|username|hostname|ip) /.test(s) && !stack.length && !s.endsWith("{")) return take(wordsOf(s.replace(/;$/, "")), s);
+        if (os === "junos" && !stack.length && /^deactivate /.test(s)) return sleeps(wordsOf(s.replace(/;$/, "")).slice(1));
         if (os !== "junos" && os !== "edgeos") return;
         s = s.replace(/;\s*##[^"]*$/, ";");
-        if (s.endsWith("{")) { if (stack.length < 30) stack.push(wordsOf(s.slice(0, -1).replace(/^(?:inactive|protect|replace):\s*/, ""))); }
+        const marks = /^(?:(?:inactive|protect|replace):\s*)+/.exec(s), asleep = !!marks && marks[0].includes("inactive:");
+        if (marks) s = s.slice(marks[0].length);
+        if (s.endsWith("{")) { if (stack.length < 30) { stack.push(wordsOf(s.slice(0, -1))); if (asleep) sleeps([].concat(...stack)); } }
         else if (s === "}") stack.pop();
-        else { const w = wordsOf(s.replace(/;$/, "")); if (w.length) take([].concat(...stack, w), s); }
+        else { const w = wordsOf(s.replace(/;$/, "")); if (w.length) { const all = [].concat(...stack, w); if (asleep) sleeps(all); take(all, s); } }
       }
       function end() {
         if (json !== null) {
@@ -863,29 +913,30 @@
           jsonLines(data, [], out, 0);
           for (const w of out) take(w, "");
         }
-        for (const [name, u] of users) F.row(u.kind, `${name}${u.level ? ": " + u.level : ""}${u.shell ? ", shell " + u.shell : ""}`, "", "the settings");
+        for (const w of later) junos(w, depthOf(w));
+        for (const [name, u] of users) F.row(u.kind, `${name}${u.level ? ": " + u.level : ""}${u.shell ? ", shell " + u.shell : ""}${u.off ? OFF : ""}`, "", "the settings");
         for (const [name, t] of tasks) {
-          const what = (t.what || []).join("; ");
-          F.row("scripts", `${name}: ${what}`, oddTask(what) ? "By itself it runs something from a temporary folder or talks to another computer." : "", "the settings");
+          const what = (t.what || []).join("; "), off = t.off || name.endsWith(OFF);
+          F.row("scripts", `${name}${t.off ? OFF : ""}: ${what}`, !off && oddTask(what) ? "By itself it runs something from a temporary folder or talks to another computer." : "", "the settings");
           F.ips(what, "Named in a task");
         }
         for (const p of policies.values()) {
           const has = (k, v) => !!(p[k] && p[k].includes(v));
-          if (p.action !== (p.pan ? "allow" : "permit") || p.off) continue;
+          if (p.action !== (p.pan ? "allow" : "permit")) continue;
           const from = p.pan ? (p.from || []).find((z) => OUT_ZONE.test(z)) : OUT_ZONE.test(p.from) ? p.from : "";
           if (!from) continue;
           const src = p.pan ? p.source : p["source-address"], dst = p.pan ? p.destination : p["destination-address"], apps = p.application || [];
           const any = has(p.pan ? "source" : "source-address", "any"), all = any && has(p.pan ? "destination" : "destination-address", "any") && (p.pan ? has("application", "any") && has("service", "any") : has("application", "any"));
           const bad = apps.find((x) => /^(?:junos-)?(?:ms-rdp|rdp|smb|telnet|vnc|ms-ds-smb)(?:-\w+)?$/i.test(x));
-          F.row("rules", `Rule ${p.name}: from ${from} (${(src || []).join(", ")}) to ${p.pan ? (p.to || []).join(", ") : p.to} (${(dst || []).join(", ")}), ${apps.join(", ")}`,
-            all ? "It lets anything from anywhere on the internet through to any address and port." : any && bad ? `It lets anyone on the internet use ${bad}.` : "", "the security rules");
+          F.row("rules", `Rule ${p.name}${p.off ? OFF : ""}: from ${from} (${(src || []).join(", ")}) to ${p.pan ? (p.to || []).join(", ") : p.to} (${(dst || []).join(", ")}), ${apps.join(", ")}`,
+            p.off ? "" : all ? "It lets anything from anywhere on the internet through to any address and port." : any && bad ? `It lets anyone on the internet use ${bad}.` : "", "the security rules");
         }
         for (const r of rules.values()) {
           if (r.proxy) F.row("other", `The ${r.proxy === "socks" ? "SOCKS proxy" : "web proxy"} is on`, "", "service " + r.proxy);
           else if (r.peer) { F.row("vpn", `VPN to ${r.peer}`, "", "vpn ipsec"); F.ips(r.peer, "VPN peer"); }
           else if (r.local) {
             const ways = String(r.port || "").split(",").filter((p) => /^(?:22|23|80|443|ssh|telnet|http|https)$/.test(p));
-            if (r.action === "accept" && !r.off && ways.length) F.row("pages", `${r.name} accepts port ${r.port} from the internet side`, !r.source && !r.state ? "A way of signing in to the router is open to the internet." : "", "firewall name");
+            if (r.action === "accept" && ways.length) F.row("pages", `${r.name} accepts port ${r.port} from the internet side${r.off ? OFF : ""}`, !r.off && !r.source && !r.state ? "A way of signing in to the router is open to the internet." : "", "firewall name");
           } else if (r.nat && (r.dest !== undefined || !/^NAT rule/.test(r.name))) {
             const pool = r.pool && pools.get(r.pool), to = r.to || (pool && pool.address) || "?", port = r.toPort || (pool && pool.port) || r.port;
             const n = risky(port);
@@ -937,7 +988,9 @@
     // https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2024-0015 (7.0.1-5035 and older are affected)
     function sonicVersion(F, v) {
       if (!v) return;
-      F.row("firmware", "SonicOS " + v, /^7\./.test(v) && older(v.replace(/[a-z]+$/i, ""), "7.0.1.5036") ? listed("SonicOS " + v, "CVE-2024-40766", "SNWLID-2024-0015") + " SonicWall also advises new passwords for local VPN users, above all those brought over from an older firewall." : "", "the version");
+      // The advisory's last open version of each generation. Versions are compared number by number.
+      const last = { 5: "5.9.2.14-12o", 6: "6.5.4.14-109n", 7: "7.0.1-5035" }[parseInt(v, 10)];
+      F.row("firmware", "SonicOS " + v, last && !older(last, v.replace(/^(7\..*?)[a-z]+$/i, "$1")) ? listed("SonicOS " + v, "CVE-2024-40766", "SNWLID-2024-0015") + " SonicWall also advises new passwords for local VPN users, above all those brought over from an older firewall." : "", "the version");
     }
 
     // ---- SonicWall settings export: base64 of name=value&name=value
@@ -993,7 +1046,8 @@
           F.row("rules", `From ${src} (${g("SrcNet") || "any"}) to ${dst} (${g("DstNet") || "any"}), ${service || "any service"}${off ? ", switched off" : ""}${g("Comment") ? ", " + g("Comment") : ""}`, note, "policy settings");
         } else if ((m = /^natPolicyOrigDst_(\d+)$/.exec(k))) {
           const to = get("natPolicyTransDst_" + m[1]), service = get("natPolicyOrigSvc_" + m[1]);
-          if (to && to !== v && get("natPolicyEnabled_" + m[1]) !== "0") F.row("forwards", `${v || "any"}${service ? " for " + service : ""} goes to ${to}`, RISKY_NAME.test(service) && !get("natPolicyOrigSrc_" + m[1]) ? `${service} on a machine inside is forwarded from outside.` : "", "natPolicy settings");
+          const off = get("natPolicyEnabled_" + m[1]) === "0";
+          if (to && to !== v) F.row("forwards", `${v || "any"}${service ? " for " + service : ""} goes to ${to}${off ? ", switched off" : ""}`, !off && RISKY_NAME.test(service) && !get("natPolicyOrigSrc_" + m[1]) ? `${service} on a machine inside is forwarded from outside.` : "", "natPolicy settings");
         } else if (/^syslogServerName(?:_\d+)?$/.test(k) && v) { F.row("servers", "Logs are sent to " + v, "", k); F.ips(v, "Log server"); }
         else if (/^vpnPolicyName_\d+$/.test(k) && v) F.row("vpn", "VPN policy " + v, "", k);
         else if (/^vpnPolicyGwAddr_\d+$/.test(k) && v) F.ips(v, "VPN peer");
@@ -1110,11 +1164,11 @@
         else if (!off && any && risky(port) && !val(r, "associated-rule-id")) note = `It lets anyone on the internet use ${RISKY[risky(port)]}.`;
         F.row(self ? "pages" : "rules", `WAN rule from ${any ? "any address" : val(r, "source/address") || val(r, "source/network")} to ${to}${port ? " port " + port : ""}${val(r, "descr") ? " (" + val(r, "descr") + ")" : ""}${off ? ", switched off" : ""}`, note, "filter, rule");
       }
-      for (const c of kids(cfg, "cron/item")) { const cmd = val(c, "command"); if (cmd) F.row("scripts", "Scheduled command: " + cmd, BAD.test(cmd) ? "It runs a file from a temporary folder or fetches from another computer." : "", "cron"); }
-      for (const c of kids(cfg, "installedpackages/shellcmdsettings/config")) F.row("scripts", "Command run at start: " + val(c, "cmd"), BAD.test(val(c, "cmd")) ? "It runs a file from a temporary folder or fetches from another computer." : "", "installedpackages, shellcmdsettings");
-      for (const c of kids(sys, "shellcmd")) F.row("scripts", "Command run at start: " + c.t, BAD.test(c.t) ? "It runs a file from a temporary folder or fetches from another computer." : "", "system, shellcmd");
-      for (const s of kids(cfg, "openvpn/openvpn-server")) F.row("vpn", `OpenVPN server, port ${val(s, "local_port")}${val(s, "description") ? " (" + val(s, "description") + ")" : ""}`, "", "openvpn");
-      for (const p of kids(cfg, "ipsec/phase1")) F.row("vpn", `IPsec tunnel to ${val(p, "remote-gateway")}${val(p, "descr") ? " (" + val(p, "descr") + ")" : ""}`, "", "ipsec");
+      for (const c of kids(cfg, "cron/item")) { const cmd = val(c, "command"); if (cmd) F.row("scripts", "Scheduled command: " + cmd, BAD.test(unlocked(cmd)) ? "It runs a file from a temporary folder or fetches from another computer." : "", "cron"); }
+      for (const c of kids(cfg, "installedpackages/shellcmdsettings/config")) F.row("scripts", "Command run at start: " + val(c, "cmd"), BAD.test(unlocked(val(c, "cmd"))) ? "It runs a file from a temporary folder or fetches from another computer." : "", "installedpackages, shellcmdsettings");
+      for (const c of kids(sys, "shellcmd")) F.row("scripts", "Command run at start: " + c.t, BAD.test(unlocked(c.t)) ? "It runs a file from a temporary folder or fetches from another computer." : "", "system, shellcmd");
+      for (const s of kids(cfg, "openvpn/openvpn-server")) F.row("vpn", `OpenVPN server, port ${val(s, "local_port")}${val(s, "description") ? " (" + val(s, "description") + ")" : ""}${kid(s, "disable") ? ", switched off" : ""}`, "", "openvpn");
+      for (const p of kids(cfg, "ipsec/phase1")) F.row("vpn", `IPsec tunnel to ${val(p, "remote-gateway")}${val(p, "descr") ? " (" + val(p, "descr") + ")" : ""}${kid(p, "disabled") ? ", switched off" : ""}`, "", "ipsec");
       for (const d of list(sys, "dnsserver")) F.row("servers", "DNS server " + d, "", "system, dnsserver");
       for (const k of ["remoteserver", "remoteserver2", "remoteserver3"]) if (val(cfg, "syslog/" + k)) F.row("servers", "Logs are sent to " + val(cfg, "syslog/" + k), "", "syslog");
       if (kid(cfg, "syslog/disablelocallogging")) F.row("logging", "Logging on the firewall itself is switched off", "Sign-ins and changes are not kept on the firewall.", "syslog");
@@ -1154,8 +1208,8 @@
           for (const r of kids(vsys, "rulebase/nat/rules/entry")) {
             const t = kid(r, "destination-translation") || kid(r, "dynamic-destination-translation");
             if (!t) continue;
-            const port = val(t, "translated-port"), n = risky(port);
-            F.row("forwards", `${attr(r, "name")}: ${list(r, "destination/member").join(", ")} goes to ${val(t, "translated-address")}${port ? " port " + port : ""}`, n && list(r, "source/member").includes("any") ? `${RISKY[n]} on a machine inside is forwarded from outside.` : "", "rulebase, nat");
+            const port = val(t, "translated-port"), n = risky(port), off = val(r, "disabled") === "yes";
+            F.row("forwards", `${attr(r, "name")}: ${list(r, "destination/member").join(", ")} goes to ${val(t, "translated-address")}${port ? " port " + port : ""}${off ? ", switched off" : ""}`, !off && n && list(r, "source/member").includes("any") ? `${RISKY[n]} on a machine inside is forwarded from outside.` : "", "rulebase, nat");
           }
         }
       }
@@ -1215,7 +1269,7 @@
         else if (!off && any && bad) note = `It lets anyone on the internet use ${bad}.`;
         F.row("rules", `${val(r, "Name")}${off ? ", switched off" : ""}: from ${from.join(", ")} (${src.join(", ") || "any"}) to ${to.join(", ") || "any"} (${dst.join(", ") || "any"}), ${service.join(", ") || "any service"}`, note, "FirewallRule");
       }
-      for (const r of kids(cfg, "NATRule")) if (val(r, "TranslatedDestination") && !/^original$/i.test(val(r, "TranslatedDestination"))) F.row("forwards", `${val(r, "Name")}: ${list(r, "OriginalDestinationNetworks/Network").join(", ") || "any"} goes to ${val(r, "TranslatedDestination")}`, "", "NATRule");
+      for (const r of kids(cfg, "NATRule")) if (val(r, "TranslatedDestination") && !/^original$/i.test(val(r, "TranslatedDestination"))) F.row("forwards", `${val(r, "Name")}: ${list(r, "OriginalDestinationNetworks/Network").join(", ") || "any"} goes to ${val(r, "TranslatedDestination")}${/disable/i.test(val(r, "Status")) ? ", switched off" : ""}`, "", "NATRule");
       for (const s of kids(cfg, "SyslogServers")) { F.row("servers", "Logs are sent to " + val(s, "ServerAddress"), "", "SyslogServers"); F.ips(val(s, "ServerAddress"), "Log server"); }
       for (const v of kids(cfg, "DNS")) for (const k of ["DNS1", "DNS2", "DNS3"]) { const d = val(v, "IPv4Settings/DNSIPList/" + k); if (d) F.row("servers", "DNS server " + d, "", "DNS"); }
       for (const v of kids(cfg, "VPNIPSecConnection/Configuration")) F.row("vpn", `IPsec connection ${val(v, "Name")}${val(v, "RemoteHost") ? " to " + val(v, "RemoteHost") : ""}`, "", "VPNIPSecConnection");

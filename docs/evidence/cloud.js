@@ -105,6 +105,30 @@
 
     // Times. Every one of these logs is in UTC, with or without saying so.
     const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+    // 03/04/2026 is April in Britain and March in America, and a program writes it the way its machine is set. The whole
+    // file says which: a number over 12 settles it, and if there is none, the order in which the lines keep to one
+    // direction of time, whether the oldest or the newest is first.
+    function orderOf(text) {
+      const rx = /(?:^|[\t,;">])(\d{1,2})\/(\d{1,2})\/(\d{4}),? \d{1,2}:\d\d/gm;
+      let first = 0, second = 0, n = 0;
+      const dm = { was: 0, up: 0, down: 0 }, md = { was: 0, up: 0, down: 0 };
+      const step = (o, v) => { if (o.was && v > o.was) o.up++; else if (o.was && v < o.was) o.down++; o.was = v; };
+      for (let m; n < 200000 && (m = rx.exec(text));) {
+        const a = +m[1], b = +m[2], y = +m[3] * 10000;
+        if (!a || !b || a > 31 || b > 31 || (a > 12 && b > 12)) continue;
+        n++;
+        if (a > 12) first++; else if (b > 12) second++;
+        step(dm, y + b * 100 + a);
+        step(md, y + a * 100 + b);
+      }
+      if (!n) return { day: null, note: "" };
+      if (first || second) return { day: first > second, note: first && second ? "Some dates in this log have the day first and some the month, so dates in it can be wrong." : "" };
+      const back = (o) => Math.min(o.up, o.down);
+      if (back(dm) !== back(md)) { const day = back(dm) < back(md); return { day, note: `The dates in this log could be read day first or month first. ${day ? "Day" : "Month"} first is taken, because the lines are in order of time that way.` }; }
+      return { day: null, note: "The dates in this log could be read day first or month first, and nothing in it says which. They are read the way the program usually writes them, so check one against another record." };
+    }
+    // Set for each file before its records are read.
+    let dayFirst = false, slashed = false;
     function time(v) {
       const s = text(v).trim();
       if (!s) return 0;
@@ -119,7 +143,8 @@
         if (z) t -= (z[1] === "-" ? -1 : 1) * (z[2] * 3600 + z[3] * 60);
       } else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4}),? (\d{1,2}):(\d\d)(?::(\d\d))?(?:\.\d+)?\s*([AP]M)?/i.exec(s))) {
         let mo = +m[1], d = +m[2], h = +m[4];
-        if (mo > 12) { d = +m[1]; mo = +m[2]; }
+        if (mo > 12 || (d <= 12 && dayFirst)) { d = +m[1]; mo = +m[2]; }
+        slashed = true;
         if (m[7]) h = (h % 12) + (/p/i.test(m[7]) ? 12 : 0);
         t = Date.UTC(+m[3], mo - 1, d, h, +m[5], +m[6] || 0) / 1000;
       } else if ((m = /^([a-z]{3})[a-z]* (\d{1,2}), (\d{4}),? (\d{1,2}):(\d\d):(\d\d)\s*([AP]M)?\s*(?:GMT|UTC)?([+-]\d{1,2}(?::\d\d)?)?/i.exec(s))) {
@@ -158,7 +183,8 @@
     function openedPorts(req) {
       const rows = [req, ...(Array.isArray(req.ippermissions && req.ippermissions.items) ? req.ippermissions.items.slice(0, 100) : [])], out = new Set();
       for (const x of rows) {
-        if (!x || typeof x !== "object") continue;
+        // A ping has no ports: what is written in their place is the kind of message.
+        if (!x || typeof x !== "object" || /^(?:icmp|icmpv6|1|58)$/i.test(text(x.ipprotocol))) continue;
         const from = [text(x.cidrip), text(x.cidripv6), str(x.ipranges || ""), str(x.ipv6ranges || "")].join(" ");
         if (!/(?:^|[^\d.])0\.0\.0\.0\/0|(?:^|[\s"])::\/0/.test(from)) continue;
         const a = Number(x.fromport), b = Number(x.toport), every = text(x.ipprotocol) === "-1" || (a <= 0 && b >= 65535) || a === -1;
@@ -1565,6 +1591,7 @@
         let b = map.get(key);
         if (!b) { if (map.size >= 3000) return null; map.set(key, (b = { n: 0, bad: 0, denied: 0, first: 0, last: 0, line, ip: r.ip, app: app || r.app, appid: r.appid, things: new Set(), more: new Map() })); }
         b.n++;
+        if (r.ip) bump(b.from || (b.from = new Map()), r.ip, 1, 50);
         if (r.failed || r.result === "Failure") b.bad++;
         if (DENIED.test(r.result)) b.denied++;
         span(b, t);
@@ -1741,8 +1768,9 @@
             if (p.ok && p.oks.length && targets.has(a.name)) { for (let i = 0; i < p.oks.length; i += 2) if (p.oks[i] >= s.tries[0][0]) { hit.push([a.name, ip]); break; } }
             if (p.right && targets.has(a.name)) right.push(a.name);
           }
-          // An office where many people mistype has far more sign-ins that work than ones that do not.
-          if (good > s.tries.length) continue;
+          // An office where many people mistype has far more sign-ins that work than ones that do not, or most of those
+          // who mistyped get in from that very address. A spray gets into few of the accounts it tries.
+          if (good > s.tries.length || new Set(hit.map((h) => h[0])).size * 2 >= targets.size) continue;
           const host = s.ips.size === 1 ? [...s.ips][0] : "";
           for (const [who, ip] of hit) suspect(ip, "tried passwords on many accounts", who);
           if (!hit.length) for (const ip of s.ips) suspect(ip, "tried passwords on many accounts", "");
@@ -1801,12 +1829,18 @@
             a.mfa.sort((m, k) => m[0] - k[0]);
             const fifth = reached(a.mfa.map((m) => m[0]), 5);
             if (fifth) {
-              let after = null;
-              for (const p of a.ips.values()) for (let i = 0; i < p.oks.length; i += 2) if (p.oks[i] >= fifth && p.oks[i] - fifth <= 3600 && (!after || p.oks[i] < after[0])) after = [p.oks[i], p.ip];
+              // Only a sign-in from an address that asked counts. One from elsewhere is how the owner looks.
+              const asked = new Set(a.mfa.map((m) => m[1]));
+              let after = null, other = null;
+              for (const p of a.ips.values()) for (let i = 0; i < p.oks.length; i += 2) {
+                if (p.oks[i] < fifth || p.oks[i] - fifth > 3600) continue;
+                if (asked.has(p.ip)) { if (!after || p.oks[i] < after[0]) after = [p.oks[i], p.ip]; }
+                else if (!other || p.oks[i] < other[0]) other = [p.oks[i], p.ip];
+              }
               const ip = after ? after[1] : a.mfa[a.mfa.length - 1][1];
               if (after && !known(a, ip)) suspect(ip, "got in after many refused second checks", a.name);
               tell("push " + a.name, { t: after ? after[0] : a.mfa[a.mfa.length - 1][0], first: a.mfa[0][0], line: a.mfa[0][2], kind: "cloud-mfa-push", sign: "mfa-push", who: a.name, host: ip, count: a.mfa.length, level: after ? "high" : "medium", what: after ? "Second check refused many times, then a sign-in" : "Second check refused many times",
-                detail: `${plural(a.mfa.length, "time")} the password was right and the second check failed. Somebody who has the password can ask again and again until the owner says yes` });
+                detail: `${plural(a.mfa.length, "time")} the password was right and the second check failed. Somebody who has the password can ask again and again until the owner says yes` + (!after && other ? `. Within the hour the account signed in from another address, ${other[1]}, and not from one that asked: that is how the owner signing in looks` : "") });
             }
           }
           // Two countries faster than anybody travels.
@@ -1857,6 +1891,8 @@
         // ---- mail read, files fetched and removed, mail sent
         const usual = (map, key) => { const other_ = [...map].filter(([k]) => k !== key).map(([, b]) => b.n).sort((m, k) => m - k); return other_.length ? other_[other_.length >> 1] : 0; };
         const main = (b) => { let best = "", most = 0; for (const [ip, k] of b.ips) if (k > most) { best = ip; most = k; } return best; };
+        // What of a bucket came from suspect addresses: [the one with most, how many from all of them], or null.
+        const suspected = (b) => { let best = "", most = 0, all = 0; for (const [ip, k] of b.ips) if (suspects.has(ip)) { all += k; if (k > most) { best = ip; most = k; } } return all ? [best, all] : null; };
         for (const a of accounts.values()) {
           const fresh = [];
           for (const m of a.reads.values()) {
@@ -1881,29 +1917,29 @@
               detail: `${plural(new Set(fresh.map((m) => m.ip)).size, "address", "addresses")} not seen for this account before, among them ${[...new Set(fresh.map((m) => m.ip))].slice(0, 4).join(", ")}. A phone, a hotel or a home line does this too` });
           }
           for (const [day, b] of a.down) {
-            const ip = main(b), bad = [...b.ips].find(([k]) => suspects.has(k));
+            const ip = main(b), bad = suspected(b);
             const middle = usual(a.down, day), many = b.n >= (middle ? 200 : 500) && b.n >= middle * 10;
             if (!bad && !many) continue;
             const synced = b.sync > b.n / 2;
-            tell("down " + a.name + day, { t: b.last, first: b.first, line: b.line, kind: "cloud-downloads", sign: bad ? "download-suspect" : "download-many", who: a.name, host: bad ? bad[0] : ip, count: bad && !many ? bad[1] : b.n, level: bad ? "high" : synced ? "low" : "medium", what: bad ? "Files downloaded from an address behind a suspicious sign-in" : "Far more files downloaded than usual",
-              detail: `${plural(b.n, "file")} on ${stamp(b.first).slice(0, 10)}` + (middle ? `, when a usual day for this account has ${count(middle)}` : "") + (synced ? ". Most were fetched by the sync client, as a new computer does" : "") + (bad ? `. The address ${suspects.get(bad[0]).why}` : "") });
+            tell("down " + a.name + day, { t: b.last, first: b.first, line: b.line, kind: "cloud-downloads", sign: bad ? "download-suspect" : "download-many", who: a.name, host: bad ? bad[0] : ip, count: bad ? bad[1] : b.n, level: bad ? "high" : synced ? "low" : "medium", what: bad ? "Files downloaded from an address behind a suspicious sign-in" : "Far more files downloaded than usual",
+              detail: (bad ? `${count(bad[1])} of the ${plural(b.n, "file")} downloaded` : plural(b.n, "file")) + ` on ${stamp(b.first).slice(0, 10)}` + (bad ? ` came from that address` : "") + (middle ? `, when a usual day for this account has ${count(middle)}` : "") + (synced ? ". Most were fetched by the sync client, as a new computer does" : "") + (bad ? `. The address ${suspects.get(bad[0]).why}` : "") });
           }
           for (const [day, b] of a.gone) {
-            const bad = [...b.ips].find(([k]) => suspects.has(k));
+            const bad = suspected(b);
             const middle = usual(a.gone, day), many = b.n >= 300 && b.n >= middle * 10;
-            if (!many && !(bad && b.n >= 20)) continue;
-            tell("gone " + a.name + day, { t: b.last, first: b.first, line: b.line, kind: "cloud-deletions", sign: "delete-many", who: a.name, host: bad ? bad[0] : main(b), count: b.n, level: bad ? "high" : b.sync > b.n / 2 ? "medium" : "low", what: "Many files or messages deleted",
-              detail: `${count(b.n)} on ${stamp(b.first).slice(0, 10)}` + (b.sync ? `, ${plural(b.sync, "record")} of them removed for good` : "") + (bad ? `. The address ${suspects.get(bad[0]).why}` : ". Tidying up does this too") });
+            if (!many && !(bad && bad[1] >= 20)) continue;
+            tell("gone " + a.name + day, { t: b.last, first: b.first, line: b.line, kind: "cloud-deletions", sign: "delete-many", who: a.name, host: bad ? bad[0] : main(b), count: bad ? bad[1] : b.n, level: bad ? "high" : b.sync > b.n / 2 ? "medium" : "low", what: "Many files or messages deleted",
+              detail: (bad ? `${count(bad[1])} of the ${count(b.n)} deleted` : count(b.n)) + ` on ${stamp(b.first).slice(0, 10)}` + (bad ? ` came from that address` : "") + (b.sync ? `, ${plural(b.sync, "record")} of them removed for good` : "") + (bad ? `. The address ${suspects.get(bad[0]).why}` : ". Tidying up does this too") });
           }
           for (const [hour, b] of a.sent) {
-            const bad = [...b.ips].find(([k]) => suspects.has(k));
+            const bad = suspected(b);
             const middle = usual(a.sent, hour), many = b.n >= 100 && b.n >= middle * 10;
-            if (!many && !(bad && b.n >= 1)) continue;
+            if (!many && !bad) continue;
             // In a message trace everybody who writes to the company is a sender too.
             const to = b.to ? b.to.size : 0;
             if (b.to && (!domains.has(domainOf(a.name)) || (to < 50 && !bad))) continue;
-            tell("sent " + a.name + (bad && !many ? bad[0] : hour), { t: b.last, first: b.first, line: b.line, kind: "cloud-mail-sent", sign: many ? "mail-burst" : "mail-sent-suspect", who: a.name, host: bad ? bad[0] : main(b), count: b.n, level: bad ? "high" : "medium", what: many ? "Very many messages sent in one hour" : "Mail sent from an address behind a suspicious sign-in",
-              detail: `${plural(b.n, "message")}${to ? " to " + plural(to, "address", "addresses") : ""} from ${a.name}` + (middle ? `, when a usual hour has ${count(middle)}` : "") + (bad ? `. The address ${suspects.get(bad[0]).why}` : ". A mailing that was meant looks the same: read one of them") });
+            tell("sent " + a.name + (bad && !many ? bad[0] : hour), { t: b.last, first: b.first, line: b.line, kind: "cloud-mail-sent", sign: many ? "mail-burst" : "mail-sent-suspect", who: a.name, host: bad ? bad[0] : main(b), count: bad ? bad[1] : b.n, level: bad ? "high" : "medium", what: bad ? "Mail sent from an address behind a suspicious sign-in" : "Very many messages sent in one hour",
+              detail: (bad ? `${count(bad[1])} of the ${plural(b.n, "message")}` : plural(b.n, "message")) + `${to ? " to " + plural(to, "address", "addresses") : ""} from ${a.name}` + (bad ? " in that hour came from that address" : "") + (middle ? `, when a usual hour has ${count(middle)}` : "") + (bad ? `. The address ${suspects.get(bad[0]).why}` : ". A mailing that was meant looks the same: read one of them") });
           }
         }
 
@@ -1912,10 +1948,10 @@
           const hours = [...a.secrets.values()];
           for (const b of hours) {
             const others = hours.filter((o) => o !== b).map((o) => o.things.size).sort((m, k) => m - k), middle = others.length ? others[others.length >> 1] : 0;
-            const s = b.ip && suspects.get(b.ip);
+            const bad = [...(b.from || [])].find(([k]) => suspects.has(k)), s = bad && suspects.get(bad[0]);
             if (!(s && b.things.size >= 5) && !(b.things.size >= 25 && b.things.size >= middle * 5)) continue;
-            tell("secrets " + a.name + Math.floor(b.first / 3600), { t: b.last, first: b.first, line: b.line, kind: "cloud-secrets", sign: s ? "secrets-suspect" : "secrets-many", who: a.name, host: b.ip, count: b.things.size, level: s ? "high" : "medium", what: "Very many secrets were read in a short time",
-              detail: `${count(b.things.size)} different secrets of ${b.app} read by ${a.name} within an hour` + (middle ? `, when a usual hour has ${count(middle)}` : "") + (s ? `. The address ${s.why}` : "") });
+            tell("secrets " + a.name + Math.floor(b.first / 3600), { t: b.last, first: b.first, line: b.line, kind: "cloud-secrets", sign: s ? "secrets-suspect" : "secrets-many", who: a.name, host: bad ? bad[0] : b.ip, count: b.things.size, level: s ? "high" : "medium", what: "Very many secrets were read in a short time",
+              detail: `${count(b.things.size)} different secrets of ${b.app} read by ${a.name} within an hour` + (middle ? `, when a usual hour has ${count(middle)}` : "") + (s ? `. ${count(bad[1])} of the ${plural(b.n, "request")} came from ${bad[0]}. The address ${s.why}` : "") });
           }
           for (const b of a.asked.values()) {
             if (b.things.size < 10) continue;
@@ -2161,6 +2197,17 @@
     }
     const suspectLinks = /linkcreated$/;
 
+    // A policy without its statements that refuse: "Deny everybody unless encrypted" opens nothing. A policy can also be
+    // written as text inside the request.
+    function allowed(v, depth) {
+      if (typeof v === "string" && v[0] === "{" && /"effect"/i.test(v)) { const o = json(v); return o ? JSON.stringify(allowed(o, depth + 1)) : v; }
+      if (!v || typeof v !== "object" || depth > 8) return v;
+      if (text(v.effect || v.Effect) === "Deny") return null;
+      if (Array.isArray(v)) return v.map((x) => allowed(x, depth + 1)).filter((x) => x !== null);
+      const out = {};
+      for (const k of Object.keys(v)) out[k] = allowed(v[k], depth + 1);
+      return out;
+    }
     function amazon(r, done) {
       const op = r.op, req = r.req;
       const say = (e) => done("aws " + op + " " + r.who + " " + e.sign, r, e);
@@ -2194,7 +2241,7 @@
       else if (op === "CreateTrustAnchor") say({ kind: "cloud-aws-key", sign: "aws-trust-anchor", level: "medium", what: "Whoever has a certificate of a certain maker can now sign in to AWS", detail: `IAM Roles Anywhere, a way in without a user or a password. ${named}` });
       else if (/^Create(?:SAML|OpenIDConnect)Provider$/.test(op)) say({ kind: "cloud-aws-key", sign: "aws-provider", level: "low", what: "Another sign-in service was trusted by AWS", detail: `${op}. ${named}` });
       else if (/^(?:CreateRole|UpdateAssumeRolePolicy)$/.test(op)) {
-        const doc = str(req.policydocument || req.assumerolepolicydocument || ""), all = /"(?:AWS|Principal)"\s*:\s*\[?\s*"\*"/i.test(doc) && !/"Condition"/i.test(doc);
+        const doc = str(allowed(req.policydocument || req.assumerolepolicydocument || "", 0)), all = /"(?:AWS|Principal)"\s*:\s*\[?\s*"\*"/i.test(doc) && !/"Condition"/i.test(doc);
         const away = [...new Set([...doc.matchAll(/arn:aws[\w-]*:(?:iam|sts)::(\d{12}):|"AWS"\s*:\s*"(\d{12})"/g)].map((m) => m[1] || m[2]))].filter((id) => r.account && id !== r.account);
         if (all || away.length) say({ kind: "cloud-aws-key", sign: "aws-role-trust", level: all || op !== "CreateRole" ? "medium" : "low", what: all ? "A role in AWS can now be taken by anybody" : "A role in AWS can now be taken from another account", detail: `Role ${tidy(req.rolename, 80)}${away.length ? ", by account " + away.slice(0, 3).join(", ") : ""}. ${op}` });
       } else if (op === "AuthorizeSecurityGroupIngress") {
@@ -2207,12 +2254,12 @@
       else if (op === "SendSerialConsoleSSHPublicKey") say({ kind: "cloud-command", sign: "remote-console", level: "medium", what: "The console of a machine was opened from AWS", detail: `${tidy(req.instanceid, 80)}. ${r.region}` });
       else if (op === "ModifyInstanceAttribute") { if (req.userdata !== undefined) say({ kind: "cloud-command", sign: "start-script", level: "medium", what: "The script a machine runs when it starts was changed from AWS", detail: `${tidy(req.instanceid, 80)}. It runs as the machine's highest account. ${r.region}` }); }
       else if (/^(?:Attach(?:User|Role|Group)Policy|Put(?:User|Role|Group)Policy|CreatePolicy|CreatePolicyVersion)$/.test(op)) {
-        const doc = str(req.policydocument || "");
+        const doc = str(allowed(req.policydocument || "", 0));
         const admin = /AdministratorAccess|IAMFullAccess/.test(str(req.policyarn || "")) || /"Action"\s*:\s*\[?\s*"\*(?::\*)?"/.test(doc) && /"Effect"\s*:\s*"Allow"/.test(doc);
         if (admin) say({ kind: "cloud-role", sign: "aws-admin", level: "medium", what: "Full administrator rights were given", detail: `${op}. ${named}` });
       } else if (/^(?:ModifySnapshotAttribute|ModifyImageAttribute|ModifyDB(?:Cluster)?SnapshotAttribute|PutBucketPolicy|PutBucketAcl|DeletePublicAccessBlock|DeleteBucketPublicAccessBlock)$/.test(op)) {
         // What is taken back is in the same request, and is no sharing.
-        const all = str({ ...req, valuestoremove: undefined, launchpermission: { ...(req.launchpermission || {}), remove: undefined }, createvolumepermission: { ...(req.createvolumepermission || {}), remove: undefined } });
+        const all = str(allowed({ ...req, valuestoremove: undefined, launchpermission: { ...(req.launchpermission || {}), remove: undefined }, createvolumepermission: { ...(req.createvolumepermission || {}), remove: undefined } }, 0));
         const open = /"Principal"\s*:\s*(?:\\?"\*|\{\s*"AWS"\s*:\s*"\*)|AllUsers|"(?:group|valuestoadd)"\s*:\s*\[?\s*"all"/i.test(all) || /PublicAccessBlock/.test(op);
         const shared = /"userid"\s*:\s*"\d{12}"|"valuestoadd"\s*:\s*\[?\s*"\d{12}"/i.test(all);
         if (open || shared) say({ kind: "cloud-aws-exposed", sign: "aws-exposed", level: "medium", what: shared && !open ? "A copy of a disk or database was shared with another AWS account" : "Data was opened to everybody", detail: `${op}. ${named}` });
@@ -2237,7 +2284,7 @@
     function open(where) {
       const file = String((where && where.name) || "cloud export"), modified = Math.floor((where && where.modified) || 0);
       const work = analysis();
-      let kind = "", unread = 0;
+      let kind = "", unread = 0, said = "";
       const feed = records((o, offset, length, number) => {
         const r = normalise(kind, o);
         if (Array.isArray(r)) { for (const one of r) work.see(one, number); } else if (r) work.see(r, number); else unread++;
@@ -2249,8 +2296,10 @@
         const all = new Uint8Array(have);
         let at = 0;
         for (const b of head) { all.set(b, at); at += b.length; }
-        const found = recognise(headText(all));
+        const start = headText(all), found = recognise(start), order = orderOf(start);
         kind = found ? found.kind : "-";
+        dayFirst = !!order.day;
+        said = said || order.note;
         head = [];
         feed.push(all);
       };
@@ -2276,6 +2325,7 @@
           const odd = got.odd + unread;
           const notes = out.notes;
           notes.unshift("The times are in UTC.");
+          if (slashed && said) notes.push(said);
           if (odd) notes.push(`${plural(odd, "record")} could not be read: cut short, damaged or in another layout.`);
           if (!work.n) notes.push("No record of this export could be read.");
           const result = { what: `${NAMES[got.kind]} (${SHAPES[got.shape]})`, records: work.n, notes, events: out.events, lists: out.lists, seen: out.seen };
@@ -2304,6 +2354,7 @@
       const idOf = (s) => { let i = ids.get(s); if (i === undefined) { i = words.length; words.push(s); ids.set(s, i); } return i; };
       const form = recognise(headText(bytes)) || {};
       kind = form.kind;
+      dayFirst = !!orderOf(headText(bytes)).day;
       const feed = records((o, offset, length) => {
         const got_ = normalise(kind, o), r = Array.isArray(got_) ? got_[0] : got_;
         if (!r) return;

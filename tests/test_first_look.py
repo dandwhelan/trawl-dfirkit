@@ -78,6 +78,16 @@ class FirstLookTest(unittest.TestCase):
 
 @unittest.skipUnless(NODE, "Node is not installed")
 class DrawnAtOnceTest(unittest.TestCase):
+    def test_a_clock_with_no_time_zone_counts_only_by_itself(self):
+        own = lambda log, minutes=0: {"t": None if minutes is None else at(minutes), "loose": True, "log": log}
+        utc = {"t": at(0), "loose": False, "log": "logs|"}
+        cases = {"one log": ([own("linux|"), own("linux|", 9), own("linux|", None)], True), "beside a time in UTC": ([own("linux|"), utc], False),
+                 "two kinds of record": ([own("linux|"), own("firewall|")], False), "two machines": ([own("linux|a"), own("linux|b")], False),
+                 "in UTC": ([utc], False), "nothing with a time": ([own("linux|", None)], False)}
+        done = subprocess.run([NODE, str(ROOT / "tests" / "explorer_reads.js"), str(ROOT)], input=json.dumps([["oneClock", c] for c, _ in cases.values()]),
+                              capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
+        self.assertEqual({k: v for k, (_, v) in cases.items()}, dict(zip(cases, json.loads(done.stdout))))
+
     def test_the_first_time_can_be_asked_for_before_the_page_is_finished(self):
         """Where less motion is asked for, the time line is drawn at once and asks where to start before the rest of the page
         exists. A ``const`` is not there yet at that moment, and the whole page stayed empty."""

@@ -81,6 +81,24 @@ if (what === "formats") {
     rdpUnsure: zeek([{ src: BAD, dst: PC, signin: { how: "rdp", ok: false } }], "rdp"),
     quiet: eve(Array.from({ length: 500 }, (_, i) => ({ t: Date.parse("2026-03-07T09:00:00Z") / 1000 + i * 7 + (i * i) % 100, src: `10.0.0.${i % 30 + 2}`, dst: `198.51.100.${i % 50 + 1}` }))),
   });
+} else if (what === "fixes") {
+  const zhead = ["#separator \\x09", "#path\tssh", "#fields\tts\tuid\tid.orig_h\tid.orig_p\tid.resp_h\tid.resp_p\tauth_success\tauth_attempts\tdirection"];
+  const z = (t, ok) => `${t}\tC${t}\t${BAD}\t5000\t${PC}\t22\t${ok}\t0\tINBOUND`;
+  const T = NOW - 10 * 86400, five = (ok, step, from) => [0, 1, 2, 3, 4].map((i) => z(from + i * step, ok));
+  const ssh = (rows) => brief(read(enc.encode(zhead.concat(rows).join("\n") + "\n"), "ssh.log"));
+  const al = (src, times) => ({ t: "02:00:00", src, dst: "10.0.0.9", times, alert: { msg: "ET EXPLOIT Example", cls: "exploit" } });
+  const noisy = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => al(`198.51.100.${i}`, 5));
+  const alerts = (items) => brief(read(M.eve(items), "eve.json"));
+  const dns = (d, i) => `${d} 09:00:0${i} 0E4C PACKET  0000000001 UDP Rcv 10.0.0.7 00a${i}   Q [0001   D   NOERROR] A      (3)www(7)example(3)com(0)`;
+  const days = (dates) => { const r = read(enc.encode(dates.map(dns).join("\n") + "\n"), "dns.log"); return [r.from, r.to, r.notes.filter((n) => /day first|month first/i.test(n)).length]; };
+  const nps = (d) => `10.0.0.2,backup,${d},09:00:00,IAS,RAD1,31,${BAD},4136,2,4142,0`;
+  const radius = (dates) => { const r = read(enc.encode(dates.map(nps).join("\n") + "\n"), "IN2603.log"); return [r.from, r.to]; };
+  out({
+    unsaid: ssh(five("-", 1, T).concat(z(T + 10, "T"))), old: ssh(five("F", 7 * 86400, T - 90 * 86400).concat(z(T, "T"))), guessed: ssh(five("F", 1, T).concat(z(T + 10, "T"))),
+    inside: alerts(noisy.concat(al("10.0.0.66", 2))), noise: alerts(noisy),
+    dayFirst: days(["01/03/2026", "12/03/2026", "13/03/2026"]), monthFirst: days(["03/01/2026", "03/12/2026", "03/13/2026"]), unsure: days(["03/01/2026", "03/02/2026"]),
+    radiusDay: radius(["01/03/2026", "13/03/2026"]), radiusMonth: radius(["03/01/2026", "03/13/2026"]),
+  });
 } else if (what === "look") {
   const bytes = M.eve([...ALERTS, ...HTTP]), t = R.look(bytes, where("eve.json"));
   const all = t.view({});

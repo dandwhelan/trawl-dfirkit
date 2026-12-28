@@ -292,5 +292,43 @@ class AuditLogs(unittest.TestCase):
         self.assertTrue(self.out["azureMixed"])
 
 
+class CloudMistakes(unittest.TestCase):
+    """Each was once told wrongly. The ordinary case is beside the telling one."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.out = node("fixes")
+        if cls.out is None:
+            raise unittest.SkipTest("Node is older than 20")
+
+    def test_a_ping_is_not_every_port(self):
+        self.assertEqual([], self.out["ping"])
+        self.assertTrue(self.out["every"])
+
+    def test_a_statement_that_refuses_opens_nothing(self):
+        self.assertFalse(any("opened to everybody" in w for w in self.out["refuses"]))
+        self.assertTrue(any("opened to everybody" in w for w in self.out["allows"]))
+
+    def test_the_owner_signing_in_elsewhere_is_not_the_attacker_getting_in(self):
+        owner, pushed = self.out["owner"][0], self.out["pushed"][0]
+        self.assertEqual(("medium", "203.0.113.66"), (owner["level"], owner["host"]))
+        self.assertIn("another address, 192.0.2.10", owner["detail"])
+        self.assertEqual(("high", "203.0.113.66"), (pushed["level"], pushed["host"]))
+
+    def test_staff_mistyping_in_one_office_is_no_spray(self):
+        self.assertEqual([], self.out["monday"])
+        self.assertEqual(["high"], [e["level"] for e in self.out["spray"]])
+
+    def test_only_what_the_bad_address_did_is_counted(self):
+        (e,) = self.out["files"]
+        self.assertEqual((1, "203.0.113.66"), (e["count"], e["host"]))
+        self.assertIn("1 of the 51 files", e["detail"])
+
+    def test_slash_dates_are_read_one_way_for_the_file(self):
+        day = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%m-%d")
+        for name in ("dayFirst", "monthFirst"):
+            self.assertEqual(["03-10", "03-13"], [day(t) for t in self.out[name]], name)
+
+
 if __name__ == "__main__":
     unittest.main()

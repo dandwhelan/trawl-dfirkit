@@ -248,6 +248,7 @@ RULES = {
     "ev-web-home": ("T1190",),
     "ev-web-ran": ("T1190", "T1059.004"),
     "ev-web-sent": ("T1190", "T1059.004", "T1105"),
+    "ev-web-sent-refused": ("T1190",),
     "ev-cloud-signed-in": ("T1078",),
     "ev-cloud-signin-odd": ("T1078",),
     "ev-cloud-password-in": ("T1110", "T1078"),

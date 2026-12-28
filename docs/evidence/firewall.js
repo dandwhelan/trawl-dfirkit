@@ -49,9 +49,24 @@
     const SECRETS = "passw(?:or)?d|passwd|pwd|passphrase|secret|psksecret|psk|pre-?shared-?key|shared-?key|private-?key|api-?key|key-string|community|token|cookie|authorization|phash";
     const SAID = new RegExp("\\b((?:[\\w.-]{0,30}?)(?:" + SECRETS + "))(\"?\\]?\\s{0,3}[=:]\\s{0,3}|\\[)(\"[^\"]{0,300}\"?|'[^']{0,300}'?|[^\\s,;\\]\"'|]+)", "gi");
     // In a command the secret follows its word with only a space between.
-    const TYPED = new RegExp("\\b(" + SECRETS + "|key)(\\s+(?:(?:encrypted|ciphertext|cleartext|level \\d+|[057]) +)?)(\"[^\"]{0,300}\"?|'(?=[^']*')[^']{0,300}'|[^\\s;,'\"]+)", "gi");
+    const TYPED = new RegExp("\\b(" + SECRETS + "|key)(\\s+(?:(?:encrypted|ciphertext|cleartext|level \\d+|\\d|hex|ascii) +)?)(\"[^\"]{0,300}\"?|'(?=[^']*')[^']{0,300}'|[^\\s;,'\"]+)", "gi");
+    // Where a command of IOS, NX-OS or ASA has a key that does not follow one of those words straight away: the part
+    // that stays is in the brackets, and what follows it is hidden.
+    const KEYED = [
+      /\b((?:snmp-server user .{0,200}?|snmp user .{0,200}?)\bauth\s+(?:md5|sha(?:-?\d{1,3})?)\s+)(?!\(hidden\))(\S+)/gi,
+      /\b((?:snmp-server user|snmp user) .{0,300}?\bpriv\s+(?:(?:des|3des|aes(?:[ -]?(?:128|192|256))?)\s+)?)(?!\(hidden\))(\S+)/gi,
+      /((?<![\/\w-])md5\s+(?:\d\s+)?)(?!key-string|key-chain|key\b|\(hidden\))(\S+)/gi,
+      /\b((?:wpa-psk|psk)\s+(?:ascii|hex)\s+(?:\d\s+)?)(?!\(hidden\))(\S+)/gi,
+      /\b((?:key|secret|password|key-string)\s+(?:\d|hex)\s+)(?!\(hidden\))(\S+)/gi,
+      /\b(pre-shared-key\s+(?:(?:local|remote)\s+|address\s+\S+\s+(?:\S+\s+)?key\s+)(?:\d\s+)?)(?!\(hidden\))(\S+)/gi,
+      /\b(password-encryption\s+(?:aes\s+)?)(?!aes\b|\(hidden\))(\S+)/gi,
+      /\b((?:nhrp authentication|authentication text)\s+)(?!\(hidden\))(\S+)/gi,
+      /\b(snmp-server host\s+(?:\S+\s+)??[\d.a-f:]{3,45}\s+(?:(?:traps|informs|poll|community|vrf \S+|version (?:1|2c))\s+)*)(?!traps\b|informs\b|version\b|vrf\b|community\b|\(hidden\))(\S+)/gi,
+    ];
     function mask(s, command) {
       let out = String(s);
+      // First, so that the number or word before a key is still there to find it by.
+      if (command) for (const re of KEYED) out = out.replace(re, (_, start) => start + HIDDEN);
       if (command) out = out.replace(/\b((?:add|set) (?:system|aaa) user [^\s"]{1,100} )(?!-)("[^"]{0,300}"?|[^\s"]+)/gi, (_, start) => start + HIDDEN)
         .replace(/(\s-\w{0,30}(?:password|passwd|passphrase|secret|key)\s+)("[^"]{0,300}"?|[^\s"]+)/gi, (_, name) => name + HIDDEN)
         .replace(TYPED, (_, name, mid) => name + mid + HIDDEN);
@@ -224,7 +239,7 @@
     }
 
     function parser(dayFirst) {
-      const clock = years(), conns = new Map();
+      const clock = years(), conns = new Map(), signed = new Map();
       let windows = null, box = false;
       // The time at the start of a line, as syslog writes it.
       function head(line, r) {
@@ -322,6 +337,29 @@
         return /\[UFW /.test(before) ? "UFW" : unifi ? "UniFi" : "iptables or nftables";
       }
 
+      // One VPN sign-in, or one wrong try, is written in more than one line. Lines of one account and address within five
+      // seconds are one, whatever their numbers; a second line of the same number is a second try.
+      function once(r, id) {
+        if (r.sort !== "login" || !r.vpn || !r.ip || !r.t) return;
+        const key = `${r.ok} ${r.user} ${r.ip}`;
+        let g = signed.get(key);
+        if (!g || Math.abs(r.t - g.t) > 5) { if (signed.size >= MOST.names) signed.clear(); signed.set(key, (g = { t: r.t, told: 0, ids: new Map() })); }
+        const n = (g.ids.get(id) || 0) + 1;
+        g.ids.set(id, n);
+        if (n > g.told) g.told = n; else r.sort = "";
+      }
+      // A connection that is written when it opens, perhaps while it goes on, and when it closes is one connection, and
+      // the later lines give the totals so far. Only what a line adds to the one before is counted.
+      function again(r, key, sent, rcvd, last) {
+        if (r.sort !== "conn") return;
+        const had = conns.get(key);
+        if (had && had.act === r.act) { r.sort = "bytes"; r.packet = false; }
+        r.sent = had ? Math.max(0, sent - had.sent) : sent;
+        r.rcvd = had ? Math.max(0, rcvd - had.rcvd) : rcvd;
+        if (last) conns.delete(key);
+        else { if (conns.size >= MOST.conns) conns.clear(); conns.set(key, { act: r.act, sent: Math.max(sent, had ? had.sent : 0), rcvd: Math.max(rcvd, had ? had.rcvd : 0) }); }
+      }
+
       // ---- Cisco ASA and FTD
       const FACE = "([^\\s:/()]{1,64})[:/]\\s?(" + IPANY + ")(?:\\([^)]{0,100}\\))?";
       const ASA = {
@@ -374,6 +412,7 @@
         else if ((id === "716038" || id === "716039") && (g = new RegExp("User <([^>]{0,100})> IP <(" + IPANY + ")> Authentication: (successful|rejected)", "i").exec(s))) login(r, g[3] === "successful", g[1], g[2], "the VPN", true);
         else if (id === "113008" && (g = /transaction status (ACCEPT|REJECT): user = (\S{1,100})/.exec(s))) login(r, g[1] === "ACCEPT", g[2], "", "the VPN", true);
         else if ((id === "716038" || id === "716039") && (g = /Authentication: (successful|rejected).{0,200}?\buser = (\S{1,100})/i.exec(s))) login(r, g[1] === "successful", g[2], "", "the VPN", true);
+        once(r, id);
         rest(s, r);
         return kind;
       }
@@ -832,7 +871,10 @@
         if (k.type === "traffic") {
           // "ip-conn" was allowed and nothing answered. utmaction says a security check stopped it afterwards.
           if (conn(r, /^(?:deny|blocked)$/.test(action) || /^(?:block|blocked|reset|drop)/.test(k.utmaction || "") ? 2 : action ? 1 : 0, k.srcip, k.srcport, k.dstip, k.dstport, k.proto === "6" ? "tcp" : k.proto === "17" ? "udp" : k.proto === "1" ? "icmp" : k.proto || "")) {
-            r.sent = bytesOf(k.sentdelta !== undefined ? k.sentdelta : k.sentbyte); r.rcvd = bytesOf(k.rcvddelta !== undefined ? k.rcvddelta : k.rcvdbyte);
+            // sentbyte is the total so far, and sentdelta only what is new since the line before.
+            const total = k.sentbyte !== undefined || k.rcvdbyte !== undefined;
+            r.sent = bytesOf(total ? k.sentbyte : k.sentdelta); r.rcvd = bytesOf(total ? k.rcvdbyte : k.rcvddelta);
+            if (k.sessionid && total) again(r, `f ${k.devid || k.devname} ${k.sessionid} ${r.src} ${r.sport} ${r.dst} ${r.dport}`, r.sent, r.rcvd, /^(?:close|timeout|server-rst|client-rst)$/.test(action));
             r.dir = k.srcintfrole === "wan" ? "in" : k.dstintfrole === "wan" ? "out" : "";
             r.rule = k.policyid !== undefined ? "policy " + k.policyid : "";
             r.msg = tidy([sub, action, k.service, k.app].filter(Boolean).join(" "), 200);
@@ -848,7 +890,7 @@
           else if (/user login/i.test(desc || k.desc || "") && /login|fail|success|accepted/i.test(`${action} ${desc || k.desc} ${k.msg || ""}`)) login(r, !/fail|denied/i.test(`${desc || k.desc} ${k.msg || ""} ${k.authmsg || ""}`), k.user, k.remote_ip || from || (/\(([0-9a-fA-F.:]{3,45})\)/.exec(k.userfrom || "") || [])[1], "management");
           else if (/vpn/.test(sub)) {
             const user = k.user && k.user !== "N/A" ? k.user : k.xauthuser || "";
-            if (action === "tunnel-up") login(r, true, user, k.remip, "the VPN", true);
+            if (action === "tunnel-up") { login(r, true, user, k.remip, "the VPN", true); once(r, "up " + (k.tunneltype || "")); }
             else if (/ssl-login-fail|ssl-exit-fail|login-fail/.test(action) || /login fail/i.test(desc)) login(r, false, user, k.remip, "the VPN", true);
             else if (action === "tunnel-down" && (k.sentbyte || k.rcvdbyte)) { r.sort = "carried"; r.ip = address(k.remip); r.sent = bytesOf(k.sentbyte); r.rcvd = bytesOf(k.rcvdbyte); }
           } else if (/backup|backed up/i.test(action + " " + desc + " " + (k.msg || "")) && /config/i.test(desc + " " + (k.msg || ""))) change(r, "backup", k.user, from, r.msg);
@@ -895,7 +937,9 @@
         if (d) stamp(r, d[1], d[2], ""); else head(line, r);
         if (type === "TRAFFIC") {
           const action = v(30).toLowerCase();
-          if (conn(r, sub === "drop" || sub === "deny" ? 2 : action === "allow" ? 1 : action ? 2 : 0, v(7), v(24), v(8), v(25), v(29).toLowerCase())) { r.sent = bytesOf(v(32)); r.rcvd = bytesOf(v(33)); r.rule = v(11); r.msg = tidy(`${sub} ${action} ${v(14)}`, 200); }
+          if (conn(r, sub === "drop" || sub === "deny" ? 2 : action === "allow" ? 1 : action ? 2 : 0, v(7), v(24), v(8), v(25), v(29).toLowerCase())) { r.sent = bytesOf(v(32)); r.rcvd = bytesOf(v(33)); r.rule = v(11); r.msg = tidy(`${sub} ${action} ${v(14)}`, 200);
+            if ((sub === "start" || sub === "end") && v(22) !== "0" && v(22)) again(r, `p ${v(2)} ${v(22)} ${r.src} ${r.sport} ${r.dst} ${r.dport}`, r.sent, r.rcvd, sub === "end");
+          }
         } else if (type === "THREAT") {
           const action = v(30).toLowerCase(), back = v(35).toLowerCase() === "server-to-client";
           r.rule = v(11); r.msg = tidy(mask(`${sub} ${action} ${v(32)} ${v(31)}`), 300);
@@ -910,6 +954,7 @@
           if (bad && /auth|login|connected/i.test(what + " " + v(9))) login(r, false, v(12), v(15), "the VPN", true);
           else if (good && /^(?:gateway-connected|gateway-auth)$/.test(what)) login(r, true, v(12), v(15), "the VPN", true);
           else { r.src = address(v(15)); r.user = tidy(v(12), 100); }
+          once(r, what);
           // The address the computer was given inside the network.
           r.dst = address(v(17)); if (r.dst === "0.0.0.0") r.dst = "";
         } else if (type === "AUTHENTICATION") {
@@ -986,7 +1031,10 @@
         else if (/log (?:has been )?cleared/i.test(said)) change(r, "log-cleared", k.usr, src, r.msg);
         else if (/(?:settings|configuration).{0,30}(?:exported|backed up)/i.test(said)) change(r, "backup", k.usr, src, r.msg);
         else if (/(?:rule|configuration|settings).{0,30}(?:added|modified|deleted|changed|imported)/i.test(said)) change(r, /rule/i.test(said) ? "rules" : "settings", k.usr, src, r.msg);
-        else if (conn(r, /drop|den(?:y|ied)|block|reject|discard/i.test(said + " " + (k.fw_action || "")) ? 2 : /connection (?:opened|closed)|allowed|forward/i.test(said + " " + (k.fw_action || "")) ? 1 : 0, src, a[1], dst, b[1], proto)) { r.sent = bytesOf(k.sent); r.rcvd = bytesOf(k.rcvd); r.rule = k.rule || ""; }
+        else if (conn(r, /drop|den(?:y|ied)|block|reject|discard/i.test(said + " " + (k.fw_action || "")) ? 2 : /connection (?:opened|closed)|allowed|forward/i.test(said + " " + (k.fw_action || "")) ? 1 : 0, src, a[1], dst, b[1], proto)) { r.sent = bytesOf(k.sent); r.rcvd = bytesOf(k.rcvd); r.rule = k.rule || "";
+          const step = /connection (opened|closed)/i.exec(said);
+          if (step) again(r, `s ${k.sn} ${r.src} ${r.sport} ${r.dst} ${r.dport} ${r.proto}`, r.sent, r.rcvd, step[1].toLowerCase() === "closed");
+        }
         if (r.sort !== "conn") {
           if (r.sort !== "threat" && !r.src) r.src = address(src);
           if (!r.dst) r.dst = address(dst);
@@ -1014,7 +1062,9 @@
         }
         if (/idp|ips|anti-?virus|atp|virus|threat/i.test(type + " " + part) && (k.signature_msg || k.virus || k.threatname || k.malware)) { threat(r, k.signature_msg || k.virus || k.threatname || k.malware, /drop|block|deny|denied|clean|quarantine|virus/.test(state + " " + (k.log_subtype || "").toLowerCase()), k.severity || k.priority); r.src = address(from); r.dst = address(to); }
         else if (/authentication|admin|gui|cli|ssl ?vpn|ipsec/i.test(part) && /success|fail/.test(state)) login(r, /success/.test(state), k.user_name || k.user, from, /vpn|ipsec/i.test(part) ? "the VPN" : "management", /vpn|ipsec/i.test(part));
-        else if (from && to && conn(r, /den|drop|reject|block/.test(state + " " + (k.log_subtype || "").toLowerCase()) ? 2 : /allow|accept|pass/.test(state + " " + (k.log_subtype || "").toLowerCase()) ? 1 : 0, from, k.src_port || k.srcport, to, k.dst_port || k.dstport, (k.protocol || (k.proto === "6" ? "tcp" : k.proto === "17" ? "udp" : k.proto || "")).toLowerCase())) { r.sent = bytesOf(k.sent_bytes || k.bytes_sent); r.rcvd = bytesOf(k.recv_bytes || k.bytes_received); r.rule = k.fw_rule_id || k.fwrule || ""; }
+        else if (from && to && conn(r, /den|drop|reject|block/.test(state + " " + (k.log_subtype || "").toLowerCase()) ? 2 : /allow|accept|pass/.test(state + " " + (k.log_subtype || "").toLowerCase()) ? 1 : 0, from, k.src_port || k.srcport, to, k.dst_port || k.dstport, (k.protocol || (k.proto === "6" ? "tcp" : k.proto === "17" ? "udp" : k.proto || "")).toLowerCase())) { r.sent = bytesOf(k.sent_bytes || k.bytes_sent); r.rcvd = bytesOf(k.recv_bytes || k.bytes_received); r.rule = k.fw_rule_id || k.fwrule || "";
+          if (k.connid && /^(?:start|interim|stop)$/i.test(k.connevent || "")) again(r, `x ${k.device_id} ${k.connid} ${r.src} ${r.sport} ${r.dst} ${r.dport}`, r.sent, r.rcvd, /^stop$/i.test(k.connevent));
+        }
         else if (/backup/i.test(r.msg) && /download|export|taken/i.test(r.msg)) change(r, "backup", k.user_name || k.user, from, r.msg);
         else if (/(?:added|updated|deleted|changed|modified)\b/i.test(k.message || "") && /event/i.test(type)) change(r, /rule|policy/i.test(k.message) ? "rules" : "settings", k.user_name || k.user, from, r.msg);
         if (r.sort !== "conn") {
@@ -1411,7 +1461,16 @@
             else if (!counts && inward) { const e = ins.get(service.g + " " + ip); if (e) { e.sent += gone; e.received += came; } }
           }
         }
-        if (!counts) return;
+        if (!counts) {
+          // The later lines of one connection, where the log is not a flow log: their bytes are the connection's.
+          if (!r.flow && ip && r.dport && PORTS[r.dport]) {
+            const e = inward ? ins.get(PORTS[r.dport].g + " " + ip) : null;
+            if (e) { e.sent += gone; e.received += came; span(e, t, line); }
+            const w = !inward && local(r.src) ? ways.get(`${PORTS[r.dport].g} ${r.src} ${ip}`) : null;
+            if (w) { w.sent += r.sent; span(w, t, line); }
+          }
+          return;
+        }
         const fine = !back && !GROUP.test(r.dst) && !LOOP.test(r.dst), rule = r.dport ? PORTS[r.dport] : null;
         if (fine && r.act === 1 && inward && r.dir !== "out" && r.dport && (r.proto !== "udp" || r.dport === 3389)) {
           if (o && (o.note === "" || (rule && rule.into && !/^let in/.test(o.note)) || o.note === "only refused")) { o.note = `let in to ${r.dst} ${portText(r.dport)}`; o.noteN = 0; o.ports = r.dst + ":" + r.dport; }

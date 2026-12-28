@@ -95,21 +95,23 @@
     let dayFirst = false;
     function orderOf(text) {
       const rx = /(?:^|[\t ,;"])(\d{1,2})([/.])(\d{1,2})\2(\d{4})(?=[\t ,;"]|$)/gm;
-      let first = 0, second = 0, dots = 0, n = 0, dm = 0, md = 0, wasDm = 0, wasMd = 0;
+      let first = 0, second = 0, dots = 0, n = 0;
+      // How often the lines go forward and back in time under each reading. A log can be newest first or oldest first.
+      const dm = { up: 0, down: 0, was: 0 }, md = { up: 0, down: 0, was: 0 };
+      const step = (way, v) => { if (way.was && v > way.was) way.up++; else if (way.was && v < way.was) way.down++; way.was = v; };
       for (let m; n < 200000 && (m = rx.exec(text));) {
         const a = +m[1], b = +m[3], y = m[4] * 10000;
         if (!a || !b || a > 31 || b > 31 || (a > 12 && b > 12)) continue;
         n++;
         if (m[2] === ".") dots++;
         if (a > 12) first++; else if (b > 12) second++;
-        const asDm = y + b * 100 + a, asMd = y + a * 100 + b;
-        if (asDm < wasDm) dm++;
-        if (asMd < wasMd) md++;
-        wasDm = asDm; wasMd = asMd;
+        step(dm, y + b * 100 + a);
+        step(md, y + a * 100 + b);
       }
       if (!n) return { day: false, note: "" };
       if (first || second) return { day: first > second, note: first && second ? "Some dates in this log have the day first and some the month, so dates in it can be wrong." : "" };
-      if (dm !== md) return { day: dm < md, note: `The dates in this log could be read day first or month first. ${dm < md ? "Day" : "Month"} first is taken, because the lines are in order of time that way.` };
+      const x = Math.min(dm.up, dm.down), y = Math.min(md.up, md.down);
+      if (x !== y) return { day: x < y, note: `The dates in this log could be read day first or month first. ${x < y ? "Day" : "Month"} first is taken, because the lines are in order of time that way.` };
       return { day: dots * 2 > n, note: "The dates in this log could be read day first or month first, and nothing in it says which. " + (dots * 2 > n ? "Day" : "Month") + " first is taken, so check one against another record." };
     }
     // Whatever way a program writes a time. `zoneless` says whether one with no zone is local time or UTC.

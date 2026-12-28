@@ -197,6 +197,36 @@ if (what === "cloud") {
     all[name] = { what: r && r.what, mine: R.mine(file(...lines, ...lines, ...lines)), rows: v ? v.rows.map((x) => x.cells.slice(1, 5)) : [], logins: brief(r) && r.events.filter((e) => /^fw-(?:login|vpn|changed)$/.test(e.kind)).map((e) => [e.kind, e.host]), secret: !!r && JSON.stringify([r, v]).includes(S) };
   }
   out(all);
+} else if (what === "fixes") {
+  const run = (lines) => R.read(file(...lines), where("fw.log"));
+  const asa = (t, rest) => `Mar 12 2026 ${t} fw1 : %ASA-${rest}`;
+  const session = (t) => [asa(t, `6-113039: Group <VPN> User <sam> IP <${BAD}> AnyConnect parent session started.`), asa(t, `4-722051: Group <VPN> User <sam> IP <${BAD}> IPv4 Address <10.9.9.9> IPv6 address <::> assigned to session`)];
+  const wrong = (t) => [asa(t, `6-113015: AAA user authentication Rejected : reason = Invalid password : local database : user = sam : user IP = ${BAD}`), asa(t, `6-716039: Group <VPN> User <sam> IP <${BAD}> Authentication: rejected, Session Type: WebVPN.`)];
+  const forti = (i, id) => `date=2026-03-12 time=${String(9 + Math.floor(i / 30)).padStart(2, "0")}:${String((i % 30) * 2).padStart(2, "0")}:00 devname="fw1" devid="FG1" tz="+0000" logid="0000000020" type="traffic" subtype="forward" srcip=10.0.0.7 srcport=51000 srcintfrole="lan" dstip=198.51.100.9 dstport=443 dstintfrole="wan" proto=6 action="accept" sessionid=${id} sentbyte=${i * 1000} rcvdbyte=${i * 10} sentdelta=1000 rcvddelta=10`;
+  const pan = (sub, t, sent, id) => { const f = new Array(40).fill(""); const d = "2026/03/12 " + t; Object.assign(f, { 0: "1", 1: d, 2: "0001", 3: "TRAFFIC", 4: sub, 6: d, 7: BAD, 8: "10.0.0.5", 11: "r", 22: id, 24: "4444", 25: "3389", 29: "tcp", 30: "allow", 32: String(sent), 33: "100" }); return f.join(","); };
+  const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+  const table = (lines) => { const r = run(lines), v = R.look(file(...lines), where("fw.log")).view({ limit: 1000 }); return { events: brief(r), all: JSON.stringify([r, v]) }; };
+  const cfg = (c) => `<189>12: Mar 12 2026 09:00:00.000: %PARSER-5-CFGLOG_LOGGEDCMD: User:admin  logged command:${c}`;
+  const COMMANDS = [
+    "snmp-server user bob grp v3 auth sha KEYA1 priv aes 128 KEYA2", "snmp-server user bob grp v3 auth md5 KEYA3 priv 3des KEYA4", "ip ospf message-digest-key 1 md5 KEYA5", "ntp authentication-key 1 md5 KEYA6",
+    "radius-server host 192.0.2.5 auth-port 1812 key KEYA7", "radius server ONE key 7 KEYA8", "tacacs-server host 192.0.2.5 key 0 KEYA9", "crypto isakmp key KEYB1 address 198.51.100.1", "crypto isakmp key 6 KEYB2 address 198.51.100.1",
+    "enable secret 5 KEYB3", "enable secret KEYB4", "enable password KEYB5 level 15", "username bob privilege 15 secret 9 KEYB6", "username bob password 0 KEYB7", "key-string 7 KEYB8", "neighbor 192.0.2.9 password 7 KEYB9",
+    "wpa-psk ascii 0 KEYC1", "snmp-server community KEYC2 RO", "snmp-server host 192.0.2.5 version 2c KEYC3", "standby 1 authentication md5 key-string KEYC4", "ikev2 local-authentication pre-shared-key KEYC5", "pre-shared-key address 198.51.100.1 key KEYC6",
+    "key config-key password-encryption KEYC7", "ip nhrp authentication KEYC8",
+  ];
+  const ordinary = ["ip ospf authentication message-digest", "snmp-server host 192.0.2.5 traps version 3 priv monitor", "standby 1 authentication md5 key-chain HSRP", "crypto pki certificate chain TP-1"];
+  const hidden = table(COMMANDS.map(cfg)), kept = table(ordinary.map(cfg));
+  out({
+    session: run(session("09:00:00")).events.filter((e) => e.sign !== "").map((e) => [e.kind, e.count]),
+    sessions: run(session("09:00:00").concat(session("11:00:00"))).events.map((e) => [e.kind, e.count]),
+    guessed: brief(run(many(6, (i) => `09:0${i}:00`).flatMap(wrong).concat(session("09:10:00")))),
+    interim: brief(run(many(120, (i) => forti(i + 1, 4242)))),
+    separate: brief(run(many(120, (i) => forti(i + 1, 5000 + i)))),
+    both: brief(run([pan("start", "09:00:00", 100, "77"), pan("end", "09:30:00", 5000, "77")])),
+    two: brief(run([pan("end", "09:00:00", 100, "78"), pan("end", "09:30:00", 5000, "79")])),
+    shown: [...new Set(hidden.all.match(/KEY[ABC]\d/g) || [])],
+    lost: ordinary.filter((c) => !kept.all.includes(c)),
+  });
 } else if (what === "formats") {
   const all = {};
   for (const w of WRITERS) {

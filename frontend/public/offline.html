@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-jfdQWD95unhDzPPH5Njmlu3VJeNzmNLqS1VjGyqTpHY=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-+MecztNKo0YFtoyHSNsanJFN2d9X9mHYfZiTXrdcAdU=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-5FaevEA70XBdzi7dnT6ACnPI3nlhMT2L0T5VFHWc050='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-C5YYCsn1RUqJQKn9fEPXoQQl+Qc5muD8JaHe5Xh0DDo=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-0VI6RuOvUZHIU9y3wnv1JJlZk3eKaNjWb+ivCaW1Sss=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-5FaevEA70XBdzi7dnT6ACnPI3nlhMT2L0T5VFHWc050='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1919,6 +1919,12 @@ window.Explorer = (() => {
     }
     return groups.filter((g) => g.stands).sort((a, b) => b.score - a.score || b.from - a.from).slice(0, most).map(({ from, to, score, kinds, marks: all }) => ({ from, to, score, kinds, n: new Set(all.map((m) => m.of || m)).size }));
   }
+  // A time the machine's own clock gave, with no word of its time zone, cannot be put beside other records. When all that
+  // has a time comes from one kind of record of one machine, as in a log dropped by itself, there is nothing to put it beside.
+  function oneClock(marks) {
+    const dated = marks.filter((m) => m.t !== null);
+    return dated.length > 0 && dated.every((m) => m.loose && m.log === dated[0].log);
+  }
   const TABLE_ROWS = 300;
   // kit]
   // The five labels, in the words of the written guide.
@@ -2960,9 +2966,12 @@ window.Explorer = (() => {
       const marks = [];
       data.items.forEach((it, i) => {
         if (it.run || !shown(it) || !(data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !data.aside[it.f.key]))) return;
-        marks.push({ t: it.f.event && it.f.event.loose ? null : it.t, first: it.f.event && it.f.first ? V.timeOf(it.f.first) : null, times: it.f.event ? it.f.event.n : 1, weight: Math.max(2, it.rule.weight), rule: it.rule.id, question: it.rule.question, title: it.rule.title, i });
+        const e = it.f.event;
+        marks.push({ t: it.t, loose: !!(e && e.loose), log: e ? `${e.src}|${e.machine || ""}` : "", first: it.f.event && it.f.first ? V.timeOf(it.f.first) : null, times: it.f.event ? it.f.event.n : 1, weight: Math.max(2, it.rule.weight), rule: it.rule.id, question: it.rule.question, title: it.rule.title, i });
       });
-      return [marks, firstLook(marks, V.timeOf(data.installed))];
+      const own = oneClock(marks);
+      if (!own) for (const m of marks) if (m.loose) m.t = null;
+      return [marks, firstLook(marks, V.timeOf(data.installed)), own];
     }
     // Triage marks the files a stronger rule points at, or a person marked relevant, without what was set aside.
     function tally(data) {
@@ -3143,7 +3152,7 @@ window.Explorer = (() => {
       if ((simple || expert) && source.evidence) {
         const read = await source.evidence();
         if (mine !== turn) return;
-        const failed = (read.ready && read.failed.length) || 0, dropped = (read.ready && read.more.dropped) || 0;
+        const failed = (read.ready && read.failed.length + (read.failedMore || 0)) || 0, dropped = (read.ready && read.more.dropped) || 0;
         const see = () => el("button", { type: "button", onclick: () => go({ place: "evidence", folder: at().folder }) }, "See Evidence");
         missing = [failed ? el("p", { className: "notice" }, `${plural(failed, "file")} could not be read, so a finding can be missing. `, see()) : "",
           dropped ? el("p", { className: "notice" }, `${num(dropped)} events were left out, as there were more than one tab can hold, so a finding can be missing. `, see()) : ""];
@@ -3734,7 +3743,7 @@ window.Explorer = (() => {
       function firstTimes() { return timesFrom(data, inFilters); }
       function paintFirsts() {
         const held = firsts.contains(document.activeElement) ? [...firsts.querySelectorAll("button")].indexOf(document.activeElement) : -1;
-        const [marks, best] = firstTimes(), undated = files(marks.filter((m) => m.t === null && m.weight === 3).map((m) => items[m.i]));
+        const [marks, best, own] = firstTimes(), undated = files(marks.filter((m) => m.t === null && m.weight === 3).map((m) => items[m.i]));
         firsts.hidden = !marks.length;
         if (!marks.length) return firsts.replaceChildren();
         const said = (g) => { const a = V.sayTime(g.from), b = V.sayTime(g.to); return a === b ? a : `${a} to ${V.dayOf(g.from) === V.dayOf(g.to) ? b.slice(V.sayTime(g.to, false).length + 1) : b}`; };
@@ -3747,7 +3756,7 @@ window.Explorer = (() => {
           best.length ? el("ol", {}, ...best.map((g) => el("li", {}, el("button", { type: "button", onclick: () => go_(g) },
             el("b", {}, said(g)), el("small", {}, `${plural(g.n, "finding")} of ${plural(g.kinds.length, "kind")}`),
             el("span", {}, [...g.kinds.slice(0, 3).map((m) => m.title), g.kinds.length > 3 ? `${num(g.kinds.length - 3)} more` : ""].filter(Boolean).join(" \u00b7 ")))))) : "",
-          el("p", { className: "small" }, (best.length ? `The ${best.length > 1 ? "times" : "time"} with the strongest and most different findings close together. It is a place to start and proves nothing: a busy day of an administrator looks the same, and something quiet can be elsewhere.`
+          el("p", { className: "small" }, (best.length ? `The ${best.length > 1 ? "times" : "time"} with the strongest and most different findings close together. It is a place to start and proves nothing: a busy day of an administrator looks the same, and something quiet can be elsewhere.${own ? " These are times of the machine's own clock, not UTC." : ""}`
             : "No time stands out: the findings are few, weak or far apart. That does not prove that nothing happened, so go through them below.")
             + (undated ? ` ${plural(undated, "strong finding")} ${undated === 1 ? "has" : "have"} no date that is certain, so look at ${undated === 1 ? "it" : "them"} as well.` : "")));
         if (held >= 0) firsts.querySelectorAll("button")[held]?.focus();
@@ -4131,7 +4140,7 @@ window.Explorer = (() => {
               l.rows.some((row) => row.note) ? el("span", { className: "gone-tag" }, "Worth reading") : ""),
             el("ol", {}, ...l.rows.map((row) => el("li", { className: row.note ? "marked" : "" }, el("code", {}, row.text), row.note ? el("small", {}, row.note) : ""))), l.from ? el("small", {}, "Read in " + l.from) : ""))) : "",
           data.ready ? unreadLine(data.unread) : "",
-          data.ready && data.failed.length ? el("section", { className: "ev failed" }, el("h3", {}, "Could not be read"), el("ul", {}, ...data.failed.map((x) => el("li", {}, el("b", {}, x.path), el("span", {}, x.why))))) : ""),
+          data.ready && data.failed.length ? el("section", { className: "ev failed" }, el("h3", {}, "Could not be read"), el("ul", {}, ...data.failed.map((x) => el("li", {}, el("b", {}, x.path), el("span", {}, x.why))), data.failedMore ? el("li", {}, el("b", {}, `${num(data.failedMore)} more`), el("span", {}, "The Toolkit lists them all under Files that were not read.")) : "")) : ""),
         el("aside", { className: "ev-side" },
           now,
           add ? el("section", {}, el("h3", {}, "Add more"),
@@ -4656,7 +4665,9 @@ window.Explorer = (() => {
       async first() {
         if (!source.findings) return [];
         const data = await findings(), stamp = (t) => new Date(t).toISOString().slice(0, 16).replace("T", " ");
-        return data.ready ? timesFrom(data)[1].map((g) => ({ from: stamp(g.from), to: stamp(g.to), n: g.n, rules: g.kinds.map((m) => m.rule) })) : [];
+        if (!data.ready) return [];
+        const [, best, own] = timesFrom(data);
+        return best.map((g) => ({ from: stamp(g.from), to: stamp(g.to), n: g.n, rules: g.kinds.map((m) => m.rule), ...(own ? { own } : {}) }));
       },
       // kit]
       filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
@@ -4716,7 +4727,7 @@ window.Explorer = (() => {
   // ``toured`` is for the start page, which offers the tutorial too. The last is for the tests: how a finding's records are read.
   // kit]
   // pii: // ``toured`` is for the start page, which offers the tour too.
-  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName, inSimple, depthFrom, firstLook }/*kit]*/ };
+  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName, inSimple, depthFrom, firstLook, oneClock }/*kit]*/ };
 })();
 </script>
 <script>// Generated by tools/build_static.py from the Python source. Do not edit.
@@ -5825,7 +5836,20 @@ window.JEB_WORKER = function jebWorker() {
   // archive it was in, where that is part of ``path``.
   async function sourcesOf(given, opening) {
     const out = [];
+    // [kit
+    // Files are dropped from many places, and one that is there already is read once.
+    const had = new Map(), ends = async (f) => [await bytesOf(f.slice(0, 65536)), await bytesOf(f.slice(Math.max(0, f.size - 65536)))];
+    const alike = async (a, b) => { if (a.size !== b.size) return false; const [p, q] = [await ends(a), await ends(b)]; return p.every((x, i) => x.length === q[i].length && x.every((v, k) => v === q[i][k])); };
+    let twice = 0;
+    // kit]
     for (const { file, path } of given) {
+      // [kit
+      const called = path || file.name || "", before = had.get(called) || [];
+      let same = false;
+      for (const f of before) if ((same = await alike(f, file))) break;
+      if (same) { twice++; continue; }
+      had.set(called, [...before, file]);
+      // kit]
       const magic = await bytesOf(file.slice(0, 512));
       const no = OPEN && given.length === 1 ? OPEN.cannotOpen(magic) : "";
       if (no) throw new ListingError(no);
@@ -5842,6 +5866,16 @@ window.JEB_WORKER = function jebWorker() {
           when: file.lastModified ? new Date(file.lastModified).toISOString().slice(0, 19).replace("T", " ") : "" });
       }
     }
+    // [kit
+    // Two different files of one name, dropped together or out of two archives: the second gets a path of its own.
+    const paths = new Map();
+    for (const s of out) {
+      const nth = (paths.get(s.path) || 0) + 1;
+      paths.set(s.path, nth);
+      if (nth > 1) Object.assign(s, { inside: s.inside || s.path, path: `(${nth})/${s.path}`, nth });
+    }
+    if (twice) L.warnings.push(twice === 1 ? "One file was given twice, and is read once." : `${twice.toLocaleString("en-GB")} files were given twice, and are read once.`);
+    // kit]
     return out;
   }
 
@@ -6425,8 +6459,9 @@ window.JEB_WORKER = function jebWorker() {
   // An archive inside the collection that somebody asked to look into. Its files join the case, unless it is a collection itself.
   async function openAsked(sources, opening) {
     if (!OPEN || !asked.open.size) return sources;
-    const out = [];
-    for (const box of sources) {
+    const out = [], todo = sources.slice().reverse();
+    // What comes out of one may have been asked for as well.
+    for (let box; (box = todo.pop());) {
       if (!asked.open.has(markOf(box.path)) || !box.size) { out.push(box); continue; }
       const name = box.path.split("/").pop();
       try {
@@ -6439,7 +6474,7 @@ window.JEB_WORKER = function jebWorker() {
         else if (squeezed(magic)) { const own = name.replace(/\.(?:gz|bz2|xz|z)$/i, ""); list = [{ path: own, inside: own, size: blob.size, packed: blob.size, when: box.when, file: blob, ...squeezed(magic) }]; }
         else throw new ListingError("It is not an archive Trawl can open.");
         if (collected(list)) throw new ListingError("It holds a collection of its own, which may be from another machine. Open it by itself.");
-        for (const s of list) out.push({ ...s, path: box.path + "/" + s.path, box: true });
+        for (const s of list.reverse()) todo.push({ ...s, path: box.path + "/" + s.path, box: true });
       } catch (e) {
         if (e instanceof RangeError) throw e;
         out.push(box);
@@ -6619,6 +6654,7 @@ window.JEB_WORKER = function jebWorker() {
         const next = await streamOf(s, onRead);
         for (let chunk; (chunk = await next());) into.push(chunk);
         read.push(s);
+        s.partOf = first.path;
       } catch (e) { if (e instanceof RangeError) throw e; failed(s, e); }
       have = into.next();
     }
@@ -8126,7 +8162,8 @@ window.JEB_WORKER = function jebWorker() {
   const onMachines = (g) => { const all = new Set(g.all.map((e) => e.machine).filter(Boolean)); return all.size > 1 ? ` On ${all.size.toLocaleString("en-GB")} machines: ${[...all].slice(0, 8).join(", ")}${all.size > 8 ? " and others" : ""}.` : ""; };
   const nasKey = (e) => e.kind + " " + e.what + " " + e.who + " " + e.host + " " + e.detail.slice(0, 80);
   // A sensor's alert by its rule's number, or else by its name, for one matter at whatever addresses. A name can hold an address.
-  const ALERT = (e) => { const name = e.detail.replace(/: [\d,]+ times?\b.*$/s, ""), m = /\[rule (\d+:\d+)(?::\d+)?\]$/.exec(name); return m ? "rule " + m[1] : name; };
+  const ALERT = (e) => { if (/^visit /.test(e.ref)) return e.ref; const name = e.detail.replace(/: [\d,]+ times?\b.*$/s, ""), m = /\[rule (\d+:\d+)(?::\d+)?\]$/.exec(name); return m ? "rule " + m[1] : name; };
+  const REFUSED = /, and refused$/;
   const EV_RULES = [
     { id: "ev-log-cleared", question: "traces", weight: 3, needs: "logs", learn: "log-cleared", title: "An event log was cleared",
       shows: "Someone emptied an event log. Windows writes one last record of it: which log, when, and the account that did it.",
@@ -8158,9 +8195,14 @@ window.JEB_WORKER = function jebWorker() {
       shows: "The web server kept what visitors sent it, in its error log or in the audit log of its guard (ModSecurity), and these requests carried commands for the server: to its own shell, or to a page of the site.",
       cannot: "That a command did what it set out to. An error log does not say what was answered, and an answer of 200 does not show that a page ran anything. Only the start of a long one is kept.",
       next: "Read them in the Toolkit under Web server logs, those that download or hide something first. Look for the addresses and file names in them in every other record.",
-      pick: (e) => e.kind === "web-sent" && e.level !== "low" && "sent", lead: (e) => e.sign !== "sent",
+      pick: (e) => e.kind === "web-sent" && e.level !== "low" && !REFUSED.test(e.what) && "sent", lead: (e) => e.sign !== "sent",
       sum: (g) => { const tells = new Map(); for (const e of g.all) if (e.sign !== "sent") { const say = e.detail.split(/[;.]/)[0]; tells.set(say, (tells.get(say) || 0) + 1); }
         return `. In all ${g.n.toLocaleString("en-GB")} different command${g.n === 1 ? "" : "s"}${tells.size ? ". What they do: " + [...tells].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([say, k]) => `${say.toLowerCase()} (${k})`).join("; ") : ""}`; } },
+    { id: "ev-web-sent-refused", question: "ran", weight: 1, needs: "weblog", learn: "weblog", title: "Commands were sent through the web site, and refused", many: "commands",
+      shows: "Requests carried commands for the server, and every one was answered with an error such as 404 Not found. Programs that go round the internet send these to every web site.",
+      cannot: "That nothing ran. A page an intruder left can answer 404 on purpose.",
+      next: "Look for the addresses and file names in them in every other record. Without a trace of them there is nothing more to do.",
+      pick: (e) => e.kind === "web-sent" && REFUSED.test(e.what) && "refused" },
     { id: "ev-web-login", question: "remote", weight: 3, needs: "weblog", learn: "weblog", title: "Passwords were guessed on the web site, and one may have worked",
       shows: "One address sent a sign-in page a long run of tries, then got the answer a good password gets.",
       cannot: "That it was the right answer to a guess: some sites send people on after a failure too.",
@@ -9448,7 +9490,9 @@ window.JEB_WORKER = function jebWorker() {
     { id: "ev-sensor-alert", question: "remote", weight: 2, needs: "sensor", learn: "sensor", title: "Sensor alerts for attacks, malware or known bad addresses",
       shows: "Alerts for attempts to break in, password guessing, malware or an address on a list of known bad.",
       cannot: "That any of it worked. Most attempts from the internet fail.",
-      sum: (g) => { const more = new Set(g.all.map((e) => e.host).filter(Boolean)); more.delete((g.head || g.e).host); return more.size ? ` The same alert was given for ${more.size.toLocaleString("en-GB")} more ${more.size === 1 ? "address" : "addresses"}: ${[...more].slice(0, 6).join(", ")}${more.size > 6 ? " and others" : ""}.` : ""; },
+      sum: (g) => {
+        if (/^visit /.test(g.e.ref)) { const names = [...new Set(g.all.filter((e) => e !== (g.head || g.e)).map((e) => e.detail.split(/ \[rule |: [\d,]+ times?\b/)[0]))]; return ` The same address set off ${g.all.length - 1} more rules on that day: ${names.slice(0, 5).join("; ")}${names.length > 5 ? " and others" : ""}.`; }
+        const more = new Set(g.all.map((e) => e.host).filter(Boolean)); more.delete((g.head || g.e).host); return more.size ? ` The same alert was given for ${more.size.toLocaleString("en-GB")} more ${more.size === 1 ? "address" : "addresses"}: ${[...more].slice(0, 6).join(", ")}${more.size > 6 ? " and others" : ""}.` : ""; },
       next: "See whether the machine it was aimed at runs what the rule is about, and what it did after.",
       pick: (e) => e.kind === "sensor-alert" && e.level === "medium" && ALERT(e) },
     { id: "ev-sensor-alert-low", question: "remote", weight: 1, needs: "sensor", learn: "sensor", title: "Scanning, policy and other sensor alerts",
@@ -9798,7 +9842,7 @@ window.JEB_WORKER = function jebWorker() {
         const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
         found.push({ id: startId + found.length, key: findingKey(r.keyed || r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
-          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what: told.what || what, who: told.who || who, detail, from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
+          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what: told.what || what, who: told.who || who, detail, from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose, ...(e.machine ? { machine: e.machine } : {}),
             ...((e.src === "weblog" || FROM_AFAR.has(e.src)) && !many ? { host: e.host, times: e.times } : {}) },
           ...(g.ips ? crossed(g.ips, e) : {}) });
       }
@@ -9841,13 +9885,14 @@ window.JEB_WORKER = function jebWorker() {
     return E.signed.get(ip);
   }
   function crossed(ips, e) {
+    const file = E.byPath.get(e.path), own = (file && file.partOf) || e.path;
     const out = [], count_ = (n, one, many) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
     if (e.src === "weblog" || FROM_AFAR.has(e.src)) for (const ip of ips) for (const a of signedFrom(ip) || []) if (out.length < 4) {
       out.push({ ip, by: SAID_BY[a.src], src: a.src, from: a.name, open: "", first: stampOf(a.first), last: stampOf(a.last),
         said: [a.worked && `${count_(a.worked, "sign-in", "sign-ins")} that worked${a.who.size ? ` as ${[...a.who].slice(0, 3).join(", ")}${a.who.size > 3 ? " and others" : ""}` : ""}`, a.failed && `${count_(a.failed, "try", "tries")} that failed`].filter(Boolean).join(" and ") });
     }
     for (const ip of ips) for (const a of E.more.seen.get(ip) || []) {
-      if (a.path === e.path || out.length >= 6) continue;
+      if (a.path === own || out.length >= 6) continue;
       const said = [a.allowed || a.refused ? [a.allowed && `let through ${a.allowed.toLocaleString("en-GB")} times`, a.refused && `refused ${a.refused.toLocaleString("en-GB")} times`].filter(Boolean).join(" and ") : `${a.n.toLocaleString("en-GB")} ${a.n === 1 ? "line" : "lines"}`,
         a.sent && `${sizeText(a.sent)} sent to it`, a.received && `${sizeText(a.received)} received from it`, a.note].filter(Boolean).join(", ");
       out.push({ ip, by: SAID_BY[a.src], src: a.src, from: a.name, open: a.path, first: stampOf(a.first), last: stampOf(a.last), said });
@@ -10009,7 +10054,7 @@ window.JEB_WORKER = function jebWorker() {
   }
 
   async function readEvidence(sources, onRead, say, drive) {
-    const failed = (s, e) => { if (E.failed.length < 20) E.failed.push({ path: s.path, why: e instanceof ListingError ? e.message : "It could not be read." }); };
+    const failed = (s, e) => { if (E.failed.length < 5000) E.failed.push({ path: s.path, why: e instanceof ListingError ? e.message : "It could not be read." }); };
     const count = (kind) => (E.kinds.get(kind) || E.kinds.set(kind, { files: 0, read: 0, bytes: 0 }).get(kind));
     for (const s of sources) { const k = count(s.kind); k.files++; k.bytes += s.size; }
 
@@ -10084,6 +10129,7 @@ window.JEB_WORKER = function jebWorker() {
 
     // The files with a reader of their own, the registry first: it has the names of the accounts.
     const given = Object.fromEntries(Object.keys(MOST_SMALL).map((k) => [k, 0]));
+    const sayOver = () => { for (const k of Object.keys(given)) if (given[k] > MOST_SMALL[k]) L.warnings.push(`${(given[k] - MOST_SMALL[k]).toLocaleString("en-GB")} files were not read (${KIND_NAMES[k] || k}): Trawl reads ${MOST_SMALL[k].toLocaleString("en-GB")} of that kind at once. The Toolkit lists them under Files that were not read. Open them by themselves to read them.`); };
     let saying = "";
     const told = new Set(); // the collections whose programs were read
     // By the time in their names, the newest first. All but the first few are left.
@@ -10114,7 +10160,7 @@ window.JEB_WORKER = function jebWorker() {
         if (aside.has(s)) { failed(s, new ListingError(`Not read: Windows put this log aside when it was full, and only the ${MOST_PUT_ASIDE} newest of those are read.`)); continue; }
         const program = kind === "linux" && OF_PROGRAM.exec(s.path);
         if (program) { const base = s.path.slice(0, program.index); count(kind).read++; s.read = true; if (told.has(base)) continue; told.add(base); count(kind).read--; }
-        if (kind in given && ++given[kind] > MOST_SMALL[kind]) continue;
+        if (kind in given && !s.chosen && ++given[kind] > MOST_SMALL[kind]) { s.over = MOST_SMALL[kind]; continue; }
         if (kind === "live") { if (opens(s)) { count(kind).read++; s.read = true; } continue; } // tables of the machine as it was: the Toolkit opens them, and nothing in them has a time of its own
         if (saying !== kind) { saying = kind; say("Reading " + READING[kind]); }
         try {
@@ -10150,6 +10196,7 @@ window.JEB_WORKER = function jebWorker() {
         }
       }
     }
+    sayOver();
     const readAs = async (s, kind, where) => {
       const reader = READERS[READER_OF[kind]];
       if (!reader.open) return reader.read(await allOf(s, () => {}), where);
@@ -10355,7 +10402,7 @@ window.JEB_WORKER = function jebWorker() {
   function evidence() {
     if (!E) return { ready: false };
     const kind = (k) => E.kinds.get(k) || { files: 0, read: 0, bytes: 0 }, j = E.journal;
-    return { ready: true, index: FORMATS[E.index] || "", files: [...E.kinds.values()].reduce((n, k) => n + k.files, 0), failed: E.failed,
+    return { ready: true, index: FORMATS[E.index] || "", files: [...E.kinds.values()].reduce((n, k) => n + k.files, 0), failed: E.failed.slice(0, 20), failedMore: Math.max(0, E.failed.length - 20),
       kinds: Object.fromEntries(["index", "journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "defender", "wmi", "cloud", "firewall", "device", "nas", "antivirus", "sensor", "anylog", "live", "other"].map((k) => [k, kind(k)])),
       readers: Object.fromEntries(Object.entries(READER_OF).map(([k, id]) => [k, !!READERS[id]])),
       more: { files: E.more.files.map((f) => ({ ...f, from: stampOf(f.from), to: stampOf(f.to) })), machine: E.more.machine, dropped: E.more.dropped,
@@ -10548,7 +10595,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const s of E.sources) {
       if (s.read || !s.size || s.kind === "index" || s.still || (!E.index && s.listing) || SECRET.test(s.name) || OF_PROGRAM.test(s.path) || (s.kind === "other" && /^(?:collection\.json|hashes\.\w+)$/i.test(s.name))) continue;
       const archive = s.kind === "other" && PACKED_UP.test(s.name), like = archive ? "An archive" : s.guess ? "A log" : s.kind !== "other" ? KIND_NAMES[s.kind] : MAY_BE_LOG.test(s.name) && !/^[^.]+$/.test(s.name) ? "Text, perhaps" : "Something else";
-      const why = failed.get(s.path) || (!s.zip && !s.file ? "It was too large to keep from the archive. Unpack the archive first, then add this file." : archive ? "Trawl does not look into it by itself." : s.guess ? "Trawl does not know which program wrote it." : s.kind === "logs" ? "Trawl looks for nothing in this log. It can be opened." : s.kind !== "other" ? "Nothing in it was what its name says." : "Trawl does not know this kind of file.");
+      const why = failed.get(s.path) || (s.over ? `Trawl reads ${s.over.toLocaleString("en-GB")} files of this kind at once, and this one came after them. Nobody looked into it.` : !s.zip && !s.file ? "It was too large to keep from the archive. Unpack the archive first, then add this file." : archive ? "Trawl does not look into it by itself." : s.guess ? "Trawl does not know which program wrote it." : s.kind === "logs" ? "Trawl looks for nothing in this log. It can be opened." : s.kind !== "other" ? "Nothing in it was what its name says." : "Trawl does not know this kind of file.");
       const mark = markOf(s.path), can = !!(s.zip || s.file), acts = !can ? [] : archive ? [{ words: "Look inside", open: mark }] : s.kind === "other" || s.chosen || FROM_AFAR.has(s.kind) || s.kind === "linux" || s.kind === "weblog" ? [{ words: "Read it as a log", as: "anylog", mark }, ...["firewall", "sensor", "antivirus", "nas", "cloud", "device", "linux", "weblog"].filter((k) => READERS[k]).map((as) => ({ words: READ_AS[as][0].toUpperCase() + READ_AS[as].slice(1), as, mark, more: true }))] : [];
       out.push({ s, like, why, acts, order: s.guess ? 0 : archive ? 1 : failed.has(s.path) ? 2 : s.kind !== "other" && s.kind !== "logs" ? 3 : like === "Text, perhaps" ? 4 : 5 });
     }
@@ -10988,7 +11035,10 @@ window.JEB_WORKER = function jebWorker() {
       await oneDrive(sources);
       E = newEvidence();
       E.sources = sources;
-      for (const s of sources) { E.byPath.set(s.path, s); E.byPlace.set((s.folder + "\\" + s.name).toLowerCase(), s); }
+      for (const s of sources) {
+        if (s.nth && (FROM_AFAR.has(s.kind) || s.kind === "weblog" || s.kind === "other")) s.name = s.name.replace(/(\.[a-z0-9]{1,6})?$/i, ` (${s.nth})$1`);
+        E.byPath.set(s.path, s); E.byPlace.set((s.folder + "\\" + s.name).toLowerCase(), s);
+      }
       L.dirs = { f: new Numbers(Int32Array, -1), seq: new Numbers(Uint16Array), lost: new Map() };
       // kit]
       // [kit
@@ -12211,7 +12261,7 @@ window.JEB_WORKER = function jebWorker() {
       for (const [kind, g] of by) out.push(`- ${SAID_BY[kind]}: ${many(g.n, "file")}, ${many(g.r, "record")}${g.from && g.to ? `, ${g.from} to ${g.to}` : ""}.`);
       const missing = Object.keys(ON_DRIVE).filter((k) => !by.has(k) && !(k === "prefetch" && ev.prefetch.programs) && !(k === "bin" && ev.bin.records)).map((k) => KIND_NAMES[k] || k);
       if (missing.length) out.push(`- Not read, because the collection had none: ${missing.join(", ")}.`);
-      if (ev.failed.length) out.push(`- Could not be read: ${ev.failed.slice(0, 20).map((x) => say(x.path, 120)).join(", ")}.`);
+      if (ev.failed.length) out.push(`- Could not be read: ${ev.failed.slice(0, 20).map((x) => say(x.path, 120)).join(", ")}${ev.failedMore ? ` and ${ev.failedMore.toLocaleString("en-GB")} more` : ""}.`);
     } else out.push("- Nothing else. There are no event logs, registry or other records here, so what ran and who signed in cannot be seen.");
     return out;
   }
@@ -13342,7 +13392,7 @@ window.JEB_WORKER = function jebWorker() {
     // The times Investigate says to look at first. It works them out, so that both say the same.
     if (first.length) {
       put("<p>", first.length > 1 ? "The times" : "The time", " with the strongest and most different findings close together. ", first.length > 1 ? "They are" : "It is", " a place to start and no verdict:</p>\n<ul>\n");
-      for (const g of first.slice(0, 3).map((x) => ({ ...x, titles: x.rules.filter((id) => rules.has(id)).map((id) => titled(rules.get(id))) }))) put("<li><b>", esc(g.from), g.to === g.from ? "" : " to " + esc(g.to.slice(0, 10) === g.from.slice(0, 10) ? g.to.slice(11) : g.to), zone, ".</b> ", many(g.n, "finding"), ": ", esc(g.titles.slice(0, 4).join("; ")),
+      for (const g of first.slice(0, 3).map((x) => ({ ...x, titles: x.rules.filter((id) => rules.has(id)).map((id) => titled(rules.get(id))) }))) put("<li><b>", esc(g.from), g.to === g.from ? "" : " to " + esc(g.to.slice(0, 10) === g.from.slice(0, 10) ? g.to.slice(11) : g.to), g.own ? ", the machine's own time" : zone, ".</b> ", many(g.n, "finding"), ": ", esc(g.titles.slice(0, 4).join("; ")),
         g.titles.length > 4 ? "; and " + n(g.titles.length - 4) + " more kinds" : "", ".</li>\n");
       put("</ul>\n");
     }
@@ -13359,6 +13409,7 @@ window.JEB_WORKER = function jebWorker() {
         f.from && f.to ? ", from " + esc(f.from) + " to " + esc(f.to) : "", ".", f.notes.map((note) => "<br><small>" + esc(note) + "</small>").join(""), "</td></tr>\n");
       if (ev.more.dropped) put("<tr><td>Left out</td><td>", many(ev.more.dropped, "event"), ", the oldest and most ordinary first, because there were more than Trawl can keep. A finding can be missing.</td></tr>\n");
       for (const x of ev.failed) put("<tr><td>Could not be read</td><td><span class=\"p\">", esc(x.path), "</span>: ", esc(x.why), "</td></tr>\n");
+      if (ev.failedMore) put("<tr><td>Could not be read</td><td>", ev.failedMore.toLocaleString("en-GB"), " more files. The Toolkit lists them under Files that were not read.</td></tr>\n");
     }
     put("</table>\n");
     const run = sigmaSummary();

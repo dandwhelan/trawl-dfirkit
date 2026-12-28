@@ -1541,8 +1541,10 @@
           for (const { shown, g, told } of few(all, MOST.sent, "different commands sent to the server's own shell")) {
             const from1 = g.ips.size === 1;
             // Only a log that keeps what was sent beside the answer can say what came back.
-            const answers = g.answers ? [...g.answers].sort((a, b) => b[1] - a[1]).slice(0, 4) : [], worked = !g.answers || answers.some(([s]) => s >= 200 && s < 300);
-            add({ ip: g.ip, host: from1 ? g.ip.name : "", t: g.last, first: g.first, line: g.line, kind: "web-sent", what: g.other ? "Command sent to a page of the web site" : "Command sent to the server's own shell", page: cut(maskPath(g.page), 300), command: cut(g.answers ? maskText(shown) : shown, 2000), decoded: told.decoded && judge ? cut(judge.safe(told.decoded), 2000) : "",
+            const answers = g.answers ? [...g.answers].sort((a, b) => b[1] - a[1]).slice(0, 4) : [], worked = !g.answers || [...g.answers.keys()].some((s) => (s >= 200 && s < 300) || s >= 500);
+            // An error of the server's own (500) is often what a command that did run leaves, so only 4xx is a refusal.
+            const refused = !!g.answers && [...g.answers.keys()].every((s) => s >= 400 && s < 500);
+            add({ ip: g.ip, host: from1 ? g.ip.name : "", t: g.last, first: g.first, line: g.line, kind: "web-sent", what: (g.other ? "Command sent to a page of the web site" : "Command sent to the server's own shell") + (refused ? ", and refused" : ""), page: cut(maskPath(g.page), 300), command: cut(g.answers ? maskText(shown) : shown, 2000), decoded: told.decoded && judge ? cut(judge.safe(told.decoded), 2000) : "",
               detail: `${told.note ? told.note + ". " : ""}Sent ${plural(g.n, "time")} from ${from1 ? side(g.ip) : count(g.ips.size) + " addresses"}${answers.length ? ". Answered " + answers.map(([s, k]) => `${answerWords(s)} (${count(k)})`).join(", ") : ""}`, count: g.n, sign: told.sign || "sent", level: worked ? (told.sign ? "high" : "medium") : told.sign ? "medium" : "low" });
           }
           if (sentMore) notes.push(`${count(sentMore)} more commands sent to the server are not listed.`);

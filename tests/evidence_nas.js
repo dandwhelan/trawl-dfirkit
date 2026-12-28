@@ -148,7 +148,31 @@ const NOT_OURS = [
   R.read(new Uint8Array(0), place(".SYNOCONNDB", syn)),
 ];
 
-if (what === "read") {
+if (what === "fixes") {
+  const at = (name, folder) => ({ path: name, folder: folder || "", name, user: "", created: 0, modified: T + 40 * 86400, sqlite });
+  const events = (text, name, folder) => { const got = R.read(new TextEncoder().encode(text), at(name, folder)); return got ? got.events : []; };
+  const head = "Date,Time,Users,Source IP,Computer name,Connection type,Accessed resources,Action\n";
+  const row = (i, file, act, day) => `${day || "2026-03-03"},10:${String(i % 60).padStart(2, "0")}:00,anna,192.0.2.20,PC1,SMB,${file},${act}\n`;
+  const many = (file, act) => events(head + Array.from({ length: 60 }, (_, i) => row(i, file(1000 + i), act)).join(""), "qnap_conn.csv").map((e) => e.sign);
+  const out = {
+    moved: many((n) => `/Photos/${n}.RAF`, "Move"), source: many((n) => `/src/${n}.java`, "Rename"), unknown: many((n) => `/a/${n}.zq9x`, "Move"),
+    kept: many((n) => `/a/${n}.zq9x -> /b/${n}.zq9x`, "Rename"), given: many((n) => `/a/${n}.docx -> /a/${n}.docx.zq9x`, "Rename"),
+  };
+  const users = "Level,Date,Time,Users,Source IP,Content\n";
+  const made = (...days) => { const got = R.read(new TextEncoder().encode(users + days.map((d, i) => `Info,${d},10:00:00,admin,192.0.2.2,[Users] Created user account [svc${i}]`).join("\n") + "\n"), at("qnap_event.csv")); return [got.events.map((e) => new Date(e.t * 1000).toISOString().slice(0, 10)).sort(), got.notes.filter((n) => /day first/.test(n)).length]; };
+  out.dates = { over: made("12/03/2026", "13/03/2026"), american: made("03/12/2026", "03/13/2026"), newest: made("02/04/2026", "12/03/2026", "11/03/2026"), nothing: made("03/04/2026") };
+  const said = (m) => events(users + `Info,2026-03-03,10:00:00,admin,192.0.2.2,${m}\n`, "qnap_event.csv").filter((e) => e.sign === "found").length;
+  out.scans = ["[Antivirus] Deleted virus scan job Weekly.", "[Antivirus] Added scheduled scan Nightly for virus checks.", "[Antivirus] Scan finished. Infected files: 0", "[Antivirus] Scan finished. 0 threats found.", "[Antivirus] No virus found."].map(said);
+  out.finds = ["[Antivirus] Scan finished. Infected files: 3", "[Malware Remover] Removed malware from the system.", "[Antivirus] Scheduled scan Nightly detected a virus."].map(said);
+  const cron = (command) => events(`*/15 * * * * ${command}\n`, "crontab", "etc\\config").length;
+  out.lock = [cron("/usr/bin/flock -n /tmp/dusg.lock /etc/init.d/nss2_dusg.sh"), cron("/usr/bin/flock -n /var/lock/a.lock /tmp/job.sh")];
+  const job = (l) => { const where = at("crontab", "etc\\config"), bytes = new TextEncoder().encode(`*/5 * * * * ${l}\n`); return JSON.stringify([R.read(bytes, where), R.look(bytes, where).view({})]); };
+  out.passwords = ["curl -ubackup:Hunter2pw https://example.com/", "curl backup:Hunter2pw@files.example.com/a", "ftpput -u backup -p Hunter2pw 192.0.2.5 a b", "smbclient -U backup%Hunter2pw //192.0.2.5/share", "echo Hunter2pw | sudo -S true"].filter((l) => job(l).includes("Hunter2"));
+  out.address = job("/usr/bin/mail SMTP:someone@example.com; date -u +%H:%M").includes("hidden");
+  const note = (file, act) => events(head + row(0, file, act), "qnap_conn.csv").filter((e) => e.sign === "ransom-note").length;
+  out.notes = [note("/share/!!!READ_ME.txt", "Delete"), note("/share/IT/HowToBackup.txt", "Write"), note("/share/!!!READ_ME.txt", "Write"), note("/share/HOW_TO_BACK_FILES.txt", "Write")];
+  process.stdout.write(JSON.stringify(out), () => process.exit(0));
+} else if (what === "read") {
   const results = {};
   for (const key of Object.keys(FILES)) results[key] = read(key);
   const knows = {};

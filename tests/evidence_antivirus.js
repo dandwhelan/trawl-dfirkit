@@ -137,6 +137,13 @@ function damaged() {
   return out;
 }
 
-const parts = { formats, more, dates, secrets, look, damaged };
+// A log with the newest line first, read by the order its lines go in.
+function newest() {
+  const line = (day) => `${day}\t9:12:44\tDeleted \tEXAMPLE\\sam\tC:\\Windows\\explorer.exe\tC:\\Temp\\${day.replace(/\W/g, "")}\\one.exe\tExample.One (Trojan)`;
+  const told = (...days) => read(new TextEncoder().encode(days.map(line).join("\r\n") + "\r\n"), "OnAccessScanLog.txt").events.map((e) => new Date(e.t * 1000).toISOString().slice(0, 10)).sort();
+  return { day: told("02/04/2026", "12/03/2026", "11/03/2026", "10/03/2026"), month: told("04/02/2026", "03/12/2026", "03/11/2026", "03/10/2026") };
+}
+
+const parts = { newest, formats, more, dates, secrets, look, damaged };
 const text = JSON.stringify(parts[part]());
 process.stdout.write(text, () => process.exit(0));

@@ -118,5 +118,42 @@ if (what === "large") {
   Object.assign(out, { size, seconds: (Date.now() - began) / 1000, events: got.events.length, lists: got.lists.length });
 }
 
+if (what === "fixes") {
+  const rows = (s, name) => (read(enc(s), name).lists || []).flatMap((l) => l.rows);
+  const noted = (s, name) => rows(s, name).filter((r) => r.note).map((r) => r.text);
+  const off = (s, name) => rows(s, name).filter((r) => r.text.includes("switched off")).map((r) => [r.text, r.note]);
+  const lines = [
+    "curl -u backup:Hunter2pw https://files.example.com/up", "curl --user=backup:Hunter2pw ftp://example.com/", "curl -ubackup:Hunter2pw https://example.com/", "curl -u \"backup:Hunter2 pw\" https://example.com/",
+    "curl --proxy-user backup:Hunter2pw https://example.com/", "wget --password Hunter2pw https://example.com/", "curl backup:Hunter2pw@files.example.com/a", "sshpass -p Hunter2pw ssh backup@192.0.2.5",
+    "mysqldump -u root -pHunter2pw db", "plink -batch -pw Hunter2pw backup@192.0.2.5", "ftpput -u backup -p Hunter2pw 192.0.2.5 a b", "lftp -u backup,Hunter2pw 192.0.2.5", "smbclient //192.0.2.5/share Hunter2pw -U backup",
+    "smbclient -U backup%Hunter2pw //192.0.2.5/share", "echo Hunter2pw | sudo -S true", "zip -P Hunter2pw a.zip b", "execute backup config ftp fw.conf 192.0.2.5 backup Hunter2pw",
+    "execute backup full-config sftp fw.conf 192.0.2.5:22 backup Hunter2pw", "execute backup config tftp fw.conf 192.0.2.5 Hunter2pw",
+  ];
+  out.shown = lines.filter((l) => R.hide(l).includes("Hunter2"));
+  const plain = ["curl -o /var/log/a.txt https://example.com/a", "execute backup config tftp fw.conf 192.0.2.5", "scp backup@example.com:/var/a .", "mail to mailto:someone@example.com", "tar -cf a.tar -C /etc ."];
+  out.changed = plain.filter((l) => R.hide(l) !== l);
+
+  const policy = (name) => `security policies from-zone untrust to-zone trust policy ${name}`;
+  const rule = (name) => ["match source-address any", "match destination-address any", "match application any", "then permit"].map((x) => `set ${policy(name)} ${x}`);
+  const set = ["set version 21.4R1.12", "set system host-name fw1", ...rule("old"), `deactivate ${policy("old")}`, ...rule("live"), ...rule("part"), `deactivate ${policy("part")} match source-address any`].join("\n") + "\n";
+  out.junos = [noted(set, "srx.conf"), off(set, "srx.conf")];
+  const brace = (mark) => `system {\n    host-name fw1;\n}\nsecurity {\n    policies {\n        from-zone untrust to-zone trust {\n            ${mark}policy old {\n                match {\n                    source-address any;\n                    destination-address any;\n                    application any;\n                }\n                then {\n                    permit;\n                }\n            }\n        }\n    }\n}\n`;
+  out.braces = [noted(brace("inactive: "), "srx.conf").length, off(brace("inactive: "), "srx.conf").length, noted(brace(""), "srx.conf").length];
+
+  const tik = (way) => `# jan/02/2026 10:00:00 by RouterOS 7.14\n/ip firewall filter\nadd action=accept chain=input dst-port=8291 in-interface-list=${way} protocol=tcp\n`;
+  out.tik = ["!WAN", "LAN", "WAN", "!LAN"].map((w) => noted(tik(w), "export.rsc").filter((t) => t.includes("8291")).length);
+  const script = "# jan/02/2026 10:00:00 by RouterOS 7.14\n/system scheduler\nadd disabled=yes name=old on-event=\"/tool fetch url=http://192.0.2.9/a; /import a\"\n";
+  out.tikOff = off(script, "export.rsc");
+
+  const forti = "#config-version=FGT60F-7.4.3-FW-build2573-240201:opmode=0:vdom=0:user=admin\nconfig firewall vip\n edit \"old\"\n  set extip 198.51.100.4\n  set mappedip \"192.0.2.5\"\n  set portforward enable\n  set extport 3389\n  set mappedport 3389\n  set status disable\n next\nend\n";
+  out.vip = off(forti, "fw.conf");
+  const cron = (command) => `<?xml version="1.0"?>\n<pfsense><version>23.3</version><system><hostname>fw</hostname></system><cron><item><command>${command}</command></item></cron></pfsense>`;
+  out.lock = [noted(cron("/usr/local/bin/flock -n /tmp/a.lock /usr/local/sbin/job"), "config.xml").length, noted(cron("/usr/local/bin/flock -n /var/run/a.lock /tmp/job"), "config.xml").length];
+
+  out.sonic = {};
+  for (const v of ["5.9.2.14-12o", "5.9.2.14-13o", "6.5.4.4-44n", "6.5.4.14-109n", "6.5.4.15-116n", "7.0.1-5035", "7.0.1-5036", "7.1.2-7019"])
+    out.sonic[v] = read(enc(`buildNum=${v}&shortProdName=TZ400&firewallName=x&serialNumber=ABCDEF123456`), "s.exp").lists.find((l) => l.title === "Firmware version").rows.filter((r) => r.note).length;
+}
+
 const text = JSON.stringify(out);
 process.stdout.write(text, () => process.exit(0));

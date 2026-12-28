@@ -168,6 +168,19 @@ class Content(unittest.TestCase):
         self.assertEqual([], out["leaks"])
         self.assertIn("password=(hidden)", out["kept"][0])
 
+    def test_a_secret_column_is_hidden_everywhere(self):
+        got = node("secret")
+        for column, layout, one in got["cases"]:
+            with self.subTest(column=column, layout=layout):
+                self.assertEqual(one, {"shown": False, "found": 0, "ordinary": 3})
+        self.assertEqual(got["kept"][:3], ["bob", "0123456789abcdef0123456789abcdef", "HKLM\\Software\\Example"])
+        self.assertIn(got["kept"][3], ("1", "2"))
+
+    def test_no_password_of_a_command_line(self):
+        got = node("secret")
+        self.assertEqual(got["passwords"], [])
+        self.assertFalse(got["address"])
+
     def test_internet_addresses(self):
         seen = {x["ip"]: x for x in node("seen")["r"]["seen"]}
         self.assertEqual({OUT, OUT2, OUT6}, set(seen))

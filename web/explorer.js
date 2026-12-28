@@ -76,6 +76,12 @@ window.Explorer = (() => {
     }
     return groups.filter((g) => g.stands).sort((a, b) => b.score - a.score || b.from - a.from).slice(0, most).map(({ from, to, score, kinds, marks: all }) => ({ from, to, score, kinds, n: new Set(all.map((m) => m.of || m)).size }));
   }
+  // A time the machine's own clock gave, with no word of its time zone, cannot be put beside other records. When all that
+  // has a time comes from one kind of record of one machine, as in a log dropped by itself, there is nothing to put it beside.
+  function oneClock(marks) {
+    const dated = marks.filter((m) => m.t !== null);
+    return dated.length > 0 && dated.every((m) => m.loose && m.log === dated[0].log);
+  }
   const TABLE_ROWS = 300;
   // kit]
   // The five labels, in the words of the written guide.
@@ -1117,9 +1123,12 @@ window.Explorer = (() => {
       const marks = [];
       data.items.forEach((it, i) => {
         if (it.run || !shown(it) || !(data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !data.aside[it.f.key]))) return;
-        marks.push({ t: it.f.event && it.f.event.loose ? null : it.t, first: it.f.event && it.f.first ? V.timeOf(it.f.first) : null, times: it.f.event ? it.f.event.n : 1, weight: Math.max(2, it.rule.weight), rule: it.rule.id, question: it.rule.question, title: it.rule.title, i });
+        const e = it.f.event;
+        marks.push({ t: it.t, loose: !!(e && e.loose), log: e ? `${e.src}|${e.machine || ""}` : "", first: it.f.event && it.f.first ? V.timeOf(it.f.first) : null, times: it.f.event ? it.f.event.n : 1, weight: Math.max(2, it.rule.weight), rule: it.rule.id, question: it.rule.question, title: it.rule.title, i });
       });
-      return [marks, firstLook(marks, V.timeOf(data.installed))];
+      const own = oneClock(marks);
+      if (!own) for (const m of marks) if (m.loose) m.t = null;
+      return [marks, firstLook(marks, V.timeOf(data.installed)), own];
     }
     // Triage marks the files a stronger rule points at, or a person marked relevant, without what was set aside.
     function tally(data) {
@@ -1300,7 +1309,7 @@ window.Explorer = (() => {
       if ((simple || expert) && source.evidence) {
         const read = await source.evidence();
         if (mine !== turn) return;
-        const failed = (read.ready && read.failed.length) || 0, dropped = (read.ready && read.more.dropped) || 0;
+        const failed = (read.ready && read.failed.length + (read.failedMore || 0)) || 0, dropped = (read.ready && read.more.dropped) || 0;
         const see = () => el("button", { type: "button", onclick: () => go({ place: "evidence", folder: at().folder }) }, "See Evidence");
         missing = [failed ? el("p", { className: "notice" }, `${plural(failed, "file")} could not be read, so a finding can be missing. `, see()) : "",
           dropped ? el("p", { className: "notice" }, `${num(dropped)} events were left out, as there were more than one tab can hold, so a finding can be missing. `, see()) : ""];
@@ -1891,7 +1900,7 @@ window.Explorer = (() => {
       function firstTimes() { return timesFrom(data, inFilters); }
       function paintFirsts() {
         const held = firsts.contains(document.activeElement) ? [...firsts.querySelectorAll("button")].indexOf(document.activeElement) : -1;
-        const [marks, best] = firstTimes(), undated = files(marks.filter((m) => m.t === null && m.weight === 3).map((m) => items[m.i]));
+        const [marks, best, own] = firstTimes(), undated = files(marks.filter((m) => m.t === null && m.weight === 3).map((m) => items[m.i]));
         firsts.hidden = !marks.length;
         if (!marks.length) return firsts.replaceChildren();
         const said = (g) => { const a = V.sayTime(g.from), b = V.sayTime(g.to); return a === b ? a : `${a} to ${V.dayOf(g.from) === V.dayOf(g.to) ? b.slice(V.sayTime(g.to, false).length + 1) : b}`; };
@@ -1904,7 +1913,7 @@ window.Explorer = (() => {
           best.length ? el("ol", {}, ...best.map((g) => el("li", {}, el("button", { type: "button", onclick: () => go_(g) },
             el("b", {}, said(g)), el("small", {}, `${plural(g.n, "finding")} of ${plural(g.kinds.length, "kind")}`),
             el("span", {}, [...g.kinds.slice(0, 3).map((m) => m.title), g.kinds.length > 3 ? `${num(g.kinds.length - 3)} more` : ""].filter(Boolean).join(" \u00b7 ")))))) : "",
-          el("p", { className: "small" }, (best.length ? `The ${best.length > 1 ? "times" : "time"} with the strongest and most different findings close together. It is a place to start and proves nothing: a busy day of an administrator looks the same, and something quiet can be elsewhere.`
+          el("p", { className: "small" }, (best.length ? `The ${best.length > 1 ? "times" : "time"} with the strongest and most different findings close together. It is a place to start and proves nothing: a busy day of an administrator looks the same, and something quiet can be elsewhere.${own ? " These are times of the machine's own clock, not UTC." : ""}`
             : "No time stands out: the findings are few, weak or far apart. That does not prove that nothing happened, so go through them below.")
             + (undated ? ` ${plural(undated, "strong finding")} ${undated === 1 ? "has" : "have"} no date that is certain, so look at ${undated === 1 ? "it" : "them"} as well.` : "")));
         if (held >= 0) firsts.querySelectorAll("button")[held]?.focus();
@@ -2288,7 +2297,7 @@ window.Explorer = (() => {
               l.rows.some((row) => row.note) ? el("span", { className: "gone-tag" }, "Worth reading") : ""),
             el("ol", {}, ...l.rows.map((row) => el("li", { className: row.note ? "marked" : "" }, el("code", {}, row.text), row.note ? el("small", {}, row.note) : ""))), l.from ? el("small", {}, "Read in " + l.from) : ""))) : "",
           data.ready ? unreadLine(data.unread) : "",
-          data.ready && data.failed.length ? el("section", { className: "ev failed" }, el("h3", {}, "Could not be read"), el("ul", {}, ...data.failed.map((x) => el("li", {}, el("b", {}, x.path), el("span", {}, x.why))))) : ""),
+          data.ready && data.failed.length ? el("section", { className: "ev failed" }, el("h3", {}, "Could not be read"), el("ul", {}, ...data.failed.map((x) => el("li", {}, el("b", {}, x.path), el("span", {}, x.why))), data.failedMore ? el("li", {}, el("b", {}, `${num(data.failedMore)} more`), el("span", {}, "The Toolkit lists them all under Files that were not read.")) : "")) : ""),
         el("aside", { className: "ev-side" },
           now,
           add ? el("section", {}, el("h3", {}, "Add more"),
@@ -2813,7 +2822,9 @@ window.Explorer = (() => {
       async first() {
         if (!source.findings) return [];
         const data = await findings(), stamp = (t) => new Date(t).toISOString().slice(0, 16).replace("T", " ");
-        return data.ready ? timesFrom(data)[1].map((g) => ({ from: stamp(g.from), to: stamp(g.to), n: g.n, rules: g.kinds.map((m) => m.rule) })) : [];
+        if (!data.ready) return [];
+        const [, best, own] = timesFrom(data);
+        return best.map((g) => ({ from: stamp(g.from), to: stamp(g.to), n: g.n, rules: g.kinds.map((m) => m.rule), ...(own ? { own } : {}) }));
       },
       // kit]
       filters: () => at().place === "find" ? { ...at().filters, folder: at().folder } : { ...NO_FILTERS, folder: at()?.folder || 0 },
@@ -2873,5 +2884,5 @@ window.Explorer = (() => {
   // ``toured`` is for the start page, which offers the tutorial too. The last is for the tests: how a finding's records are read.
   // kit]
   // pii: // ``toured`` is for the start page, which offers the tour too.
-  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName, inSimple, depthFrom, firstLook }/*kit]*/ };
+  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName, inSimple, depthFrom, firstLook, oneClock }/*kit]*/ };
 })();

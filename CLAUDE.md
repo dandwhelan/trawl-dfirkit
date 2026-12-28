@@ -656,6 +656,10 @@ Frontend (`frontend/src/`):
   such as 03/04/2026 is read the way the whole file says (`orderOf` in the reader, `order` in the firewall's), and a note says when nothing did.
 - `asked` in the worker is what somebody chose under "Not read" in the Toolkit: files to read as a kind (`READ_AS`) and archives to open, by
   number (`markOf`) and never by name. Adding files reads everything again and puts the marks and dates back (`carried` in `docs/app.js`).
+- Whatever is given and not read has to be said: a file past the most of its kind (`s.over`, `sayOver`), one that failed (`failedMore` counts those past the
+  first 20), one given twice (`twice`). Two different files of one name are told apart as `(2)/name`; what `placeOf` is given stays the name itself.
+- Many alerts a sensor gives for one address on one day are one finding (`visit` in the sensor reader, `ALERT` in the worker). A command sent to a web site that every
+  page refused is `ev-web-sent-refused`, which is weak. A denied, stopped or taken back act is never told as one that worked.
 - A log server's file can hold many machines (`where.central`). Events then have `machine`, which is part of the finding's key,
   and nothing that needs a whole machine (`rising`) is judged there. The key of an event without `machine` is what it always was.
 - Web server logs are the kind `weblog` (`docs/evidence/weblog.js`). Events

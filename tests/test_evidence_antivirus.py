@@ -101,6 +101,10 @@ class AntivirusTests(unittest.TestCase):
         self.assertEqual(node("dates"), {"over": ["2026-03-04", 0], "american": ["2026-03-04", 0], "order": ["2026-04-01", 1],
                                          "american_order": ["2026-04-01", 1], "nothing": ["2026-03-04", 1], "dots": ["2026-04-03", 1]})
 
+    def test_newest_first_is_read_the_right_way_round(self):
+        days = ["2026-03-10", "2026-03-11", "2026-03-12", "2026-04-02"]
+        self.assertEqual(node("newest"), {"day": days, "month": days})
+
     def test_no_secret_is_shown(self):
         for name, shown in node("secrets"):
             with self.subTest(writer=name):

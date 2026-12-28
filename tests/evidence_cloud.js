@@ -1,5 +1,6 @@
 // Runs docs/evidence/cloud.js in Node on made-up exports and prints what it read, as JSON.
 // tests/test_evidence_cloud.py reads it. Every name and address here is made up.
+//        node evidence_cloud.js <repo> fixes     each mistake once found, with the ordinary case beside it
 // Usage: node evidence_cloud.js <repo> read      the telling and the ordinary cases, and an ordinary month
 //        node evidence_cloud.js <repo> look      what is shown when an export is opened
 //        node evidence_cloud.js <repo> damaged   cut short, scrambled and hostile files: nothing may hang or crash
@@ -236,7 +237,27 @@ const slim = (r) => r && { what: r.what, records: r.records, from: r.from, to: r
 const inPieces = (b, size, name) => { const log = R.open(where(name)); for (let i = 0; i < b.length; i += size) log.push(b.slice(i, i + size)); return log.end(); };
 
 // ---------------------------------------------------------------- the other services, in their own layouts
-if (what === "services") {
+if (what === "fixes") {
+  const events = (name, records, kind) => read(name, records).events.filter((e) => e.kind === kind).map((e) => ({ sign: e.sign, level: e.level, host: e.host, count: e.count, detail: e.detail }));
+  const rule = (ports) => M.cloudTrail([trail(T, "AuthorizeSecurityGroupIngress", { service: "ec2", request: { groupId: "sg-1", ipPermissions: { items: [Object.assign({ ipRanges: { items: [{ cidrIp: "0.0.0.0/0" }] } }, ports)] } } })]);
+  const policy = (effect) => M.cloudTrail([trail(T, "PutBucketPolicy", { service: "s3", request: { bucketName: "b", bucketPolicy: { Version: "2012-10-17", Statement: [{ Effect: effect, Principal: "*", Action: "s3:GetObject", Resource: "arn:aws:s3:::b/*" }] } } })]);
+  const told = (text) => read("ct.json", text).events.map((e) => e.what);
+  const pushes = many(6, (i) => ok(T + i * 60, A, BAD, { code: 500121 }));
+  const push = (ip) => events("signins.json", M.signInsJson(pushes.concat([ok(T + 1800, A, ip)])), "cloud-mfa-push");
+  const monday = many(12, (i) => [bad(T + i * 100, PEOPLE[i], OFFICE), ok(T + i * 100 + 20, PEOPLE[i], OFFICE)]).flat();
+  const spray = many(12, (i) => bad(T + i * 100, PEOPLE[i], BAD)).concat([ok(T + 1300, PEOPLE[3], BAD)]);
+  const sprayed = (list) => events("signins.json", M.signInsJson(list), "cloud-spray");
+  const stolen = [logon(T - 100, A, BAD, { ExtendedProperties: [{ Name: "UserAgent", Value: "axios/1.7.9" }] })];
+  const files = stolen.concat(many(50, (i) => fileOp(T + i, A, OFFICE, "FileDownloaded", i)), [fileOp(T + 99, A, BAD, "FileDownloaded", 99)]);
+  const dates = (list) => { const r = read("audit.csv", "CreationDate,UserIds,Operations,AuditData\r\n" + list.map((d) => `${d} 09:00:00,${A},x,"{""CreationTime"":""${d} 09:00:00"",""Operation"":""FileDownloaded"",""Workload"":""OneDrive"",""UserId"":""${A}""}"`).join("\r\n") + "\r\n"); return [r.from, r.to]; };
+  process.stdout.write(JSON.stringify({
+    ping: told(rule({ ipProtocol: "icmp", fromPort: -1, toPort: -1 })), every: told(rule({ ipProtocol: "-1" })),
+    refuses: told(policy("Deny")), allows: told(policy("Allow")),
+    owner: push(OFFICE), pushed: push(BAD), monday: sprayed(monday), spray: sprayed(spray),
+    files: events("audit.csv", M.ualCsv(files), "cloud-downloads"),
+    dayFirst: dates(["10/03/2026", "13/03/2026"]), monthFirst: dates(["03/10/2026", "03/13/2026"]),
+  }), () => process.exit(0));
+} else if (what === "services") {
   const iso = (t) => new Date(t * 1000).toISOString();
   const jl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
   const okta = (eventType, result, more) => Object.assign({ uuid: "u1", published: iso(T), eventType, legacyEventType: "x", displayMessage: eventType, actor: { type: "User", alternateId: A }, client: { ipAddress: BAD, userAgent: { rawUserAgent: "Mozilla/5.0" }, geographicalContext: { country: "Testland" } }, outcome: { result: result || "SUCCESS" }, target: [{ alternateId: B }] }, more || {});

@@ -11,6 +11,7 @@ import subprocess
 import time
 import unittest
 from functools import lru_cache
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -207,6 +208,35 @@ class SensorDamaged(unittest.TestCase):
         self.assertTrue(out["pieces"])
         self.assertEqual([], out["claimed"])
         self.assertEqual({"yes": [], "no": []}, out["knows"])
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class SensorMistakes(unittest.TestCase):
+    """Each was once told wrongly. The ordinary case is beside the telling one."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.out = node("fixes")
+
+    def test_only_tries_that_failed_that_day_count(self):
+        for name in ("unsaid", "old"):
+            self.assertNotIn("failed tr", " ".join(e["detail"] for e in self.out[name]), name)
+            self.assertNotIn("high", [e["level"] for e in self.out[name]], name)
+        self.assertIn("after 5 failed tries", " ".join(e["detail"] for e in self.out["guessed"]))
+
+    def test_a_machine_inside_is_not_lost_in_the_noise(self):
+        (own,) = [e for e in self.out["inside"] if "10.0.0.66" in e["detail"] + e["host"]]
+        self.assertNotEqual("low", own["level"])
+        self.assertEqual({"low"}, {e["level"] for e in self.out["noise"]})
+
+    def test_slash_dates_are_read_one_way_for_the_file(self):
+        day = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%m-%d")
+        for name in ("dayFirst", "monthFirst"):
+            self.assertEqual(["03-01", "03-13"], [day(t) for t in self.out[name][:2]], name)
+        self.assertEqual(["03-01", "03-02"], [day(t) for t in self.out["unsure"][:2]])
+        self.assertEqual(1, self.out["unsure"][2])
+        for name in ("radiusDay", "radiusMonth"):
+            self.assertEqual(["03-01", "03-13"], [day(t) for t in self.out[name]], name)
 
 
 if __name__ == "__main__":

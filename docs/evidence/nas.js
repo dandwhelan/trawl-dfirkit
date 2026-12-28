@@ -53,15 +53,40 @@
       [/-----BEGIN [A-Z ]{0,40}(?:PRIVATE )?KEY-----[^-]*(?:-----END [A-Z ]{0,40}KEY-----)?/g, HID],
       [/\$(?:1|5|6|y|2[aby])\$[^\s:"'|]{4,}/g, HID],
       [/(:\/\/[^\s:@\/"']{1,100}:)[^\s@"']{1,200}(?=@)/g, "$1" + HID],
-      [/(\s(?:-u|--user)\s{1,5}["']?[^\s:"']{1,100}:)[^\s"']{1,200}/g, "$1" + HID],
+      [/(\s(?:-u|--user)\s{1,5}["']?(?!\+)[^\s:"']{1,100}:)[^\s"']{1,200}/g, "$1" + HID],
       [/(\b(?:sshpass|mysql\w{0,12})\b[^|;\r\n]{0,200}?\s-p\s{0,3})("[^"]*"|'[^']*'|[^\s"']+)/g, "$1" + HID],
       [/(\becho\s{1,5}(?:-\w\s{1,3})?["']?[\w.$-]{1,64}:)[^\s"'|]{1,200}(?=["']?\s{0,5}\|\s{0,5}(?:sudo\s{1,3})?chpasswd)/g, "$1" + HID],
       [/((?:(?:pass(?:words?|wd|phrase|code)?|pwd|secret|token|cookies?|credentials?)[\w-]{0,16}|(?:api|access|private|auth|encryption)[_-]?key|\bsid|\bpsk|authorization|bearer|hash|md5)["']?\s{0,5}[=:]\s{0,5}["']?(?:(?:bearer|basic)\s{1,5})?)(?!\(hidden)[^\s"',;&|\]\[]{1,400}/gi, "$1" + HID],
       [/(\s--?(?:password|passwd|pass|pw|token|secret|key)[ =]{1,3})("[^"]*"|'[^']*'|[^\s"']+)/gi, "$1" + HID],
       [/((?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-\S{1,20})\s{1,3})[A-Za-z0-9+\/=]{40,}/g, "$1" + HID],
     ];
+    // Passwords written on a command line, as scheduled tasks and scripts have them. The first group stays.
+    const ON_LINE = [
+      /((?:^|[\s"';|&])(?:-[uU](?!ser\b|r[il]\b)[ \t]*(?![+])|--(?:user|proxy-user)(?:[ \t]+|=))"[^":%\/]{1,100}[:%])(?!\(hidden\))[^"]+/g,
+      /((?:^|[\s"';|&])(?:-[uU](?!ser\b|r[il]\b)[ \t]*(?![+])|--(?:user|proxy-user)(?:[ \t]+|=))'[^':%\/]{1,100}[:%])(?!\(hidden\))[^']+/g,
+      /((?:^|[\s"';|&])(?:-[uU](?!ser\b|r[il]\b)[ \t]*(?![+])|--(?:user|proxy-user)(?:[ \t]+|=))[^\s:"'%\/]{1,100}[:%])(?!\(hidden\))[^\s"';|]+/g,
+      // user:word@host with no "://" before it.
+      /(\b(?:curl|wget|scp|sftp|ssh|rsync|lftp|ftp)\b[^|;&]*?[\s"'][\w.\\-]{1,64}:)(?!\/\/|\(hidden\))[^\s@\/"':=]{1,200}(?=@(?:[\w-]+\.)+\w)/gi,
+      /(\bsshpass\b[^|;&]*?\s-p[ \t]*)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\b(?:mysql|mariadb)[\w-]{0,12}\b[^|;&]*?\s-p)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\b(?:plink|pscp|psftp)(?:\.exe)?\b[^|;&]*?\s-pw[ \t]+)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/gi,
+      /(\b(?:ftpput|ftpget|ncftp\w{0,6})\b[^|;&]*?\s-p[ \t]+)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /((?:\blftp\b|\bopen\b)[^|;]*?\s-u[ \t]+["']?[^\s,"']{1,100},)(?!\(hidden\))[^\s"';]+/g,
+      /(\b(?:zip|unzip)\b[^|;&]*?\s-P[ \t]*)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\b7z[ar]?\b[^|;&]*?\s-p)(?!\(hidden\))(?=\S)(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\bopenssl\b[^|;&]*?\s-k[ \t]+)(?!\(hidden\))(?:"[^"]*"?|'[^']*'?|[^\s"';]+)/g,
+      /(\bcurl\b[^|;&]*?\s(?:-E|--cert)[ \t]+[^\s:"']{1,200}:)(?!\(hidden\))[^\s"';]+/g,
+      /(\bsmbclient[ \t]+\/\/\S+[ \t]+)(?!-|\(hidden\))[^\s"';]+/g,
+      /(\becho[ \t]+(?:-\w{1,3}[ \t]+)?["']?[\w.$-]{1,64}:)(?!\(hidden\))[^\s"'|]{1,200}(?=["']?[ \t]*\|[ \t]*(?:sudo[ \t]+)?chpasswd)/g,
+      /(\becho[ \t]+(?:-\w{1,3}[ \t]+)?)(?!\(hidden\))(?:"[^"]*"|'[^']*'|[^\s|"';]+)(?=[ \t]*\|[ \t]*(?:sudo[ \t]+-S\b|passwd\b|openssl[ \t]+passwd\b))/g,
+      // FortiOS: "execute backup config ftp <file> <server> <user> <password>", and tftp or a USB stick with a password last.
+      /(\bexecute[ \t]+(?:backup|restore)[ \t]+[\w-]+[ \t]+(?:ftp|sftp|scp)[ \t]+(?:"[^"]*"|[^\s"';]+)[ \t]+[^\s"';]+[ \t]+[^\s"';]+[ \t]+)(?!\(hidden\))[^"';\\]+/g,
+      /(\bexecute[ \t]+(?:backup|restore)[ \t]+[\w-]+[ \t]+tftp[ \t]+(?:"[^"]*"|[^\s"';]+)[ \t]+[^\s"';]+[ \t]+)(?!\(hidden\))[^"';\\]+/g,
+      /(\bexecute[ \t]+(?:backup|restore)[ \t]+[\w-]+[ \t]+usb(?:-mode)?[ \t]+(?:"[^"]*"|[^\s"';]+)[ \t]+)(?!\(hidden\))[^"';\\]+/g,
+    ];
     function hide(text) {
       let s = String(text === undefined || text === null ? "" : text);
+      for (const find of ON_LINE) s = s.replace(find, "$1" + HID);
       for (const [find, put] of HIDE) s = s.replace(find, put);
       return s;
     }
@@ -93,6 +118,29 @@
       return +y >= 1990 && +y < 2100 && back.getUTCMonth() === mo - 1 && back.getUTCDate() === +d && +h < 24 && +mi < 60 && +(s || 0) < 61 ? t : 0;
     }
     const zoned = (t, z) => (!t || !z || /^z|^utc|^gmt/i.test(z) ? t : t - (z[0] === "-" ? -1 : 1) * (+z.slice(1, 3) * 3600 + +z.slice(-2) * 60));
+    // 12/03/2026 is March in Britain and December in America. One order is taken for the whole file: a number over 12
+    // settles it, or else the order in which the lines go one way in time, newest first or oldest first.
+    let dayFirst = false;
+    const SLASHED = /(?:^|[\t ,;">\[])(\d{1,2})\/(\d{1,2})\/(\d{4})(?=,? {1,3}\d{1,2}:\d\d|["<]?[,;\t]|["<])/gm;
+    function orderOf(text) {
+      let first = 0, second = 0, n = 0;
+      const dm = { up: 0, down: 0, was: 0 }, md = { up: 0, down: 0, was: 0 };
+      const step = (way, v) => { if (way.was && v > way.was) way.up++; else if (way.was && v < way.was) way.down++; way.was = v; };
+      SLASHED.lastIndex = 0;
+      for (let m; n < 200000 && (m = SLASHED.exec(text));) {
+        const a = +m[1], b = +m[2], y = m[3] * 10000;
+        if (!a || !b || a > 31 || b > 31 || (a > 12 && b > 12)) continue;
+        n++;
+        if (a > 12) first++; else if (b > 12) second++;
+        step(dm, y + b * 100 + a);
+        step(md, y + a * 100 + b);
+      }
+      if (!n) return { day: false, note: "" };
+      if (first || second) return { day: first > second, note: first && second ? "Some dates in this file have the day first and some the month, so dates in it can be wrong." : "" };
+      const x = Math.min(dm.up, dm.down), y = Math.min(md.up, md.down);
+      if (x !== y) return { day: x < y, note: `The dates in this file could be read day first or month first. ${x < y ? "Day" : "Month"} first is taken, because the lines are in order of time that way.` };
+      return { day: false, note: "The dates in this file could be read day first or month first, and nothing in it says which. Month first is taken, so check one against another record." };
+    }
     // A time however a log writes it. ``after`` is where the rest of the text starts.
     function stamp(value, end) {
       if (typeof value === "bigint") value = Number(value);
@@ -106,7 +154,7 @@
       if ((m = /^\s*\[?(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})[ T,]{1,3}(\d{1,2}):(\d\d)(?::(\d\d)(?:[.,]\d+)?)?\s?(Z\b|UTC\b|[+-]\d\d:?\d\d)?\]?/.exec(s))) { t = time(m[1], +m[2], m[3], m[4], m[5], m[6]); z = m[7]; }
       else if ((m = /^\s*(?:(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)\w*,? )?([A-Z][a-z]{2}) {1,2}(\d{1,2}),? (\d{4}) (\d{1,2}):(\d\d):(\d\d)(?: (Z\b|UTC\b|GMT\b|[+-]\d\d:?\d\d))?/.exec(s))) { t = time(m[3], MONTHS[m[1].toLowerCase()], m[2], m[4], m[5], m[6]); z = m[7]; }
       else if ((m = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4}),? {1,3}(\d{1,2}):(\d\d)(?::(\d\d))?(?: ?([AP]M))?/i.exec(s))) {
-        const us = +m[1] <= 12, h = m[7] ? (+m[4] % 12) + (/p/i.test(m[7]) ? 12 : 0) : +m[4];
+        const us = +m[2] > 12 || (+m[1] <= 12 && !dayFirst), h = m[7] ? (+m[4] % 12) + (/p/i.test(m[7]) ? 12 : 0) : +m[4];
         t = time(m[3], us ? +m[1] : +m[2], us ? m[2] : m[1], h, m[5], m[6]);
       } else if (end && (m = /^\s*(?:<\d{1,3}>)?([A-Z][a-z]{2}) {1,2}(\d{1,2}) (\d\d):(\d\d):(\d\d)/.exec(s))) {
         const mo = MONTHS[m[1].toLowerCase()], last = new Date(end * 1000);
@@ -156,16 +204,22 @@
       "mp3 m4a m4p aac flac wav ogg wma aiff m3u zip rar gz tgz bz2 xz zst tar cab iso img dmg vhd vhdx vmdk ova exe msi dll sys so deb rpm apk ipa pkg app plist db sqlite mdb accdb dbf " +
       "pst ost eml msg mbox vcf ics dwg dxf stl obj step epub mobi azw3 nfo sfv torrent part partial crdownload download tmp temp bak old orig swp lock lnk url dat bin idx index pack " +
       "bands band bundle sparsebundle sparseimage backupbundle bkf bkp bkc vbk vib vrb vbm tib tibx spf spi mrimg hbk bucket chunk cache thumb ds_store " +
+      "raf sr2 srw pef x3f 3fr iiq kdc mef mrw erf dcr braw r3d java c h cpp hpp cs go rs rb php swift kt scala m pl r lua jsx tsx vue scss less toml tex " +
       "one onetoc2 pages numbers key indd qbw qbb tax mpp vsd vsdx pub wpd fit gpx kml sav ttf otf woff fon cur ico icns mo po class jar war").split(" "));
     const DOCUMENT = /^(?:docx?|docm|xlsx?|xlsm|pptx?|pdf|odt|ods|odp|rtf|txt|csv|jpe?g|png|gif|tiff?|heic|raw|cr2|nef|dng|psd|mp4|mov|avi|mkv|mp3|m4a|zip|pst|dwg|mdb|accdb|sqlite|db|vmdk|vhdx?|vbk)$/i;
     // Endings and note names that storage ransomware is known for: DeadBolt, eCh0raix, SynoLocker.
     const RANSOM_END = /^(?:deadbolt|encrypt|encrypted|locked|crypt|crypted|synolock|enc|qlocker)$/i;
-    const RANSOM_NOTE = /(?:^|[\/\\])(?:!{1,5}\s?)?(?:READ_?ME_?FOR_?DECRYPT|README_FOR_DECRYPT|HOW_?TO_?(?:BACK|RECOVER|DECRYPT|RESTORE)\w{0,20}|DECRYPT_?INSTRUCTIONS?\w{0,10}|!{2,5}\s?READ_?ME)[^\/\\]{0,10}\.(?:txt|html?|hta)$|(?:^|[\/\\])!!!READ_ME\.txt$/i;
+    // "How to back up" is an ordinary paper. The notes say how to get files or data back.
+    const RANSOM_NOTE = /(?:^|[\/\\])(?:!{1,5}\s?)?(?:READ_?ME_?FOR_?DECRYPT|README_FOR_DECRYPT|HOW_?TO_?(?:RECOVER|DECRYPT|(?:BACK|RESTORE)_?(?:YOUR_?|MY_?|ALL_?)?(?:FILES?|DATA))\w{0,20}|DECRYPT_?INSTRUCTIONS?\w{0,10}|!{2,5}\s?READ_?ME)[^\/\\]{0,10}\.(?:txt|html?|hta)$|(?:^|[\/\\])!!!READ_ME\.txt$/i;
     const opOf = (s) => (/^(?:del|delete|deleted|remove|removed|unlink|rmdir)\b/i.test(s) ? "delete" : /^(?:rename|renamed|move|moved)\b/i.test(s) ? "rename" : /^(?:write|written|create|created|add|added|upload|uploaded|copy|copied|edit|modify|create_open)\b/i.test(s) ? "write" : "");
-    function moved(G, at, op, user, ip, file, proto, from) {
+    const endingOf = (p) => { const m = /\.([^.\/\\]{1,20})$/.exec(p); return m ? m[1].toLowerCase() : ""; };
+    // ``stays`` is for a move that gives one path only: a moved file keeps its name.
+    function moved(G, at, op, user, ip, file, proto, from, stays) {
       // A rename can be written "old -> new": the new name is what counts.
-      const name = String(file || "").split(/\s{0,3}(?:->|=>|→)\s{0,3}/).pop().slice(-400);
-      if (RANSOM_NOTE.test(name)) matter(G, "note|" + user + "|" + ip, at, { kind: "nas-files", what: "A ransom note was written to a share", who: user, host: ip, path: safe(name, 300), detail: "A file named like a ransom note", sign: "ransom-note", level: "high", from });
+      const both = String(file || "").split(/\s{0,3}(?:->|=>|→)\s{0,3}/), name = both[both.length - 1].slice(-400);
+      const kept = both.length > 1 ? endingOf(both[0]) === endingOf(name) : !!stays;
+      // A note that is deleted is somebody tidying up.
+      if (op !== "delete" && RANSOM_NOTE.test(name)) matter(G, "note|" + user + "|" + ip, at, { kind: "nas-files", what: "A ransom note was written to a share", who: user, host: ip, path: safe(name, 300), detail: "A file named like a ransom note", sign: "ransom-note", level: "high", from });
       const key = user + "\n" + ip;
       let k = G.ops.get(key);
       if (!k) { if (G.ops.size >= 2000) return; G.ops.set(key, k = { user, ip, proto, from, local: at.local, delete: [], rename: [], write: [], ends: new Map(), sample: { delete: [], rename: [], write: [] } }); }
@@ -173,7 +227,8 @@
       if (list.length < MOST.times) list.push(at.t);
       const sample = k.sample[op];
       if (sample.length < 5) sample.push(safe(name, 200));
-      if (op === "delete") return;
+      // A file that keeps its ending was not given a new one.
+      if (op === "delete" || (op === "rename" && kept)) return;
       const parts = name.slice(name.search(/[^\/\\]*$/)).split(".");
       if (parts.length < 2) return;
       const end = parts[parts.length - 1].toLowerCase(), inner = parts.length > 2 ? parts[parts.length - 2] : "";
@@ -315,6 +370,9 @@
       if ((/\blogs?\b.{0,40}\b(?:cleared|erased|emptied|wiped)\b/i.test(s) || /\b(?:cleared|erased|emptied|wiped|deleted all)\b.{0,30}\blogs?\b/i.test(s)) && !AUTO.test(s) && !/\b(?:old|archiv)/i.test(s)) return add("nas-logs-cleared", "logs", "Logs were cleared", "cleared", "high");
       // antivirus finds
       if (/\b(?:malware|virus|trojan|ransomware|infected|quarantine\w*|threat)\b/i.test(s) && /\b(?:removed|detected|found|quarantined?|infected|cleaned|blocked|deleted)\b/i.test(s)
+        && !/\b(?:infected(?: files?| items?)?|threats?(?: found| detected)?|virus(?:es)?(?: found| detected)?|malware(?: found)?)\s{0,2}[:=]\s{0,2}0\b/i.test(s)
+        // A scan that somebody set up, changed or took away has found nothing.
+        && !(/\b(?:scan (?:job|task|schedule)s?|scheduled scans?)\b/i.test(s) && /\b(?:creat|add|delet|remov|edit|modif|chang)(?:e|ed)?\b/i.test(s) && !/\b(?:infected|trojan|quarantine\w*|detected|found)\b/i.test(s))
         && !/\bno (?:\w+ ){0,2}(?:threats?|malware|virus\w*|infected|problem)|\b0 (?:\w+ )?(?:threats?|infected|virus)|\b(?:definition|signature|database) |\bnot (?:found|detected|infected)|\b(?:enabled|disabled|installed|updated)\b/i.test(s)) return add("nas-malware", shown.slice(0, 80), "An antivirus or malware scan found something", "found", "high");
       // snapshots, backups and volumes
       const what = DESTROYED[0].exec(s) || DESTROYED[1].exec(s);
@@ -367,7 +425,10 @@
 
     // ---- what runs by itself
     const LOCALHOST = /\b(?:127\.0\.0\.1|localhost)\b/;
-    function telling(command) {
+    // flock's first word is the file it locks, which says nothing of what is run.
+    const FLOCK = /(?:\/usr(?:\/local)?\/bin\/)?\bflock[ \t]{1,9}(?:-\S{1,20}[ \t]{1,9}(?:\d{1,6}[ \t]{1,9})?){0,4}(?![-\d])\S{1,200}[ \t]{1,9}(?:-c[ \t]{1,9})?/g;
+    function telling(whole) {
+      const command = whole.replace(FLOCK, " ");
       if (/\b(?:wget|curl|tftp|ftpget)\b/.test(command) && !LOCALHOST.test(command) && (/https?:\/\/|ftp:\/\/|\btftp\b|\bftpget\b|(?:\d{1,3}\.){3}\d/.test(command))) return "Downloads from another machine";
       if (/\bbase64\s{1,3}(?:-d\b|--decode)|\/dev\/tcp\/|\b(?:nc|ncat)\b[^|;]{0,80}\s-e\s/.test(command)) return "Runs hidden or coded commands";
       const run = command.replace(/\d?>{1,2}\s{0,3}(?:&\d|[^\s;&|]+)/g, " ");
@@ -409,7 +470,7 @@
         if (op) {
           const ip = address(r.ip), user = safe(r.user, 80);
           if (outside(ip)) saw(G, ip, t, `${op === "delete" ? "Deleted" : op === "rename" ? "Renamed" : "Wrote"} files${proto ? " over " + proto : ""}`);
-          return moved(G, r.at, op, user, ip, r.res || r.msg, proto, from);
+          return moved(G, r.at, op, user, ip, r.res || r.msg, proto, from, /^moved?\b/i.test(action));
         }
         const ip = address(r.ip);
         if (outside(ip)) saw(G, ip, t, "Used the box");
@@ -504,7 +565,7 @@
       const file = data.file && typeof data.file === "object" ? data.file.path || (data.file.name) : data.path;
       const dst = data.dst_file && (data.dst_file.path || data.dst_file.name);
       if (event === "UNLINK") return moved(G, at, "delete", user, ip, file, proto, from);
-      if (event === "RENAME") return moved(G, at, "rename", user, ip, dst || file, proto, from);
+      if (event === "RENAME") return moved(G, at, "rename", user, ip, dst && file ? `${file} -> ${dst}` : dst || file, proto, from);
       // Samba calls every opening of a file CREATE. Only one that can make or replace the file is a write.
       const disposition = String((data.parameters && data.parameters.CreateDisposition) || "");
       if (/^(?:OPEN|OPEN_IF)$/i.test(disposition)) { if (outside(ip)) saw(G, ip, at.t, "Opened files"); return; }
@@ -544,7 +605,7 @@
       if (!ok) return;
       if (ip && outside(ip)) saw(G, ip, at.t, "Used the storage system");
       if (op === "DELETE" && paths.length) return moved(G, at, "delete", user, ip, paths[paths.length - 1], proto, from);
-      if (op === "RENAME" && paths.length) return moved(G, at, "rename", user, ip, paths[paths.length - 1], proto, from);
+      if (op === "RENAME" && paths.length) return moved(G, at, "rename", user, ip, paths.length > 1 ? `${paths[0]} -> ${paths[paths.length - 1]}` : paths[0], proto, from);
       if ((op === "CREATE" || (op === "OPEN" && parts.some((p) => /^(?:CREATED|OVERWRITTEN|SUPERSEDED)$/.test(p)))) && paths.length)
         return moved(G, at, "write", user, ip, paths[paths.length - 1], proto, from);
     }
@@ -896,7 +957,7 @@
       const g = given || {};
       return { name: String(g.name || ""), folder: String(g.folder || "").replace(/\//g, "\\").replace(/\\+$/, ""), modified: Math.floor(+g.modified) || 0, path: String(g.path || "") };
     }
-    const PIECE = 1 << 20;
+    const PIECE = 1 << 20, WHOLE = 64 * 1024 ** 2;
     function encodingOf(b) { return b[0] === 0xff && b[1] === 0xfe ? "utf-16le" : b[0] === 0xfe && b[1] === 0xff ? "utf-16be" : "utf-8"; }
     const joined = (parts) => {
       let n = 0, at = 0;
@@ -931,6 +992,9 @@
         way = head.subarray(0, 4096).includes(0) && encodingOf(head) === "utf-8" ? "" : wayOf(where, sample);
         if (!way) { mode = "no"; return; }
         mode = "text";
+        const order = orderOf(sample === "" ? "" : new TextDecoder(encodingOf(head)).decode(all));
+        dayFirst = order.day;
+        if (order.note) G.notes.add(order.note);
         reading = parser(G, way);
       }
       const feed = (all) => { for (let i = 0; i < all.length; i += PIECE) text(all.subarray(i, i + PIECE), false); };
@@ -938,16 +1002,21 @@
         push(bytes) {
           if (mode === "no") return;
           if (mode === "text") return feed(bytes);
+          // A file with dates like 12/03/2026 is held, so that all of it says which way round they are.
+          if (mode === "dates") { start.push(bytes.slice()); if ((size += bytes.length) <= WHOLE) return; const all = joined(start); start = []; mode = ""; begin(all); return feed(all); }
           size += bytes.length;
           if (size > MOST.held) throw new Error("This database is too large to read in the browser.");
           start.push(bytes.slice());
           if (mode === "database" || (size < 65536 && !mode)) return;
           const all = joined(start);
+          SLASHED.lastIndex = 0;
+          if (!isDatabase(all) && SLASHED.test(new TextDecoder(encodingOf(all)).decode(all.subarray(0, 65536)))) { mode = "dates"; start = [all]; return; }
           begin(all);
           if (mode === "database") start = [all];
           else { start = []; if (mode === "text") feed(all); }
         },
         end() {
+          if (mode === "dates") mode = "";
           if (!mode && size) { const all = joined(start); begin(all); if (mode === "text") { start = []; feed(all); } else start = [all]; }
           if (mode === "database") {
             const what = database(G, start.length === 1 ? start[0] : joined(start), given || {});
@@ -1007,6 +1076,7 @@
       const head = new TextDecoder(encodingOf(bytes)).decode(bytes.subarray(0, 65536)), way = wayOf(where, head);
       if (!way) return null;
       const text = new TextDecoder(encodingOf(bytes)).decode(bytes.subarray(0, 16 * 1024 ** 2)), title = WHAT[way];
+      dayFirst = orderOf(text).day;
       const shut = bytes.length > 16 * 1024 ** 2 ? ["Only the first 16 MB of this file is shown."] : [];
       const lines = text.split(/\r?\n/);
       if (way === "csv") {
