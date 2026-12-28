@@ -313,6 +313,15 @@ Frontend (`frontend/src/`):
   has `findings`, so an offline copy has none. Each question has a colour,
   `--q0` to `--q6` in `web/explorer.css`: a new question needs one, in light and
   dark.
+- In Analyst the Investigate page is `inOrder` in `web/explorer.js` (`ti-` in the CSS): a line of buttons, the time line, and
+  one list that is the only thing that scrolls (`rolls()` says what scrolls; `main` does not, by the class `in-order`). It is
+  handed what `investigate` made and works nothing out itself. The card is one node, `finding`, moved under its line or into
+  the panel at the side (`card`). What somebody chose of the layout is `laid`, kept as `trawl-dfir-layout` and read by
+  `layoutFrom`: where a finding opens, pinned, folded, the checklist kept on the right (`placeChecks`, from 1200px), the
+  sizes. A choice of the layout has a card with a moving picture (`shows`, `layoutPicture`), moved by the style sheet alone and
+  still when less motion is asked for. A new part of the page goes in a drop-down (`drop`) or in
+  the list, never in a box with a scroll bar of its own, and a warning goes in `warnings`, which stays outside the list. The
+  tutorial and the lessons open what they talk about with `unveil`. Simple and Expert keep the page that scrolls as a whole.
 - The website's demo is `docs/sample.js`: 5,000 made-up business files and
   made-up break-ins (`STORIES`), written out as an MFTECmd CSV so it has
   every time and deleted records. A story with `linux: true` is not that drive:

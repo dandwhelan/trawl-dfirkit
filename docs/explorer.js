@@ -41,6 +41,20 @@ window.Explorer = (() => {
   function keepDepth(value) {
     try { localStorage.setItem("trawl-dfir-view", value); } catch { /* storage is off: it holds until the page closes */ }
   }
+  // How Investigate is laid out in Analyst, remembered in this browser: whether a finding opens under its own line or
+  // beside the list, whether the time line scrolls away (``loose``, null until somebody chose) or is folded (``flat``),
+  // whether the checklist stays on the right of the list (``checks``) or drops down,
+  // the height of its rows and the width of the list. Only what has the right shape is taken back.
+  function layoutFrom(value) {
+    const v = value && typeof value === "object" ? value : {}, within = (n, least, most) => (Number.isFinite(n) && n >= least && n <= most ? n : 0);
+    return { opens: v.opens === "side" ? "side" : "below", loose: typeof v.loose === "boolean" ? v.loose : null, flat: v.flat === true, checks: v.checks === true, lane: within(v.lane, 12, 46), wide: within(v.wide, 25, 75) };
+  }
+  function keptLaid() {
+    try { return layoutFrom(JSON.parse(localStorage.getItem("trawl-dfir-layout"))); } catch { return layoutFrom(null); }
+  }
+  function keepLaid(value) {
+    try { localStorage.setItem("trawl-dfir-layout", JSON.stringify(value)); } catch { /* storage is off: it holds until the page closes */ }
+  }
   // Whether Simple lists a finding. It never leaves out one of the two stronger kinds that does not look ordinary,
   // nor one marked relevant. One set aside by hand is not listed, as in Analyst, and the page says how many.
   const inSimple = (weight, calm, relevant, aside) => !!(relevant || (!aside && !calm && weight >= 2));
@@ -321,6 +335,7 @@ window.Explorer = (() => {
     let depth = source.findings ? keptDepth(!!school) : "analyst";
     if (school && past && past.learn && past.learn.on) depth = "learn";
     let chosenDepth = depth;
+    const laid = keptLaid();
     const depthMenu = source.findings ? menu("Analyst", "eye", DEPTHS.filter(([id]) => school || id !== "learn").map(([id, name, about]) => [name, () => setDepth(id), about])) : "";
     if (depthMenu) depthMenu.classList.add("view-menu");
     function paintDepth() {
@@ -343,8 +358,8 @@ window.Explorer = (() => {
       // Learn has a page of its own, where Investigate's is.
       const away = next === "learn" && (at().place !== "investigate" || at().peek);
       if (next === depth && !away) return;
-      // Analyst and Expert always have a finding open, so Simple opens the same one.
-      if (depth !== "simple") inv.open = true;
+      // Expert always has a finding open, so the next view opens the same one.
+      if (depth === "expert") inv.open = true;
       depth = next;
       inv.quick = inv.switched = true;
       closeAbout();
@@ -365,10 +380,12 @@ window.Explorer = (() => {
     // ------------------------------------------------------------ moving about
 
     const at = () => stack[pos] || { place: "folder", folder: 0 };
+    // What scrolls: the page/*[kit*/, or on Investigate in Analyst the list under the time line/*kit]*/.
+    const rolls = () => /*[kit*/(app.classList.contains("in-order") && main.querySelector(".ti-left")) || /*kit]*/main;
     // Names stay in this tab's memory. The browser's own history only gets a number.
     function go(next, replace) {
       if (replace && pos >= 0) stack[pos] = next;
-      else { if (pos >= 0) stack[pos].top = main.scrollTop; stack = stack.slice(0, pos + 1); stack.push(next); pos++; }
+      else { if (pos >= 0) stack[pos].top = rolls().scrollTop; stack = stack.slice(0, pos + 1); stack.push(next); pos++; }
       history[replace || !pos ? "replaceState" : "pushState"]({ key, pos }, "");
       app.classList.remove("side-open");
       paintPanes();
@@ -386,7 +403,7 @@ window.Explorer = (() => {
     const onPop = (e) => {
       if (!app.isConnected || !here) return;
       if (e.state?.home) return; // the page's own entry, underneath the listing's first one
-      at().top = main.scrollTop;
+      at().top = rolls().scrollTop;
       // An entry left by an earlier listing: make it ours, so Back and Forward keep working.
       if (e.state?.key !== key) return history.replaceState({ key, pos }, "");
       pos = Math.max(0, Math.min(e.state.pos, stack.length - 1)); // a refresh keeps only so many places ahead
@@ -415,14 +432,14 @@ window.Explorer = (() => {
       const from = Math.max(0, pos - 40);
       // [kit
       return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11).map(plainly), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand,
-        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q, open: inv.open, sort: inv.sort }, ...(school ? { learn: { id: learning.id, on: chosenDepth === "learn" } } : {}) };
+        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, shut: inv.shut, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q, open: inv.open, sort: inv.sort }, ...(school ? { learn: { id: learning.id, on: chosenDepth === "learn" } } : {}) };
       // kit]
       // pii: return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand };
     }
     function note() {
       if (!changed) return;
       clearTimeout(noting);
-      noting = setTimeout(() => { if (app.isConnected && pos >= 0) { at().top = main.scrollTop; changed(snapshot()); } }, 400);
+      noting = setTimeout(() => { if (app.isConnected && pos >= 0) { at().top = rolls().scrollTop; changed(snapshot()); } }, 400);
     }
     // [kit
     const readChoices = async () => { if (changed && source.choices) { const { ticks, checked, relevant, aside } = await source.choices({}); chosenByHand = { ticks, checked, relevant, aside }; note(); } };
@@ -465,7 +482,7 @@ window.Explorer = (() => {
     }
 
     async function show(moved) {
-      const mine = ++turn, top = main.scrollTop;
+      const mine = ++turn, top = rolls().scrollTop;
       const timer = setTimeout(() => app.classList.add("busy"), 150);
       try {
         let next = await source.folders({ parent: at().folder });
@@ -479,7 +496,11 @@ window.Explorer = (() => {
         if (mine !== turn) return;
         paintDetails();
         await repaint();
-        if (mine === turn) { main.scrollTop = moved ? at().top || 0 : top; note(); }
+        if (mine === turn) {
+          const roll = rolls(), to = (moved ? at().top : top) || 0;
+          if (to || roll === main) roll.scrollTop = to; // the list has found its own place already
+          note();
+        }
       } finally {
         clearTimeout(timer);
         if (mine === turn) app.classList.remove("busy");
@@ -656,6 +677,10 @@ window.Explorer = (() => {
       if (!here) return;
       const mine = turn, now = at();
       options.replaceChildren();
+      // [kit
+      unveil = null;
+      if (now.place !== "investigate") app.classList.remove("in-order");
+      // kit]
       if (now.place === "find") return results(mine);
       if (now.place === "hot") return hot(mine);
       if (now.place === "log") return log(mine);
@@ -979,7 +1004,7 @@ window.Explorer = (() => {
         ...(source.findings ? [el("h3", {}, school ? "Four views" : "Three views"),
           el("p", {}, "The button with the view\u2019s name, at the top, changes how much detail you see. The findings are the same in all of them, and so are the report and every download. Trawl remembers the one you choose in this browser."),
           el("dl", {}, el("dt", {}, "Simple"), el("dd", {}, "What happened, day by day, in plain words. It lists what to look at first, what is worth a look and what you marked relevant. It says how many smaller signs it leaves out."),
-            el("dt", {}, "Analyst"), el("dd", {}, "The time line, the filters, the checklist and every record. This is how Trawl starts."),
+            el("dt", {}, "Analyst"), el("dd", {}, "The time line stays at the top, and every finding is under it in the order things happened, with the other records in between. Press a finding to open it and again to close it. Below and At the side choose where it opens: under its own line, or in a panel you can hide. Pin, on the checklist, keeps that open on the right. This is how Trawl starts."),
             el("dt", {}, "Expert"), el("dd", {}, "A table of every finding with its rule, record and ATT&CK numbers, which you can sort and filter. The time line is folded above it."),
             ...(school ? [el("dt", {}, "Learn"), el("dd", {}, "What to look for in each kind of break-in, with a walk through a made-up one and a few questions. It counts which signs the open case has.")] : []))] : []),
         ...(source.rules ? [el("h3", {}, "Your rules"),
@@ -1162,6 +1187,7 @@ window.Explorer = (() => {
     async function investigate(mine) {
       const data = await findings();
       if (mine !== turn) return;
+      app.classList.remove("in-order");
       const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"),
         // Here from a lesson to look at one finding or one time.
         depth === "learn" ? el("button", { type: "button", className: "learn-back", onclick: () => go({ place: "investigate", folder: at().folder }) }, icon("back"), "Back to the lesson") : "", source.rules ? el("button", { type: "button", className: "rules-open", onclick: () => source.rules.open() }, "Your rules") : "", source.ai ? el("button", { type: "button", className: "ai-open", onclick: openAi }, "AI review") : "", el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
@@ -1186,9 +1212,12 @@ window.Explorer = (() => {
       const wanted = (it) => (isRelevant(it.f) || (!inv.relevant && (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f))));
       const onShow = (it) => wanted(it) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
       const files = (some) => new Set(some.map((it) => it.f)).size;
-      const simple = depth === "simple", expert = depth === "expert";
+      const simple = depth === "simple", expert = depth === "expert", ordered = !simple && !expert, above = ordered ? "under Filters" : "above";
+      // ``ui`` is the page Analyst has (inOrder). ``arriving`` is the first time in a case, ``jump`` a time to go to.
+      let ui = null;
+      const arriving = !!inv.fresh, jump = inv.jump;
       // Back in Analyst, a finding that was open is still shown, so the button that hides its kind is pressed for it.
-      const held_ = inv.switched && depth === "analyst" && items[inv.picked];
+      const held_ = inv.switched && inv.open && depth === "analyst" && items[inv.picked];
       if (held_ && isAside(held_.f)) inv.aside = true;
       if (held_ && held_.f.calm && !isRelevant(held_.f)) inv.calm = true;
       inv.switched = false;
@@ -1248,6 +1277,7 @@ window.Explorer = (() => {
         inv.picked = at_ >= 0 ? at_ : Math.max(0, data.items.findIndex((it) => it.rule.weight === 3 && !it.f.calm && !isAside(it.f)));
         inv.zoom = dates ? "all" : "";
         inv.quick = true;
+        inv.filtering = !!ui && ui.filtering();
         paintBars();
         await repaint(then || ".inv-dates button[aria-pressed=true]");
         if (then) main.querySelector(then)?.focus();
@@ -1278,6 +1308,7 @@ window.Explorer = (() => {
         paintFirsts();
         paintDays();
         paintTable();
+        if (ui) ui.refresh();
         note();
       }
       regroup();
@@ -1320,7 +1351,8 @@ window.Explorer = (() => {
         // What the rules somebody added could and could not do, so that no finding from them is not read as nothing there.
         data.mine ? el("p", { className: "notice mine-said" }, `Your rules: ${data.mine.said}${data.mine.stopped ? " They were stopped part-way, so this is not finished." : ""}${data.mine.unread ? " A log could not be read for them." : ""} `, el("button", { type: "button", onclick: () => source.rules.open() }, "Your rules")) : "",
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "", ...missing];
-      const layout = () => el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, ...(simple ? [days] : expert ? [finding] : [crumbs, el("p", { className: "inv-range small" }, range, openedButton, keepButton), stageBox, near, finding])), list);
+      const summary = () => el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC" + own + "." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons ${ordered ? "above" : "below"} choose which records to look at${data.utc ? "" : "; their times are UTC" + own}.` : ""}`, explain("timestamps"));
+      const layout = () => el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, simple ? days : finding), list);
       const head = el("div", { className: "plain-head" }), firsts = el("section", { className: "inv-first", ariaLabel: "When to look first", hidden: true }), days = el("div", { className: "inv-days" });
       // Expert: the time line, folded, then the table of every finding.
       const line = expert ? el("details", { className: "inv-line", open: !!inv.lineOpen }, el("summary", {}, "Time line"), crumbs, el("p", { className: "inv-range small" }, range, openedButton, keepButton), stageBox, near) : null;
@@ -1328,10 +1360,14 @@ window.Explorer = (() => {
       if (simple) main.replaceChildren(top, head, ...warnings, firsts, layout(),
         el("p", { className: "small" }, (data.evidence ? "Trawl has read names, sizes and times, and the records this machine keeps about itself. It has not opened any document." : "Trawl has read names, sizes and times only, not what is inside any file.")
           + (data.utc ? ` Times are UTC, which may not be your own time${own}.` : " Times are as the listing gives them.")));
-      else main.replaceChildren(top,
-        el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC" + own + "." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons below choose which records to look at${data.utc ? "" : "; their times are UTC" + own}.` : ""}`, explain("timestamps")),
-        ...warnings, firsts,
-        picker, dater, ...(expert ? [line, table] : []), layout(), about);
+      else if (ordered) {
+        const told = [summary(), has.srum ? el("p", { className: "small" }, "SRUM's hourly counts are left out of the records between findings, because they bury the rest. Press SRUM to see them.") : "", about];
+        app.classList.add("in-order");
+        ui = inOrder({ data, items, questions, label, ordinary, files, isRelevant, isAside, onShow, choose, finding, list, picker, dater, crumbs, range, openedButton, keepButton, stageBox, kinds, SOURCES, warnings, firsts, firstTimes, setDates, openRecord,
+          walk: () => walk, sources: () => (inv.from.size ? kinds.filter((k) => inv.from.has(k)) : kinds.filter((k) => k !== "srum")), about: el("div", { className: "ti-about small" }, ...told) });
+        main.replaceChildren(ui.root);
+      }
+      else main.replaceChildren(top, summary(), ...warnings, firsts, picker, dater, line, table, layout(), about);
       // Every finding is outside the chosen dates: there is nothing to draw, but the way back is still there.
       if (!items.length) {
         paintPicker();
@@ -1339,6 +1375,7 @@ window.Explorer = (() => {
         paintHead();
         line?.remove();
         table?.remove();
+        if (ui) return ui.empty();
         return main.querySelector(".inv-layout").replaceWith(el("p", { className: "empty" }, simple ? "No finding has a record in these dates. Press Show everything above." : "No finding has a record in these dates. Choose other dates, or press All."));
       }
 
@@ -1346,12 +1383,13 @@ window.Explorer = (() => {
       let zooms, wider, closer, levels;
       const LEVEL_KEYS = ["month", "day", "hour", "minute"], LEVEL_LENGTH = { month: 30 * 864e5, day: 864e5, hour: 36e5, minute: 6e4 };
       const chart = simple ? { hasDates: false, only() {}, pick() {}, checked() {} } : V.investigate(stageBox, {
-        questions, cells, days: data.days, opened: data.opened, changes: data.changes || [],
+        questions, cells, days: data.days, opened: data.opened, changes: data.changes || [], look: ui && ui.look,
         marks: items.map((it) => ({ q: it.q, t: it.t, from: it.from, to: it.to, gone: !!it.f.gone, off: !onShow(it), weight: it.rule.weight, checked: !!data.checked[it.rule.id],
           tip: [it.rule.title, label(it) + (it.run ? " ran" : it.f.files > 1 ? " and " + num(it.f.files - 1) + " more" : it.f.event && it.f.event.n > 1 ? ", " + num(it.f.event.n) + " times" : ""), it.t === null ? "No date" : V.sayTime(it.t),
             it.run ? "From its Prefetch file" : seenIn(it.f)] })),
       }, {
         pick: (i) => choose(i),
+        seek: ui && ui.seek,
         brushed: (zoom) => { inv.zoom = zoom; },
         range(from, to, all, shown, closest) {
           press(zooms, ["all", "week", "day"], all ? "all" : inv.zoom);
@@ -1377,7 +1415,7 @@ window.Explorer = (() => {
             inv.fresh = false;
             const best = firstTimes()[1].map((g) => g.kinds[0]).find((m) => m.t >= from && m.t <= to && onShow(items[m.i])), first = best ? best.i : items.findIndex((it) => it.rule.weight === 3 && onShow(it) && it.t !== null && it.t >= from && it.t <= to);
             // With less motion asked for, the line is drawn at once, before the card can be: it is painted below.
-            if (first >= 0 && first !== inv.picked) { if (drawn) choose(first); else { inv.picked = first; rewalk(); } }
+            if (first >= 0 && first !== inv.picked) { if (drawn && !ui) choose(first); else { inv.picked = first; rewalk(); } }
           }
           clearTimeout(nearTimer);
           nearTimer = setTimeout(paintNear, 150);
@@ -1405,14 +1443,16 @@ window.Explorer = (() => {
       const counts = [["days", "Files changed"], ...(data.changes?.length ? [["changes", "Journal changes"]] : []), ...(data.opened.length ? [["opened", "Sensitive files opened"]] : [])];
       if (!counts.some(([k]) => k === inv.series)) inv.series = "days";
       const under = V.choice("What to count underneath", counts, inv.series, (k) => { inv.series = k; chart.series(k); });
-      const tools = () => { zooms.hidden = steps.hidden = levels.hidden = under.hidden = crumbs.hidden = inv.view !== "time"; if (counts.length < 2 || (line && !line.open)) under.hidden = true; if (line && !line.open) zooms.hidden = steps.hidden = levels.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = keepButton.hidden = near.hidden = true; } };
-      options.append(...(chart.hasDates ? [V.choice("How to arrange the findings", [["time", "By time"], ["question", "By question"]], inv.view, (k) => { inv.view = k; tools(); chart.show(k); })] : []), zooms, steps, levels, under);
+      const tools = () => { zooms.hidden = steps.hidden = levels.hidden = under.hidden = crumbs.hidden = inv.view !== "time"; if (counts.length < 2 || (line && !line.open)) under.hidden = true; if (line && !line.open) zooms.hidden = steps.hidden = levels.hidden = true; if (inv.view !== "time") { range.textContent = "Each cluster is one question. The strongest findings are at its centre. "; openedButton.hidden = keepButton.hidden = near.hidden = true; } if (ui) ui.viewed(); };
+      const ways = chart.hasDates ? V.choice("How to arrange the findings", [["time", "By time"], ["question", "By question"]], inv.view, (k) => { inv.view = k; tools(); chart.show(k); }) : null;
+      if (ui) ui.controls({ zooms, steps, levels, under, ways, several: counts.length > 1 });
+      else options.append(...(ways ? [ways] : []), zooms, steps, levels, under);
       tools();
       chart.series(inv.series);
       if (inv.jump && chart.hasDates) { inv.zoom = "custom"; chart.zoom([inv.jump - 18e5, inv.jump + 18e5], false); }
       else if (inv.zoom !== "all") chart.zoom(span || inv.zoom, false);
       inv.jump = 0;
-      if (inv.quick) chart.show(inv.view, false); // the dates changed: no need to see it all arrive again
+      if (inv.quick || ui) chart.show(inv.view, false); // the dates changed: no need to see it all arrive again
       else chart.open(inv.view);
       // The arranging and zoom buttons go with the time line: hidden while it is folded away.
       if (line) {
@@ -1428,6 +1468,7 @@ window.Explorer = (() => {
         inv.picked = i;
         inv.open = true;
         inv.fresh = false; // one has been chosen, so the time line does not choose another
+        const held = ui && finding.contains(document.activeElement) ? document.activeElement.textContent : "";
         rewalk();
         chart.pick(i);
         paintFinding();
@@ -1436,7 +1477,11 @@ window.Explorer = (() => {
         paintDays();
         paintNow();
         note();
-        if (scroll) (simple || expert ? finding : stageBox).scrollIntoView({ block: "nearest", behavior: "smooth" });
+        if (ui) {
+          ui.chosen(i);
+          // The card was moved, and the keyboard's place on it with it: Next stays Next.
+          if (held && !finding.contains(document.activeElement)) ([...finding.querySelectorAll(".finding-top button")].find((b) => b.textContent === held && !b.disabled) || finding.querySelector(".finding-top .step:not(:disabled)"))?.focus({ preventScroll: true });
+        } else if (scroll) finding.scrollIntoView({ block: "nearest", behavior: "smooth" });
       }
       // One step of a lesson's walk: opens its finding and goes to its time. Says whether the finding was there.
       walkTo = (w) => {
@@ -1452,6 +1497,7 @@ window.Explorer = (() => {
         items.forEach((it, i) => { if (it.rule.id === rule.id) chart.checked(i, on); });
         paintFinding();
         paintList();
+        if (ui) ui.counted();
       })();
       // Mark one finding "relevant" or "aside", or take its mark off. One set aside goes, so the next one is opened,
       // with the way back at the top. One marked relevant stays open, for a note.
@@ -1494,8 +1540,8 @@ window.Explorer = (() => {
       }
 
       function paintFinding() {
-        if (!walk.length) return finding.replaceChildren(justNow(), el("p", { className: "empty" }, inv.relevant ? "None of the findings you marked relevant are here. Press Relevant above to see the others." : items.some((it) => isAside(it.f)) ? "Nothing is left here. Press Not relevant above to see what was set aside."
-          : "None of the findings come from these records. The records themselves are in the Toolkit, and in the list above when the time line is zoomed in to three days or less."));
+        if (!walk.length) return finding.replaceChildren(justNow(), el("p", { className: "empty" }, inv.relevant ? "None of the findings you marked relevant are here. Press Relevant " + above + " to see the others." : items.some((it) => isAside(it.f)) ? "Nothing is left here. Press Not relevant " + above + " to see what was set aside."
+          : "None of the findings come from these records. The records themselves are in the Toolkit" + (ordered ? "." : ", and in the list above when the time line is zoomed in to three days or less.")));
         const it = items[Math.min(inv.picked, items.length - 1)], f = it.f, r = it.rule, done = !!data.checked[r.id], more = data.totals[r.id] || 0;
         const times = r.times || ["Created", "Last changed"], event = f.event, record = f.source === "record";
         const which = [[r.clock === "created" ? f.created : r.clock === "accessed" ? f.accessed : r.clock === "born" ? "" : f.modified, r.clock === "created" ? times[0] : r.clock === "accessed" ? "Last opened" : times[1]],
@@ -1805,7 +1851,13 @@ window.Explorer = (() => {
           paintNear();
         } catch (e) { asked = ""; }
       }
+      // Opens a record in the Toolkit's list of its kind, where a version has one.
+      function openRecord(r) {
+        const tool = hasKit && (r.tool || { journal: "journal", prefetch: "prefetch", bin: "bin" }[r.source]), at_ = Math.floor(V.timeOf(r.t) / 1000);
+        return tool ? () => openTool(tool === "network" || tool === "starts" || tool === "prefetch" ? { tool, q: r.name } : { tool, q: r.name, from: at_, to: at_ }) : null;
+      }
       function paintNear() {
+        if (ui) return; // Analyst's list has these records in their place
         const q = inv.q.toLowerCase(), extra = kinds.length > 0 && close();
         const found = close() ? items.filter((it) => onShow(it) && it.t !== null && it.t >= inView[0] && it.t <= inView[1] && (!q || label(it).toLowerCase().includes(q))) : [];
         near.hidden = !found.length && !extra;
@@ -1818,8 +1870,8 @@ window.Explorer = (() => {
         const lines = [...found.slice(0, most).map((it) => [it.t, 0, el("li", { className: "found" + (it.index === inv.picked ? " now" : "") },
           el("button", { type: "button", onclick: () => choose(it.index) }, el("span", { className: "when" }, when(it.t, it.run || (V.timeOf(it.f.when) === it.t ? it.f.when : new Date(it.t).toISOString()))), el("span", { className: "src finding" }, el("i", { className: "dot q" + it.q }), "Finding"),
             el("span", { className: "what" }, el("b", {}, label(it)), it.run ? el("span", { className: "gone-tag" }, "Ran") : it.f.gone ? el("span", { className: "gone-tag" }, "Deleted") : ""), el("small", {}, it.rule.title)))]),
-        ...rows.map((r) => { const t = V.timeOf(r.t), tool = hasKit && (r.tool || { journal: "journal", prefetch: "prefetch", bin: "bin" }[r.source]), at_ = Math.floor(t / 1000);
-          return [t, 1, el("li", { className: "event" }, el(tool ? "button" : "div", tool ? { type: "button", title: "Open it in the Toolkit", onclick: () => openTool(tool === "network" || tool === "starts" || tool === "prefetch" ? { tool, q: r.name } : { tool, q: r.name, from: at_, to: at_ }) } : {}, el("span", { className: "when" }, when(t, r.t)), el("span", { className: "src " + r.source }, SOURCES[r.source]),
+        ...rows.map((r) => { const t = V.timeOf(r.t), open = openRecord(r);
+          return [t, 1, el("li", { className: "event" }, el(open ? "button" : "div", open ? { type: "button", title: "Open it in the Toolkit", onclick: open } : {}, el("span", { className: "when" }, when(t, r.t)), el("span", { className: "src " + r.source }, SOURCES[r.source]),
           el("span", { className: "what" }, r.what + " ", r.name ? el("b", {}, r.name) : "", r.other ? " (was " + r.other + ")" : "", r.count > 1 ? ` (${num(r.count)} runs in all)` : ""),
           el("small", { className: r.name ? "path" : "" }, [r.name ? (r.known ? r.folder || "The top of the drive" : "Folder not known") : "", r.who, r.detail].filter(Boolean).join(" · "))))]; })];
         lines.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -1858,19 +1910,21 @@ window.Explorer = (() => {
         const rows = mine.slice(0, 200).map((f) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => open(f) }, rules.get(f.rule).title + (label({ f }) ? ": " + label({ f }) : "")),
           el("small", {}, clock(f.when) || "No date", items.some((it) => it.f === f) ? "" : ", outside the chosen dates"), whyLine(f), el("button", { type: "button", className: "link back", ariaLabel: "Take the mark off: " + rules.get(f.rule).title, onclick: () => setMark(f, "") }, "Take the mark off")));
         return el("details", { className: "absent kept-list", open: inv.relevantOpen !== false, ontoggle: (e) => { inv.relevantOpen = e.target.open; } }, el("summary", {}, `Relevant (${num(mine.length)})`),
-          el("ul", { className: "calm-list" }, ...rows), mine.length > rows.length ? el("p", { className: "small" }, `And ${num(mine.length - rows.length)} more. Press Relevant above to see them all.`) : "");
+          el("ul", { className: "calm-list" }, ...rows), mine.length > rows.length ? el("p", { className: "small" }, `And ${num(mine.length - rows.length)} more. Press Relevant ${above} to see them all.`) : "");
       }
       // What was set aside by hand, each with its reason and a way back.
       function asideList() {
         const mine = items.filter((it) => isAside(it.f) && !it.run), rows = mine.slice(0, 200).map((it) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { if (!simple && !expert) { inv.aside = true; if (it.f.calm) inv.calm = true; } inv.from.clear(); inv.picked = it.index; refilter(); choose(it.index, true); } }, it.rule.title + (label(it) ? ": " + label(it) : "")),
           whyLine(it.f), el("button", { type: "button", className: "link back", ariaLabel: "Put back: " + it.rule.title, onclick: () => setMark(it.f, "") }, "Put back")));
         return el("details", { className: "absent", open: inv.asideOpen, ontoggle: (e) => { inv.asideOpen = e.target.open; } }, el("summary", {}, `Not relevant (${num(mine.length)})`), el("p", { className: "small" }, "You set these aside. " + (report ? "The report lists them apart from the others." : "They stay set aside for this listing until they are put back.")),
-          el("ul", { className: "calm-list" }, ...rows), mine.length > rows.length ? el("p", { className: "small" }, `And ${num(mine.length - rows.length)} more. Press Not relevant above to see them all.`) : "");
+          el("ul", { className: "calm-list" }, ...rows), mine.length > rows.length ? el("p", { className: "small" }, `And ${num(mine.length - rows.length)} more. Press Not relevant ${above} to see them all.`) : "");
       }
       function paintList() {
         const all = [...groups.values()], latest = (g) => items[g.at[g.at.length - 1]].t || 0;
         all.sort((a, b) => b.rule.weight - a.rule.weight || latest(b) - latest(a));
         const done = all.filter((g) => data.checked[g.rule.id]).length, bar = el("i", { className: "fill" }), now = items[inv.picked]?.rule.id;
+        // The list is made anew, and the keyboard's place in it stays: after a tick the next one is one press away.
+        const held = list.contains(document.activeElement) ? document.activeElement : null, kept = held && held.closest("li[data-rule]"), tag = held && held.tagName;
         bar.style.width = (all.length ? done / all.length * 100 : 0) + "%";
         const row = (g) => {
           const box = el("input", { type: "checkbox", checked: !!data.checked[g.rule.id], ariaLabel: "Checked: " + g.rule.title, onchange: () => setCheck(g.rule, box.checked) });
@@ -1896,6 +1950,7 @@ window.Explorer = (() => {
           absent.length ? el("details", { className: "absent" }, el("summary", {}, `Looked for and not found (${num(absent.length)})`),
             el("p", { className: "small" }, data.partial ? "This listing is only part of the drive, so this says little." : "Not finding a name does not prove it was never there: files are renamed and deleted."),
             ...questions.flatMap((q) => { const mine = absent.filter((r) => r.question === q.id); return mine.length ? [el("h4", {}, q.title), el("ul", {}, ...mine.map((r) => el("li", {}, r.title)))] : []; })) : "");
+        if (kept) list.querySelector(`li[data-rule="${kept.dataset.rule}"] ${tag}`)?.focus({ preventScroll: true });
       }
       // The times to look at first, each a way to go there. Made from what is not set aside or ordinary, in the chosen dates and records.
       // A function and no const: with less motion asked for, the time line asks for them before this line is reached.
@@ -1908,7 +1963,8 @@ window.Explorer = (() => {
         const said = (g) => { const a = V.sayTime(g.from), b = V.sayTime(g.to); return a === b ? a : `${a} to ${V.dayOf(g.from) === V.dayOf(g.to) ? b.slice(V.sayTime(g.to, false).length + 1) : b}`; };
         const go_ = (g) => {
           const pad = Math.max(3e5, (g.to - g.from) * 0.1), view = [g.from - pad, g.to + pad];
-          choose(g.kinds[0].i, simple || expert);
+          if (ui) return ui.start(g);
+          choose(g.kinds[0].i, true);
           if (chart.hasDates) { inv.zoom = "custom"; chart.zoom(view); }
         };
         firsts.replaceChildren(el("h3", {}, "When to look first"),
@@ -2061,6 +2117,509 @@ window.Explorer = (() => {
       paintFirsts();
       paintDays();
       paintTable();
+      if (ui) {
+        inv.fresh = false;
+        ui.ready(chart, arriving, jump);
+        unveil = ui.show;
+      }
+    }
+
+    // ------------------------------------------------------ Analyst: the time line over a list in time order
+
+    // A small moving picture of what a choice of the layout does, for the card beside its button: "below", "side",
+    // "checks" (the checklist kept on the right) or "drop" (as a drop-down). Everything that moves is moved by the style
+    // sheet, and without motion each picture stands still with the thing open.
+    function layoutPicture(kind) {
+      const s = V.svg, g = (cls, ...inside) => { const n = s("g", { class: cls }); n.append(...inside.flat()); return n; };
+      const box = (x, y, width, height, cls = "pv-text", rx = 2) => s("rect", { x, y, width, height, rx, class: cls });
+      const row = (i) => { const y = 5 + i * 15; return g("", ...(i === 1 && kind !== "drop" && kind !== "checks" ? [box(6, y - 3, 248, 13, "pv-pick", 3)] : []), box(11, y + 1, 17, 4), s("circle", { cx: 36, cy: y + 3, r: 2.6, class: "inv-dot q" + [0, 0, 3, 5, 0, 1, 2][i] }), box(44, y + 1, [52, 70, 44, 60, 38, 66, 50][i], 4, "pv-strong"), box([102, 120, 94, 110, 88, 116, 100][i], y + 1, [60, 48, 74, 40, 66, 52, 58][i], 4)); };
+      const rows = [0, 1, 2, 3, 4, 5, 6].map(row), text = (x, y, ...widths) => widths.map((w, i) => box(x, y + i * 8, w, 4, i ? "pv-text" : "pv-strong"));
+      const ticks = (x, y, w) => [0, 1, 2, 3, 4].map((i) => g("", box(x, y + i * 14, 8, 8, "pv-box", 2), s("path", { d: `M${x + 2} ${y + 4 + i * 14}l1.8 2 2.8-4`, class: "pv-tick pv-tick" + i }), box(x + 13, y + 2 + i * 14, w - [0, 14, 6, 20, 10][i], 4)));
+      const pic = s("svg", { viewBox: "0 0 260 164", class: "ti-pic pv-" + kind }), list = s("svg", { x: 0, y: 60, width: 260, height: 103 });
+      if (kind === "below") list.append(...rows.slice(0, 2), g("pv-card", box(10, 31, 240, 40, "pv-panel", 4), text(18, 38, 92, 150, 122), box(196, 38, 46, 26, "pv-line", 3)), g("pv-rest", rows.slice(2)));
+      if (kind === "side") list.append(...rows, g("pv-slide", box(128, -2, 140, 110, "pv-panel", 0), box(222, 7, 28, 9, "pv-line", 3), text(138, 9, 60, 96, 84), box(138, 38, 110, 22, "pv-line", 3), ...text(138, 68, 70, 104, 88)));
+      if (kind === "checks") list.append(...rows, g("pv-slide", box(176, -2, 90, 110, "pv-panel", 0), box(185, 7, 40, 5, "pv-strong"), ticks(185, 22, 52)));
+      if (kind === "drop") list.append(...rows);
+      pic.append(box(0.5, 0.5, 259, 163, "pv-page", 8), box(10, 9, 44, 6, "pv-strong"), ...[62, 84, 106].map((x) => box(x, 9, 17, 6)), box(208, 6, 42, 12, "pv-line", 4), box(214, 10, 30, 4),
+        box(10, 23, 240, 33, "pv-line", 4), ...[[60, 0, 0], [64, 0, 0], [62, 1, 3], [120, 0, 0], [150, 1, 1], [156, 1, 1], [160, 2, 5], [188, 0, 0], [192, 2, 2], [214, 1, 3]].map(([x, lane, q]) => box(x, 28 + lane * 9, 3, 6, "inv-dot q" + q, 1.5)), list);
+      if (kind === "drop") pic.append(g("pv-fall", box(152, 20, 98, 92, "pv-panel", 5), box(161, 28, 40, 5, "pv-strong"), ticks(161, 41, 58)));
+      pic.append(box(0.5, 0.5, 259, 163, "pv-edge", 8), s("circle", { r: 7, class: "pv-tap" }), s("path", { d: "M0 0v12.5l3.3-2.9 2.3 5 2.2-1-2.3-4.9 4.4-.4z", class: "pv-hand" }));
+      return pic;
+    }
+
+    // The page Analyst has: one slim line, the time line, and every finding under it in the order things happened, with
+    // the other records folded in between. There is one place to scroll, the list. A finding opens under its own line or
+    // in a panel beside the list (``laid.opens``), and a second press on its line closes it again. ``ctx`` is what
+    // investigate() has: the findings, the card, the filters and the checklist. Nothing is worked out differently here.
+    function inOrder(ctx) {
+      const HOUR = 36e5, DAY = 864e5, { data, items, questions, label, files, isRelevant, isAside, onShow, choose, finding, stageBox } = ctx;
+      const root = el("div", { className: "ti" }), pane = el("div", { className: "ti-pane ti-left", tabIndex: 0, role: "region", ariaLabel: "Findings in the order they happened" });
+      const look = { lane: laid.lane || 20, flat: laid.flat, flags: [] };
+      let chart = null, box = null, rows = null, quietly = false, moved = false;
+      inv.shut = inv.shut || {};
+      inv.gaps = inv.gaps || {};
+      // On a narrow page there is no room beside the list, and the time line scrolls away with it unless it was pinned.
+      const narrow = matchMedia("(max-width:900px)"), smooth = () => (endTour || matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"); // the tutorial scrolls by itself
+      const beside = () => laid.opens === "side" && !narrow.matches, loose = () => inv.view !== "time" || (laid.loose ?? narrow.matches);
+      const keep = (change) => { Object.assign(laid, change); keepLaid(laid); };
+
+      // ---- the line at the top: how much there is, when to look first, a filter, where a finding opens, the checklist
+      const drops = [];
+      const drop = (name, words, ...inside) => {
+        const panel = el("div", { className: "ti-panel " + name, hidden: true }, ...inside), badge = el("i", {});
+        const b = el("button", { type: "button", className: "ti-btn", ariaExpanded: "false", onclick: () => { const on = panel.hidden; shutDrops(); d.open(on); } }, words, badge);
+        const d = { b, panel, badge, open: (on) => { panel.hidden = !on; b.ariaExpanded = String(on); } };
+        drops.push(d);
+        return d;
+      };
+      const shutDrops = () => { for (const d of drops) d.open(false); };
+      // Rest the mouse on a choice of the layout, or come to it by keyboard, and a card beside it shows what it does.
+      let peek = null, soon = 0;
+      const unpeek = () => { clearTimeout(soon); leaving.disconnect(); if (peek) peek.remove(); peek = null; };
+      const leaving = new MutationObserver(() => unpeek());
+      const shows = (button, what) => {
+        const open = () => {
+          unpeek();
+          if (!button.isConnected) return;
+          const [kind, title, words] = what(), r = button.getBoundingClientRect(), holder_ = button.closest(".ti-panel, .ti-checks-side");
+          app.append(peek = el("div", { className: "ti-peek", ariaHidden: "true" }, layoutPicture(kind), el("b", {}, title), el("span", {}, words)));
+          const c = peek.getBoundingClientRect(), by = holder_ && holder_.getBoundingClientRect();
+          peek.style.left = Math.max(8, Math.min(by ? by.left - c.width - 10 : r.left + r.width / 2 - c.width / 2, innerWidth - c.width - 8)) + "px";
+          peek.style.top = Math.max(8, Math.min(by ? r.top - 6 : r.bottom + 10, innerHeight - c.height - 8)) + "px";
+          // Another page can be drawn while the card is open, and no pointer leaves a button that is gone.
+          leaving.observe(main, { childList: true });
+        };
+        button.addEventListener("pointerenter", (e) => { if (e.pointerType !== "touch") { clearTimeout(soon); soon = setTimeout(open, peek ? 0 : 180); } });
+        button.addEventListener("focus", () => { if (button.matches(":focus-visible")) open(); });
+        for (const kind of ["pointerleave", "blur", "pointerdown", "click"]) button.addEventListener(kind, unpeek);
+        const say = () => button.setAttribute("aria-description", what()[2]);
+        say();
+        return say;
+      };
+      const count = el("span", { className: "ti-count", role: "status" }), starts = el("span", { className: "ti-starts" });
+      const first = drop("ti-when", "When to look first", ctx.firsts);
+      const search = el("input", { type: "search", className: "ti-find", placeholder: "Filter findings", ariaLabel: "Filter the findings. Enter searches the whole case", value: inv.q });
+      let typing = 0;
+      const everywhere = () => find({ ...NO_FILTERS, q: search.value.trim() }, 0);
+      search.oninput = () => { clearTimeout(typing); typing = setTimeout(() => { if (!root.isConnected) return; inv.q = search.value.trim(); ui.refresh(); note(); }, 200); };
+      search.onkeydown = (e) => { if (e.key === "Enter" && search.value.trim()) { e.preventDefault(); clearTimeout(typing); inv.q = search.value.trim(); everywhere(); } };
+      const opens = V.choice("Where a finding opens. Trawl remembers it", [["below", "Below"], ["side", "At the side"]], laid.opens, (k) => {
+        keep({ opens: k });
+        // Shown at once, so that the choice explains itself.
+        if (k === "side" && !inv.open && ctx.walk().length) return choose(inv.picked);
+        steady(rowOf(inv.picked), () => card());
+      });
+      opens.classList.add("ti-opens");
+      [...opens.children].forEach((b, i) => {
+        b.prepend(icon(i ? "paneright" : "panebelow"));
+        shows(b, () => (i ? ["side", "At the side", "A finding opens in a panel beside the list, which stays where it is. Hide puts the panel away."]
+          : ["below", "Below", "A finding opens under its own line and moves the rest down. Press the line again to close it."]));
+      });
+      opens.prepend(el("small", {}, "Open"));
+      const filters = drop("ti-filters", "Filters", ctx.picker, ctx.dater, source.rules ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.rules.open() }, "Your rules"), el("small", {}, " Your own Sigma rules, run over the event logs.")) : "",
+        ctx.about);
+      // The checklist drops down, or stays on the right of the list when somebody pins it and there is room for it.
+      const roomy = matchMedia("(min-width:1200px)"), pinned = () => laid.checks && roomy.matches && !!chart;
+      const pin = el("button", { type: "button", className: "ti-btn ti-pin", hidden: true, onclick: () => pinChecks(!laid.checks) }, icon("pin"), "Pin");
+      const holder = el("div", { className: "ti-checks-in" }, ctx.list), column = el("aside", { className: "ti-checks-side", ariaLabel: "Checklist, kept open" });
+      const checks = drop("ti-checks", "Checklist", holder, pin), fall = checks.open;
+      checks.open = (on) => { if (!pinned()) fall(on); };
+      checks.b.addEventListener("click", () => { if (pinned()) pinChecks(false); });
+      const sayPin = shows(pin, () => (laid.checks ? ["drop", "Back to a drop-down", "The findings get the full width, and the Checklist button opens it when you want it."]
+        : ["checks", "Keep the checklist open", "It stays on the right of the findings, so you can tick each kind off as you go."]));
+      function pinChecks(on) {
+        keep({ checks: on });
+        fall(false);
+        steady(rowOf(inv.picked), placeChecks);
+        (on ? pin : checks.b).focus({ preventScroll: true });
+      }
+      function placeChecks() {
+        const on = pinned(), to = on ? column : checks.panel;
+        root.classList.toggle("with-checks", on);
+        if (holder.parentElement !== to) to.append(holder, pin);
+        if (on) checks.panel.hidden = true;
+        if (on || checks.panel.hidden) checks.b.ariaExpanded = String(on);
+        pin.hidden = !roomy.matches;
+        pin.ariaPressed = String(on);
+        sayPin();
+        checks.b.title = on ? "Kept open on the right. Press to have it drop down again" : "";
+        rows = null;
+        nowInChecks();
+        see();
+      }
+      // Kept open, it goes along with the finding that was chosen.
+      function nowInChecks() {
+        const li = pinned() && holder.querySelector("li.now");
+        if (!li) return;
+        const a = li.getBoundingClientRect(), b = holder.getBoundingClientRect();
+        if (a.top < b.top + 8 || a.bottom > b.bottom - 8) holder.scrollTop += a.top - b.top - b.height / 3;
+      }
+      const bar = el("div", { className: "ti-bar" }, el("h2", { className: "sr" }, "Investigate"),
+        depth === "learn" ? el("button", { type: "button", className: "learn-back ti-btn", onclick: () => go({ place: "investigate", folder: at().folder }) }, icon("back"), "Back to the lesson") : "",
+        count, first.b, starts, el("span", { className: "gap" }), search, opens, filters.b, checks.b, source.ai ? el("button", { type: "button", className: "ti-btn ai-open", onclick: openAi }, "AI review") : "", first.panel, filters.panel, checks.panel);
+      // A press anywhere else closes what dropped down. The tutorial's card is not anywhere else: it talks about it.
+      const outside = (e) => { if (!root.isConnected) return document.removeEventListener("pointerdown", outside, true); if (!e.target.closest(".ti-panel, .ti-btn[aria-expanded], .tour-card, dialog, .about-card")) shutDrops(); };
+      document.addEventListener("pointerdown", outside, true);
+      root.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        unpeek();
+        const open = drops.find((d) => !d.panel.hidden);
+        if (open) { open.open(false); open.b.focus({ preventScroll: true }); }
+        else if (inv.open && !e.target.closest("input, dialog")) hide();
+      });
+
+      const passes = (it) => onShow(it) && (!inv.q || [it.rule.title, label(it), it.f.event ? it.f.event.detail : "", it.f.event ? it.f.event.command : "", it.f.folder].filter(Boolean).join("\n").toLowerCase().includes(inv.q.toLowerCase()));
+      function counts() {
+        const on = items.filter(onShow), strong = files(on.filter((it) => it.rule.weight === 3)), kinds = new Set(on.map((it) => it.rule.id));
+        count.replaceChildren(el("b", {}, plural(files(on), "finding")), el("small", {}, [strong ? `${num(strong)} to look at first` : "", ctx.ordinary && !inv.calm ? `${num(ctx.ordinary)} ordinary left out` : ""].filter(Boolean).join(" \u00b7 ")));
+        const set = inv.from.size + (inv.dates ? 1 : 0) + (inv.calm ? 1 : 0) + (inv.aside ? 1 : 0) + (inv.relevant ? 1 : 0);
+        filters.badge.textContent = set ? String(set) : "";
+        filters.b.classList.toggle("set", !!set);
+        checks.badge.textContent = `${num([...kinds].filter((k) => data.checked[k]).length)}/${num(kinds.size)}`;
+      }
+
+      // ---- when to look first: a number for each, here and on the time line
+      const best = () => ctx.firstTimes()[1] || [];
+      const start = (g) => {
+        shutDrops();
+        const pad = Math.max(3e5, (g.to - g.from) * 0.15), i = g.kinds[0].i;
+        if (chart.hasDates) { inv.zoom = "custom"; chart.zoom([g.from - pad, g.to + pad]); }
+        if (beside() || inv.open) return choose(i);
+        inv.picked = i;
+        chart.pick(i, false);
+        mark();
+        seek(items[i].t ?? g.from);
+        note();
+      };
+      function flag() {
+        const all = best(), year = data.newest ? " " + new Date(data.newest).getUTCFullYear() : "", span = (g) => { const a = V.sayTime(g.from), b = V.sayTime(g.to); return a === b ? a : `${a} to ${V.dayOf(g.from) === V.dayOf(g.to) ? b.slice(-5) : b}`; };
+        const tips = (g) => ["Look here first: " + span(g), `${plural(g.n, "finding")} of ${plural(g.kinds.length, "kind")}`, g.kinds.slice(0, 3).map((m) => m.title).join(" \u00b7 "), "A place to start. It proves nothing."];
+        first.b.hidden = ctx.firsts.hidden;
+        starts.replaceChildren(...(all.length ? all.map((g, i) => V.tip(el("button", { type: "button", className: "ti-start", onclick: () => start(g) }, el("i", {}, String(i + 1)), V.sayTime(g.from).replace(year, "")), ...tips(g))) : ctx.firsts.hidden ? [] : [el("small", {}, "No time stands out")]));
+        look.flags = all.map((g, i) => ({ from: g.from, to: g.to, n: i + 1, tip: tips(g), run: () => start(g) }));
+        if (chart && chart.hasDates) chart.relook({});
+      }
+
+      // ---- the time line, what goes with it, and the edge under it to size it by
+      const tools = el("div", { className: "ti-tools" }), line = el("section", { className: "ti-line", ariaLabel: "Time line" }, tools, stageBox);
+      const more = drop("ti-more", "More");
+      const stick = el("button", { type: "button", className: "ti-btn", title: "Keep the time line in view while the list scrolls", onclick: () => { keep({ loose: !loose() }); placeLine(); } }, "Pin");
+      const fold = el("button", { type: "button", className: "ti-btn ti-fold", onclick: () => { keep({ flat: !look.flat }); chart.relook({ flat: laid.flat }); placeLine(); } });
+      const LANES = [12, 46], sizeTo = (lane) => { lane = Math.round(Math.max(LANES[0], Math.min(LANES[1], lane))); if (lane !== look.lane) { chart.relook({ lane }); grip.ariaValueNow = String(lane); } laid.lane = lane; };
+      const grip = el("div", { className: "ti-grip", role: "separator", tabIndex: 0, ariaOrientation: "horizontal", ariaLabel: "Height of the time line", ariaValueMin: String(LANES[0]), ariaValueMax: String(LANES[1]), ariaValueNow: String(look.lane), title: "Drag to size the time line. Double-click for its usual size" });
+      const split = el("div", { className: "ti-split", role: "separator", tabIndex: 0, ariaOrientation: "vertical", ariaLabel: "Width of the list", ariaValueMin: "25", ariaValueMax: "75", title: "Drag to size the list. Double-click for its usual width" });
+      const widen = (part) => { const wide = part ? Math.max(25, Math.min(75, part)) : 0; laid.wide = wide; split.ariaValueNow = String(Math.round(wide || 46)); if (wide) root.style.setProperty("--left", wide + "%"); else root.style.removeProperty("--left"); };
+      const dragged = (bar_, begin, during, reset, step) => {
+        let from = null;
+        bar_.onpointerdown = (e) => { e.preventDefault(); bar_.setPointerCapture(e.pointerId); from = begin(e); };
+        bar_.onpointermove = (e) => { if (bar_.hasPointerCapture(e.pointerId)) during(e, from); };
+        bar_.onpointerup = () => keep({});
+        bar_.ondblclick = () => { reset(); keep({}); };
+        bar_.onkeydown = (e) => { const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]; if (by) { e.preventDefault(); e.stopPropagation(); step(by); keep({}); } };
+      };
+      dragged(grip, (e) => [e.clientY, look.lane], (e, [y, lane]) => sizeTo(lane + (e.clientY - y) / questions.length), () => sizeTo(20), (by) => sizeTo(look.lane + by));
+      dragged(split, () => 0, (e) => { const b = two.getBoundingClientRect(); widen((e.clientX - b.left) / b.width * 100); }, () => widen(0), (by) => widen((laid.wide || 46) + by * 2));
+
+      // ---- the panel beside the list
+      const right = el("aside", { className: "ti-pane ti-right", ariaLabel: "The chosen finding" });
+      const away = el("button", { type: "button", className: "ti-btn ti-hide", title: "Hide this panel. Press a finding to bring it back", onclick: () => hide(true) }, icon("close"), "Hide");
+      const two = el("div", { className: "ti-two" }, pane, split, el("div", { className: "ti-beside" }, right, away));
+      const warn = el("div", { className: "ti-warn" }, ...ctx.warnings);
+      root.append(bar, line, grip, warn, el("div", { className: "ti-body" }, two, column));
+      widen(laid.wide);
+
+      // Puts the time line where it belongs: over the list, or at the top of it when it is not pinned.
+      function placeLine() {
+        const timed = !!chart && chart.hasDates && inv.view === "time", free = loose();
+        if (free && line.parentElement !== pane) pane.prepend(line);
+        else if (!free && line.parentElement !== root) bar.after(line);
+        grip.hidden = free || look.flat || !timed;
+        stick.hidden = fold.hidden = !timed;
+        stick.ariaPressed = String(!free);
+        fold.ariaExpanded = String(!look.flat);
+        fold.classList.toggle("shut", look.flat);
+        fold.replaceChildren(icon("chevron"), look.flat ? "Show the lanes" : "Fold");
+        see();
+      }
+
+      // ---- the list: one line for each finding, with the other records folded in between
+      const clockAt = (t) => new Date(t).toISOString().slice(11, 19), second = (t) => Math.floor(t / 1000);
+      // The same kind again within half an hour is one line, with how many.
+      function grouped(some) {
+        const out = [];
+        for (const it of some) {
+          const last = out[out.length - 1];
+          if (last && last.it.rule.id === it.rule.id && it.t !== null && last.to !== null && it.t - last.to < 18e5) { last.at.push(it.index); last.all.push(it); last.to = it.t; }
+          else out.push({ it, at: [it.index], all: [it], t: it.t, to: it.t });
+        }
+        return out;
+      }
+      const isNow = (g) => g.at.includes(inv.picked);
+      function row(g) {
+        const { it, all } = g, f = it.f, w = it.rule.weight, names = [...new Set(all.map(label))].filter(Boolean);
+        const says = [names.slice(0, 2).join(", ") + (names.length > 2 ? ` and ${num(names.length - 2)} more` : ""), f.event && f.name ? f.event.who : "", f.event ? f.event.command : ""].filter(Boolean).join(" \u00b7 ");
+        const tags = [all.some((x) => isRelevant(x.f)) ? "Relevant" : "", all.every((x) => isAside(x.f)) ? "Not relevant" : "", f.calm ? "Ordinary" : "", f.gone ? "Deleted" : "", f.event && f.event.loose ? "Local time" : ""].filter(Boolean);
+        const b = el("button", { type: "button", ariaExpanded: "false", onclick: () => press(g, li) }, el("span", { className: "when" }, it.t === null ? "" : clockAt(it.t)), el("i", { className: "dot q" + it.q, title: questions[it.q].title }),
+          el("span", { className: "what" }, el("span", { className: "sr" }, questions[it.q].title + ": "), el("b", {}, it.rule.title), all.length > 1 ? el("em", {}, `\u00d7${num(all.length)}`) : "", el("small", {}, says)),
+          el("span", { className: "tags" }, ...tags.map((t) => el("span", { className: "gone-tag" }, t)), w === 3 ? el("span", { className: "weight w3" }, WEIGHTS[3]) : ""));
+        const li = el("li", { className: `ti-row w${w}` }, b);
+        li.g = g;
+        return li;
+      }
+      // Findings that are a record themselves, so that a record is not listed as another one beside its own finding.
+      const told = new Set(items.flatMap((it) => (it.run ? [`${second(it.t)}|prefetch|${it.f.name.toLowerCase().replace(/-[0-9a-f]+\.pf$/, "")}`] : it.f.event && it.t !== null ? [`${second(it.t)}|${it.f.event.what}|${it.f.event.who || ""}`] : [])));
+      const isTold = (r) => { const s = second(V.timeOf(r.t)); return told.has(r.source === "prefetch" ? `${s}|prefetch|${r.name.toLowerCase()}` : `${s}|${r.what}|${r.who || ""}`); };
+      const canAsk = !!source.events && ctx.kinds.length > 0;
+      // The records from second ``a`` to second ``z``, as many as are asked for at a time.
+      async function records(a, z) {
+        const got = await source.events({ from: a, to: z, q: "", sources: ctx.sources(), limit: 300 }), cut = got.total > got.rows.length;
+        let next = null, rows_ = got.rows;
+        // Cut short: stop before the last second there is, and carry on from it when more is asked for.
+        if (cut) { const last = second(V.timeOf(rows_[rows_.length - 1].t)), whole = rows_.filter((r) => second(V.timeOf(r.t)) < last); if (whole.length) { rows_ = whole; next = last; } }
+        return { rows: rows_.filter((r) => !isTold(r)), total: got.total - got.rows.filter(isTold).length, next, short: cut && next === null };
+      }
+      const recordRow = (r) => {
+        const open = ctx.openRecord(r);
+        return el("li", {}, el(open ? "button" : "div", open ? { type: "button", title: "Open it in the Toolkit", onclick: open } : {}, el("span", { className: "when" }, r.t.slice(11, 19)), el("span", { className: "src " + r.source }, ctx.SOURCES[r.source] || r.source),
+          el("span", {}, r.what + " ", r.name ? el("b", {}, r.name) : "", r.count > 1 ? ` (${num(r.count)} runs in all)` : "", el("small", {}, " " + [r.other ? "was " + r.other : "", r.name ? (r.known ? r.folder : "folder not known") : "", r.who, r.detail].filter(Boolean).join(" \u00b7 ")))));
+      };
+      async function listRecords(ol, a, z, got) {
+        got = got || await records(a, z);
+        ol.append(...got.rows.map(recordRow));
+        if (got.next !== null) { const li = el("li", { className: "small" }, el("button", { type: "button", className: "link", onclick: guard(async () => { li.remove(); await listRecords(ol, got.next, z); rows = null; }) }, "Show more")); ol.append(li); }
+        else if (got.short) ol.append(el("li", { className: "small" }, "There are more in this one second. The Toolkit has them all."));
+      }
+      // Other records are counted when they come near the screen, one stretch after another, and listed when asked for.
+      const waiting = [];
+      let counting = false;
+      const watch = new IntersectionObserver(async (seen) => {
+        for (const s of seen) if (s.isIntersecting) { watch.unobserve(s.target); waiting.push(s.target.count); }
+        if (counting) return;
+        counting = true;
+        while (waiting.length && root.isConnected) { try { await waiting.shift()(); } catch { /* the case was closed */ } }
+        counting = false;
+      }, { root: pane, rootMargin: "300px" });
+      // The stretch between two findings: how long it was quiet, and what else was recorded in it.
+      function gap(from, to, words = "") {
+        const a = second(from), z = second(to) - 1, far = to - from >= HOUR, says = words || (far ? V.sayLength(to - from) + " later" : ""), key = a + "-" + z;
+        if (z < a || (!canAsk && (words || !far))) return null;
+        const text = el("span", {}, says), inside = el("ol", { className: "ti-recs", hidden: true });
+        let got = null;
+        const show = async (on) => {
+          inv.gaps[key] = on;
+          b.ariaExpanded = String(on);
+          inside.hidden = !on;
+          if (on && !inside.childElementCount) await listRecords(inside, a, z, got);
+        };
+        const b = el("button", { type: "button", ariaExpanded: "false", disabled: true, onclick: guard(() => show(inside.hidden)) }, icon("chevron"), text), li = el("li", { className: "ti-gap" + (says ? "" : " tiny") }, b, inside);
+        if (!canAsk) return li;
+        li.count = async () => {
+          if (!li.isConnected) return;
+          got = await records(a, z);
+          b.disabled = !got.total;
+          li.classList.toggle("none", !got.total && (!far || !!words));
+          text.textContent = says ? [says, got.total ? plural(got.total, "other record") : "no other records"].join(" \u00b7 ") : `+${plural(got.total, "record")}`;
+          if (inv.gaps[key] && got.total) await show(true);
+        };
+        watch.observe(li);
+        return li;
+      }
+      // The days, each with an arrow. Older days, from before the stretch that matters, are one closed heading.
+      function days() {
+        const out = el("div", { className: "ti-list" }), some = items.filter(passes), groups = grouped(some.filter((it) => it.t !== null)), undated = grouped(some.filter((it) => it.t === null));
+        const from = best().map((g) => g.from), strong = some.filter((it) => it.t !== null && it.rule.weight === 3).map((it) => it.t), since = (from.length ? Math.min(...from) : strong.length ? strong[Math.floor(strong.length * 0.1)] : -Infinity) - 7 * DAY;
+        const section = (key, title, extra, mine, shut, lead, trail) => {
+          const ol = el("ol", {}), n = files(mine.flatMap((g) => g.all)), top = files(mine.flatMap((g) => g.all).filter((it) => it.rule.weight === 3));
+          const fill = () => {
+            if (ol.childElementCount) return;
+            const between = (a, b, words) => (inv.q ? null : gap(a, b, words));
+            const lines = lead ? [between(...lead)] : [];
+            mine.forEach((g, i) => { lines.push(row(g)); if (key !== "early" && g.to !== null && mine[i + 1]) lines.push(between(g.to, mine[i + 1].t)); });
+            if (trail) lines.push(between(...trail));
+            ol.append(...lines.filter(Boolean));
+          };
+          const s = el("section", { className: "ti-day" }), b = el("button", { type: "button", onclick: () => { inv.shut[key] = !ol.hidden; s.toggle(ol.hidden); note(); } }, icon("chevron"), el("b", {}, title), el("small", {}, [plural(n, "finding"), top ? `${num(top)} to look at first` : "", extra].filter(Boolean).join(" \u00b7 ")));
+          s.toggle = (on) => { if (on) fill(); ol.hidden = !on; b.ariaExpanded = String(on); rows = null; if (on && box) mark(); see(); };
+          s.g = mine;
+          s.append(el("h3", {}, b), ol);
+          s.toggle(!(inv.shut[key] ?? shut));
+          return s;
+        };
+        const early = groups.filter((g) => g.t < since), late = groups.filter((g) => g.t >= since), by = new Map();
+        for (const g of late) { const d = V.dayOf(g.t); if (!by.has(d)) by.set(d, []); by.get(d).push(g); }
+        if (early.length) out.append(section("early", late.length ? `Before ${V.sayTime(late[0].t, false)}` : "Older", `the oldest from ${V.sayTime(early[0].t, false)}`, early, late.length > 0));
+        let before = null;
+        const all = [...by];
+        all.forEach(([d, mine], i) => {
+          const lead = before === null ? [mine[0].t - DAY, mine[0].t, "The day before"] : [before, mine[0].t];
+          before = Math.max(...mine.map((g) => g.to));
+          out.append(section(d, sayDay(Date.parse(d), true), "", mine, false, lead, i === all.length - 1 ? [before, before + DAY, "The day after"] : null));
+        });
+        if (undated.length) out.append(section("none", "No date", "", undated, groups.length > 0));
+        if (inv.q) out.prepend(el("p", { className: "ti-said small" }, `${num(files(some))} of ${plural(files(items.filter(onShow)), "finding")} ${files(some) === 1 ? "has" : "have"} \u201C${inv.q}\u201D in it. `, el("button", { type: "button", className: "link", onclick: everywhere }, source.searchCase ? "Search every record and file" : "Search the file names")));
+        if (!some.length && !inv.q) out.append(finding); // the card says why there is nothing
+        return out;
+      }
+
+      const shown = () => (rows = rows || [...box.querySelectorAll(".ti-row")].filter((r) => r.offsetParent));
+      const lineOf = (s, i) => [...s.querySelectorAll(".ti-row")].find((r) => r.g.at.includes(i));
+      // The line of a finding, when it is on show, and with ``open`` also when its day is closed.
+      function rowOf(i, open) {
+        for (const s of box ? box.querySelectorAll(".ti-day") : []) if (s.g.some((g) => g.at.includes(i))) { if (s.querySelector("ol").hidden) { if (!open) return null; s.toggle(true); } return lineOf(s, i); }
+        return null;
+      }
+      const mark = () => { for (const r of box.querySelectorAll(".ti-row")) { const on = isNow(r.g); r.classList.toggle("now", on); r.firstChild.ariaExpanded = String(on && !!inv.open); } };
+      // What was pressed stays where it was, whatever opens or closes around it.
+      const steady = (li, run) => { const top = li ? li.getBoundingClientRect().top : 0; run(); if (li && li.isConnected) pane.scrollTop += li.getBoundingClientRect().top - top; };
+      const bring = (li, how) => { const heading = li.closest(".ti-day").firstChild.offsetHeight; pane.scrollTo({ top: pane.scrollTop + li.getBoundingClientRect().top - pane.getBoundingClientRect().top - heading, behavior: how || smooth() }); };
+      // The card goes under its own line or into the panel, and nowhere while none is open.
+      function card(to) {
+        const side = beside() && ctx.walk().length > 0;
+        root.classList.toggle("with-card", side && !!inv.open);
+        for (const r of box.querySelectorAll(".opened")) r.classList.remove("opened");
+        rows = null;
+        mark();
+        if (!ctx.walk().length) return;
+        const li = inv.open ? rowOf(inv.picked, true) : null;
+        if (!inv.open) finding.remove();
+        else if (side) { if (finding.parentElement !== right) right.append(finding); }
+        else if (li) { if (finding.parentElement !== li) li.append(finding); li.classList.add("opened"); }
+        else finding.remove();
+        if (li && to) {
+          const a = li.getBoundingClientRect(), b = pane.getBoundingClientRect();
+          if (!side) bring(li);
+          else if (a.top < b.top + 40 || a.bottom > b.bottom - 10) pane.scrollTop += a.top - b.top - b.height / 3;
+        }
+        see();
+      }
+      const press = (g, li) => steady(li, () => {
+        if (inv.open && isNow(g)) return hide();
+        quietly = true;
+        choose(g.at[0]);
+        quietly = false;
+      });
+      function hide(back) {
+        const li = rowOf(inv.picked), held = back || finding.contains(document.activeElement);
+        inv.open = false;
+        steady(li, () => card());
+        if (held) (li ? li.firstChild : pane).focus({ preventScroll: true });
+        note();
+      }
+      // Goes to the finding nearest to a time. A closed day opens when somebody goes to it.
+      function seek(t) {
+        const day = [...box.querySelectorAll(".ti-day")].find((s) => s.g[0].t !== null && t >= s.g[0].t - 1 && t <= Math.max(...s.g.map((g) => g.to)) + 1);
+        if (day && day.querySelector("ol").hidden) day.toggle(true);
+        const li = shown().reduce((a, r) => (r.g.t !== null && (!a || Math.abs(r.g.t - t) < Math.abs(a.g.t - t)) ? r : a), null);
+        if (!li) return;
+        bring(li);
+        li.classList.add("flash");
+        setTimeout(() => li.classList.remove("flash"), 1400);
+      }
+      // Sent here to see one time, from the Toolkit or the AI review: everything recorded half an hour either side of it.
+      async function around(t) {
+        const a = second(t) - 1800, z = second(t) + 1800, ol = el("ol", { className: "ti-recs" }), title = `Recorded from ${V.sayTime(a * 1000)} to ${V.sayTime(z * 1000).slice(-5)}`;
+        const s = el("section", { className: "ti-around", ariaLabel: title }, el("h3", {}, title, el("button", { type: "button", className: "ti-btn", onclick: () => { s.remove(); see(); } }, icon("close"), "Close")), ol);
+        const got = await records(a, z);
+        if (!root.isConnected) return;
+        await listRecords(ol, a, z, got);
+        if (!ol.childElementCount) ol.append(el("li", { className: "small" }, "No record besides the findings below."));
+        const next = shown().find((r) => r.g.t !== null && r.g.t >= t), last = shown().filter((r) => r.g.t !== null).pop();
+        if (next) next.before(el("li", {}, s)); else if (last) last.after(el("li", {}, s)); else box.prepend(s);
+        rows = null;
+        const near = [...ol.querySelectorAll("li")].find((li) => li.querySelector(".when") && got.rows.length && li.querySelector(".when").textContent >= clockAt(t)) || s;
+        if (near !== s) near.classList.add("now");
+        pane.scrollTop += near.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 3;
+      }
+
+      // ---- the list and the time line go together: what is on screen is a band on it, and it moves along to stay in view
+      let queued = false;
+      function see() {
+        if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (root.isConnected) follow(); }); }
+      }
+      function follow() {
+        if (!chart || !chart.hasDates || !box) return;
+        const r = pane.getBoundingClientRect(), all = shown().filter((li) => li.g.t !== null);
+        const at_ = (y) => { let a = 0, b = all.length; while (a < b) { const mid = (a + b) >> 1; if (all[mid].getBoundingClientRect().bottom <= y) a = mid + 1; else b = mid; } return a; };
+        const one = at_(r.top + 40), last = Math.min(all.length - 1, at_(r.bottom - 4));
+        if (one >= all.length || last < one || all[one].getBoundingClientRect().top > r.bottom) return chart.here(null);
+        chart.here(all[one].g.t, all[last].g.to);
+        if (moved) chart.follow(all[one].g.t);
+      }
+      // Only a person's own scrolling moves the time line along, not the page finding its place.
+      for (const kind of ["wheel", "pointerdown", "keydown", "touchmove"]) pane.addEventListener(kind, () => { moved = true; }, { passive: true });
+      pane.addEventListener("scroll", () => { see(); note(); }, { passive: true });
+      new ResizeObserver(() => { rows = null; see(); }).observe(pane);
+      // With the panel open the arrow keys go through the list, as in a mail program.
+      two.addEventListener("keydown", (e) => {
+        const by = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+        if (!by || !root.classList.contains("with-card") || e.target.closest("input, textarea, select, .ti-beside, [role=separator]") || e.ctrlKey || e.metaKey || e.altKey) return;
+        const all = shown(), i = all.findIndex((r) => isNow(r.g)), next = all[i < 0 ? 0 : i + by];
+        e.preventDefault();
+        if (next) { choose(next.g.at[0]); next.firstChild.focus({ preventScroll: true }); }
+      });
+      const resize = () => { if (!root.isConnected) return [narrow, roomy].forEach((m) => m.removeEventListener("change", resize)); if (!chart) return; placeLine(); steady(rowOf(inv.picked), () => { placeChecks(); card(); }); };
+      for (const m of [narrow, roomy]) m.addEventListener("change", resize);
+
+      // Choosing dates draws the page again: the filters stay open for the next choice.
+      const reopen = () => { if (inv.filtering) filters.open(true); inv.filtering = false; };
+
+      const ui = {
+        root, look, seek, start,
+        filtering: () => !filters.panel.hidden,
+        controls({ zooms, steps, levels, under, ways, several }) {
+          const line_ = (words, control) => el("div", { className: "ti-line-of" }, el("span", {}, words), control);
+          more.panel.append(...(ways ? [line_("Arrange", ways)] : []), line_("Look at", levels), ...(several ? [line_("Count underneath", under)] : []), el("p", { className: "small" }, ctx.range), el("p", { className: "ti-links" }, ctx.openedButton, ctx.keepButton));
+          tools.replaceChildren(ctx.crumbs, el("small", {}, data.utc ? "UTC" : "", explain("timestamps")), el("span", { className: "gap" }), zooms, steps, more.b, stick, fold, more.panel);
+        },
+        // By question there is no time line to keep in view: the picture is tall, and scrolls with the list.
+        viewed() { for (const x of more.panel.querySelectorAll(".ti-line-of")) x.hidden = x.lastChild.hidden; if (chart) placeLine(); },
+        counted: counts,
+        // After a choice elsewhere: a finding the typed filter leaves out takes the filter away.
+        chosen(i) {
+          if (inv.q && !passes(items[i])) { inv.q = search.value = ""; ui.refresh(); }
+          card(!quietly);
+          right.scrollTop = 0;
+          nowInChecks();
+          chart.follow(items[i].t);
+        },
+        refresh() {
+          counts();
+          flag();
+          const was = box && box.querySelector(".ti-row.now"), top = was && was.offsetParent ? was.getBoundingClientRect().top : null, next = days();
+          if (box) box.replaceWith(next); else pane.append(next);
+          box = next;
+          card();
+          const now = top !== null && rowOf(inv.picked);
+          if (now) pane.scrollTop += now.getBoundingClientRect().top - top;
+        },
+        // ``fresh`` is the first time in a case: it stands where to look first, with nothing open unless that is beside the list.
+        ready(c, fresh, jump) {
+          chart = c;
+          if (fresh) inv.open = beside();
+          placeLine();
+          ui.refresh();
+          placeChecks();
+          if (jump) { inv.open = false; card(); return canAsk ? guard(around)(jump) : seek(jump); }
+          const li = rowOf(inv.picked, fresh || !!inv.open);
+          if (li && !(fresh && loose())) bring(li, "auto"); // where the time line is in the list, it is seen first
+          // Opened from another page: the time line may still show some other day.
+          if (li && inv.open && !fresh) chart.follow(items[inv.picked].t);
+          reopen();
+        },
+        // For the tutorial and the lessons: opens what holds the part of the page they talk about.
+        show(what) {
+          shutDrops();
+          if (what === "list") { checks.open(true); holder.scrollTop = 0; }
+          else if (what === "finding" && !inv.open && ctx.walk().length) { quietly = true; choose(inv.picked); quietly = false; }
+        },
+        empty() {
+          counts();
+          first.b.hidden = true;
+          root.replaceChildren(bar, warn, el("p", { className: "empty" }, "No finding has a record in these dates. Choose other dates under Filters. ", el("button", { type: "button", className: "link", onclick: () => ctx.setDates(null) }, "Show all dates")));
+          reopen();
+        },
+      };
+      return ui;
     }
 
     // ------------------------------------------------------------- learn
@@ -2075,11 +2634,13 @@ window.Explorer = (() => {
     // A lesson's walk is the tour's ring and card over its made-up case, in Analyst. Everything is on show while it
     // runs, and the dates and filters are put back after.
     let walkTo = null; // set by investigate()
+    // In Analyst the checklist drops down and a finding is only there once it is opened: this opens what a step is about.
+    let unveil = null;
     async function walkThrough(lesson) {
       const data = await findings();
       if (!data.ready) return say(data.why);
       const kept = { ...inv };
-      Object.assign(inv, { from: new Set(), dates: null, calm: false, relevant: false, aside: true, view: "time", zoom: "all", open: true, fresh: false });
+      Object.assign(inv, { from: new Set(), dates: null, calm: false, relevant: false, aside: true, view: "time", zoom: "all", q: "", open: true, fresh: false });
       arrange(data);
       const narrow = matchMedia("(max-width:760px)").matches;
       const steps = lesson.walk.map((w) => {
@@ -2088,7 +2649,7 @@ window.Explorer = (() => {
         step.before = async () => {
           const there = !!walkTo && walkTo(w), lost = w.rule && !there;
           part = w.part === "list" ? (w.rule && !lost ? `.inv-list li[data-rule="${w.rule}"]` : ".inv-list") : w.part === "finding" && there ? "section.finding" : ".inv-stage";
-          const aim = () => { step.low = narrow && part === ".inv-stage"; step.block = narrow && !step.low ? "start" : "nearest"; };
+          const aim = () => { if (unveil) unveil(part === ".inv-stage" ? "" : part === "section.finding" ? "finding" : "list"); step.low = narrow && part === ".inv-stage"; step.block = narrow && !step.low ? "start" : "nearest"; };
           aim();
           // Where a finding is on the time line, and what it says: the card has a button from the one to the other.
           step.turn = there ? () => (part === ".inv-stage" ? ["Read this finding", "section.finding"] : ["See it on the time line", ".inv-stage"]) : null;
@@ -2096,14 +2657,14 @@ window.Explorer = (() => {
           // On a phone the card lies on the time line: the mark this is about has to stay clear of it.
           step.clear = (card) => {
             const mark = step.low && there && main.querySelector(".inv-stage .inv-ring"), at = mark && mark.getBoundingClientRect(), on = card.getBoundingClientRect();
-            if (mark && at.bottom > on.top && at.top < on.bottom) main.scrollBy(0, at.bottom - on.top + 20);
+            if (mark && at.bottom > on.top && at.top < on.bottom) rolls().scrollBy(0, at.bottom - on.top + 20);
           };
           step.text = w.text + (!lost ? "" : data.off && data.off.length ? " The finding for this step is switched off in Settings, so the time line is shown."
             : " The finding for this step is not in this case, so the time line is shown.");
         };
         return step;
       });
-      if (lesson.quiz && lesson.quiz.length) steps.push({ place: "investigate", title: "Now test yourself", text: "That is the walk. A few questions say whether it stuck.",
+      if (lesson.quiz && lesson.quiz.length) steps.push({ place: "investigate", show: "list", title: "Now test yourself", text: "That is the walk. A few questions say whether it stuck.",
         part: () => main.querySelector(".inv-list"), extra: ["Test yourself", () => { learning.quiz = { i: 0, right: 0 }; learning.go = "quiz"; }] });
       learning.go = "walk"; // where the keyboard goes back to
       startTour("walk", at(), { steps, done: () => { Object.assign(inv, kept, { quick: true }); arrange(data); } });
@@ -2141,7 +2702,7 @@ window.Explorer = (() => {
       inv.open = true;
       inv.fresh = false;
       await go({ place: "investigate", folder: at().folder, peek: true });
-      main.querySelector("section.finding")?.scrollIntoView({ block: "nearest" });
+      if (!app.classList.contains("in-order")) main.querySelector("section.finding")?.scrollIntoView({ block: "nearest" });
     });
     const showTime = (t) => { inv.view = "time"; inv.jump = t * 1000; if (depth === "simple") { depth = chosenDepth = "analyst"; keepDepth(depth); } inv.lineOpen = true; go({ place: "investigate", folder: at().folder, peek: true }); };
     function aiPage() {
@@ -2481,8 +3042,8 @@ window.Explorer = (() => {
         { place: "evidence", part: inside(".ev.kinds"), title: "1. Evidence: what you have", text: "Each record the machine kept, the question it answers, and whether it was read. Press ? beside one for what it is and how to look at it yourself. Anything missing says where to find it." },
         { place: "folder", part: () => main, title: "2. Triage: what was on the machine", text: "The files, laid out like a normal file window, with the folders likely to hold personal data marked. Use it to see what somebody could have taken. For a closer look at this page, choose Take the tour in Help." },
         { place: "investigate", part: inside(".inv-stage"), title: "3. Investigate: what happened, in order", text: "Each mark is something that was found, on a row for the question it answers. Scroll to zoom in, drag to move along, and click a mark to open it." },
-        { place: "investigate", part: inside("section.finding"), title: "Read one finding", text: "What every record says about it, what that shows and what it cannot. It is a lead, not proof, so it also says how to check it by hand. Then press Relevant or Not relevant." },
-        { place: "investigate", part: inside(".inv-list"), title: "Work down the checklist", text: "Start with Look at first, and tick each kind as you finish it. Save review keeps your ticks, marks and notes in one small file." },
+        { place: "investigate", show: "finding", part: inside("section.finding"), title: "Read one finding", text: "What every record says about it, what that shows and what it cannot. It is a lead, not proof, so it also says how to check it by hand. Then press Relevant or Not relevant." },
+        { place: "investigate", show: "list", part: inside(".inv-list"), title: "Work down the checklist", text: "Start with Look at first, and tick each kind as you finish it. Save review keeps your ticks, marks and notes in one small file." },
         { place: "toolkit", off: !hasKit, part: () => main, title: "4. Toolkit: look at the records yourself", text: "Every record that was read, as a table to search, sort and filter. Use it to see what else happened around the same time." },
         { place: "report", off: !report, part: inside(".report-sheet"), title: "5. Report: take it away", text: "The case report, with what you marked relevant first. Download it here with the time line and the findings. It holds names from the machine, so check it before you send it." },
         { place: report ? "report" : "investigate", part: () => [...app.querySelectorAll(".titlebar > button")].find((b) => b.textContent.includes("Home")) || help, title: "Now your own", text: "Home goes to the start page. The collector there puts a machine\u2019s records into one zip: drop that zip on the page. This tutorial stays in Help." },
@@ -2571,6 +3132,7 @@ window.Explorer = (() => {
         // Some steps talk about the plain list of a folder: go back to it.
         // [kit
         if (step.place && at().place !== step.place) await go({ place: step.place, folder: at().folder }, true);
+        if (unveil && at().place === "investigate") unveil(step.show || "");
         // One this listing has nothing for, such as a finding when there are none.
         if (step.place && endTour && !seen(step.part())) return move(by);
         // A step of a walk first sets the page up for itself. One pressed past meanwhile is left alone.
@@ -2886,5 +3448,5 @@ window.Explorer = (() => {
   // ``toured`` is for the start page, which offers the tutorial too. The last is for the tests: how a finding's records are read.
   // kit]
   // pii: // ``toured`` is for the start page, which offers the tour too.
-  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName, inSimple, depthFrom, firstLook, oneClock }/*kit]*/ };
+  return { open, menu, toured: { was: wasOffered, mark: markOffered }/*[kit*/, settings, reads: { timesOf, spanOf, placeOf, runsBy, startedBy, alikeName, inSimple, depthFrom, layoutFrom, firstLook, oneClock }/*kit]*/ };
 })();

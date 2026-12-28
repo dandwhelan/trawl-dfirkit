@@ -7,6 +7,8 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-28", items: [
+    { kind: "better", name: "Investigate on one screen", words: "The time line stays at the top, with every finding under it in time order. A finding opens below its line or in a panel at the side: rest the mouse on either choice to see how it looks." },
+    { kind: "new", name: "Keep the checklist open", words: "Press Pin on the checklist in Investigate and it stays on the right of the findings. Press Pin again and it drops down as before." },
     { kind: "better", name: "A faster start page", words: "The start page now works as soon as you see it, also on a phone. It loads the little it needs first and the rest of Trawl just after, and it no longer jumps while it loads." },
     { kind: "new", name: "What do you have?", words: "Pick a Windows machine, a Linux server, an ESXi host, a firewall, a cloud account or a share on the start page, and it says what to collect and how." },
     { kind: "new", name: "Look up a code without a case", words: "Type an event number, a sign-in type, an error code or the name of a record on the start page to read what it means and where it is kept." },
