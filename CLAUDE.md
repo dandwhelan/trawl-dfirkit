@@ -654,6 +654,10 @@ Frontend (`frontend/src/`):
 - A virus protection log can be this machine's own or a console's export of a thousand. `ownFinds` takes the machine's name off when it is this
   collection's, and only then is the file held against the file rules. A threat is one finding over all machines (`across`, `onMachines`). A date
   such as 03/04/2026 is read the way the whole file says (`orderOf` in the reader, `order` in the firewall's), and a note says when nothing did.
+- Which table is the list of the drive is settled in `load`: `isListing` says what a table is (`s.listing`), one dropped by itself comes before those in
+  an archive, and a log is never taken for one. Two that were dropped are not guessed between, and that is said (`several`). `E.list` is the one used.
+- A matter in another machine's log has a `first` and a last time, and "When to look first" counts both. What settings show is dated by when the file was
+  saved (`event.saved`), so it never counts there.
 - `asked` in the worker is what somebody chose under "Not read" in the Toolkit: files to read as a kind (`READ_AS`) and archives to open, by
   number (`markOf`) and never by name. Adding files reads everything again and puts the marks and dates back (`carried` in `docs/app.js`).
 - Whatever is given and not read has to be said: a file past the most of its kind (`s.over`, `sayOver`), one that failed (`failedMore` counts those past the

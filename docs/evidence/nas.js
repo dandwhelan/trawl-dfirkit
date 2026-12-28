@@ -1108,6 +1108,9 @@
       /-ct[01]\s+purity\.(?:audit|alert)\b/,
       /\bWinFileService Event: [^\n]{0,600}, Path: [^\n]{0,2000}, User: /,
       /\bConnection: User \[[^\]\n]{1,80}\] from \[/,
+      // An export of Synology's Log Center, and of QNAP's connection log, under any name.
+      /\bUser \[[^\]\n]{1,80}\] from \[[^\]\n]{1,80}\] (?:logged in successfully via|failed to (?:sign|log) in(?: to| via)) \[/,
+      /^\uFEFF?"?Type"?,"?Date"?,"?Time"?,"?Users?"?,"?Source IP"?,"?Computer name"?,/i,
       /\[categoryId=\d+ instanceId=\d+ [^\n]{0,4000}?\b(?:VbrHostName|VbrVersion)="/,
       /\bVeeam_MP\b[^\n]{0,400}\[categoryId=/,
     ];

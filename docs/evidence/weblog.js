@@ -1290,9 +1290,25 @@
       // header, an empty line, and then what was sent. Only what went to the server's own shell is kept, because that is a command.
       // On a connection that stays open the first letter of the next request comes by itself, so only as much counts as the request said it sent.
       const ASKED = /^[A-Z]{2,10} (\S{1,4000}) HTTP\/\d/, STDERR = /^AH01215: ([\s\S]*): (\/(?:usr\/)?bin\/(?:ba|da|z|k|a)?sh)$/;
-      const written = (s) => s.replace(/\\(?:x([0-9a-f]{2})|([nrt"\\]))/gi, (_, h, c) => (h ? String.fromCharCode(parseInt(h, 16)) : c === "n" ? "\n" : c === "r" ? "\r" : c === "t" ? "\t" : c));
+      const ONE = { n: "\n", r: "\r", t: "\t", b: "\b", v: "\v" };
+      const written = (s) => s.replace(/\\(?:x([0-9a-f]{2})|([nrtbv"\\]))/gi, (_, h, c) => (h ? String.fromCharCode(parseInt(h, 16)) : ONE[c] || c));
+      // Sent in chunks, the length of each comes before it, in hexadecimal, and a length of nought ends it.
+      function joined(s) {
+        let out = "", i = 0;
+        while (i < s.length) {
+          const m = /^([0-9a-f]{1,8})[ \t]{0,8}(?:;[^\r\n]{0,200})?\r?\n/i.exec(s.slice(i, i + 240)), size = m ? parseInt(m[1], 16) : 0;
+          if (!m && !i) return s; // it said chunks and sent none
+          if (!size) break;
+          i += m[0].length;
+          out += s.slice(i, i + size);
+          i += size;
+          if (s[i] === "\r") i++;
+          if (s[i] === "\n") i++;
+        }
+        return out;
+      }
       function kept(ask) {
-        const all = ask.shell ? written(ask.text) : "", text = (ask.size >= 0 ? all.slice(0, ask.size) : all).trim();
+        const all = ask.shell ? written(ask.text) : "", text = (ask.chunks ? joined(all) : ask.size >= 0 ? all.slice(0, ask.size) : all).trim();
         if (!ask.shell || text.length < 2) return;
         let g = given.get(text);
         if (!g) { if (given.size >= 5000) { sentMore++; return; } given.set(own(text), (g = { n: 0, ips: new Set(), ip: ask.ip, first: ask.t, last: ask.t, line: ask.line, page: ask.page })); }
@@ -1308,11 +1324,11 @@
           if (old) kept(old);
           if (asks.size >= MOST.asks) { for (const a of asks.values()) kept(a); asks.clear(); }
           const open = plain(now[1]).toLowerCase();
-          asks.set(own(conn), { shell: OWN_SHELL.test(open) && open.includes("../"), page: own(now[1]), body: false, size: -1, text: "", ip, t, line });
+          asks.set(own(conn), { shell: OWN_SHELL.test(open) && open.includes("../"), page: own(now[1]), body: false, size: -1, chunks: false, text: "", ip, t, line });
         } else if (old && old.shell) {
           if (old.body) { if (old.text.length < MOST.text) { old.text += m[1]; if (t > old.t) old.t = t; } }
           else if (/^(?:\\r)?\\n$/.test(m[1])) old.body = true;
-          else { const size = /^content-length:\s{0,9}(\d{1,12})\b/i.exec(m[1]); if (size) old.size = +size[1]; }
+          else { const size = /^content-length:\s{0,9}(\d{1,12})\b/i.exec(m[1]); if (size) old.size = +size[1]; else if (/^transfer-encoding:[^\n]{0,200}\bchunked\b/i.test(m[1])) old.chunks = true; }
         }
       }
       function complained(said, ip, t, line) {

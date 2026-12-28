@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-C5YYCsn1RUqJQKn9fEPXoQQl+Qc5muD8JaHe5Xh0DDo=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-0VI6RuOvUZHIU9y3wnv1JJlZk3eKaNjWb+ivCaW1Sss=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-5FaevEA70XBdzi7dnT6ACnPI3nlhMT2L0T5VFHWc050='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-aowdw2DyhAgP4sL1Y7GYzxlyKDEenkH6qoLihGvElEQ=' 'sha256-gLbU5a/mlO3bMysvVv6ZdTX+OhWCqwONFb/akyJRhAk=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-YhiJ9uNsXnU6AeBNMCny7B7XjvJvtZ9Upge4vvfJ9Qs=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-5FaevEA70XBdzi7dnT6ACnPI3nlhMT2L0T5VFHWc050='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -2967,6 +2967,7 @@ window.Explorer = (() => {
       data.items.forEach((it, i) => {
         if (it.run || !shown(it) || !(data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !data.aside[it.f.key]))) return;
         const e = it.f.event;
+        if (e && e.saved) return; // the day a settings file was saved is no day anything happened on
         marks.push({ t: it.t, loose: !!(e && e.loose), log: e ? `${e.src}|${e.machine || ""}` : "", first: it.f.event && it.f.first ? V.timeOf(it.f.first) : null, times: it.f.event ? it.f.event.n : 1, weight: Math.max(2, it.rule.weight), rule: it.rule.id, question: it.rule.question, title: it.rule.title, i });
       });
       const own = oneClock(marks);
@@ -3392,6 +3393,7 @@ window.Explorer = (() => {
             : has.paths ? "The file list no longer has this file or its folder. The change journal keeps names for longer than the drive does, but not sizes."
               : "The file list has no file of this name. The journal gives a folder as a record number, and only a $MFT read with it says which folder that is.") : "",
           bin ? el("p", { className: "small" }, `This is where the file was before it was deleted. Its record in the Recycle Bin is ${f.binned}, and the file itself is the $R file beside it.`) : "",
+          event && event.saved ? el("p", { className: "small" }, "Settings keep no date for this. The time here is when the file was last saved, so the change was made at some point before.") : "",
           f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
           f.names && f.names.length ? el("details", { className: "finding-names" }, el("summary", {}, event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
           more > data.catalogue.cap && !r.many ? el("p", { className: "small finding-cap" }, r.id === "ev-net-outside"
@@ -3542,7 +3544,7 @@ window.Explorer = (() => {
         if (f.event && f.event.n > 1) tiles.push(["Happened", plural(f.event.n, "time"), f.first ? "first on " + clock(f.first) : ""]);
         if (counted) tiles.push(["Ran", plural(counted, "time"), f.ran ? "counted by Prefetch" : "counted by UserAssist"]);
         const sent = f.event ? f.event.sent : sum("sent"), received = f.event ? f.event.received : sum("received");
-        if (f.event && f.event.host) tiles.push(["Other end", f.event.host, f.event.times > 1 ? plural(f.event.times, f.event.src === "weblog" ? "request" : "time") : ""]);
+        if (f.event && f.event.host) tiles.push(["Other end", f.event.host, f.event.times > 1 ? plural(f.event.times, f.event.src === "weblog" ? "request" : "time") + (f.event.n === 1 && f.first && f.first !== f.when ? ", first on " + clock(f.first) : "") : ""]);
         if (sent || received) tiles.push(["Sent", size(sent), f.event && f.event.src === "weblog" ? "in the web server's log" : f.event && ["firewall", "cloud", "nas", "sensor"].includes(f.event.src) ? "in " + f.event.by.toLowerCase() : f.event && f.event.src === "linux" ? "the most those names can hold" : `and received ${size(received)}, counted by SRUM`]);
         const kinds = [...new Set(steps.map((x) => x.by))];
         if (!f.event && kinds.length) tiles.push(["Seen in", `${plural(kinds.length, "kind")} of evidence`, kinds.join(", ")]);
@@ -3718,7 +3720,7 @@ window.Explorer = (() => {
           const last = items[g.at[g.at.length - 1]], files = sum(g.at.map((i) => (items[i].run ? 0 : items[i].f.files)));
           const item = el("li", { className: (data.checked[g.rule.id] ? "done" : "") + (g.rule.id === now ? " now" : "") }, box,
             el("button", { type: "button", onclick: () => choose(g.at[g.at.length - 1], true) }, el("i", { className: "dot q" + g.q }), el("span", {}, g.rule.title),
-              el("small", {}, (files > 1 ? plural(files, "file") + ". " : "") + (last.t === null ? "No date" : "Latest " + V.sayTime(last.t)))));
+              el("small", {}, (files > 1 ? plural(files, last.f.event ? "finding" : "file") + ". " : "") + (last.t === null ? "No date" : (last.f.event && last.f.event.saved ? "Saved " : "Latest ") + V.sayTime(last.t)))));
           item.dataset.rule = g.rule.id;
           return item;
         };
@@ -6504,7 +6506,7 @@ window.JEB_WORKER = function jebWorker() {
       text = decoderFor(encodingOf(head))(head, false).slice(0, 65536);
       const format = formatOf(text);
       if (format === "json") return guess !== "json" && (/^\s*\[\s*(?:[{"\]]|$)/.test(text) || /"children"\s*:/.test(text));
-      if (format !== "text") return true;
+      if (format !== "text") return format;
       if (guess) return false;
       const some = text.split(/\r?\n/).filter((l) => /[\\/]/.test(l));
       return some.filter((l) => PATH_LINE.test(l)).length * 2 >= some.length;
@@ -7189,7 +7191,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const l of got.lists || []) {
       if (X.lists.length >= 400 || !l || !(l.rows || []).length) continue;
       X.lists.push({ kind: s.kind, title: text(l.title, 80), who: text(l.who || s.user, 80), from: text(l.from, 200), t: l.t > 0 ? Math.floor(l.t) : where.modified || 0,
-        rows: l.rows.slice(0, 200).map((r) => (typeof r === "string" ? { text: r.slice(0, 500), note: "" } : { text: text(r && r.text, 500), note: text(r && r.note, 120) })) });
+        rows: l.rows.slice(0, 200).map((r) => (typeof r === "string" ? { text: r.slice(0, 500), note: "" } : { text: text(r && r.text, 500), note: text(r && r.note, 300) })) });
     }
     for (const e of got.events || []) {
       if (!e || !(e.t > 0) || e.t > 4102444800) continue;
@@ -9820,7 +9822,8 @@ window.JEB_WORKER = function jebWorker() {
         if (e.host && (X.seen.size || e.src === "weblog") && (!g.ips || g.ips.size < 20)) { const ip = addressOf(e.host).toLowerCase(); if (ip && (X.seen.has(ip) || (e.src === "weblog" && signedFrom(ip)))) (g.ips || (g.ips = new Set())).add(ip); }
         // In a count of many, the one that began last: the newest account or address to appear.
         if (r.many && (!g.fresh || (e.began || e.t) >= (g.fresh.began || g.fresh.t))) g.fresh = e;
-        if ((r.many || r.byHash) && e.began && e.began < g.first) g.first = e.began;
+        // A matter in another machine's log is one event from its first line to its last.
+        if ((r.many || r.byHash || FROM_AFAR.has(e.src)) && e.began && e.began < g.first) g.first = e.began;
       }
       const kept = [...groups.values()].filter((g) => !r.keep || r.keep(g));
       kept.sort(r.sort && kept.length > R.artefacts.cap ? r.sort : (a, b) => b.last - a.last);
@@ -9841,7 +9844,7 @@ window.JEB_WORKER = function jebWorker() {
         const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (more ? (/[.]$/.test(e.detail) ? "" : ".") + more : "");
         const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
         found.push({ id: startId + found.length, key: findingKey(r.keyed || r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
-          calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
+          calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || ((r.byHash || FROM_AFAR.has(e.src)) && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
           event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what: told.what || what, who: told.who || who, detail, from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose, ...(e.machine ? { machine: e.machine } : {}),
             ...((e.src === "weblog" || FROM_AFAR.has(e.src)) && !many ? { host: e.host, times: e.times } : {}) },
           ...(g.ips ? crossed(g.ips, e) : {}) });
@@ -9859,7 +9862,7 @@ window.JEB_WORKER = function jebWorker() {
       for (const [l, marked] of lists) {
         found.push({ id: startId + found.length, key: findingKey(r.id, l.from, l.who), rule: r.id, calm: "", folder: "", name: "", size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           when: stampOf(l.t), files: 1, first: "", source: "event",
-          event: { by: SAID_BY[l.kind], src: l.kind, open: { tool: "lists", filters: r !== RUN_RULE && l.kind !== "device" ? { worth: ["Marked"], who: l.who ? [l.who] : [] } : { list: [l.title], who: l.who ? [l.who] : [] } }, what: `${marked.length.toLocaleString("en-GB")} of ${l.rows.length.toLocaleString("en-GB")} ${l.title === IN_VIM ? "files and commands vim remembers" : l.kind === "device" ? "lines" : "commands"} ${marked.length === 1 ? "is" : "are"} marked`, who: l.who, detail: (marked[0].note ? marked[0].note + ": " : "") + marked[0].text.slice(0, 200),
+          event: { by: SAID_BY[l.kind], src: l.kind, ...(l.kind === "device" ? { saved: true } : {}), open: { tool: "lists", filters: r !== RUN_RULE && l.kind !== "device" ? { worth: ["Marked"], who: l.who ? [l.who] : [] } : { list: [l.title], who: l.who ? [l.who] : [] } }, what: `${marked.length.toLocaleString("en-GB")} of ${l.rows.length.toLocaleString("en-GB")} ${l.title === IN_VIM ? "files and commands vim remembers" : l.kind === "device" ? "lines" : "commands"} ${marked.length === 1 ? "is" : "are"} marked`, who: l.who, detail: (marked[0].note ? marked[0].note.replace(/\.$/, "") + ": " : "") + marked[0].text.slice(0, 200),
             from: l.from, command: marked.slice(0, 8).map((row) => row.text).join("\n").slice(0, 1200), n: 1, sent: 0, received: 0 } });
       }
     }
@@ -10593,7 +10596,7 @@ window.JEB_WORKER = function jebWorker() {
     if (E.unread) return E.unread;
     const failed = new Map(E.failed.map((f) => [f.path, f.why])), out = [];
     for (const s of E.sources) {
-      if (s.read || !s.size || s.kind === "index" || s.still || (!E.index && s.listing) || SECRET.test(s.name) || OF_PROGRAM.test(s.path) || (s.kind === "other" && /^(?:collection\.json|hashes\.\w+)$/i.test(s.name))) continue;
+      if (s.read || !s.size || s === E.list || s.kind === "index" || s.still || (!E.index && s.listing) || SECRET.test(s.name) || OF_PROGRAM.test(s.path) || (s.kind === "other" && /^(?:collection\.json|hashes\.\w+)$/i.test(s.name))) continue;
       const archive = s.kind === "other" && PACKED_UP.test(s.name), like = archive ? "An archive" : s.guess ? "A log" : s.kind !== "other" ? KIND_NAMES[s.kind] : MAY_BE_LOG.test(s.name) && !/^[^.]+$/.test(s.name) ? "Text, perhaps" : "Something else";
       const why = failed.get(s.path) || (s.over ? `Trawl reads ${s.over.toLocaleString("en-GB")} files of this kind at once, and this one came after them. Nobody looked into it.` : !s.zip && !s.file ? "It was too large to keep from the archive. Unpack the archive first, then add this file." : archive ? "Trawl does not look into it by itself." : s.guess ? "Trawl does not know which program wrote it." : s.kind === "logs" ? "Trawl looks for nothing in this log. It can be opened." : s.kind !== "other" ? "Nothing in it was what its name says." : "Trawl does not know this kind of file.");
       const mark = markOf(s.path), can = !!(s.zip || s.file), acts = !can ? [] : archive ? [{ words: "Look inside", open: mark }] : s.kind === "other" || s.chosen || FROM_AFAR.has(s.kind) || s.kind === "linux" || s.kind === "weblog" ? [{ words: "Read it as a log", as: "anylog", mark }, ...["firewall", "sensor", "antivirus", "nas", "cloud", "device", "linux", "weblog"].filter((k) => READERS[k]).map((as) => ({ words: READ_AS[as][0].toUpperCase() + READ_AS[as].slice(1), as, mark, more: true }))] : [];
@@ -11029,7 +11032,7 @@ window.JEB_WORKER = function jebWorker() {
     // kit]
     // pii: // One file is the listing. In a zip or a folder it has to be found.
     const plain = sources.length === 1 /*[kit*/&& !willRead(sources[0])/*kit]*/;
-    let index = plain ? sources[0] : null;
+    let index = plain ? sources[0] : null/*[kit*/, several = false/*kit]*/;
     if (!plain) {
       // [kit
       await oneDrive(sources);
@@ -11049,7 +11052,13 @@ window.JEB_WORKER = function jebWorker() {
       const lists = sources.filter((s) => s.kind === "other" && !s.tar && /\.(?:csv|tsv|txt|gz)$/i.test(s.name));
       // Trawl's own collector script has no $MFT: its file list is Live\files.csv, beside other tables.
       const own = lists.find((s) => /^live$/i.test(s.folder) && s.name.toLowerCase() === "files.csv");
-      if (!index) index = own || (lists.length === 1 ? lists[0] : null);
+      if (!index) index = own || (lists.length === 1 /*[kit*/&& (lists[0].listing || !lists[0].guess)/*kit]*/ ? lists[0] : null);
+      // [kit
+      // With other tables around it, the list is the one somebody dropped by itself, or the only one of the whole $MFT.
+      const only = (some) => (some.length === 1 ? some[0] : null), byHand = lists.filter((s) => s.listing && s.file && !s.box && !s.path.includes("/"));
+      if (!index) index = only(byHand) || only(lists.filter((s) => s.listing === "mft"));
+      if (!index && (several = byHand.length > 1)) L.warnings.push(`More than one list of files was given (${byHand.slice(0, 5).map((s) => s.name).join(", ")}${byHand.length > 5 ? " and more" : ""}), so none was used as the list of the drive. Open the case with only the right one.`);
+      // kit]
     }
     const reading = sources.filter((s) => s === index /*[kit*/|| (!plain && s.kind !== "index" && willRead(s))/*kit]*/);
     const total = reading.reduce((n, s) => n + s.packed, 0);
@@ -11099,13 +11108,14 @@ window.JEB_WORKER = function jebWorker() {
       for (const s of sources) addFile(s.folder, s.name, s.size, s.when, "", null);
       // [kit
       if (sources.every((s) => FROM_AFAR.has(s.kind))) L.warnings.push("These are logs by themselves, so Triage lists only the logs. Investigate has what they show, and the Toolkit opens each one.");
-      else if (!sources.every((s) => s.still)) L.warnings.push("There is no $MFT or other list of the whole drive in this collection, so the file list is only the files that were collected.");
+      else if (!several && !sources.every((s) => s.still)) L.warnings.push("There is no $MFT or other list of the whole drive in this collection, so the file list is only the files that were collected.");
       // kit]
       // pii: L.warnings.push("There is no list of files in this archive, so these are the files in the archive itself.");
     }
     // [kit
     if (E) {
       E.index = index ? format : "";
+      E.list = index;
       await readEvidence(sources.filter((s) => s !== index), onRead, (text) => { what = text; posted = 0; onRead(0); }, index && index.kind === "index" ? index.drive : "");
       // Known by their names alone, and nothing in them was what the name said: an empty page would read as "nothing happened".
       if (!index && E.failed.every((f) => guessed && f.path === guessed.path) && sources.every((s) => (s.as || !s.folder || s.kind === "other") && !s.tar) && [...E.kinds.values()].every((k) => !k.read)) throw nothingIn(sources);
@@ -12611,7 +12621,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const x of (f.said || []).slice(0, 80)) add(x.t, x.by, say(x.what, 160), x.who ? "account " + say(x.who, 80) : "", say(x.detail, 300), x.command ? "command: " + say(x.command, 700) : "");
     if (f.event) {
       const e = f.event;
-      if (f.first && f.first !== f.when) add(f.first, e.by, "the first of " + aiNum(e.n), say(e.what, 160));
+      if (f.first && f.first !== f.when) add(f.first, e.by, "the first of " + aiNum(e.n > 1 ? e.n : e.times || 1), say(e.what, 160));
       add(f.when, e.by, say(e.what, 200), e.who ? "account " + say(e.who, 80) : "", say(e.detail, 600), e.command ? "command: " + say(e.command, 1200) : "", e.decoded ? "decoded: " + say(e.decoded, 1200) : "",
         e.host ? "other end " + say(e.host, 100) : "", e.sent ? "sent " + sizeText(e.sent) : "", e.received ? "received " + sizeText(e.received) : "", e.from ? "read in " + say(e.from, 200) : "");
     }
@@ -13328,7 +13338,8 @@ window.JEB_WORKER = function jebWorker() {
     // What looks ordinary is told apart, with its reason, as Investigate does: only a mark by hand puts it with the others.
     const standing = dated_.filter((f) => !whole.aside[f.key]), plain = standing.filter((f) => f.calm && !whole.relevant[f.key]);
     const got = { ...whole, findings: standing.filter((f) => !f.calm || whole.relevant[f.key]) }, part = got.findings.length < whole.findings.length;
-    const atOf = (f) => (scope && scope.at[f.id]) || f.when;
+    // What settings show is dated by the day the file was saved, on which nothing has to have happened.
+    const isSaved = (f) => !!(f.event && f.event.saved), atOf = (f) => (isSaved(f) ? "" : (scope && scope.at[f.id]) || f.when);
     // A hidden character that turns a name round shows as an arrow, as it does on the page.
     const esc = (v) => String(v === undefined || v === null ? "" : v).replace(/[\u202a-\u202e\u2066-\u2069]/g, "\u2190").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const n = (v) => Number(v || 0).toLocaleString("en-GB"), many = (count, word) => `${n(count)} ${word}${count === 1 ? "" : "s"}`;
@@ -13376,7 +13387,7 @@ window.JEB_WORKER = function jebWorker() {
       byHand([...kept].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), whole.relevant, "No note", "Marked"), "</table>\n");
 
     // In short: what the strongest findings are about, in sentences made from the findings themselves.
-    const strong = got.findings.filter((f) => rules.get(f.rule).weight === 3), spans = strong.map(atOf).filter(Boolean).sort();
+    const strong = got.findings.filter((f) => rules.get(f.rule).weight === 3), spans = strong.flatMap((f) => [!scope && f.event ? f.first : "", atOf(f)]).filter(Boolean).sort();
     put("<h2>In short</h2>\n");
     if (!strong.length) put("<p>Nothing here is marked \"Look at first\". ", got.findings.length ? many(got.findings.length, "finding") + " of less weight " + (got.findings.length === 1 ? "is" : "are") + " listed below." : part ? "No finding is left to list." : "Trawl found nothing to list.", "</p>\n");
     else {
@@ -13446,7 +13457,7 @@ window.JEB_WORKER = function jebWorker() {
         const r = rules.get(f.rule), at = atOf(f), mine = at.slice(0, 10);
         if (mine !== day) { put(day ? "</ol>\n" : "", "<h3 class=\"day\">", esc(dayOf(at)), "</h3>\n<ol class=\"tl\">\n"); day = mine; }
         put("<li class=\"w", r.weight, "\"><time>", esc(at.slice(11, 19) || "no time"), "</time><div><b>", esc(titled(r)), "</b><span class=\"tag w", r.weight, "\">", strength[r.weight], "</span>", whole.relevant[f.key] ? "<span class=\"tag kept\">Marked relevant</span>" : "",
-          state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", "<span class=\"p\">", esc(what(f)), "</span>", at !== f.when && f.when ? "<small>" + (f.event ? "It first happened " + esc(f.first) + " and last " + esc(f.when) : "Put here by a record of it in the chosen dates. Its own date is " + esc(f.when)) + ".</small>" : "", "</div></li>\n");
+          state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", "<span class=\"p\">", esc(what(f)), "</span>", at !== f.when && f.when ? "<small>" + (f.event ? "It first happened " + esc(f.first) + " and last " + esc(f.when) : "Put here by a record of it in the chosen dates. Its own date is " + esc(f.when)) + ".</small>" : f.event && f.first && f.first !== f.when ? "<small>It first happened " + esc(f.first) + ".</small>" : "", "</div></li>\n");
       }
       put("</ol>\n");
     }
@@ -13474,11 +13485,12 @@ window.JEB_WORKER = function jebWorker() {
           const more = [];
           if (f.files > 1) more.push("the newest of " + many(f.files, "file"));
           if (f.event && f.event.n > 1) more.push("happened " + n(f.event.n) + " times, first " + f.first);
+          else if (f.event && f.first && f.first !== f.when) more.push("first " + f.first);
           if (f.event && (f.event.sent || f.event.received)) more.push("sent " + bytes(f.event.sent) + ", received " + bytes(f.event.received));
           if (f.ran) more.push("Prefetch: ran " + many(f.ran.count, "time") + (f.ran.runs.length ? ", last " + f.ran.runs[0] : ""));
           if (f.log) more.push("change journal: " + f.log.events.slice(0, 4).map(([t, w]) => w.toLowerCase() + " " + t).join(", "));
           for (const x of (f.said || []).slice(0, 6)) more.push(x.by + ": " + x.what.toLowerCase() + (x.who ? " (" + x.who + ")" : "") + (x.t ? " " + x.t : "") + (x.detail ? ", " + x.detail : ""));
-          put("<li>", f.when ? "<b>" + esc(f.when) + "</b> " : "", "<span class=\"p\">", esc(what(f)), "</span>", !f.event && !f.source && f.size ? " <small>" + bytes(f.size) + "</small>" : "",
+          put("<li>", f.when ? "<b>" + (isSaved(f) ? "Settings saved " : "") + esc(f.when) + "</b> " : "", "<span class=\"p\">", esc(what(f)), "</span>", !f.event && !f.source && f.size ? " <small>" + bytes(f.size) + "</small>" : "",
             whole.relevant[f.key] ? "<span class=\"tag kept\">Marked relevant</span>" : "", state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", more.length ? "<br><small>" + esc(more.join(". ")) + ".</small>" : "",
             f.event && f.event.from ? "<br><small>Read in <span class=\"p\">" + esc(f.event.from) + "</span></small>" : "", "</li>\n");
         }
@@ -13524,9 +13536,9 @@ window.JEB_WORKER = function jebWorker() {
       put("</table>\n");
     }
     const lists = ev ? ev.more.lists.filter((l) => l.rows.some((row) => row.note)) : [];
-    if (lists.length) {
-      put("<h2>Typed commands worth reading</h2>\n");
-      for (const l of lists.slice(0, 20)) put("<h3>", esc(l.title), l.who ? ", " + esc(l.who) : "", "</h3>\n<ul>", l.rows.filter((row) => row.note).slice(0, 40).map((row) => "<li><code>" + esc(row.text) + "</code> <small>" + esc(row.note) + "</small></li>").join(""), "</ul>\n");
+    for (const [title, some] of [["Typed commands worth reading", lists.filter((l) => !FROM_AFAR.has(l.kind))], ["What stands out in other logs and settings", lists.filter((l) => FROM_AFAR.has(l.kind))]]) {
+      if (some.length) put("<h2>", title, "</h2>\n");
+      for (const l of some.slice(0, 20)) put("<h3>", esc(l.title), l.who ? ", " + esc(l.who) : "", "</h3>\n<ul>", l.rows.filter((row) => row.note).slice(0, 40).map((row) => "<li><code>" + esc(row.text) + "</code> <small>" + esc(row.note) + "</small></li>").join(""), "</ul>\n");
     }
     // How to check each kind of record by hand, with the tools that open it: the words of the "?" cards.
     const kinds = [got.nix ? NIX_LEARN.mft : "mft"];

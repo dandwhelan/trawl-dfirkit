@@ -124,6 +124,29 @@ class LogsByThemselves(Case):
         self.assertEqual(len(mine), 1, [f["rule"] for f in found["findings"]])
         self.assertEqual(mine[0]["event"]["host"], FAR)
 
+    def test_a_sign_in_that_came_back_is_dated_from_the_first(self):
+        """The first sign-in, after the wrong tries, is what matters: not only the one two days later."""
+        line = 'date=2026-03-{} time={} devname="FG-EXAMPLE" devid="FG100EXAMPLE" tz="+0000" logid="0101039426" type="event" subtype="vpn" action="{}" user="sam" remip=' + FAR
+        rows = [line.format(10, f"01:{i:02d}:07", "ssl-login-fail") for i in range(12)] + [line.format(10, "01:13:07", "tunnel-up"), line.format(12, "02:00:07", "tunnel-up")]
+        _, (found, report) = self.open({"gate.log": ("\n".join(rows) + "\n").encode()}, [["findings"], ["report", {"name": "x"}]])
+        [mine] = [f for f in found["findings"] if f["rule"] == "ev-fw-vpn-guessed"]
+        self.assertEqual((mine["first"], mine["when"], mine["event"]["n"], mine["event"]["times"]), ("2026-03-10 01:13:07", "2026-03-12 02:00:07", 1, 2))
+        self.assertIn("It first happened 2026-03-10 01:13:07.", report)
+        # What a firewall refused most is nothing anybody typed.
+        self.assertIn("<h2>What stands out in other logs and settings</h2>", report)
+        self.assertNotIn("Typed commands worth reading", report)
+
+    def test_what_settings_show_has_no_day_of_its_own(self):
+        settings = b"#config-version=FGT60F-7.0.12-FW-build0523-230606:opmode=0:vdom=0:user=admin\nconfig firewall policy\n    edit 9\n        set srcintf \"wan1\"\n        set dstintf \"internal\"\n        set action accept\n        set srcaddr \"all\"\n        set dstaddr \"all\"\n        set service \"ALL\"\n    next\nend\n"
+        _, (found, report) = self.open({"gate.conf": settings, "gate.log": firewall()}, [["findings"], ["report", {"name": "x"}]])
+        saved = {f["rule"]: bool(f["event"].get("saved")) for f in found["findings"]}
+        self.assertTrue(saved["ev-device-firmware"])
+        self.assertFalse(saved["ev-fw-in"])
+        happened = report.split("<h2>In the order it happened</h2>")[1].split("<h2>")[0]
+        self.assertIn("The firewall let the internet in", happened)
+        self.assertNotIn("software version", happened)
+        self.assertIn("<b>Settings saved 2026-03-11", report)
+
     def test_a_sensors_log_by_itself_is_a_case(self):
         line = "03/11/2026-01:%02d:07.000001  [**] [1:%d:3] %s [**] [Classification: %s] [Priority: %d] {TCP} %s:%d -> %s:%d\n"
         log = "".join(line % (i, 2100366, "ICMP PING Example", "Misc activity", 3, "198.51.100.7", 4000 + i, NEAR, 80) for i in range(12))
@@ -359,6 +382,24 @@ class BesideACollection(Case):
         old, new = {f["key"]: f["rule"] for f in before["findings"]}, {f["key"]: f["rule"] for f in after["findings"]}
         self.assertEqual({k: v for k, v in new.items() if k in old}, old)
         self.assertTrue(all(r.startswith(("ev-fw-", "ev-any-")) for k, r in new.items() if k not in old))
+
+    def test_the_list_of_files_stays_when_more_is_added(self):
+        """A list of the whole drive, dropped by itself, is still the list when a zip of tables and logs comes beside it."""
+        alone, _ = self.open({}, story="vpn")
+        table = b"Name,Colour\r\none,red\r\ntwo,blue\r\n"
+        for more in ({"jobs.csv": odd_log(), "colours.csv": table}, {"notes.txt": odd_log()}, {"gate.log": firewall(), "colours.csv": table, "paths.txt": b"C:\\a\\b.txt\r\nC:\\a\\c.txt\r\n"}):
+            with self.subTest(list(more)):
+                summary, (unread,) = self.open({"more.zip": zipped(more)}, [["tool", {"tool": "unread"}]], story="vpn")
+                self.assertEqual((summary["files"], summary["format"], summary["warnings"]), (alone["files"], alone["format"], alone["warnings"]))
+                self.assertFalse([r["name"] for r in unread["rows"] if "break-in" in r["name"]], "the list was read")
+
+    def test_two_lists_of_files_are_not_guessed_between(self):
+        paths = lambda name: (f"Path,Size\r\nC:\\Data\\{name}.txt,10\r\nC:\\Data\\other.txt,20\r\n").encode()
+        summary, _ = self.open({"one.csv": paths("one"), "two.csv": paths("two"), "gate.log": firewall()})
+        self.assertIn("More than one list of files was given (one.csv, two.csv)", " ".join(summary["warnings"]))
+        self.assertNotIn("There is no $MFT", " ".join(summary["warnings"]))
+        summary, _ = self.open({"one.csv": paths("one"), "gate.log": firewall()})
+        self.assertEqual((summary["files"], summary["warnings"]), (2, []))
 
     def test_an_address_is_held_against_the_other_logs(self):
         _, (found, addresses, report, csv) = self.open({"var/log/auth.log": sshd(), "gate.txt": firewall()}, [["findings"], ["tool", {"tool": "addresses", "q": FAR}], ["report", {"name": "x"}], ["csv", {"kind": "findings", "filters": {}}]])

@@ -1124,6 +1124,7 @@ window.Explorer = (() => {
       data.items.forEach((it, i) => {
         if (it.run || !shown(it) || !(data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !data.aside[it.f.key]))) return;
         const e = it.f.event;
+        if (e && e.saved) return; // the day a settings file was saved is no day anything happened on
         marks.push({ t: it.t, loose: !!(e && e.loose), log: e ? `${e.src}|${e.machine || ""}` : "", first: it.f.event && it.f.first ? V.timeOf(it.f.first) : null, times: it.f.event ? it.f.event.n : 1, weight: Math.max(2, it.rule.weight), rule: it.rule.id, question: it.rule.question, title: it.rule.title, i });
       });
       const own = oneClock(marks);
@@ -1549,6 +1550,7 @@ window.Explorer = (() => {
             : has.paths ? "The file list no longer has this file or its folder. The change journal keeps names for longer than the drive does, but not sizes."
               : "The file list has no file of this name. The journal gives a folder as a record number, and only a $MFT read with it says which folder that is.") : "",
           bin ? el("p", { className: "small" }, `This is where the file was before it was deleted. Its record in the Recycle Bin is ${f.binned}, and the file itself is the $R file beside it.`) : "",
+          event && event.saved ? el("p", { className: "small" }, "Settings keep no date for this. The time here is when the file was last saved, so the change was made at some point before.") : "",
           f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
           f.names && f.names.length ? el("details", { className: "finding-names" }, el("summary", {}, event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
           more > data.catalogue.cap && !r.many ? el("p", { className: "small finding-cap" }, r.id === "ev-net-outside"
@@ -1699,7 +1701,7 @@ window.Explorer = (() => {
         if (f.event && f.event.n > 1) tiles.push(["Happened", plural(f.event.n, "time"), f.first ? "first on " + clock(f.first) : ""]);
         if (counted) tiles.push(["Ran", plural(counted, "time"), f.ran ? "counted by Prefetch" : "counted by UserAssist"]);
         const sent = f.event ? f.event.sent : sum("sent"), received = f.event ? f.event.received : sum("received");
-        if (f.event && f.event.host) tiles.push(["Other end", f.event.host, f.event.times > 1 ? plural(f.event.times, f.event.src === "weblog" ? "request" : "time") : ""]);
+        if (f.event && f.event.host) tiles.push(["Other end", f.event.host, f.event.times > 1 ? plural(f.event.times, f.event.src === "weblog" ? "request" : "time") + (f.event.n === 1 && f.first && f.first !== f.when ? ", first on " + clock(f.first) : "") : ""]);
         if (sent || received) tiles.push(["Sent", size(sent), f.event && f.event.src === "weblog" ? "in the web server's log" : f.event && ["firewall", "cloud", "nas", "sensor"].includes(f.event.src) ? "in " + f.event.by.toLowerCase() : f.event && f.event.src === "linux" ? "the most those names can hold" : `and received ${size(received)}, counted by SRUM`]);
         const kinds = [...new Set(steps.map((x) => x.by))];
         if (!f.event && kinds.length) tiles.push(["Seen in", `${plural(kinds.length, "kind")} of evidence`, kinds.join(", ")]);
@@ -1875,7 +1877,7 @@ window.Explorer = (() => {
           const last = items[g.at[g.at.length - 1]], files = sum(g.at.map((i) => (items[i].run ? 0 : items[i].f.files)));
           const item = el("li", { className: (data.checked[g.rule.id] ? "done" : "") + (g.rule.id === now ? " now" : "") }, box,
             el("button", { type: "button", onclick: () => choose(g.at[g.at.length - 1], true) }, el("i", { className: "dot q" + g.q }), el("span", {}, g.rule.title),
-              el("small", {}, (files > 1 ? plural(files, "file") + ". " : "") + (last.t === null ? "No date" : "Latest " + V.sayTime(last.t)))));
+              el("small", {}, (files > 1 ? plural(files, last.f.event ? "finding" : "file") + ". " : "") + (last.t === null ? "No date" : (last.f.event && last.f.event.saved ? "Saved " : "Latest ") + V.sayTime(last.t)))));
           item.dataset.rule = g.rule.id;
           return item;
         };

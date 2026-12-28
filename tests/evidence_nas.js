@@ -217,6 +217,9 @@ if (what === "fixes") {
     pure: [`<14>Mar 12 02:00:00 array1-ct0 purity.audit: [100] purevol eradicate vol1. User: 'j.example' Location '${FAR}'`,
       "<14>Mar 12 02:00:01 array1-ct0 purity.audit: [101] purevol list. User: 'j.example' Location '192.168.1.20'"],
     ontap: [`2026-03-12T02:00:00Z cluster-01 [kern_audit:info:3903] 8503e8 :: cluster-01:ssh :: ${FAR}:40000 :: cluster-01:admin :: Login Attempt :: Error: Authentication failed.`],
+    logcenter: M.logCenterCsv([{ t: T, user: "admin", event: signedIn("admin", FAR) }]),
+    logcenterFailed: M.logCenterCsv([{ t: T, user: "admin", event: failed("admin", FAR) }]),
+    qnapcsv: M.qnapCsv([{ t: T, user: "admin", ip: FAR, proto: "SSH", action: "Login Success" }]),
     truenas: M.truenas([{ t: T, user: "j.example", ip: HOME, event: "CREATE", data: { parameters: { CreateDisposition: "OPEN" }, file: { path: "d/!!!README.txt" } } }]),
   };
   const out = { formats: {}, mine: {}, others: {} };
@@ -230,6 +233,7 @@ if (what === "fixes") {
     words: ["The user [x] logged in. A shared folder was made on the NAS. Snapshot deleted.", "conn log: see the manual"],
     list: ["Name,Size,Modified", "audit_protocol.log,10,2026-01-01", "purity.audit,5,2026-01-01"],
     brackets: ["[app:db.open:error]: could not open"],
+    table: ["Type,Date,Time,User,Source,Text", "Information,2026-03-12,02:00:00,x,203.0.113.7,User x from the office logged in"],
     json: ['{"events": "@cee:{\\"TNAUDIT\\": 1}"}'],
     settings: ["[System]", "Model = TS-453D"],
   })) out.others[key] = R.mine(M.lines(lines));
