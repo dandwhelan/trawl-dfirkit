@@ -382,14 +382,28 @@ attacked servers as well. Many Linux logs give the machine's own local time. Wit
 `/etc/timezone` in the collection Trawl turns it into UTC. Without, their findings
 can be hours away from the others, and each one says so.
 
+In **Analyst** the time line stays at the top and every finding is under it, day by
+day in the order things happened. The list is the only part of the page that
+scrolls, and what it has on screen is marked on the time line. Press a finding to
+open it and press it again to close it. **Below** and **At the side**, at the top,
+choose where it opens: under its own line, or in a panel beside the list, which
+**Hide** or Esc puts away. Rest the mouse on either to see a small moving picture
+of it. Trawl remembers the choice in this browser. The other
+records from in between are folded away as "+3 records". **Fold** makes the time
+line one row, **Pin** decides whether it stays while the list scrolls, and the
+edge under it can be dragged to size it. When to look first, the filters and the
+checklist drop down from the line at the top. **Pin** on the checklist keeps it
+open on the right of the findings, on a window at least 1,200 pixels wide.
+
 Findings are drawn on a time line with one row for each question, or as one
-cluster for each question. The time line zooms from years down to a single
+cluster for each question (**More**, By question). The time line zooms from years down to a single
 minute: scroll over it, double-click, or use **+** and **−**, and drag to move
 along it. Dragging along the days underneath picks a stretch too. **Month**,
 **Day**, **Hour** and **Minute** jump straight to that much time around the
 middle of the view, and the trail above the lanes (All dates, March 2026,
 Sat 14 Mar, 01:35 to 02:35) says where you are: click a step to go back out to
-it. Up close, the findings in view are also listed in the order they happened.
+it. In Expert the findings in view are also listed in the order they happened when
+three days or less are showing.
 Each finding gives its times, what it shows, what it cannot show and what to do
 next. The checklist has one line for each kind of file found: tick it
 once it has been looked at. The server keeps the ticks with the listing's name.

@@ -3,7 +3,7 @@
 
 /* The tools sit where the folders do in Triage: a pane of their own, down the whole left side. */
 .tk { --tk-side:236px; display:grid; grid-template-columns:var(--tk-side) minmax(0,1fr); align-items:start; margin:0 -20px -40px; min-height:var(--tk-high, 60vh); }
-.tk-side { position:sticky; top:0; height:var(--tk-high, calc(100vh - 190px)); overflow:auto; scrollbar-width:thin; padding:12px 8px 30px; background:var(--side); border-right:1px solid var(--line); }
+.tk-side { position:sticky; top:0; height:var(--tk-high, calc(100vh - 190px)); overflow:auto; padding:12px 8px 30px; background:var(--side); border-right:1px solid var(--line); }
 .tk-side h3 { font-size:13px; font-weight:650; color:var(--soft); margin:15px 10px 2px; letter-spacing:0; }
 .tk-side .quick button { padding:5px 10px; font-size:14.5px; line-height:1.4; gap:10px; align-items:baseline; } .tk-side .quick .icon { align-self:center; width:17px; height:17px; }
 .tk-side .quick b { font-size:13px; font-weight:400; color:var(--soft); } .tk-side .quick [aria-current] b { color:inherit; }

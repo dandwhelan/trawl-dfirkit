@@ -52,6 +52,46 @@ class SimpleRuleTest(unittest.TestCase):
         self.assertEqual(run([["depthFrom", "learn", False], ["depthFrom", "simple", False]]), ["analyst", "simple"])
 
 
+@unittest.skipUnless(NODE, "Node is not installed")
+class LayoutTest(unittest.TestCase):
+    """What is remembered of how Investigate is laid out: it is read back from storage, where anything can be."""
+    USUAL = {"opens": "below", "loose": None, "flat": False, "checks": False, "lane": 0, "wide": 0}
+
+    def test_what_somebody_chose_comes_back(self):
+        chosen = {"opens": "side", "loose": False, "flat": True, "checks": True, "lane": 26, "wide": 40.5}
+        self.assertEqual(run([["layoutFrom", chosen]]), [chosen])
+
+    def test_anything_else_is_the_usual_layout(self):
+        for given in (None, "side", 3, [], {}, {"opens": "right", "loose": "yes", "flat": 1, "checks": "yes", "lane": "20", "wide": None}, {"lane": 4000, "wide": 99}, {"lane": -1, "wide": 1}):
+            self.assertEqual(run([["layoutFrom", given]]), [self.USUAL], given)
+
+    def test_one_wrong_part_does_not_lose_the_others(self):
+        self.assertEqual(run([["layoutFrom", {"opens": "side", "lane": 900, "more": "x"}]]), [{**self.USUAL, "opens": "side"}])
+
+    def test_it_is_kept_and_can_be_cleared(self):
+        self.assertIn('localStorage.getItem("trawl-dfir-layout")', EXPLORER)
+        self.assertIn('localStorage.setItem("trawl-dfir-layout", JSON.stringify(value))', EXPLORER)
+        settings = re.search(r"SETTINGS = \[(.*?)\]", (ROOT / "docs" / "remember.js").read_text(encoding="utf-8"))[1]
+        self.assertIn('"trawl-dfir-layout"', settings)
+
+    def test_the_words(self):
+        for words in ('[["below", "Below"], ["side", "At the side"]]', '"Hide"', '"When to look first"', '"Filters"', '"Checklist"', '"Search every record and file"', '"No time stands out"', '"Keep the checklist open"', '"Back to a drop-down"'):
+            self.assertIn(words, EXPLORER)
+
+    def test_the_moving_pictures(self):
+        css = (ROOT / "web" / "explorer.css").read_text(encoding="utf-8")
+        start = css.index("@media (prefers-reduced-motion: no-preference) {\n  .ti-peek")
+        moving = css[start:css.index("\n}\n", start)]
+        used, made = set(re.findall(r"animation(?:-name)?:(pv-[\w-]+)", moving)), set(re.findall(r"@keyframes (pv-[\w-]+)", moving))
+        self.assertEqual(used, made)
+        self.assertGreater(len(made), 10)
+        # With less motion asked for nothing of them moves, so none of it is outside.
+        self.assertNotRegex(css.replace(moving, ""), r"animation(?:-name)?:pv-|@keyframes pv-")
+        for kind in ("below", "side", "checks", "drop"):
+            self.assertIn(f'["{kind}", ', EXPLORER)
+            self.assertIn(f".pv-{kind} .pv-hand {{ animation-name:", moving)
+
+
 class ViewsTest(unittest.TestCase):
     def test_the_worker_and_the_server_are_not_told(self):
         for name in ("docs/worker.js", "docs/app.js", "web/review.js", "backend/handlers.py", "backend/listings.py"):
@@ -81,7 +121,7 @@ class ViewsTest(unittest.TestCase):
     def test_the_file_browser_alone_gets_none_of_it(self):
         shared = make_pii.shared()
         for name in ("web/explorer.js", "web/explorer.css", "docs/remember.js"):
-            for word in ("trawl-view", "trawl-dfir-view", "depthMenu", "view-simple", "view-expert", "inv-days", "inSimple", "LearnView", "learnPage", "walkThrough"):
+            for word in ("trawl-view", "trawl-dfir-view", "depthMenu", "view-simple", "view-expert", "inv-days", "inSimple", "inOrder", "layoutFrom", "layoutPicture", "ti-peek", "in-order", "ti-row", "trawl-layout", "trawl-dfir-layout", "LearnView", "learnPage", "walkThrough"):
                 self.assertNotIn(word, shared[name], f"{word} in {name}")
 
 
