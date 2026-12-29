@@ -7,6 +7,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from backend.listings import _finding_key
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -413,6 +415,30 @@ class EvtxRuleTests(unittest.TestCase):
             self.assertIn("5 failed sign-ins", f["detail"])
         # Type 10 RDP stays under ev-rdp-outside
         self.assertEqual(len([f for f in got if f["rule"] == "ev-rdp-outside"]), 1)
+
+    def test_a_sign_in_over_tailscale_is_neither_from_the_internet_nor_from_inside(self):
+        logon = lambda dt, user, ip, ltype=3: {
+            "id": 4624, "t": self.T + dt, "provider": "Microsoft-Windows-Security-Auditing",
+            "data": {"TargetUserName": user, "TargetDomainName": "EXAMPLE", "TargetUserSid": {"type": "sid", "value": "S-1-5-21-1-2-3-1001"},
+                     "LogonType": str(ltype), "IpAddress": ip, "WorkstationName": "WK01"},
+        }
+        got = run_evtx_worker("Security.evtx", "Security", [
+            # Remote Desktop comes with a network sign-in of its own: one finding.
+            logon(0, "j.example", "100.101.102.103"), logon(1, "j.example", "100.101.102.103", 10),
+            logon(60, "admin", "100.64.0.1"),
+            logon(70, "admin", "fd7a:115c:a1e0::b901:6a7", 10),
+            logon(80, "WS01$", "100.101.102.103"),  # a computer's own account
+            # The addresses on either side of the range are the internet's.
+            logon(90, "j.example", "100.63.255.255", 10), logon(100, "j.example", "100.128.0.1", 10),
+            logon(110, "j.example", "10.0.0.15", 10),
+        ])
+        self.assertEqual(sorted(f["rule"] for f in got), ["ev-mesh-in"] * 3 + ["ev-rdp-in"] + ["ev-rdp-outside"] * 2)
+        mesh = {f["key"]: f for f in got if f["rule"] == "ev-mesh-in"}
+        # Each has the key it had when another rule told it, so a mark on it still fits.
+        self.assertEqual(set(mesh), {_finding_key("ev-rdp-outside", "EXAMPLE\\j.example from 100.101.102.103"),
+                                     _finding_key("ev-net-outside", "example\\admin from 100.64.0.1"),
+                                     _finding_key("ev-rdp-in", "EXAMPLE\\admin from fd7a:115c:a1e0::b901:6a7")})
+        self.assertEqual({f["weight"] for f in mesh.values()}, {2})
 
     def test_ev_net_outside_splits_above_ten_and_keeps_priority_pairs(self):
         def logon(dt, user, ip, elevated=False, sid="S-1-5-21-1-2-3-1001", include_elevated=True):

@@ -796,7 +796,7 @@
       const m = /^\[?(?:::ffff:)?((?:\d{1,3}\.){3}\d{1,3}|[0-9a-f:]*:[0-9a-f:]*:[0-9a-f:.]*)\]?(?::{1,2}(\d{1,5}))?$/i.exec(s.trim());
       return m ? { host: m[1], port: m[2] || "" } : null;
     }
-    const inside = (host) => /^(?:10\.|127\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|::1$|f[cde][0-9a-f]{2}:)/i.test(host);
+    const inside = (host) => /^(?:10\.|127\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|f[cde][0-9a-f]{2}:)/i.test(host);
     // The same thing said again within ``apart`` seconds is one event.
     function once(apart) {
       const seen = new Map();
@@ -1941,7 +1941,9 @@
       return rowsOf({ u, wide: doc.wide, text: (x, y) => dec.decode(u.subarray(x, y)) }, " ", names, 0, { title, notes, split, live: SPACED });
     }
     // Whether ``read`` has something to say about a file, from its folder and name in lower case.
-    const knows = (at) => ROUTES.some(([rx]) => rx.test(at));
+    // One look for all of them, because a drive has a million names and nearly none of them is one of these.
+    const ANY = new RegExp(ROUTES.map(([rx]) => "(?:" + rx.source + ")").join("|"));
+    const knows = (at) => ANY.test(at);
     return { read, look, knows, hide };
   }
   (root.TRAWL_READERS || (root.TRAWL_READERS = {})).text = reader;

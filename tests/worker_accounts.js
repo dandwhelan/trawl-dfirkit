@@ -19,6 +19,7 @@ const files = [
     { id: 4732, t: T + 60, data: { ...by, MemberName: "-", MemberSid: sid(1202), TargetUserName: "Administrators", TargetDomainName: "Builtin" } },
     { id: 4728, t: T + 120, data: { ...by, MemberName: "CN=Sample\\, Sam,CN=Users,DC=example,DC=test", MemberSid: sid(1203), TargetUserName: "Domain Admins", TargetDomainName: "EXAMPLE" } },
     { id: 4732, t: T + 180, data: { ...by, MemberName: "-", MemberSid: sid(1299), TargetUserName: "Remote Desktop Users", TargetDomainName: "Builtin" } },
+    { id: 4732, t: T + 240, data: { ...by, MemberName: "-", MemberSid: sid(512), TargetUserName: "Remote Desktop Users", TargetDomainName: "Builtin" } },
     signedIn(T + 600, 1204, "new.name"), signedIn(T + 660, 1205, "from.log"), { ...signedIn(T + 700, 1206, "WKS-7$") },
   ])],
   ["C/Windows/System32/winevt/Logs/Archive-Security-2026-03-01-02-10-33-512.evtx", log("Security", [signedIn(T - 86400, 1204, "old.name")])],

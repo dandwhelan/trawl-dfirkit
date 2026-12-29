@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-8m3AVohLKRCbjipVfZrBdERhFtLdh3QOROyH2s12wfc=' 'sha256-34e/qHjubih9/mwf4KR3bQqhtCtrl3aUgUHO07KI76o=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-Rhcc6l8kiSlaB6c6okiDMsUxphqpd9ravUl95cnfzNI=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-lPdSEU8ZeRy57HamsCnvzVW8FSboBdUOjVx/5MZKvPM='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-8m3AVohLKRCbjipVfZrBdERhFtLdh3QOROyH2s12wfc=' 'sha256-34e/qHjubih9/mwf4KR3bQqhtCtrl3aUgUHO07KI76o=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-3mQ5PApTOCGuTCT8psfGRExD3pazq9Qx94DVGN4Qxfk=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-lPdSEU8ZeRy57HamsCnvzVW8FSboBdUOjVx/5MZKvPM='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5526,6 +5526,32 @@ window.JEB_WORKER = function jebWorker() {
   const isOff = (rule) => OFF.has((R.lists ? R.lists.rules : {})[rule]);
   // kit]
 
+  // [kit
+  // One test in place of many, with the same answer as asking each. Nearly all of them start with "after a backslash or at the start",
+  // and looking for that once, and not three hundred times for each folder of a drive, is most of the work.
+  function anyOf(sources) {
+    const START = "(?:^|\\\\)", after = new Set(), apart = new Set();
+    for (const source of sources) {
+      let depth = 0, from = 0;
+      for (let i = 0; i <= source.length; i++) {
+        const c = source[i];
+        if (c === "\\") i++;
+        else if (c === "[") { while (source[++i] !== "]") if (source[i] === "\\") i++; }
+        else if (c === "(") depth++;
+        else if (c === ")") depth--;
+        else if (i === source.length || (c === "|" && !depth)) {
+          const one = source.slice(from, i);
+          if (one.startsWith(START)) after.add(one.slice(START.length)); else apart.add("(?:" + one + ")");
+          from = i + 1;
+        }
+      }
+    }
+    return new RegExp([...(after.size ? [START + "(?:" + [...after].join("|") + ")"] : []), ...apart].join("|") || "(?!)");
+  }
+  // Folders with nothing special about them. A rule with a place as wide as these is asked about nearly every folder; the others are not.
+  const PLAIN = ["users\\a\\b\\c", "programdata\\a\\b", "program files\\a\\b", "windows\\a\\b", "home\\a\\b", "a\\b\\c"];
+  // kit]
+
   function setRules(rules) {
     R = rules;
     RX = {};
@@ -5559,7 +5585,8 @@ window.JEB_WORKER = function jebWorker() {
         for (const ext of new Set(r.ends.map((end) => end.slice(end.lastIndexOf("."))))) put(byEnd, ext, i);
       });
       const quiet = R.artefacts.remote, called = new Map(quiet.flatMap((x) => x.words.map((w) => [w, x.tool])));
-      A = { rules, byName, byEnd, placed, note: rules.findIndex((r) => r.id === "ransom-note"), noteLike: rules.findIndex((r) => r.id === "note-like"), remoteFiles: new Map(quiet.flatMap((x) => x.files.map((f) => [f, x.tool]))), remoteWords: called, remoteRx: new RegExp("\\b(?:" + [...called.keys()].sort((a, b) => b.length - a.length).join("|") + ")\\b"), nested: new RegExp(R.artefacts.nested), afterDisk: new RegExp(R.artefacts.after_disk), calm: R.artefacts.calm.map((c) => ({ ...c, rx: new RegExp(c.where) })), any: new RegExp(placed.map((i) => "(?:" + rules[i].where + ")").join("|")) };
+      A = { rules, byName, byEnd, placed, note: rules.findIndex((r) => r.id === "ransom-note"), noteLike: rules.findIndex((r) => r.id === "note-like"), remoteFiles: new Map(quiet.flatMap((x) => x.files.map((f) => [f, x.tool]))), remoteWords: called, remoteRx: new RegExp("\\b(?:" + [...called.keys()].sort((a, b) => b.length - a.length).join("|") + ")\\b"), nested: new RegExp(R.artefacts.nested), afterDisk: new RegExp(R.artefacts.after_disk), calm: R.artefacts.calm.map((c) => ({ ...c, rx: new RegExp(c.where) })), wide: placed.filter((i) => PLAIN.some((path) => rules[i].whereRx.test(path))) };
+      A.narrow = anyOf(placed.filter((i) => !A.wide.includes(i)).map((i) => rules[i].where));
     }
     // kit]
     index = new Map();
@@ -5850,6 +5877,12 @@ window.JEB_WORKER = function jebWorker() {
 
   // The year from 2024-01-31, or from a date written 31/1/2024 or 1/31/2024.
   function yearOf(date) {
+    // Nearly every date starts with "2024-", and a drive has millions of them.
+    if (date.charCodeAt(4) === 45) {
+      let year = 0;
+      for (let i = 0; i < 4 && year >= 0; i++) { const digit = date.charCodeAt(i) - 48; year = digit >= 0 && digit <= 9 ? year * 10 + digit : -1; }
+      if (year >= 1000 && year < 3000) return year;
+    }
     const m = /^(?:([12]\d{3})[-/.]|\d{1,2}[/.-]\d{1,2}[/.-]([12]\d{3}))/.exec(date);
     return m ? Number(m[1] || m[2]) : 0;
   }
@@ -5861,7 +5894,19 @@ window.JEB_WORKER = function jebWorker() {
     const s = Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) / 1000;
     return s > 0 && s < 4294967296 ? s : 0;
   }
-  const stampOf = (s) => (s ? new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ") : "");
+  // Seconds as "2024-03-13 22:02:11". A drive has millions of times on a few thousand days, so the days are kept.
+  const DAYS = new Map(), TWO = Array.from({ length: 60 }, (_, n) => (n < 10 ? "0" : "") + n);
+  function written(s) {
+    if (!(s >= 0 && s < 253402300800)) return new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
+    const day = Math.floor(s / 86400), left = s - day * 86400;
+    let date = DAYS.get(day);
+    if (date === undefined) {
+      if (DAYS.size >= 20000) DAYS.clear();
+      DAYS.set(day, date = new Date(day * 864e5).toISOString().slice(0, 10) + " ");
+    }
+    return date + TWO[Math.floor(left / 3600)] + ":" + TWO[Math.floor(left / 60) % 60] + ":" + TWO[Math.floor(left % 60)];
+  }
+  const stampOf = (s) => (s ? written(s) : "");
 
   // [kit
   // As artefacts.Spotter.see. ``f`` is the folder's number, or -1 for a deleted
@@ -5885,7 +5930,8 @@ window.JEB_WORKER = function jebWorker() {
     let here = f >= 0 ? L.hereOf[f] : undefined;
     if (here === undefined) {
       const path = folder.toLowerCase();
-      here = A.any.test(path) ? A.placed.filter((i) => A.rules[i].whereRx.test(path) && (A.rules[i].check !== "copy" || A.nested.test(path))) : NO_RULES;
+      here = (A.narrow.test(path) ? A.placed : A.wide).filter((i) => A.rules[i].whereRx.test(path) && (A.rules[i].check !== "copy" || A.nested.test(path)));
+      if (!here.length) here = NO_RULES;
       if (f >= 0) L.hereOf[f] = here;
     }
     const named = A.byName.get(low), dot = low.lastIndexOf("."), ended = dot >= 0 ? A.byEnd.get(low.slice(dot)) : undefined;
@@ -5959,15 +6005,19 @@ window.JEB_WORKER = function jebWorker() {
     const c = classify(L.info[f], name, false);
     L.names.push(name);
     L.modified.push(modified);
-    L.year.push(yearOf(modified));
-    L.folder.push(f);
-    L.size.push(size);
-    L.severity.push(c.severity);
-    L.rule.push(c.rule);
-    L.evidence.push(c.evidence);
-    L.why.push(c.why);
-    L.status.push(number);
-    L.accessed.push(more ? secondsOf(more.accessed) : 0);
+    // Written where each goes and not with push: one function that writes to arrays of so many kinds is slow, and this is every file.
+    const { year, folder: into, size: sizes, severity, rule, evidence, why, status: known, accessed } = L, at = sizes.length;
+    if (at === sizes.a.length) for (const all of [year, into, sizes, severity, rule, evidence, why, known, accessed]) all.grow(at + 1);
+    year.a[at] = yearOf(modified);
+    into.a[at] = f;
+    sizes.a[at] = size;
+    severity.a[at] = c.severity;
+    rule.a[at] = c.rule;
+    evidence.a[at] = c.evidence;
+    why.a[at] = c.why;
+    known.a[at] = number;
+    accessed.a[at] = !more ? 0 : more.opened !== undefined ? more.opened : secondsOf(more.accessed);
+    year.length = into.length = sizes.length = severity.length = rule.length = evidence.length = why.length = known.length = accessed.length = at + 1;
     // [kit
     if (A) spot(f, folder, name, size, modified, more || NO_MORE);
     // kit]
@@ -6845,10 +6895,11 @@ window.JEB_WORKER = function jebWorker() {
     // [kit
     const recMark = new Map(), utf8 = new TextDecoder(); // the note beside a download, for a record's number
     // kit]
-    const seconds = (b, o) => { // FILETIME to Unix seconds, or Infinity
-      const t = (BigInt(u32(b, o + 4)) << 32n) | BigInt(u32(b, o));
-      if (!t) return Infinity;
-      const s = Number(t / 10000000n) - 11644473600;
+    // FILETIME to Unix seconds, or Infinity. 2^32 is 429 times ten million and 4967296 more, so no step is too large for a number.
+    const seconds = (b, o) => {
+      const low = u32(b, o), high = u32(b, o + 4);
+      if (!(low || high) || high >= 0x40000000) return Infinity; // no time, or one after the year 9999
+      const s = high * 429 + Math.floor((high * 4967296 + low) / 1e7) - 11644473600;
       return s < 253402300800 ? s : Infinity;
     };
     const size64 = (b, o) => {
@@ -7002,7 +7053,20 @@ window.JEB_WORKER = function jebWorker() {
       return prefix;
     }
 
-    const stamp = (s) => s === Infinity ? "" : new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
+    const stamp = (s) => s === Infinity ? "" : written(s);
+    // [kit
+    // What Investigate may ask of a file. Nearly no file is one a rule is about, so its times are only written out when they are asked for.
+    class More {
+      constructor(n, i, gone) { this.n = n; this.i = i; this.gone = gone; }
+      get created() { return stampOf(recCreated.get(this.n)); }
+      get changed() { return stampOf(recChanged.get(this.n)); }
+      get born() { return stampOf(linkBorn.a[this.i]); }
+      get accessed() { return stampOf(recAccessed.get(this.n)); }
+      get opened() { return recAccessed.get(this.n); }
+      get zero() { return !!(recFlags.get(this.n) & 8); }
+      get web() { return recMark.get(this.n) || ""; }
+    }
+    // kit]
     for (let n = 0; n < records; n++) {
       if (!(n & 4095)) onRead.checking(n / records);
       if (first[n] < 0 || !(recFlags.get(n) & 1)) continue;
@@ -7037,13 +7101,12 @@ window.JEB_WORKER = function jebWorker() {
         if (seen.has(key)) continue;
         seen.add(key);
         // [kit
-        const more = { created: stampOf(recCreated.get(n)), changed: stampOf(recChanged.get(n)), born: stampOf(linkBorn.a[i]), gone,
-          zero: !!(recFlags.get(n) & 8), accessed: stampOf(recAccessed.get(n)), web: recMark.get(n) || "" };
+        const more = new More(n, i, gone);
         // A deleted file is not listed, but Investigate still looks at it.
         if (listed) addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", more);
         else spot(-1, folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), more);
         // kit]
-        // pii: addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", { accessed: stampOf(recAccessed.get(n)) });
+        // pii: addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", { opened: recAccessed.get(n) });
       }
     }
     if (damaged) L.warnings.push(damaged.toLocaleString("en-GB") + " damaged records or attributes were skipped, so some files may be missing.");
@@ -7104,6 +7167,12 @@ window.JEB_WORKER = function jebWorker() {
   ];
   // kit]
 
+  // [kit
+  // The kind of a path, whole and in small letters, or "". Nearly no file of a drive is any of them, so the plain ones are asked together first.
+  const PLAINLY = LATER.filter(([, rx]) => rx.source !== undefined), KNOWN_BY = LATER.filter(([, rx]) => rx.source === undefined), ANY_PLAIN = anyOf(PLAINLY.map(([, rx]) => rx.source));
+  const laterOf = (whole) => ((ANY_PLAIN.test(whole) ? LATER : KNOWN_BY).find(([, rx]) => rx.test(whole)) || [""])[0];
+  // kit]
+
   // Where a collected file came from, and what kind it is. Collectors keep the path, each under folders of
   // its own (C\Windows, uploads\auto\C%3A\Windows), so what follows the drive letter is the path on the machine.
   function placeOf(given) {
@@ -7122,7 +7191,7 @@ window.JEB_WORKER = function jebWorker() {
     else if (low === "$j" || /^\$usnjrnl.{0,3}\$j$/.test(low)) kind = "journal";
     else if (low.endsWith(".pf")) kind = "prefetch";
     else if (/^\$i[a-z0-9]{6}(?:\..*)?$/.test(low)) kind = "bin";
-    else for (const [k, rx] of LATER) if (rx.test(whole)) { kind = k; break; }
+    else kind = laterOf(whole) || kind;
     // kit]
     // pii: if (low === "$mft") kind = "index";
     return { kind, folder, name, drive: letter };
@@ -7936,7 +8005,14 @@ window.JEB_WORKER = function jebWorker() {
   // Whose number an account's number is: as the registry says, or else as the event logs do.
   const WINDOWS_OWN = { "S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE" };
   const inRegistry = (sid) => E.more.accounts.get(sid.toUpperCase()) || WINDOWS_OWN[sid.toUpperCase()] || "";
-  const whose = (sid) => inRegistry(sid) || (E.more.logged.get(sid.toUpperCase()) || { name: "" }).name;
+  // Groups have the same number on every machine, or the same end in every domain, and an event often gives nothing else. Accounts
+  // such as number 500 are not here: they can be given another name.
+  const ANY_GROUPS = { "S-1-1-0": "Everyone", "S-1-5-2": "NETWORK", "S-1-5-3": "BATCH", "S-1-5-4": "INTERACTIVE", "S-1-5-6": "SERVICE", "S-1-5-7": "ANONYMOUS LOGON", "S-1-5-9": "Enterprise Domain Controllers",
+    "S-1-5-11": "Authenticated Users", "S-1-5-13": "TERMINAL SERVER USER", "S-1-5-14": "REMOTE INTERACTIVE LOGON", "S-1-5-15": "This Organization", "S-1-5-17": "IUSR" };
+  const DOMAIN_GROUPS = { 498: "Enterprise Read-only Domain Controllers", 512: "Domain Admins", 513: "Domain Users", 514: "Domain Guests", 515: "Domain Computers", 516: "Domain Controllers", 517: "Cert Publishers",
+    518: "Schema Admins", 519: "Enterprise Admins", 520: "Group Policy Creator Owners", 521: "Read-only Domain Controllers", 522: "Cloneable Domain Controllers", 525: "Protected Users", 526: "Key Admins", 527: "Enterprise Key Admins", 553: "RAS and IAS Servers" };
+  const groupOf = (sid) => { const m = /^S-1-5-21-\d+-\d+-\d+-(\d+)$/.exec(sid); return (m ? DOMAIN_GROUPS[m[1]] : ANY_GROUPS[sid]) || ""; };
+  const whose = (sid) => inRegistry(sid) || (E.more.logged.get(sid.toUpperCase()) || { name: "" }).name || groupOf(sid.toUpperCase());
 
   // The account that a line of the Security log is about, which is not the one that did it. The line of a group can have
   // the account as the directory writes it: "CN=Sample\\, Sam,CN=Users,DC=example".
@@ -8027,9 +8103,11 @@ window.JEB_WORKER = function jebWorker() {
     const ended = (words) => (words ? words.replace(/[.\s]*$/, ". ") : ""), NOT_UTC = "This is the machine's local time, not UTC: its time zone is not in this collection, so it can be hours out against the other records.";
     for (const e of X.events) {
       named(e);
+      // The full stop of "Example Inc." and then our own.
+      if (e.kind === "installed" && e.detail.includes(".. The time")) { e.was = { ...e.was, detail: e.detail }; e.detail = e.detail.replace(".. The time", ". The time"); }
       // Windows puts an account in a group by its number alone.
       if (e.src === "logs" && e.kind === "group" && !(e.was && e.was.detail)) {
-        const old = e.detail, m = /^(S-1-5-21-[\d-]+)( (?:added to|removed from) .*)$/.exec(old), name = m && whose(m[1]);
+        const old = e.detail, m = /^(S-1-(?:1-0|5-21-[\d-]+|5-\d{1,2}))( (?:added to|removed from) .*)$/.exec(old), name = m && whose(m[1]);
         if (name) { e.detail = `${name} (${m[1]})${m[2]}`; e.was = { ...e.was, detail: old }; }
       }
       // A time the machine wrote as its own clock showed it. With the registry's time zone it becomes UTC.
@@ -8103,7 +8181,8 @@ window.JEB_WORKER = function jebWorker() {
   // one event. A sign-in that auth.log and the audit log both have counts once. And each sign-in says how many tries
   // came before it from the same address.
   function joinLinux() {
-    const X = E.more, seen = new Map(), twice = new Set(), told = new Map(), tries = new Map(), second = (e) => (/^(audit)\.log|^[wb](tmp)|\.(journal)\b/i.exec(e.from) || []).slice(1).join(""), audit = (e) => !!second(e), again = new Map(), signIn = (e) => e.kind === "logon" || e.kind === "logon-failed";
+    const X = E.more, twice = new Set(), told = new Map(), tries = new Map(), logs = new Map();
+    const second = (e) => { let is = logs.get(e.from); if (is === undefined) logs.set(e.from, is = (/^(audit)\.log|^[wb](tmp)|\.(journal)\b/i.exec(e.from) || []).slice(1).join("")); return is; }, audit = (e) => !!second(e), again = new Map(), signIn = (e) => e.kind === "logon" || e.kind === "logon-failed";
     const mine = X.events.filter((e) => e.src === "linux");
     if (!mine.length) return;
     // What a log server has of the machine this collection is from is that machine's own.
@@ -8112,11 +8191,20 @@ window.JEB_WORKER = function jebWorker() {
     // A library that a log names is told once, by the file that names it where that was collected.
     const forced = new Set(mine.filter((e) => e.sign === "set" && e.ref !== "ld.so").map((e) => e.folder + "\\" + e.name));
     for (const e of mine) if (e.ref === "ld.so") { const at = e.folder + "\\" + e.name; if (forced.has(at)) twice.add(e); forced.add(at); }
+    // Two copies of a line have the same time, so only what one second has from more than one log is held against each other.
+    for (let i = 0, end; i < mine.length; i = end) {
+      let mixed = false;
+      for (end = i + 1; end < mine.length && mine[end].t === mine[i].t; end++) if (mine[end].path !== mine[i].path) mixed = true;
+      if (!mixed) continue;
+      const seen = new Map();
+      for (const e of mine.slice(i, end)) {
+        // A switch of account that auth.log has in local time and the journal in UTC is one, now that both are in UTC.
+        const detail = e.kind === "explicit-logon" ? e.detail.replace(/(?:^|\. )(?:This is the machine's|Written in the machine's) .*$/, "") : e.detail;
+        const key = [e.kind, e.what, e.who, e.host, e.command, detail, e.machine || ""].join("|"), first = seen.get(key);
+        if (first === undefined) seen.set(key, e.path); else if (first !== e.path) twice.add(e);
+      }
+    }
     for (const e of mine) {
-      // A switch of account that auth.log has in local time and the journal in UTC is one, now that both are in UTC.
-      const detail = e.kind === "explicit-logon" ? e.detail.replace(/(?:^|\. )(?:This is the machine's|Written in the machine's) .*$/, "") : e.detail;
-      const key = [e.t, e.kind, e.what, e.who, e.host, e.command, detail, e.machine || ""].join("|"), first = seen.get(key);
-      if (first === undefined) seen.set(key, e.path); else if (first !== e.path) twice.add(e);
       if (signIn(e) && !audit(e)) { const at = e.kind + "|" + (e.host || e.who) + (e.machine ? "|" + e.machine : ""), by = told.get(at); if (by) by.push(e.t); else told.set(at, [e.t]); }
     }
     for (const [at, times] of told) { const by = new Map(); for (const t of times) { const part = t % 900, l = by.get(part); if (l) l.push(t); else by.set(part, [t]); } told.set(at, { times, by }); }
@@ -8179,15 +8267,31 @@ window.JEB_WORKER = function jebWorker() {
   // ---- what an event means by itself
   // A rule here is about something that happened, not about a file. ``pick`` says whether an event is one of
   // its kind and gives the words that make two events the same thing; ``keep`` can ask for more than one.
-  const PRIVATE = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0$|::1$|fe80:|f[cd][0-9a-f]{2}:)/i;
+  const PRIVATE = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.0\.0\.0$|::1$|fe80:|f[cd][0-9a-f]{2}:)/i;
+  // Tailscale gives these to the machines on its private network, and some providers use the first range between a customer and the
+  // internet. So they are no addresses on the internet, and the machine behind one can still be anywhere.
+  const MESH = /^(?:100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|fd7a:115c:a1e0:)/i;
   const addressOf = (text) => { const m = /\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}|[0-9a-f:]*::[0-9a-f:]+/i.exec(text || ""); return m ? m[0] : ""; };
   const outside = (e) => { const a = addressOf(e.detail); return !!a && !PRIVATE.test(a); };
   const cameFrom = (e) => addressOf(e.src === "linux" ? e.host : e.detail); // in a Linux detail an address can be part of a command
   const outsideHost = (e) => { const a = addressOf(e.host); return !!a && !PRIVATE.test(a); };
   const createdAsUser = (who) => !!(createdIdx && createdIdx.byName.has(bareAccount(who)));
-  const netOutside = (e) => e.src === "logs" && e.kind === "logon" && e.what === "Signed in over the network" && /\bevent 4624\b/i.test(e.from)
-    && outside(e) && !!e.who && !/^(?:[^\\]+\\)?ANONYMOUS LOGON$/i.test(e.who) && (!/\$$/.test(e.who) || createdAsUser(e.who));
+  const netIn = (e) => e.src === "logs" && e.kind === "logon" && e.what === "Signed in over the network" && /\bevent 4624\b/i.test(e.from)
+    && !!e.who && !/^(?:[^\\]+\\)?ANONYMOUS LOGON$/i.test(e.who) && (!/\$$/.test(e.who) || createdAsUser(e.who));
+  const netOutside = (e) => netIn(e) && outside(e);
   const netOutsideKey = (e) => e.who.toLowerCase() + " from " + addressOf(e.detail).toLowerCase();
+  // A sign-in that worked from such an address: the rule that had it before it had one of its own, and that rule's words. A
+  // finding's key is made from them, so that a mark on it still fits.
+  function overMesh(e) {
+    const host = e.src === "linux" || e.kind === "server-access", ip = addressOf(host ? e.host : e.detail);
+    if (!ip || !MESH.test(ip)) return null;
+    const six = ip.includes(":"), own = "ev-mesh-in"; // the longer kind of address was "inside" before
+    if (e.src === "linux") return nixIn(e) && !(e.tried >= GUESSES) ? [six ? own : "ev-ssh-outside", "from " + e.host + " " + e.who] : null;
+    if (e.kind === "server-access") return e.who.endsWith("$") ? null : [six ? own : "ev-server-outside", "from " + ip];
+    if (e.kind === "gateway") return ["ev-gateway-outside", e.who + " from " + ip];
+    if (rdpIn(e)) return [six ? "ev-rdp-in" : "ev-rdp-outside", e.who + " from " + ip];
+    return netIn(e) ? [six ? own : "ev-net-outside", netOutsideKey(e)] : null;
+  }
   const netElevated = (e) => /\bwith administrator rights\b/i.test(e.detail);
   const netCreatedDollar = (e) => /\$$/.test(e.who) && createdAsUser(e.who);
   let failedByIp = null, netOutsideIdx = null;
@@ -8970,7 +9074,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Sign-ins that worked from inside the network or at the machine itself, counted together.",
       cannot: "That each was the account's owner. An intruder who is already inside the network comes from an inside address too.",
       next: "Read the list in the Toolkit, under Sign-ins and accounts, for an account or an address that does not belong.",
-      pick: (e) => nixIn(e) && !(e.tried >= GUESSES) && !outsideHost(e) && "inside", names: true, many: "sign-ins from inside or at the machine", each: (e) => `${stampOf(e.t)}  ${e.who}  ${e.host || e.what}` },
+      pick: (e) => nixIn(e) && !(e.tried >= GUESSES) && !outsideHost(e) && !overMesh(e) && "inside", names: true, many: "sign-ins from inside or at the machine", each: (e) => `${stampOf(e.t)}  ${e.who}  ${e.host || e.what}` },
     { id: "ev-ssh-noise", question: "remote", weight: 1, needs: "linux", learn: "nixlogs", title: "Addresses on the internet guessed at passwords and none got in",
       shows: "Failed sign-ins from internet addresses that have no sign-in that worked in these logs, counted together.",
       cannot: "That nobody got in. A log that was turned over, edited or not collected can hold the one that worked.",
@@ -9231,7 +9335,14 @@ window.JEB_WORKER = function jebWorker() {
       shows: "An account signed in to this machine by Remote Desktop from an address inside the network, or one the log does not give.",
       cannot: "That the person was who the account says. An intruder already inside moves between machines this way.",
       next: "Ask whether this account is expected to use Remote Desktop here, and from that machine. Then look at the machine it came from.",
-      pick: (e) => rdpIn(e) && !outside(e) && !LOOPBACK.test(addressOf(e.detail)) && (e.who + " from " + (addressOf(e.detail) || "an address not given")), lead: signedIn },
+      pick: (e) => rdpIn(e) && !outside(e) && !overMesh(e) && !LOOPBACK.test(addressOf(e.detail)) && (e.who + " from " + (addressOf(e.detail) || "an address not given")), lead: signedIn },
+    // Remote Desktop with its network sign-in is one matter, so the two are one finding for an account and an address.
+    { id: "ev-mesh-in", question: "remote", weight: 2, needs: "logs linux ual", learn: "logon", title: "Signed in over Tailscale, or from a provider's shared addresses",
+      shows: "A sign-in that worked came from an address that is not on the internet and not of the local network either. Tailscale gives these to the machines on its private network (100.64.0.0 to 100.127.255.255), and some phone and internet providers use the same ones for their customers.",
+      cannot: "Where the other machine was. Over Tailscale it can be anywhere, and intruders set it up too, to come back in without being seen by a firewall.",
+      next: "Ask whether Tailscale is used here, and whose machine has this address: its list of machines says so, with the day each one was added. If nobody knows, look for when it was installed on this machine and by whom.",
+      pick: (e) => { const as = overMesh(e); return as && ((e.src === "linux" ? "linux " : e.kind === "server-access" || e.kind === "gateway" ? e.kind + " " : "") + as[1]).toLowerCase(); },
+      before: overMesh, lead: (e) => rdpIn(e) && signedIn(e), names: true },
     { id: "ev-net-outside", question: "remote", weight: 3, needs: "logs", learn: "logon", title: "Network sign-in from an internet address",
       shows: "An account completed a Windows network sign-in (event 4624, logon type 3) from a public internet address.",
       cannot: "What was done in the session, or whether the address belongs to a legitimate user behind a gateway or VPN.",
@@ -9277,7 +9388,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Windows Server counted each account using one of its roles from each address, with the first day, the last day and how many times.",
       cannot: "What was opened or changed. It is one count for each account and address, written about once a day.",
       next: "Read the User Access Logging file in the Toolkit for accounts and addresses that do not belong, and for one that first appears on a day of the break-in.",
-      pick: (e) => e.kind === "server-access" && !outsideHost(e) && !e.who.endsWith("$") && !LOOPBACK.test(e.host) && "inside", names: true, many: "accounts and addresses reached this server" },
+      pick: (e) => e.kind === "server-access" && !outsideHost(e) && !overMesh(e) && !e.who.endsWith("$") && !LOOPBACK.test(e.host) && "inside", names: true, many: "accounts and addresses reached this server" },
     { id: "ev-logon-failed", question: "remote", weight: 2, needs: "logs linux sqllog", learn: "logon", title: "Many failed sign-ins",
       shows: "Twenty or more sign-ins failed from the same place. That is what guessing passwords looks like.",
       cannot: "Whether any guess worked. A service with an old password fails over and over too.",
@@ -10398,7 +10509,7 @@ window.JEB_WORKER = function jebWorker() {
     next: "Read the whole list in the Toolkit, newest first. Then look in auth.log for who was signed in to that account, and when.",
     of: (l) => (l.kind === "linux" && l.title !== SET_TO_START && l.title !== RUNNING && l.title !== WEB_RAN && l.title !== LONG_NAMES && l.title !== STAND_OUT && l.title !== NET_NOW ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
   // The same as ev-nix-set, for a file that came without its times.
-  const SET_TO_START = "Set to start by itself", RUNNING = "Running when it was collected", WEB_RAN = "Started by a web request, and still running", LONG_NAMES = "Long names asked for by the hundred", STAND_OUT = "Questions to the name server that stand out", NET_NOW = "Open ports and connections when it was collected", IN_VIM = "Opened or typed in vim"; // as the Linux reader calls its lists
+  const SET_TO_START = "Set to start by itself", RUNNING = "Running when it was collected", WEB_RAN = "Started by a web request, and still running", LONG_NAMES = "Long names asked for by the hundred", STAND_OUT = "Questions to the name server that stand out", NET_NOW = "Open ports and connections when it was collected", IN_VIM = "Opened or typed in vim", OLDER = /^Older /; // as the readers call their lists
   const SET_RULE = { id: "ev-nix-set-undated", question: "persist", weight: 3, needs: "linux", learn: "nixlogs", title: "Something that does not look right is set to start by itself on Linux (no date)",
     shows: SET_SHOWS, cannot: "When it was added, because the file came without the time of its last change.", next: SET_NEXT,
     of: (l) => (l.kind === "linux" && l.title === SET_TO_START && !l.t ? l.rows.filter((row) => row.note) : []) };
@@ -10543,9 +10654,10 @@ window.JEB_WORKER = function jebWorker() {
         const told = (!many && r.told && r.told(e, g)) || {}, shownEvent = many ? g.fresh : e, newest = shownEvent.name ? (r.names ? shownEvent.who || "no account name" : shownEvent.name) : shownEvent.who || "no account name";
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
         const more = inFiles + (r.sum ? r.sum(g).replace(/^\.(?=\s)/, "") : ""); // the full stop before it is put there below
+        const as = r.before && r.before(e.was ? { ...e, ...e.was, self: e } : e); // the rule and the words it had before
         const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (more ? (/[.]$/.test(e.detail) ? "" : ".") + more : "");
         const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
-        found.push({ id: startId + found.length, key: findingKey(r.keyed || r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
+        found.push({ id: startId + found.length, key: as ? findingKey(as[0], as[1] + (e.machine ? " | on " + e.machine : "")) : findingKey(r.keyed || r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || ((r.byHash || FROM_AFAR.has(e.src)) && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
           event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what: told.what || what, who: told.who || who, detail, from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose, ...(e.machine ? { machine: e.machine } : {}),
             ...((e.src === "weblog" || FROM_AFAR.has(e.src)) && !many ? { host: e.host, times: e.times } : {}) },
@@ -10559,12 +10671,19 @@ window.JEB_WORKER = function jebWorker() {
     for (const r of LIST_RULES) {
       if (!have.has(r.needs) || isOff(r.id)) continue;
       rules.push(r);
-      const lists = X.lists.map((l) => [l, r.of(l)]).filter(([, marked]) => marked.length);
-      if (lists.length) totals[r.id] = lists.length;
-      for (const [l, marked] of lists) {
-        found.push({ id: startId + found.length, key: findingKey(r.id, l.from, l.who), rule: r.id, calm: "", folder: "", name: "", size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
+      // A long history is two lists: its newest commands, and the older ones worth a look. They are one finding.
+      const lists = new Map();
+      for (const l of X.lists) {
+        const marked = r.of(l), key = marked.length && findingKey(r.id, l.from, l.who), one = lists.get(key);
+        if (one) { one.marked = one.marked.concat(marked); one.more += marked.length; } else if (key) lists.set(key, { l, key, marked, more: 0 });
+      }
+      if (lists.size) totals[r.id] = lists.size;
+      for (const { l, key, marked, more } of lists.values()) {
+        const n = marked.length - more, num = (x) => x.toLocaleString("en-GB"), things = l.title === IN_VIM ? "files and commands vim remembers" : l.kind === "device" ? "lines" : "commands", are = (x) => (x === 1 ? "is" : "are");
+        const what = OLDER.test(l.title) ? `${num(n)} older ${n === 1 ? "command" : "commands"} ${are(n)} marked, and none of the newest` : more ? `${num(n)} of the newest ${num(l.rows.length)} ${things} ${are(n)} marked, and ${num(more)} older` : `${num(n)} of ${num(l.rows.length)} ${things} ${are(n)} marked`;
+        found.push({ id: startId + found.length, key, rule: r.id, calm: "", folder: "", name: "", size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           when: stampOf(l.t), files: 1, first: "", source: "event",
-          event: { by: SAID_BY[l.kind], src: l.kind, ...(l.kind === "device" ? { saved: true } : {}), open: { tool: "lists", filters: r !== RUN_RULE && l.kind !== "device" ? { worth: ["Marked"], who: l.who ? [l.who] : [] } : { list: [l.title], who: l.who ? [l.who] : [] } }, what: `${marked.length.toLocaleString("en-GB")} of ${l.rows.length.toLocaleString("en-GB")} ${l.title === IN_VIM ? "files and commands vim remembers" : l.kind === "device" ? "lines" : "commands"} ${marked.length === 1 ? "is" : "are"} marked`, who: l.who, detail: (marked[0].note ? marked[0].note.replace(/\.$/, "") + ": " : "") + marked[0].text.slice(0, 200),
+          event: { by: SAID_BY[l.kind], src: l.kind, ...(l.kind === "device" ? { saved: true } : {}), open: { tool: "lists", filters: r !== RUN_RULE && l.kind !== "device" ? { worth: ["Marked"], who: l.who ? [l.who] : [] } : { list: [l.title], who: l.who ? [l.who] : [] } }, what, who: l.who, detail: (marked[0].note ? marked[0].note.replace(/\.$/, "") + ": " : "") + marked[0].text.slice(0, 200),
             from: l.from, command: marked.slice(0, 8).map((row) => row.text).join("\n").slice(0, 1200), n: 1, sent: 0, received: 0 } });
       }
     }
@@ -11082,7 +11201,7 @@ window.JEB_WORKER = function jebWorker() {
       const name = L.names.get(i).toLowerCase();
       if (!/^\$i|\.(?:pf|evtx|lnk|mdb|dat|hve|txt|log|trace|conf|xml|ini|rdp|sqlite)$|^[^.]+$|-ms$/.test(name)) continue;
       const folder = L.paths[L.folder.a[i]].toLowerCase(), whole = (folder ? folder + "\\" : "") + name;
-      const kind = name.endsWith(".pf") ? (folder === "windows\\prefetch" ? "prefetch" : "") : /^\$i[a-z0-9]{6}(?:\..*)?$/.test(name) ? (folder.startsWith("$recycle.bin") ? "bin" : "") : (LATER.find(([, rx]) => rx.test(whole)) || [""])[0];
+      const kind = name.endsWith(".pf") ? (folder === "windows\\prefetch" ? "prefetch" : "") : /^\$i[a-z0-9]{6}(?:\..*)?$/.test(name) ? (folder.startsWith("$recycle.bin") ? "bin" : "") : laterOf(whole);
       if (!missing.has(kind)) continue;
       if (!out[kind].n++) out[kind].first = whole.length > 160 ? name : (folder ? L.paths[L.folder.a[i]] + "\\" : "") + L.names.get(i);
     }
@@ -12862,7 +12981,7 @@ window.JEB_WORKER = function jebWorker() {
   // time, and ``key`` says which is which: it is for the person, and is never in the text.
   const AI_SIZES = { short: 60000, long: 240000, all: Infinity }; // characters
   // Accounts and folders every Windows has. They name nobody, and saying which one it was matters.
-  const NOBODY = /^(?:system|local ?system|local ?service|network ?service|administrators?|admin|guest|public|all users|default(?: user|user0|apppool|account)?|wdagutilityaccount|anonymous(?: logon)?|everyone|users?|root|nobody|www-data|daemon|nt authority|nt service|builtin|window manager|font driver host|iis apppool|workgroup|localhost|umfd-\d+|dwm-\d+|defaultuser\d*|-)$/i;
+  const NOBODY = /^(?:system|local ?system|local ?service|network ?service|administrators?|admin|guest|public|all users|default(?: user|user0|apppool|account)?|wdagutilityaccount|anonymous(?: logon)?|everyone|users?|root|nobody|www-data|daemon|domain (?:admins|users|guests|computers|controllers)|enterprise admins|schema admins|authenticated users|interactive|nt authority|nt service|builtin|window manager|font driver host|iis apppool|workgroup|localhost|umfd-\d+|dwm-\d+|defaultuser\d*|-)$/i;
   const V4 = /(?:(?<![\d.])|(?<=%[0-9a-f]{2}))(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)/gi, V6 = /(?:(?<![0-9a-z:])|(?<=%[0-9a-f]{2}))(?=[0-9a-f:]*:[0-9a-f:]*:)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-z:])/gi, SID = /S-1-(?:5-21|12-1)(?:-\d+){3,5}/gi, MAIL = /(?:(?<=%[0-9a-f]{2})|(?<!%[0-9a-f]?))[\w.+-]{1,64}(?:@|%40)[\w-]{1,63}(?:\.[\w-]{1,63})+/gi;
   const CODED = /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/=])/g, SHORT = /([^\s\\/:"'~]{1,6})~\d{1,3}(\.[^\s\\/:"'~.]{1,3})?(?![\p{L}\p{N}])/gu;
   // What Base64 stands for, when that is something a person could read: UTF-16 as PowerShell takes it, or UTF-8.
@@ -12952,8 +13071,8 @@ window.JEB_WORKER = function jebWorker() {
       let out = String(v).replace(CODED, (x) => { const plain = decoded64(x); return plain && clean(plain) !== plain ? "(encoded)" : x; });
       if (shorts.size) out = out.replace(SHORT, (x, base, end = "") => shorts.get((base + "~" + end).toLowerCase()) || x);
       out = out.replace(MAIL, (x) => give("EMAIL", x.replace(/%40/, "@"))).replace(SID, (x) => give("SID", x));
-      out = out.replace(V4, (x) => (x.split(".").some((n) => +n > 255) || /^(?:127\.|0\.0\.0\.0|255\.)/.test(x) ? x : give("ADDRESS", x, PRIVATE.test(x) ? "(inside)" : "(internet)")));
-      out = out.replace(V6, (x) => (x.length < 6 || !/[0-9a-f]/i.test(x) || /^\d\d?:\d\d:\d\d$/.test(x) ? x : give("ADDRESS", x, PRIVATE.test(x) ? "(inside)" : "(internet)")));
+      out = out.replace(V4, (x) => (x.split(".").some((n) => +n > 255) || /^(?:127\.|0\.0\.0\.0|255\.)/.test(x) ? x : give("ADDRESS", x, MESH.test(x) ? "(Tailscale)" : PRIVATE.test(x) ? "(inside)" : "(internet)")));
+      out = out.replace(V6, (x) => (x.length < 6 || !/[0-9a-f]/i.test(x) || /^\d\d?:\d\d:\d\d$/.test(x) ? x : give("ADDRESS", x, MESH.test(x) ? "(Tailscale)" : PRIVATE.test(x) ? "(inside)" : "(internet)")));
       for (const rx of tests) out = out.replace(rx, (x) => of.get(x.toLowerCase()) || x);
       return out;
     };

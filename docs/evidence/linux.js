@@ -348,10 +348,17 @@
 
     // ---- times and lines
     const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-    // Unix seconds from the parts of a date as written, or 0 when there is no such date.
+    // Unix seconds from the parts of a date as written, or 0 when there is no such date. A log has the same day on thousands of
+    // lines, so the last day is kept.
+    let dayWas = 0, dayStart = 0;
     function time(y, mo, d, h, mi, s) {
-      const t = Date.UTC(+y, mo - 1, +d, +h, +mi, +(s || 0)) / 1000, back = new Date(t * 1000);
-      return +y >= 1980 && +y < 2100 && back.getUTCMonth() === mo - 1 && back.getUTCDate() === +d && +h < 24 && +mi < 60 && +(s || 0) < 61 ? t : 0;
+      const day = y * 10000 + mo * 100 + +d, left = h * 3600 + mi * 60 + +(s || 0);
+      if (day !== dayWas) {
+        const t = Date.UTC(+y, mo - 1, +d) / 1000, back = new Date(t * 1000);
+        dayWas = day;
+        dayStart = +y >= 1980 && +y < 2100 && back.getUTCMonth() === mo - 1 && back.getUTCDate() === +d ? t : 0;
+      }
+      return dayStart && +h < 24 && +mi < 60 && +(s || 0) < 61 && left < 86400 ? dayStart + left : 0;
     }
     const sane = (t) => t > 315532800 && t < 4102444800;
     const BSD = /^(?:<\d{1,3}>)?([A-Z][a-z]{2})\s{1,2}(\d{1,2})\s(?:(\d{4})\s)?(\d\d):(\d\d):(\d\d)(?:\.\d{1,9})?\s/, ISO = /^(?:<\d{1,3}>)?(?:\d\s)?(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(?:[.,]\d{1,9})?(?:(Z)|([+-])(\d\d):?(\d\d))?:?\s/;
@@ -1704,7 +1711,12 @@
       for (const [rx, make, title, how] of ROUTES) { const m = rx.exec(at); if (m) return { where, title, bytes: how === "bytes", start: () => make(where, m) }; }
       return null;
     }
-    const knows = (at) => ROUTES.some(([rx]) => rx.test(String(at).toLowerCase()));
+    // One look for all of them, because a drive has a million names and nearly none of them is one of these. NIX is looked at once
+    // for all that start with it, so a route may only have a "|" outside brackets when NIX follows it.
+    const own = [], others = [];
+    for (const [{ source }] of ROUTES) if (source.startsWith(NIX)) own.push(...source.slice(NIX.length).split("|" + NIX)); else others.push("(?:" + source + ")");
+    const ANY = new RegExp(NIX + "(?:" + own.join("|") + ")|" + others.join("|"));
+    const knows = (at) => ANY.test(String(at).toLowerCase());
 
     // Text that is not text: a zero among the first characters. A log can end in zeros after a crash, and they are dropped.
     const notText = (b) => { let n = 0; const most = Math.min(b.length, 4096); for (let i = 0; i < most; i++) if (!b[i]) n++; return !b.length || n > most / 10; };

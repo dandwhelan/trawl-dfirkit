@@ -825,6 +825,23 @@ class LinuxLogsTogether(unittest.TestCase):
         self.assertEqual((11, 50), (got["evidence"]["more"]["dropped"], got["evidence"]["more"]["events"]))
         self.assertEqual([("ev-ssh-outside", "sam", 1), ("ev-ssh-noise", "sam", 49)], self.found(got))
 
+    def test_a_sign_in_over_tailscale_is_not_from_the_internet(self):
+        mesh = "100.101.102.103"
+        got = self.opened(("x/var/log/auth.log", [self.ssh(T, ip=mesh), self.ssh(T + 60, ip="10.0.0.9"), self.ssh(T + 120)]))
+        self.assertEqual({("ev-mesh-in", "sam", 1), ("ev-ssh-in", "sam", 1), ("ev-ssh-outside", "sam", 1)}, set(self.found(got)))
+        # Guessing from there and getting in is what it is from anywhere.
+        got = self.opened(("x/var/log/auth.log", [*[self.ssh(T + i, "Failed", ip=mesh) for i in range(12)], self.ssh(T + 60, ip=mesh)]))
+        self.assertIn("ev-ssh-guessed", {f[0] for f in self.found(got)})
+        self.assertNotIn("ev-mesh-in", {f[0] for f in self.found(got)})
+
+    def test_a_long_history_is_one_finding(self):
+        """Its newest commands and the older ones worth a look are two lists. They had one key and were two findings."""
+        plain, mark = [f"ls /srv/{i}" for i in range(250)], "useradd backup2"
+        told = lambda lines: [(f["rule"], f["event"]["what"], f["event"]["command"]) for f in self.opened(("x/root/.bash_history", lines))["findings"] if f["event"]]
+        self.assertEqual([("ev-nix-typed", "1 of the newest 200 commands is marked, and 2 older", "useradd third\nuseradd second\nuseradd first")], told(["useradd first", "useradd second", *plain, "useradd third"]))
+        self.assertEqual([("ev-nix-typed", "1 older command is marked, and none of the newest", mark)], told([mark, *plain]))
+        self.assertEqual([("ev-nix-typed", "1 of 11 commands is marked", mark)], told([*plain[:10], mark]))
+
     # ---- the machine's time zone
 
     @staticmethod
