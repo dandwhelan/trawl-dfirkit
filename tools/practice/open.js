@@ -5,6 +5,7 @@ const path=require("path"),fs=require("fs"),root=path.join(__dirname,"..",".."),
 for(const n of ["patterns.js","worker.js","unpack.js","hashes.js","fieldnotes.js"])try{require(path.join(root,"docs",n))}catch(e){console.log(n,e.message)}
 const rd=path.join(root,"docs/evidence");for(const f of fs.readdirSync(rd).sort())if(f.endsWith(".js"))require(path.join(rd,f));
 const fresh=f=>new Function("return ("+f+")()")();global.TRAWL_READ={};for(const[k,r]of Object.entries(window.TRAWL_READERS))global.TRAWL_READ[k]=fresh(r);
+global.TRAWL_OPEN=fresh(window.TRAWL_UNPACK);global.TRAWL_HASHES=window.TRAWL_HASHES||null;
 const R=window.JEB_RULES,on=new Set(R.defaultRegions),keep=x=>!x.region||on.has(x.region),rules={...R,patterns:R.patterns.filter(keep),detectors:R.detectors.filter(keep),folderDetectors:R.folderDetectors.filter(keep)};
 const files=[];(function walk(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory())walk(p);else{const s=fs.statSync(p);files.push({file:new File([fs.readFileSync(p)],e.name,{lastModified:s.mtimeMs}),path:path.relative(dir,p)})}}})(dir);
 let id=0,loaded;const w=new Map(),ask=(type,a)=>new Promise((ok,no)=>{w.set(++id,[ok,no]);global.onmessage({data:{...a,type,id}})});

@@ -21,6 +21,13 @@ of each claim whether it looks ordinary was tried too and taken out again: Qwen3
 the insider case ordinary, the theft among them, and the quiet machine suspicious. Of the 22 facts 20 are in the records now, and 96 of the 102 known ones, where it
 was 92. **So those four are known ones from here on** (`seen.json`).
 
+When no finding but remote support is strong, Trawl asks one more question, about the less usual files, shares, web pages
+and sign-ins. On 27 December 2026 Qwen3 4B did four new unseen cases on the same graphics card, three times with that
+question and three times without. Where an employee took data, it named 3 of 5 facts every time with it and none without.
+In the two where nothing bad happened, it called ordinary work suspect about as often either way; with the question it
+made three or four more claims in one of them, all marked unsure. In the fourth case the question is not asked, and it
+named 1 or 2 of 6 facts. So the question stays. Nothing was changed because of these four, so they still count as unseen.
+
 **The questions now**
 
 1. How good is it on cases it was never tuned on? They are the files in `cases/`.

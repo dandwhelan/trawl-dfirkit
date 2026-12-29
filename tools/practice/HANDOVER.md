@@ -8,13 +8,12 @@ earlier conversation. Do one job at a time and stop after each with a short repo
 ```powershell
 git clone https://github.com/dandwhelan/trawl-dfirkit
 cd trawl-dfirkit
-git switch claude/clever-clarke-es2vec
 gemini
 ```
 
-Leave the `git switch` out once that branch has been merged. Then paste:
+Then paste:
 
-> Read tools/practice/HANDOVER.md and do job A only. Follow its rules. Stop when it is done and report in under 200 words.
+> Read tools/practice/HANDOVER.md and do job E only. Follow its rules. Stop when it is done and report in under 200 words.
 
 You need Python 3.10 to 3.13, Node 20 or later, about 40 GB free for job A or B, and `pip install pytsk3 libewf-python`.
 
@@ -90,15 +89,23 @@ python tools\ai_test\run.py --model qwen3.5 --set unseen
 
 `tools/ai_test/HANDOVER.md` has the rest. Read the claims as well as the score, and count false alarms.
 
+## Job F: count false alarms on an everyday machine
+
+Have the collector make a zip of a machine in ordinary use, then:
+
+```powershell
+node --max-old-space-size=6000 tools\practice\counts.js D:\everyday\collection.zip
+```
+
+For each rule it prints how many findings stand out, how many are marked ordinary and in what sort of folder they are.
+It names no file, account, address or time, so what it prints can be shared. The zip and what `open.js` writes cannot.
+
 ## Where it stands
 
 - **The Lone Wolf laptop** (Digital Corpora, 2018, Windows 10) is done. All 921 files were read and none failed. 47 strong findings
   stood out, 44 of them accounts that Windows makes when it is installed. Now it is 6: the cloud storage tool the case is about, and
   Windows' set-up account being removed. Its answer guide is locked for teachers and was not used.
-- **Job A** has only had a first look, on Linux: 581 files were read, none failed, 104 findings stood out and 19 of those were
-  strong. The USB sticks, the network share and secret files opened from it were among them. Nothing was compared with the
-  answers yet. Begin by looking for what the suspect did to hide it on the last day, and whether that is a finding.
-- **Job B** has not been started.
-- **The two tools** have only been run on Linux. The first run on Windows may show something to fix in them.
-- **Ten unseen cases** are in `tools/ai_test/cases/`, five of them from another model's outlines. Qwen3 4B has done one,
-  on a processor: 3 of 5 facts, 6 claims, 1 called likely.
+- **Jobs A to D** are done. `results/` says step by step what Trawl found in both images, in three more (`server2022.md`,
+  `magnet2022.md`, `sysinternals.md`) and in 278 event logs of attacks (`evtx-samples.md`).
+- **The unseen cases** are the files in `tools/ai_test/cases/`. Qwen3 4B did one of them on a processor (3 of 5 facts, 6 claims,
+  1 called likely) and four on a graphics card, which `tools/ai_test/HANDOVER.md` tells of.
