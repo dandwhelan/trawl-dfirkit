@@ -1142,7 +1142,8 @@
       /malware[ _-]?remover[^\\]*(?:\\[^\\]+){0,3}\.log$/,
     ];
     // A log that was packed when it was put aside (audit-mlog-txt.1.gz) keeps its name. The worker unpacks it.
-    const knows = (at) => { const s = String(at).toLowerCase().replace(/\//g, "\\").replace(/\.(?:gz|bz2|xz)$/, ""); return KNOWN.some((rx) => rx.test(s)); };
+    const ANY = new RegExp(KNOWN.map((rx) => "(?:" + rx.source + ")").join("|"));
+    const knows = (at) => ANY.test(String(at).toLowerCase().replace(/\//g, "\\").replace(/\.(?:gz|bz2|xz)$/, ""));
     // What kind of support file an opened archive is, from the paths in it.
     function bundle(names) {
       const all = (names || []).slice(0, 200000).map((n) => String(n).toLowerCase().replace(/\//g, "\\"));

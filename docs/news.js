@@ -6,6 +6,12 @@
 "use strict";
 
 window.TRAWL_NEWS = [
+  { date: "2026-12-29", items: [
+    { kind: "better", name: "Large collections open faster", words: "Trawl now checks each file's name in about half the time. A collection with two million files opens in two thirds of the time it took." },
+    { kind: "fixed", name: "Sign-ins over Tailscale", words: "An address that Tailscale gives out was called an internet address. A sign-in from one is now a finding of its own, which says that the other machine can be anywhere." },
+    { kind: "better", name: "Built-in groups by name", words: "Windows often writes only the number of a group that was given rights. Trawl now shows Domain Admins, Authenticated Users and the others by name." },
+    { kind: "fixed", name: "One finding for a long history", words: "A PowerShell or shell history of more than 200 commands could give two findings, and marking one marked both. It is now one finding, which says how many of the marked commands are older." },
+  ] },
   { date: "2026-12-28", items: [
     { kind: "better", name: "Investigate on one screen", words: "The time line stays at the top, with every finding under it in time order. A finding opens below its line or in a panel at the side: rest the mouse on either choice to see how it looks." },
     { kind: "new", name: "Keep the checklist open", words: "Press Pin on the checklist in Investigate and it stays on the right of the findings. Press Pin again and it drops down as before." },

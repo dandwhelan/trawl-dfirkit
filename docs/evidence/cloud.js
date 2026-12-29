@@ -70,14 +70,23 @@
 
     // ---- small things
     function json(s) { try { return JSON.parse(s); } catch (e) { return null; } }
-    const bareKey = (k) => k.toLowerCase().replace(/[^a-z0-9]/g, "");
+    // A million records have the same few hundred names in them, so each is only worked out once.
+    const BARE = new Map();
+    function bareKey(k) {
+      let bare = BARE.get(k);
+      if (bare === undefined) { bare = k.toLowerCase().replace(/[^a-z0-9]/g, ""); if (BARE.size < 20000 && k.length < 100) BARE.set(k, bare); }
+      return bare;
+    }
+    // An object with nothing in it that nobody put there, as Object.create(null) makes, but one the browser keeps in its quick form.
+    function Plain() {}
+    Plain.prototype = Object.create(null);
     // The same record with every name in small letters and nothing but letters and numbers, so that "Date (UTC)",
     // createdDateTime and CreatedDateTime can each be asked for in one way.
     function lower(v, depth) {
       if (!v || typeof v !== "object" || depth > 7) return v;
       if (Array.isArray(v)) return v.slice(0, 500).map((x) => lower(x, depth + 1));
-      const out = Object.create(null);
-      for (const k of Object.keys(v)) out[bareKey(k)] = lower(v[k], depth + 1);
+      const out = new Plain();
+      for (const k of Object.keys(v)) { const x = v[k]; out[bareKey(k)] = x && typeof x === "object" ? lower(x, depth + 1) : x; }
       return out;
     }
     function pick(o, ...names) {
@@ -1394,7 +1403,30 @@
         if (e < 0 || !(csv || lines)) { start = csv || lines ? p : -1; } else { start = e + 1; p = e + 1; }
         reset();
       }
+      // JSON comes by the gigabyte, so what is needed for each byte of it is kept at hand.
+      function scanJson() {
+        const bytes = buf, end = have, limit = () => (start < 0 ? end : start + MOST.record);
+        let at = p, text = inside, skip = escaped, most = limit();
+        while (at < end) {
+          const c = bytes[at++];
+          if (text) {
+            if (skip) skip = false;
+            else if (c === 34) text = false;
+            else if (c === 92) skip = true;
+          } else if (c === 34) text = true;
+          else if (c === 123 || c === 91) {
+            if (c === 123 && start < 0 && recordDepth()) { start = at - 1; most = limit(); }
+            if (stack.length < 200) stack.push(c);
+          } else if (c === 125 || c === 93) {
+            stack.pop();
+            if (c === 125 && start >= 0 && recordDepth()) { emit(start, at); start = -1; most = end; }
+          }
+          if (at > most) { p = at; overflow(); text = skip = false; most = end; }
+        }
+        p = at; inside = text; escaped = skip;
+      }
       function scan() {
+        if (!csv && !lines) { scanJson(); return; }
         while (p < have) {
           const c = buf[p];
           if (csv) {
@@ -1411,20 +1443,7 @@
               if (c === 34) quote = true;
             } else if (c === 34 && (p === start || buf[p - 1] === delimiter)) inside = true;
             else if (c === 10) { emit(start, p); start = p + 1; }
-          } else if (lines) {
-            if (c === 10) { emit(start, p); start = p + 1; }
-          } else if (inside) {
-            if (escaped) escaped = false;
-            else if (c === 92) escaped = true;
-            else if (c === 34) inside = false;
-          } else if (c === 34) inside = true;
-          else if (c === 123 || c === 91) {
-            if (c === 123 && start < 0 && recordDepth()) start = p;
-            if (stack.length < 200) stack.push(c);
-          } else if (c === 125 || c === 93) {
-            stack.pop();
-            if (c === 125 && start >= 0 && recordDepth()) { emit(start, p + 1); start = -1; }
-          }
+          } else if (c === 10) { emit(start, p); start = p + 1; }
           p++;
           if (start >= 0 && p - start > MOST.record) {
             if (lines) { broken(); const e = buf.subarray(0, have).indexOf(10, p); if (e < 0) { start = p; } else { start = p = e + 1; } } else overflow();

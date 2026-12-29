@@ -355,6 +355,10 @@ Frontend (`frontend/src/`):
   `placeOf` says what each file is from its path. A new kind goes in `placeOf`,
   `readEvidence`, `evidence()` and `EVIDENCE` in `web/explorer.js`; one that is
   only recognised goes in `LATER`.
+- A drive has millions of names, so what is asked of every one is asked quickly: expressions are joined into one (`anyOf`,
+  `laterOf`, `ANY` in the text, nas and linux readers), and the times of a file (`More`) are only written out when a rule asks.
+  So no expression in `LATER`, `ROUTES` or `KNOWN` may have a flag, and in the Linux reader a `|` outside brackets needs `NIX`
+  after it. `tests/test_quick_ways.py` holds each quick way against the plain one.
 - A journal record's folder is a record number. Both `$MFT` readers note which
   folder each number is (`noteDir`, `L.dirs`), and `finish` renumbers them with
   the folders. Names a rule is about are kept as `E.hits` and settled into
@@ -645,7 +649,13 @@ Frontend (`frontend/src/`):
 - An account's number becomes a name in `orderMore`: from the registry, or else from the event logs (`whose`,
   `E.more.logged`). A finding's `key` is made from the words of its events, so whatever is changed there has to keep the
   old words in the event's `was`, which `eventFindings` gives to `pick`. The account a Security line is about, not the one
-  that did it, is `accountIn`; a finding says it first (`told`). `tests/test_accounts.py`.
+  that did it, is `accountIn`; a finding says it first (`told`). `tests/test_accounts.py`. Groups whose number is the same
+  everywhere are named by `groupOf`, last of all.
+- Tailscale's addresses (`MESH`) are neither on the internet nor inside: a sign-in from one is `ev-mesh-in` and in no other
+  rule (`overMesh`), except when passwords were guessed first. Its `before(e)` gives the rule and the words that made the key
+  when another rule told it: use that when single findings of several rules move to one, as `keyed` is for a whole rule.
+- A finding made from a list is one for each file and account, whatever number of lists the reader made of it (the newest
+  commands of a history and its older ones are two).
 - Which record a finding came from is `chipOf` in the worker and `seenBy` in
   `web/explorer.js`; the Investigate filters are drawn from it (`paintPicker`).
 - `calm` on a finding is why it looks ordinary: `CALM` in
