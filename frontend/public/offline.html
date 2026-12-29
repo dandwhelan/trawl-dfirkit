@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-8m3AVohLKRCbjipVfZrBdERhFtLdh3QOROyH2s12wfc=' 'sha256-34e/qHjubih9/mwf4KR3bQqhtCtrl3aUgUHO07KI76o=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-3mQ5PApTOCGuTCT8psfGRExD3pazq9Qx94DVGN4Qxfk=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-lPdSEU8ZeRy57HamsCnvzVW8FSboBdUOjVx/5MZKvPM='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-8m3AVohLKRCbjipVfZrBdERhFtLdh3QOROyH2s12wfc=' 'sha256-34e/qHjubih9/mwf4KR3bQqhtCtrl3aUgUHO07KI76o=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-7hhwIGkyj+/JYTshoVmXbxAoJeHhqGa1wCm+e+3REus=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-lPdSEU8ZeRy57HamsCnvzVW8FSboBdUOjVx/5MZKvPM='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5842,7 +5842,7 @@ window.JEB_WORKER = function jebWorker() {
       lastPath: "", lastFolder: 0, badStatus: 0, hasStatus: false, warnings: [],
       // [kit
       // Investigate: last opened as Unix seconds, and what the artefact rules found.
-      accessed: new Numbers(Uint32Array), spots: new Map(), copies: new Set(), hereOf: [], examined: 0, goneSeen: 0,
+      accessed: new Numbers(Uint32Array), spots: new Map(), copies: new Set(), hereOf: [], hereBy: new Map(), examined: 0, goneSeen: 0,
       checked: new Map(),
       relevant: new Map(), aside: new Map(), // findings marked by hand as relevant or not: the finding's key, then when and the note
       // kit]
@@ -5927,12 +5927,13 @@ window.JEB_WORKER = function jebWorker() {
   const rootOf = (folder) => { const m = A.nested.exec(folder.toLowerCase()); return m ? m[1] : ""; };
   // The rules a name in a folder could be about, or null. The evidence readers ask this too.
   function rulesFor(f, folder, low) {
-    let here = f >= 0 ? L.hereOf[f] : undefined;
+    let here = f >= 0 ? L.hereOf[f] : L.hereBy.get(folder);
     if (here === undefined) {
       const path = folder.toLowerCase();
       here = (A.narrow.test(path) ? A.placed : A.wide).filter((i) => A.rules[i].whereRx.test(path) && (A.rules[i].check !== "copy" || A.nested.test(path)));
       if (!here.length) here = NO_RULES;
       if (f >= 0) L.hereOf[f] = here;
+      else { if (L.hereBy.size >= 50000) L.hereBy.clear(); L.hereBy.set(copy(folder), here); } // a journal names the same lost folders again and again
     }
     const named = A.byName.get(low), dot = low.lastIndexOf("."), ended = dot >= 0 ? A.byEnd.get(low.slice(dot)) : undefined;
     if (!named && !ended && !here.length) return null; // nearly every file leaves here
@@ -11995,7 +11996,7 @@ window.JEB_WORKER = function jebWorker() {
         row.seq = f === undefined ? -1 : seqOf[f];
       }
     }
-    L.hereOf = null;
+    L.hereOf = L.hereBy = null;
     if (L.dirs) for (let i = 0; i < L.dirs.f.length; i++) if (L.dirs.f.a[i] >= 0) L.dirs.f.a[i] = seqOf[L.dirs.f.a[i]];
     // kit]
 

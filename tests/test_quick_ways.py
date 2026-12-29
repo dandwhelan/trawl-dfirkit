@@ -18,7 +18,7 @@ class QuickWaysTests(unittest.TestCase):
         got = json.loads(done.stdout)
         self.assertEqual([], got["differ"])
         # And that there was something to tell apart.
-        for what, least in {"paths": 5000, "kinds": 100, "folders": 1000, "linux": 100, "text": 20, "nas": 10, "times": 40000, "clocks": 1000}.items():
+        for what, least in {"paths": 5000, "kinds": 100, "folders": 1000, "kept": 1000, "linux": 100, "text": 20, "nas": 10, "times": 40000, "clocks": 1000}.items():
             self.assertGreater(got["tried"][what], least, what)
 
 

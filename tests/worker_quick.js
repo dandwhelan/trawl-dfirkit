@@ -26,7 +26,7 @@ for (const file of fs.readdirSync(path.join(root, "tests"))) if (/\.(?:js|py)$/.
 }
 out.tried.paths = paths.size;
 
-const { anyOf, LATER, laterOf, written, yearOf } = inside(window.JEB_WORKER, "", "anyOf, LATER, laterOf, written, yearOf");
+const { anyOf, LATER, laterOf, written, yearOf, rulesFor, begin } = inside(window.JEB_WORKER, "", "anyOf, LATER, laterOf, written, yearOf, rulesFor, begin: (rules) => { setRules(rules); L = newListing(); return [A, L]; }");
 // Joined into one expression, a part with a flag of its own would lose it.
 for (const [kind, rx] of LATER) if (rx.source !== undefined && rx.flags) differ("flags on " + kind);
 let hits = 0;
@@ -45,6 +45,21 @@ for (const p of folders) { const plain = each.some((rx) => rx.test(p)); if (plai
 for (let i = 0; i < wheres.length; i++) { const one = anyOf([wheres[i]]); for (const p of folders) if (one.test(p) !== each[i].test(p)) { differ(`${wheres[i].slice(0, 80)} on ${p}`); break; } }
 if (anyOf([]).test("")) differ("no expressions at all is not none");
 out.tried.folders = hits;
+
+// The rules a name in a folder could be about, for a folder the file list does not have: asked of every rule by itself, asked for the first time, and kept.
+{
+  const [A, L] = begin(window.JEB_RULES), told = (hits) => [...(hits || [])].sort((a, b) => a - b).join(" "), names = ["a.exe", "a.ps1", "web.config", "readme.txt"];
+  hits = 0;
+  for (const p of folders) {
+    const placed = A.rules.map((r, i) => i).filter((i) => A.rules[i].whereRx && A.rules[i].whereRx.test(p) && (A.rules[i].check !== "copy" || A.nested.test(p)));
+    for (const name of names) {
+      const first = told(rulesFor(-1, p, name)), kept = told(rulesFor(-1, p, name)), here = L.hereBy.get(p);
+      if (first) hits++;
+      if (first !== kept || !here || [...here].join(" ") !== placed.join(" ")) differ(`the rules for ${name} in ${p}: ${first}, then ${kept}; its folder has ${placed.join(" ")}`);
+    }
+  }
+  out.tried.kept = hits;
+}
 
 for (const [name, list, names] of [["linux", "ROUTES", "NIX"], ["text", "ROUTES", ""], ["nas", "KNOWN", ""]]) {
   const got = inside(window.TRAWL_READERS[name], "const ANY = ", `routes: ${list}${names ? ", " + names : ""}`), all = got.routes.map((r) => (Array.isArray(r) ? r[0] : r));
