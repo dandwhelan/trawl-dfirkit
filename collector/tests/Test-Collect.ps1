@@ -108,6 +108,15 @@ $Work = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
 [void][System.IO.Directory]::CreateDirectory($Work)
 $script:Base = [System.IO.Path]::Combine($Work, ('t' + [guid]::NewGuid().ToString('N')))   # always new, so nothing that was there can be removed
 $script:Tree = $script:Base + '\tree\'
+$haveJunction = $false
+$junction = ''
+# The made-up drives go whether the tests end or an error stops them: left behind, they read as a break-in on this machine.
+# A test may have put functions of its own over the collector's, so this uses none of them.
+function Clear-TestFolder {
+    if ($haveJunction) { try { [System.IO.Directory]::Delete($junction, $false) } catch { } }
+    try { [System.IO.Directory]::Delete($script:Prefix + $script:Base, $true) } catch { Write-Host ('note: could not remove ' + $script:Base + ': ' + $_) }
+}
+trap { Clear-TestFolder; break }
 [void][System.IO.Directory]::CreateDirectory($script:Tree)
 Write-Host ('PowerShell {0}, work folder {1}' -f $PSVersionTable.PSVersion, $script:Base)
 
@@ -173,7 +182,21 @@ $wanted = @(
     'ProgramData\Veeam\Backup\Audit\audit.csv',
     'Program Files\Microsoft\Exchange Server\V15\Logging\CmdletInfra\LocalPowerShell\Cmdlet\cmdlet_1.log',
     'Users\alice\AppData\Local\Ollama\server.log',
-    'Users\alice\AppData\Local\Ollama\server-1.log'
+    'Users\alice\AppData\Local\Ollama\server-1.log',
+    'Users\alice\AppData\Local\Google\Chrome\User Data\Default\Secure Preferences',
+    'Users\alice\AppData\Local\Google\Chrome\User Data\Default\Preferences',
+    'Users\alice\AppData\Local\Microsoft\Edge\User Data\Profile 1\Secure Preferences',
+    'Users\alice\AppData\Roaming\Opera Software\Opera Stable\Preferences',
+    'Users\alice\AppData\Roaming\Mozilla\Firefox\Profiles\ab12cd34.default-release\extensions.json',
+    'ProgramData\Symantec\Symantec Endpoint Protection\14.3.0.1\Data\Logs\AV\01022026.Log',
+    'ProgramData\Sophos\Sophos Anti-Virus\logs\SAV.txt',
+    'ProgramData\ESET\ESET Security\Logs\virlog.dat',
+    'ProgramData\McAfee\DesktopProtection\OnAccessScanLog.txt',
+    'ProgramData\McAfee\Endpoint Security\Logs\OnAccessScan_Activity.log',
+    'ProgramData\Malwarebytes\MBAMService\RtpDetections\one.json',
+    'Program Files (x86)\Trend Micro\OfficeScan Client\Misc\pccnt35.log',
+    'Windows\Debug\mrt.log',
+    'Windows\Debug\msert.log'
 )
 # Only with -IncludeToolSettings: these can hold saved passwords.
 $settings = @(
@@ -189,7 +212,8 @@ $settings = @(
     'Users\alice\.claude.json',
     'Users\alice\.claude\settings.json',
     'Users\alice\.gemini\settings.json',
-    'Users\alice\.copilot\mcp-config.json'
+    'Users\alice\.copilot\mcp-config.json',
+    'Users\alice\AppData\Local\Microsoft\Windows\WebCache\WebCacheV01.dat'
 )
 # Only with -IncludeContent: what people wrote and looked at.
 $content = @(
@@ -232,7 +256,12 @@ $never = @(
     'Users\alice\AppData\Local\Ollama\db.sqlite',
     'ProgramData\Veeam\Backup\Job One\Job.One.log',
     'Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\DATA\master.mdf',
-    'Windows\SYSVOL\domain\Policies\{31B2F340-016D-11D2-945F-00C04FB984F9}\Machine\Preferences\Groups\Groups.xml'
+    'Windows\SYSVOL\domain\Policies\{31B2F340-016D-11D2-945F-00C04FB984F9}\Machine\Preferences\Groups\Groups.xml',
+    'Users\alice\AppData\Local\Google\Chrome\User Data\Default\Web Data',
+    'Users\alice\AppData\Local\Microsoft\Windows\WebCache\V01.log',
+    'ProgramData\Symantec\Symantec Endpoint Protection\14.3.0.1\Data\Quarantine\1A2B3C4D.VBN',
+    'ProgramData\Malwarebytes\MBAMService\Quarantine\ab12.data',
+    'ProgramData\ESET\ESET Security\Quarantine\AB12.NQF'
 )
 $n = 0
 foreach ($rel in ($wanted + $secret + $settings + $content + $never)) { $n++; New-TestFile $rel ('made-up file {0}: {1}' -f $n, $rel) }
@@ -1038,8 +1067,7 @@ ${function:Invoke-FileCollection} = $realFiles
 ${function:Invoke-LiveCollection} = $realLive
 
 # --- tidy up -------------------------------------------------------------------
-if ($haveJunction) { try { [System.IO.Directory]::Delete($junction, $false) } catch { } }
-try { Remove-Folder $script:Base } catch { Write-Host ('note: could not remove ' + $script:Base + ': ' + (Get-ErrText $_)) }
+Clear-TestFolder
 
 Write-Host ('{0} passed, {1} failed' -f $script:Passed, $script:Failed)
 if ($script:Failed -gt 0) { exit 1 }

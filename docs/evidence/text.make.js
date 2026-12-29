@@ -148,6 +148,19 @@
     const action1 = (all) => file(all.map((e) => `${day(e.t).replace(/-/g, "").slice(2)} ${clock(e.t)} 4100 ${e.says}`));
     const level = (all) => file(all.map((e) => `${day(e.t)} ${clock(e.t)}.120 ${e.says}`));
     const tightvnc = (all) => file(all.flatMap((e) => [`[4100/ 4200] ${day(e.t)} ${clock(e.t)} + Incoming rfb connection from ${e.ip} to port 5900`, `[4100/ 4200] ${day(e.t)} ${clock(e.t)} ! Client #1 connected`]));
+    // In UTF-16 as the server writes it. ``zone`` is in minutes, and undefined leaves out the line that says it.
+    const sqlServer = (all, zone) => {
+      const at = (t) => `${day(t + (zone || 0) * 60)} ${clock(t + (zone || 0) * 60)}.12`, lines = [`${at(all[0].t - 60)} Server      Microsoft SQL Server 2022 (RTM) - 16.0.1000.6 (X64)`];
+      if (zone !== undefined) lines.push(`${at(all[0].t - 60)} Server      UTC adjustment: ${zone < 0 ? "-" : ""}${Math.floor(Math.abs(zone) / 60)}:${String(Math.abs(zone) % 60).padStart(2, "0")}`);
+      for (const e of all) {
+        if (e.failed !== undefined) lines.push(`${at(e.t)} Logon       Error: 18456, Severity: 14, State: 8.`, `${at(e.t)} Logon       Login failed for user '${e.failed}'. Reason: Password did not match that for the login provided. [CLIENT: ${e.ip || "<local machine>"}]`);
+        else if (e.option) lines.push(`${at(e.t)} spid52      Configuration option '${e.option}' changed from ${e.from} to ${e.to}. Run the RECONFIGURE statement to install.`);
+        else lines.push(`${at(e.t)} spid52      ${e.says}`);
+      }
+      const text = "\ufeff" + lines.join("\r\n") + "\r\n", out = new Uint8Array(text.length * 2);
+      for (let i = 0; i < text.length; i++) { out[i * 2] = text.charCodeAt(i) & 255; out[i * 2 + 1] = text.charCodeAt(i) >> 8; }
+      return out;
+    };
     const ultravnc = (all) => file(all.map((e) => { const [y, m, d] = day(e.t).split("-"); return `${+d}/${+m}/${y} ${clock(e.t).slice(0, 5)}\t${e.bad ? "Invalid attempt from client" : "Connection received from"} ${e.ip}`; }));
     const realvnc = (all) => file(all.flatMap((e) => [["connected", ""], e.bad ? ["disconnected", " ([AuthFailure] Either the username was not recognised, or the password was incorrect)"] : ["authenticated", `, as ${e.user} (f permissions)`]].map(([what, more], i) => `${iso(e.t + i).slice(0, 23)}Z SAMPLE-PC vncserver[4100]: Connections: ${what}: ${e.ip}::${e.port} (TCP)${more}`)));
     const ngrok = (all) => bytes(all.map((e) => `t=${iso(e.t).slice(0, 19)}+0000 lvl=info ${e.from ? `msg="join connections" obj=join id=0a1b2c l=127.0.0.1:3389 r=${e.from}` : `msg="started tunnel" obj=tunnels name=command_line addr=${e.addr} url=${e.url}`}\n`).join(""));
@@ -171,7 +184,7 @@
     const table = (names, rows, by) => file([names, ...rows].map((r) => r.map((v) => { const s = String(v === undefined || v === null ? "" : v); return /["\r\n]/.test(s) || s.includes(by || ",") ? `"${s.replace(/"/g, '""')}"` : s; }).join(by || ",")));
 
     return { anydeskSessions, anydeskTrace, teamviewerIn, teamviewerOut, rclone, rcloneLocked, setupLog, hosts, rdp, knownHosts, authorizedKeys, filezilla, winscp,
-      teamviewerLog, splashtop, splashtopFiles, supremo, ultraviewer, remoteUtilities, ammyy, rustdesk, rustdeskSettings, atera, simplehelp, mesh, netsupport, screenconnect, logmein, action1, level, tightvnc, ultravnc, realvnc, ngrok, cloudflared, tailscale, sshd,
+      teamviewerLog, splashtop, splashtopFiles, supremo, ultraviewer, remoteUtilities, ammyy, rustdesk, rustdeskSettings, atera, simplehelp, mesh, netsupport, screenconnect, logmein, action1, level, sqlServer, tightvnc, ultravnc, realvnc, ngrok, cloudflared, tailscale, sshd,
       pcaLaunch, pcaGeneral, mplog, firewall, crash, transcript, table };
   };
 })(typeof window !== "undefined" ? window : globalThis);

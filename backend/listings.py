@@ -246,7 +246,7 @@ def import_listing(
             if fname:
                 # Investigate looks at deleted records too, listed or not.
                 spotter.see(folder, fname, size, modified, entry.created, entry.changed, entry.born,
-                            entry.gone, entry.zero, entry.accessed)
+                            entry.gone, entry.zero, entry.accessed, entry.runs, entry.link, entry.empty, entry.void, entry.plain)
             if entry.gone and not include_deleted:
                 continue
             # kit]
@@ -948,9 +948,15 @@ def _file_filter(conn: sqlite3.Connection, listing_id: int, params: dict) -> tup
     elif params.get("evidence") == "folder":
         where += " AND f.evidence = 'folder'"
     if params.get("q"):
-        like = "%" + params["q"].replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
-        where += " AND (f.name LIKE ? ESCAPE '!' OR d.path LIKE ? ESCAPE '!')"
+        # Without the drive in front of a path, as many lists have none. A whole path is the folder's end and the name's start.
+        words = re.sub(r"^[A-Za-z]:\\(?=.)", "", params["q"].strip()).replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        like, (folder, cut, name) = f"%{words}%", words.rpartition("\\")
+        where += " AND (f.name LIKE ? ESCAPE '!' OR d.path LIKE ? ESCAPE '!'"
         args += [like, like]
+        if cut:
+            where += " OR (d.path LIKE ? ESCAPE '!' AND f.name LIKE ? ESCAPE '!')"
+            args += [f"%{folder}", f"{name}%"]
+        where += ")"
     return where, args
 
 

@@ -6,6 +6,8 @@ if (typeof File === "undefined") process.exit(3); // needs Node 20 or later
 global.window = {};
 global.self = global;
 require(path.join(root, "docs/patterns.js"));
+require(path.join(root, "docs/unpack.js"));
+global.TRAWL_OPEN = window.TRAWL_UNPACK();
 require(path.join(root, "docs/worker.js"));
 const R = window.JEB_RULES, on = new Set(R.defaultRegions), keep = (x) => !x.region || on.has(x.region);
 const rules = { ...R, patterns: R.patterns.filter(keep), detectors: R.detectors.filter(keep), folderDetectors: R.folderDetectors.filter(keep) };

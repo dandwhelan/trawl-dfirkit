@@ -565,8 +565,13 @@
     }
 
     // ---- hosts
+    // Names only a company's own network has, and names no one can own. Sending those somewhere is what the file is for.
+    const PRIVATE_NAME = /^[^.]+$|\.(?:local|localhost|localdomain|lan|internal|intranet|corp|home|private|test|example|invalid|arpa)$/i;
+    // The front doors of companies that make virus scanners or look at files for people. A list that blocks advertising has
+    // their counting servers, and not these. Windows Update is not here: people who want no updates block it themselves.
+    const GUARDS = /^(?:(?:www|downloads?|updates?|support)\.)?(virustotal|kaspersky|avast|avg|eset|bitdefender|malwarebytes|mcafee|norton|symantec|sophos|trendmicro|f-secure|avira|drweb|comodo|pandasecurity|hybrid-analysis|bleepingcomputer|emsisoft|hitmanpro|crowdstrike|sentinelone|clamav|gdatasoftware|zonealarm|superantispyware|adaware)\.(?:com|net|org|de|ru)$/i;
     function hosts(text, where) {
-      const rows = [], away = [], out = { what: "Windows hosts file", records: 0, notes: [] };
+      const rows = [], away = [], out = { what: "Windows hosts file", records: 0, notes: [] }, sent = new Map(), kept = new Set(), makers = new Set(), events = [];
       for (const [line] of lines(text)) {
         const parts = line.split("#")[0].trim().split(/\s+/), address = parts.shift();
         if (!/^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f:.]*:[0-9a-f:.]*(?:%\w+)?)$/i.test(address)) continue;
@@ -577,7 +582,16 @@
         const row = { text: tidy(address + " " + names.join(" "), 300), note: "Sends this name somewhere else" };
         // A long list is mostly names that are blocked. The ones sent to a real address come first.
         (own ? rows : away).push(row);
+        for (const name of names) {
+          const guard = own && GUARDS.exec(name);
+          if (guard) makers.add(guard[1].toLowerCase());
+          if (own ? guard : !PRIVATE_NAME.test(name)) (own ? kept : sent.get(address) || sent.set(address, new Set()).get(address)).add(name.toLowerCase());
+        }
       }
+      const some = (set) => [...set].slice(0, 6).map((n) => tidy(n, 100)).join(", ") + (set.size > 6 ? ` and ${count(set.size - 6)} more` : ""), t = where.modified, from = source(where);
+      for (const [address, names] of [...sent].slice(0, 20)) events.push({ t, kind: "hosts-sent", what: "The hosts file sends a web address to a computer of somebody's choice", who: "", host: address, detail: `${some(names)}: sent to ${address}. The time is when the file last changed`, from });
+      if (makers.size >= 3) events.push({ t, kind: "hosts-blocked", what: "The hosts file blocks the sites of virus scanners", who: "", detail: `${some(kept)}. The time is when the file last changed`, from });
+      if (events.length) out.events = events;
       if (!rows.length && !away.length) out.notes.push("The hosts file has nothing added to it.");
       list(out, "hosts file entries", where, source(where), away.concat(rows));
       return out;
@@ -782,7 +796,7 @@
       const m = /^\[?(?:::ffff:)?((?:\d{1,3}\.){3}\d{1,3}|[0-9a-f:]*:[0-9a-f:]*:[0-9a-f:.]*)\]?(?::{1,2}(\d{1,5}))?$/i.exec(s.trim());
       return m ? { host: m[1], port: m[2] || "" } : null;
     }
-    const inside = (host) => /^(?:10\.|127\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|::1$|f[cde][0-9a-f]{2}:)/i.test(host);
+    const inside = (host) => /^(?:10\.|127\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|f[cde][0-9a-f]{2}:)/i.test(host);
     // The same thing said again within ``apart`` seconds is one event.
     function once(apart) {
       const seen = new Map();
@@ -1031,6 +1045,31 @@
       return log(out, events);
     }
 
+    // SQL Server's own log. It keeps the one before each of the last six starts, so it can go back further than the Application
+    // log, which has the same lines. Its first lines say how far its clock is from UTC. The words are the evtx reader's, so that
+    // a line both have can be told as one (``joinTwice`` in the worker).
+    const SQL_RUNS = /^(?:xp_cmdshell|Ole Automation Procedures|clr enabled|external scripts enabled|Ad Hoc Distributed Queries)$/i;
+    function sqlServer(text, where) {
+      const out = start("SQL Server log", text), events = [];
+      let zone = null, local = false;
+      for (const [line, n] of hits(text, /UTC adjustment: |Login failed for user |Configuration option '|blocked access to procedure /g)) {
+        const own = /\bUTC adjustment: ([+-]?)(\d{1,2}):(\d\d)\s*$/.exec(line), s = stamp(line);
+        if (own) { zone = (own[1] === "-" ? -1 : 1) * (+own[2] * 3600 + +own[3] * 60); continue; }
+        if (!s || !s.t) continue;
+        const make = (kind, what, more) => { if (zone === null) local = true; events.push({ t: s.t - (zone || 0), kind, what, who: "", from: `${where.name}, line ${n}`, ...more, ...(zone === null ? { local: true } : {}) }); };
+        // Whoever signs in chooses the name, so the address is the last one on the line and not one inside the name.
+        let g = /Login failed for user '([^\r\n]{0,300})'\.(.*)$/.exec(line);
+        if (g) {
+          const at = /\[CLIENT: ([^\]\r\n]{1,60})\]\s*$/.exec(g[2]), a = at && !/local machine/i.test(at[1]) && address(at[1]), why = tidy(g[2].replace(/\s*\[CLIENT: [^\]]*\]\s*$/, "").replace(/^\s*Reason: /i, "").replace(/\.\s*$/, ""), 120);
+          make("logon-failed", "Failed to sign in (SQL Server)", { who: tidy(g[1], 120), detail: [why, a && "from " + a.host].filter(Boolean).join(", "), ...(a ? { host: a.host } : {}) });
+        } else if ((g = /Configuration option '([^']{1,80})' changed from (\d+) to (\d+)/.exec(line))) {
+          if (SQL_RUNS.test(g[1]) && g[3] === "1" && g[2] !== "1") make("sql-setting", "SQL Server allowed to run other programs", { detail: g[1] + " turned on" });
+        } else if (/blocked access to procedure '[^']*xp_cmdshell'/i.test(line)) make("sql-blocked", "SQL Server blocked xp_cmdshell", { detail: "xp_cmdshell blocked because it is turned off" });
+      }
+      out.notes.push(events.length ? (local ? LOCAL : "The log says how far its clock is from UTC when the server starts, and its times were turned into UTC with that. If the clocks changed while it ran, the rest are an hour out.") : "The log has no failed sign-in and no setting that lets SQL Server run programs. It only has the sign-ins the server was told to write down.");
+      return log(out, events);
+    }
+
     // Commands sent to this machine by whoever runs the Atera account.
     function atera(text, where) {
       const out = start("Atera list of commands", text), events = [], order = dayOrder(text) || "dmy";
@@ -1216,7 +1255,7 @@
           if (fresh(t, g[1] + path)) events.push({ t, kind: "defender-found", what: "Defender found a threat", who: "", ...(path ? { path } : {}), detail: g[1] + (/EMS/.test(line) ? ", in memory" : ""), from });
         } else if ((g = /Blocked file: ?(.{1,1000}?)(?:\.? Process: ?(.{1,300}))?$/.exec(line))) {
           if (fresh(t, g[1])) events.push({ t, kind: "defender-found", what: "Defender blocked a file", who: "", path: tidy(g[1], 1000), detail: "Defender stopped a program from opening this file" + (g[2] ? ": " + tidy(g[2], 200) : ""), from });
-        } else if ((g = /\[Exclusion\] ?(.{1,1000}?)(?: -> (.{1,1000}))?$/.exec(line))) {
+        } else if ((g = /\[Exclusion\] ?(?! ?(?:BEGIN|END): )(.{1,1000}?)(?: -> (.{1,1000}))?$/.exec(line))) {
           const path = tidy(g[2] || g[1], 300);
           if (!skipped.has(path.toLowerCase()) && skipped.size < 5000) { skipped.add(path.toLowerCase()); events.push({ t, kind: "defender-exclusion", what: "Defender was told to skip something", who: "", detail: path, from }); }
         }
@@ -1350,6 +1389,7 @@
       [/(?:^|\\)\.?cloudflared\\(?:.*\\)?config\.ya?ml$/, "Cloudflare Tunnel settings", cloudflaredSettings],
       [/(?:^|\\)tailscale-[^\\]*\.txt$|(?:^|\\)tailscale\\(?:.*\\)?[^\\]+\.(?:txt|log)$/, "Tailscale log", tailscale, true],
       [/(?:^|\\)sshd[^\\]*\.log$/, "OpenSSH server log", sshd, true],
+      [/(?:^|\\)errorlog(?:\.\d{1,3})?$/, "SQL Server log", sqlServer, true],
       [/(?:^|\\)\.?rclone\.conf$/, "rclone settings", rclone],
       [/(?:^|\\)setupapi\.dev(?:\.[\w-]+)?\.log$/, "Windows log of devices being set up", setup, true],
       [/(?:^|\\)drivers\\etc\\hosts$/, "Windows hosts file", hosts],
@@ -1901,7 +1941,9 @@
       return rowsOf({ u, wide: doc.wide, text: (x, y) => dec.decode(u.subarray(x, y)) }, " ", names, 0, { title, notes, split, live: SPACED });
     }
     // Whether ``read`` has something to say about a file, from its folder and name in lower case.
-    const knows = (at) => ROUTES.some(([rx]) => rx.test(at));
+    // One look for all of them, because a drive has a million names and nearly none of them is one of these.
+    const ANY = new RegExp(ROUTES.map(([rx]) => "(?:" + rx.source + ")").join("|"));
+    const knows = (at) => ANY.test(at);
     return { read, look, knows, hide };
   }
   (root.TRAWL_READERS || (root.TRAWL_READERS = {})).text = reader;

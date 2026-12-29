@@ -34,9 +34,52 @@
   --none:#9a8aa1; --sys:#796a7f; --h1:#564565; --h2:#75578f; --h3:#966fb8; --h4:#bd95e1; --h5:#e3cdf8;
   --ring1:#493b50; --ring2:#5a4862; --ring-line:#7a6683; --sheet:#ebe5ee; --page:#584a5e; --page-line:#8f8096;
 }
-/* The button between light and dark, and the list of shades, each shown as a small window in its own colours. */
+[data-look="ocean"] {
+  --chrome:#052f3b; --side:#0d3642; --panel:#163d4a; --raise:#244956; --ink:#e4f3f9; --soft:#a8c7d2; --line:#2f5a69; --hover:#1a4d5d; --pick:#18575a; --accent:#65d1d7; --on-accent:#002531; --card:#003538;
+  --none:#6c99a9; --sys:#4b7887; --h1:#285658; --h2:#1a7378; --h3:#16959b; --h4:#4ebcc2; --h5:#ade3e5;
+  --ring1:#134858; --ring2:#15596c; --ring-line:#38788d; --sheet:#daebf1; --page:#2b5665; --page-line:#608e9e;
+}
+[data-look="indigo"] {
+  --chrome:#242646; --side:#2a2d4e; --panel:#313455; --raise:#3d4062; --ink:#ecefff; --soft:#babede; --line:#4c5077; --hover:#3e426d; --pick:#454871; --accent:#b1b7fe; --on-accent:#1b1c3d; --card:#282a4b;
+  --none:#888db9; --sys:#686c97; --h1:#474a6b; --h2:#5c6097; --h3:#777bc4; --h4:#9ca1ed; --h5:#cfd4ff;
+  --ring1:#393c67; --ring2:#464a7f; --ring-line:#6469a1; --sheet:#e4e6f8; --page:#484c73; --page-line:#7d82ae;
+}
+[data-look="wine"] {
+  --chrome:#3c2026; --side:#44272d; --panel:#4b2e34; --raise:#573a40; --ink:#faecee; --soft:#d5b8bd; --line:#6b4950; --hover:#5f3a42; --pick:#623f5b; --accent:#e7a4da; --on-accent:#33171d; --card:#3f2239;
+  --none:#ac858c; --sys:#8a656c; --h1:#5f4259; --h2:#83537a; --h3:#a96b9d; --h4:#d290c5; --h5:#f0cae7;
+  --ring1:#5a353d; --ring2:#6e414b; --ring-line:#8f5f69; --sheet:#f3e3e6; --page:#67454c; --page-line:#a17a81;
+}
+[data-look="cocoa"] {
+  --chrome:#372519; --side:#3f2c1f; --panel:#463326; --raise:#523f32; --ink:#f7eee8; --soft:#cfbdb1; --line:#654e40; --hover:#584030; --pick:#2c5551; --accent:#83cec7; --on-accent:#2e1c0f; --card:#0f3431;
+  --none:#a48b7b; --sys:#836b5b; --h1:#345451; --h2:#38716c; --h3:#46928c; --h4:#6eb9b2; --h5:#b9e1dc;
+  --ring1:#533b2b; --ring2:#664935; --ring-line:#866752; --sheet:#f0e5df; --page:#614a3c; --page-line:#998070;
+}
+[data-look="paper"] {
+  --chrome:#f6ebd4; --side:#fbf5e8; --panel:#fffcf3; --raise:#fffdf7; --ink:#251f10; --soft:#685e47; --line:#dfd0b0; --hover:#faeed6; --pick:#d5e8ed; --accent:#0d5f78; --on-accent:#ffffff; --card:#10282d;
+  --none:#aa9d81; --sys:#cdc3ae; --h1:#dceaee; --h2:#a9cdd7; --h3:#67a8b8; --h4:#188296; --h5:#005362;
+  --ring1:#fbefd7; --ring2:#f6e0b0; --ring-line:#dbcaa4; --sheet:#ffffff; --page:#ffffff; --page-line:#c1b59d;
+}
+[data-look="sage"] {
+  --chrome:#dff2e6; --side:#eef9f2; --panel:#fbfffc; --raise:#ffffff; --ink:#14241a; --soft:#4e6557; --line:#bed9c8; --hover:#e1f6e8; --pick:#d7e9e0; --accent:#14654a; --on-accent:#ffffff; --card:#122920;
+  --none:#8aa795; --sys:#b5cabd; --h1:#ddebe4; --h2:#acd0bf; --h3:#6dac91; --h4:#298765; --h5:#00583e;
+  --ring1:#e2f7e9; --ring2:#c5eed5; --ring-line:#afd7be; --sheet:#ffffff; --page:#ffffff; --page-line:#a4beae;
+}
+[data-look="lilac"] {
+  --chrome:#f1e8f9; --side:#f9f3fd; --panel:#fffdff; --raise:#ffffff; --ink:#231c29; --soft:#65596f; --line:#d8cce3; --hover:#f5ebfd; --pick:#e8dffb; --accent:#783ac2; --on-accent:#ffffff; --card:#281d3b;
+  --none:#a698b2; --sys:#cabfd3; --h1:#eae3f9; --h2:#cdbcf0; --h3:#a989e0; --h4:#8557c7; --h5:#582e8d;
+  --ring1:#f6ecfe; --ring2:#edd9fc; --ring-line:#d6c3e6; --sheet:#ffffff; --page:#ffffff; --page-line:#beb1c8;
+}
+[data-look="contrast"] {
+  --chrome:#f1f1f1; --side:#ffffff; --panel:#ffffff; --raise:#ffffff; --ink:#000000; --soft:#303030; --line:#6b6b6b; --hover:#e4e4e4; --pick:#c9dcff; --accent:#0038a8; --on-accent:#ffffff; --card:#0a1a38;
+  --none:#5f6b7a; --sys:#7a8594; --h1:#dce8fc; --h2:#acc7f7; --h3:#709cec; --h4:#396ed6; --h5:#174399;
+  --ring1:#f0f0f0; --ring2:#e2e2e2; --ring-line:#6b7f9e; --sheet:#ffffff; --page:#ffffff; --page-line:#5f6b7a;
+}
+/* High contrast has marks of its own: the ordinary yellow and orange are faint on white. */
+:root[data-look="contrast"] { --high:#b00020; --medium:#b84a00; --low:#7d6500; }
+/* The button between light and dark, and the list of themes, each shown as a small window in its own colours. */
 .look { position:relative; display:inline-flex; align-items:center; } .look summary { list-style:none; cursor:pointer; } .look summary::-webkit-details-marker { display:none; }
-.look-list { position:absolute; right:0; top:calc(100% + 4px); z-index:30; width:236px; padding:6px; background:var(--raise); color:var(--ink); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); font-size:15px; }
+.look-list { position:absolute; right:0; top:calc(100% + 4px); z-index:30; display:grid; grid-template-columns:1fr 1fr; gap:0 6px; align-items:start; width:372px; max-width:calc(100vw - 24px); max-height:calc(100vh - 80px); overflow:auto; padding:8px; background:var(--raise); color:var(--ink); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); font-size:15px; }
+.look-list > div { min-width:0; } .look-list strong { display:block; padding:4px 9px 5px; font-size:14px; font-weight:600; color:var(--soft); } .look-device { grid-column:1 / -1; margin-top:6px; padding-top:6px; border-top:1px solid var(--line); }
 .look-list button { display:flex; align-items:center; gap:12px; width:100%; padding:7px 9px; border-radius:8px; text-align:left; cursor:pointer; } .look-list button:hover { background:var(--hover); } .look-list [aria-pressed="true"] { background:var(--pick); font-weight:600; }
 .look-swatch { display:flex; flex:none; width:44px; height:28px; border-radius:6px; overflow:hidden; box-shadow:0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent); }
 .look-swatch i { flex:1; min-width:0; padding:6px 0 0 6px; background:var(--chrome); overflow:hidden; } .look-swatch b { display:block; height:100%; border-left:5px solid var(--accent); border-radius:3px 0 0 0; background:var(--panel); }

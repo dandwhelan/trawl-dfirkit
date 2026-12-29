@@ -169,10 +169,24 @@
       "0xc0000193": "the account has expired", "0xc0000224": "the password must be changed first", "0xc0000234": "the account is locked out",
       "0xc0000413": "stopped by the authentication firewall" };
     const from = (d) => { const ip = address(d.IpAddress); return [ip && "from " + ip, has(d.WorkstationName) && "workstation " + d.WorkstationName]; };
+    const PRIVATE_IP = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0$|::1$|fe80:|f[cd][0-9a-f]{2}:)/i;
+    const MOST_DOLLAR = 5000;
 
-    function signedIn(d) {
+    function signedIn(d, e, memory) {
       const type = +d.LogonType, name = d.TargetUserName || "";
-      if (type === 0 || type === 5 || SYSTEM[d.TargetUserSid] || /\$$/.test(name) || /^(?:DWM|UMFD)-/i.test(name)) return null;
+      if (type === 0 || type === 5 || SYSTEM[d.TargetUserSid] || /^(?:DWM|UMFD)-/i.test(name)) return null;
+      if (/\$$/.test(name)) {
+        if (type === 3 && memory && memory.dollarLogons) {
+          const ip = address(d.IpAddress);
+          if (ip && !PRIVATE_IP.test(ip)) {
+            const ev = { what: "Signed in over the network", who: account(d.TargetDomainName, name), detail: line(...from(d), d.ElevatedToken === "%%1842" && "with administrator rights") };
+            if (memory.createdUsers.has(name.toLowerCase())) return ev;
+            if (memory.dollarLogons.length < MOST_DOLLAR) memory.dollarLogons.push([e.t, name.toLowerCase(), ev, e.id]);
+            else memory.dollarDropped = (memory.dollarDropped || 0) + 1;
+          }
+        }
+        return null;
+      }
       const what = type === 7 ? "Unlocked the computer" : type === 13 ? "Unlocked the computer with a cached password"
         : type === 9 ? "Signed in with other credentials for the network" : "Signed in " + (WAYS[type] || "(logon type " + d.LogonType + ")");
       return { what, who: account(d.TargetDomainName, name), detail: line(...from(d), d.ElevatedToken === "%%1842" && "with administrator rights") };
@@ -309,8 +323,10 @@
     }
     const threat = (what) => (d) => {
       const place = threatPlace(d);
-      return { what, who: has(d["Detection User"]) ? d["Detection User"] : "", path: place.path || "", command: place.command || "",
-        detail: list(d["Threat Name"], d["Severity Name"], d["Category Name"], has(d["Action Name"]) && "action: " + d["Action Name"], place.inside, place.web) };
+      const by = has(d["Process Name"]) ? String(d["Process Name"]).trim() : "";
+      const byText = by && !/^unknown$/i.test(by) && (!place.path || by.toLowerCase() !== place.path.toLowerCase()) ? "by " + by : "";
+      return { what, who: has(d["Detection User"]) ? d["Detection User"] : "", path: place.path || "", command: place.command || "", ref: has(d["Detection ID"]) ? String(d["Detection ID"]) : "",
+        detail: list(d["Threat Name"], d["Severity Name"], d["Category Name"], has(d["Action Name"]) && "action: " + d["Action Name"], place.inside, place.web, byText) };
     };
     const EXCLUDED = { paths: "folder or file", extensions: "file ending", processes: "program", ipaddresses: "address" };
     function exclusion(d) {
@@ -667,7 +683,7 @@
       const vAt = new Int32Array(VALUES), vLen = new Int32Array(VALUES), vType = new Uint8Array(VALUES); // the values an event gives its template
       const el = new Array(DEEP + 1), as = new Array(DEEP + 1), body = new Array(DEEP + 1), many = new Array(DEEP + 1), kids = new Uint8Array(DEEP + 1);
       const ids = new Map(), channels = new Map(), origins = new Map(), machines = new Set(), met = new Map(), events = [];
-      const memory = { sessions: new Map(), blocks: new Map(), hosts: new Map(), ready: new Set(), late: [], hashes: new Map() }; // what one event needs to know of another
+      const memory = { sessions: new Map(), blocks: new Map(), hosts: new Map(), ready: new Set(), late: [], hashes: new Map(), createdUsers: new Set(), dollarLogons: [] }; // what one event needs to know of another
       let b = carry, size = 0;                                       // the block being read and how much of it there is
       let stage = 0, need = 44, have = 0, headSize = 4096;           // 0 the header, 1 the blocks, 2 not an event log
       let records = 0, oldest = 0, newest = 0, damaged = 0, unread = 0, cut = false, dropped = 0;
@@ -1009,6 +1025,7 @@
       const origin = (id) => origins.get(id) || origins.set(id, fileName + ", event " + id).get(id);
       function add(t, kind, made, id) {
         const e = { t, kind, what: made.what, who: String(made.who || "").slice(0, 300), path: String(made.path || "").slice(0, 2000), detail: flat(hide(made.detail)).slice(0, 300), from: origin(id) };
+        if (made.ref) e.ref = String(made.ref).slice(0, 60);
         if (made.command) {
           const said = plainly(made.command);
           e.command = said.text.slice(0, 4000);
@@ -1036,7 +1053,7 @@
       function meet(sid, name) {
         if (!has(name) || !/^S-1-(?:5-21|12-1)-[\d-]+$/i.test(sid || "") || /\$$/.test(name)) return;
         const old = met.get(sid);
-        if (old ? rT >= old.t : met.size < 5000) met.set(sid, { name: name.slice(0, 80), t: rT });
+        if (old ? rT >= old.t : met.size < 5000 || /-500$/.test(sid)) met.set(sid, { name: name.slice(0, 80), t: rT });
       }
       function record(p, len) {
         parse(p, len);
@@ -1050,6 +1067,7 @@
         if (!list && !each) return;
         const e = { provider: rProvider, id: rId, t: rT, channel: rChannel, computer: rComputer, sid: rSid, data: named(pairs || []) };
         if (rChannel === "Security" && NAMED.has(rId)) meet(rId === 4624 ? e.data.TargetUserSid : e.data.TargetSid, e.data.TargetUserName);
+        if (rChannel === "Security" && rId === 4720 && has(e.data.TargetUserName) && /\$$/.test(e.data.TargetUserName)) memory.createdUsers.add(e.data.TargetUserName.toLowerCase());
         if (each) each(Object.assign({ record: number(p), level: rLevel, frac: rFrac, values: pairs || [] }, e));
         if (!list || !rT) return;
         for (const row of list) {
@@ -1130,6 +1148,8 @@
         }
         for (const block of memory.blocks.values()) memory.late.push(block.done());
         for (const host of memory.hosts.values()) memory.late.push(host);
+        for (const [t, low, ev, id] of memory.dollarLogons) if (memory.createdUsers.has(low)) memory.late.push([t, "logon", ev, id]);
+        memory.dollarLogons.length = 0; memory.createdUsers.clear();
         while (memory.late.length) add(...memory.late.pop());
         memory.blocks.clear(); memory.hosts.clear();
         trim();
@@ -1141,6 +1161,7 @@
         if (damaged) notes.push(damaged === 1 ? "1 block of the log is damaged and was skipped." : count(damaged) + " blocks of the log are damaged and were skipped.");
         if (unread) notes.push(unread === 1 ? "1 event could not be read." : count(unread) + " events could not be read.");
         if (memory.unhashed) notes.push("The log has the hashes of more than " + count(MOST_HASHED) + " files. The ones after that were not compared with the list of known drivers.");
+        if (memory.dollarDropped) notes.push("The log has more than " + count(MOST_DOLLAR) + " network sign-ins from internet addresses for names ending in $. The " + count(memory.dollarDropped) + " after that were not checked as user accounts.");
         if (dropped) notes.push(count(dropped) + " older events were left out of the time line. The newest " + count(KEEP) + " are kept.");
         return { what: logName(channel || (records ? "" : String(fileName).replace(/\.evtx$/i, "").replace(/%4/g, "/").replace(/^the event log$/, ""))),
           records, from: oldest, to: newest, notes, events, computers: [...machines],

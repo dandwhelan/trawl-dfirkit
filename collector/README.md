@@ -382,8 +382,9 @@ Which sites were visited, and what was downloaded?
 | --- | --- | --- |
 | History of Chrome, Edge and their relatives | `C:\Users\*\AppData\Local\*\User Data\*\History`<br>`C:\Users\*\AppData\Local\*\*\User Data\*\History`<br>`C:\Users\*\AppData\Local\*\*\*\User Data\*\History`<br>and 4 more | Sites and downloads from Chrome, Edge, Brave, Opera, Vivaldi, Arc, Comet and any other browser built the same way. |
 | History of Firefox and its relatives | `C:\Users\*\AppData\Roaming\*\Profiles\*\places.sqlite`<br>`C:\Users\*\AppData\Roaming\*\Profiles\*\places.sqlite-wal`<br>`C:\Users\*\AppData\Roaming\*\*\Profiles\*\places.sqlite`<br>and 7 more | Sites, bookmarks and downloads from Firefox, LibreWolf, Waterfox, Zen, Pale Moon and Tor Browser. |
+| History of Internet Explorer and File Explorer **only with `-tool-settings` or `-IncludeToolSettings`** | `C:\Users\*\AppData\Local\Microsoft\Windows\WebCache\WebCacheV01.dat` | Lists files opened in File Explorer and what programs fetched, but also holds cookies that can still sign in. |
 | Bookmarks | `C:\Users\*\AppData\Local\*\User Data\*\Bookmarks`<br>`C:\Users\*\AppData\Local\*\*\User Data\*\Bookmarks`<br>`C:\Users\*\AppData\Local\*\*\*\User Data\*\Bookmarks`<br>and 4 more | Sites a person saved, which can include a file sharing or web mail account. |
-| Browser extensions | `C:\Users\*\AppData\Local\*\User Data\*\Extensions\*\*\manifest.json`<br>`C:\Users\*\AppData\Local\*\*\User Data\*\Extensions\*\*\manifest.json`<br>`C:\Users\*\AppData\Local\*\*\*\User Data\*\Extensions\*\*\manifest.json`<br>and 7 more | Says what each browser add-on is and what it is allowed to do, because a bad one can read every page. |
+| Browser extensions | `C:\Users\*\AppData\Local\*\User Data\*\Extensions\*\*\manifest.json`<br>`C:\Users\*\AppData\Local\*\*\User Data\*\Extensions\*\*\manifest.json`<br>`C:\Users\*\AppData\Local\*\*\*\User Data\*\Extensions\*\*\manifest.json`<br>and 13 more | Says what each browser add-on is and may do, because a bad one can read every page; the settings files of Chrome and its kind also name the signed-in account. |
 
 ### Remote access tools
 
@@ -448,12 +449,13 @@ What was set up to run again, or changed to stay hidden?
 
 ### Antivirus and backups
 
-What did Microsoft Defender see, and were the backups touched?
+What did the virus protection see, and were the backups touched?
 
 | What | Where | Why |
 | --- | --- | --- |
 | Microsoft Defender log | `C:\ProgramData\Microsoft\Windows Defender\Support\MPLog-*.log` | A long record of programs Defender looked at, with their paths, kept for months. |
 | Microsoft Defender detections | `C:\ProgramData\Microsoft\Windows Defender\Scans\History\Service\DetectionHistory\**` | One record for each thing Defender caught; the caught files themselves are not taken. |
+| Logs of other virus protection | `C:\ProgramData\Symantec\Symantec Endpoint Protection\*\Data\Logs\*.log`<br>`C:\ProgramData\Symantec\Symantec Endpoint Protection\*\Data\Logs\AV\*.log`<br>`C:\ProgramData\Sophos\Sophos Anti-Virus\logs\SAV.txt`<br>and 10 more | What Symantec, Sophos, ESET, McAfee, Malwarebytes, Trend Micro or Microsoft's removal tool found here, and whether it was removed; never what they caught. |
 | Veeam backup logs (servers) | `C:\ProgramData\Veeam\Backup\Svc.VeeamBackup*.log`<br>`C:\ProgramData\Veeam\Backup\Audit\*` | Intruders go for the backups first, and this log can show passwords being read out of the backup server. |
 
 ### Web servers
@@ -630,9 +632,19 @@ File times inside the zip are UTC. The zip format cannot hold a date before
 - Veeam's logs of single jobs: only the service's own log and the audit folder.
 - No saved sign-ins of AI assistants (`.credentials.json`, `oauth_creds.json`),
   whatever switches you use.
-- From browsers, only the history, the bookmarks and what each add-on says about
-  itself. Never `Cookies`, `Login Data`, `Web Data`, `Local State`, `key4.db`,
-  `logins.json` or the cache, whatever switches you use.
+- From browsers, only the history, the bookmarks, what each add-on says about itself
+  and, since 0.9.0, the settings files of Chrome, Edge and their kind (`Preferences`
+  and `Secure Preferences`), because the list of add-ons is in them. They are copied
+  whole, so they also hold the name and email of a signed-in account and sites the
+  person used. They hold no cookies and no saved passwords. Chrome also keeps a check
+  of its account's password there, encrypted with a key that is in `Local State`.
+  Never `Cookies`, `Login Data`, `Web Data`, `Local State`, `key4.db`, `logins.json`
+  or the cache, whatever switches you use.
+- `WebCacheV01.dat` only with `-tool-settings` or `-IncludeToolSettings`. It is the
+  one record of files opened in File Explorer and of what programs fetched from the
+  web, but the same database holds the cookies of Internet Explorer, the first Edge
+  and Windows' own programs, and some of those can still sign in. Trawl never opens
+  that part.
 - No SSH private keys as files.
 - Nothing from the Recycle Bin as files except the `$I` records. The deleted
   files themselves (`$R`) are never copied.
@@ -786,27 +798,37 @@ On one Windows 11 machine, without administrator rights: the questions of both t
 real console window of 80 columns, a quick look from start to end after answering them,
 and both tools with `-drive all` on its two NTFS drives.
 
+On one Windows 11 machine, as an administrator: the 64-bit program of 0.8.0 with
+`-drive all` on both of its NTFS drives, with live data and the check of what is set to
+run. It noted one problem, that the second drive has no change journal. The program of
+0.9.0 was run there without those rights: it took the browsers' settings files and the log
+of Microsoft's removal tool, and Trawl read them.
+
 Set up in `release.yml`, for every pull request: the tests with Go 1.20, and on
 Windows Server 2022 the script, its tests and both `old-servers` programs from start
 to end, with a real PowerShell 2.0 on .NET 2.0 for the script. Also the program on three
 drives as an administrator, two of them made for it: one NTFS, one FAT32. All of it
 passed on 25 December 2026, on the code of 0.5.0 before it had that number. 0.6.0,
-0.7.0 and 0.8.0 are the same collector with another number. The script,
-as an administrator and without its file listing, took 524 files, among them the system
-registry and SRUM, which Windows keeps locked. It noted three problems, all about reading
-Defender's state.
+0.7.0 and 0.8.0 are the same collector with another number, and 0.9.0 is that one with
+three more places to look in. No version is published before the same tests have passed
+on it. On that day the script, as an administrator and without its file listing, took 524
+files, among them the system registry and SRUM, which Windows keeps locked. It noted three
+problems, all about reading Defender's state.
 
 Not tested:
 
 - **On a real Server 2008, 2008 R2, 2012, 2012 R2, 2016 or 2019.** The parts were
   tested as said above, never the whole on one of these.
 - **On a machine that was really in Safe Mode**, or in Directory Services Restore Mode.
-- Several drives as an administrator anywhere but in that job, and with real USB, ReFS
-  or locked drives.
+- Several drives as an administrator anywhere but in that job and on that one machine,
+  and with real USB, ReFS or locked drives.
+- Two of the three things 0.9.0 added, on a machine in use: the logs of other makers'
+  virus protection, and `WebCacheV01.dat`, which Windows keeps locked while somebody is
+  signed in.
 - The questions in a real PowerShell 2.0 window.
 - How the 0.3.0 list looks in a real `cmd.exe` or Windows PowerShell window (the run
   above had no window), and how long it gets on a machine that has been used for years.
-- Version 0.3.0 and later as an administrator on Windows 11, or at all on a real domain
+- The script as an administrator on Windows 11, and either tool on a real domain
   controller or a DHCP, DNS, SQL, Veeam or Exchange server. The places come from public
   documentation and the [JWDFIR field notes](https://jwdfir.com/field-notes/).
 - The script's file listing as an administrator, and which of its two ways, `esentutl /vss`

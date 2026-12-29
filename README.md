@@ -9,7 +9,7 @@
 
 Open <https://dandwhelan.github.io/trawl-dfirkit/> and drop in a collection (a zip or folder from Trawl's own collector, KAPE, CyLR or Velociraptor, or a `.tar.gz` from UAC) or a file list such as an `$MFT`. Trawl reads what the machine recorded, puts it on one time line, says what each record shows and what it cannot, and writes the report. Everything is read inside the tab and nothing is uploaded.
 
-![Findings on a time line, one row for each question, with a checklist](screenshots/investigate.jpg)
+![The time line over every finding in the order things happened, with the checklist kept open](screenshots/investigate.jpg)
 
 Every screenshot on this page uses made-up data. To try it without any of your own, press **Open this break-in** on the start page.
 
@@ -18,6 +18,7 @@ Only looking for personal data on a drive or share? [Trawl PII Check](https://gi
 ## What it does
 
 - **Evidence**: reads the change journal, Prefetch, registry, event logs, SRUM, shortcuts, browser history, web server logs, remote tool logs and more; see [Evidence](#evidence-reading-a-collection)
+- **Logs by themselves**: drop the log of a firewall, a storage box, a cloud account or any other program, alone or onto an open case; see [Logs of other machines](#logs-of-other-machines)
 - **Triage**: a file browser that marks where personal data is likely to be, for when you need to know what somebody could have taken; see [Whole-drive listings](#whole-drive-listings)
 - **Investigate**: signs of an intrusion on one time line, with a checklist, dates, and marks for what is relevant and what is not; see [Investigate](#investigate)
 - **Your rules**: run your own Sigma rules over a case's Windows event logs, in the browser; see [Your own Sigma rules](#your-own-sigma-rules)
@@ -45,12 +46,47 @@ inside the tab, beside the file list:
 | Shortcuts and jump lists | `Recent` in each profile | Files, folders and drives that were opened, including ones on USB drives and network shares |
 | Scheduled tasks | `C:\Windows\System32\Tasks` | What is set to run by itself, its command, and who set it up |
 | PowerShell history | `ConsoleHost_history.txt` in each profile | The commands each account typed |
-| Browser history | `History` in any Chromium browser's profile (Chrome, Edge, Brave, Opera, Vivaldi and others), `places.sqlite` for Firefox and Tor | Downloads and where they came from, pages visited, searches |
-| Web server logs | IIS and HTTPERR, Apache, nginx, Tomcat and Exchange, wherever each is installed | Web shells, attacks and whether they were answered, passwords guessed, and large amounts sent out through the site |
-| Linux and ESXi logs | `auth.log` or `secure`, `audit.log` and shell histories on Linux; `shell.log`, `auth.log`, `hostd.log` and `vobd.log` on VMware ESXi; older copies too, also as `.gz` | Who signed in over SSH and how many wrong tries came first, the commands each account typed, new accounts, logs and protection switched off, virtual machines stopped or encrypted |
+| Browser history | `History` in any Chromium browser's profile (Chrome, Edge, Brave, Opera, Vivaldi and others), `places.sqlite` for Firefox and Tor, `WebCacheV01.dat` for Internet Explorer and the old Edge | Downloads and where they came from, pages visited, searches. `WebCacheV01.dat` also has files opened in File Explorer and what programs fetched through Windows |
+| Browser extensions | `Secure Preferences` and `Preferences` in a Chromium browser's profile, `extensions.json` for Firefox. Only what they say of extensions is read | Each extension, when it was added, where it came from and what it may do |
+| WMI store | `C:\Windows\System32\wbem\Repository\OBJECTS.DATA` | Subscriptions: a command or script that WMI runs whenever something set happens. Whether one was deleted later is not in this file |
+| Defender's detection records | `C:\ProgramData\Microsoft\Windows Defender\Scans\History\Service\DetectionHistory` | Each threat Defender named, the file and often its hash, the account, and what was done about it |
+| Web server logs | IIS and HTTPERR, Apache, nginx, Tomcat and Exchange, wherever each is installed. Also HAProxy, Traefik, Caddy and Envoy, and what stands in front in the cloud: CloudFront, AWS load balancers, S3, API Gateway and WAF, Azure's gateways, Front Door and App Service, Cloudflare, Google's load balancer and Akamai | Web shells, attacks and whether they were answered, passwords guessed, and large amounts sent out through the site |
+| Linux and ESXi logs | `auth.log` or `secure`, `wtmp` and `btmp`, systemd's journal, `audit.log` and shell histories on Linux; `shell.log`, `auth.log`, `syslog.log`, `hostd.log` and `vobd.log` on VMware ESXi; older copies too, also as `.gz`; and what the machine is set to start: `crontab`, `cron.d`, services in `/etc/systemd/system`, `rc.local` and `ld.so.preload`. Also `.viminfo`, OpenVPN's server log, the questions dnsmasq, Pi-hole or BIND wrote down, and the time zone. From a UAC collection also the programs that were running, which of them a web request started, and the network connections that were open. The `log` folder by itself is enough: it need not be in `/var` | Who signed in over SSH and how many wrong tries came first, the commands each account typed, new accounts, logs and protection switched off, virtual machines stopped or encrypted, jobs, services and running programs in a hidden or temporary folder, files opened in vim, sign-ins to the VPN, data sent out in DNS questions, tunnels through DNS, connections with no program behind them, and what a rootkit hides |
 | Remote tool logs | AnyDesk, TeamViewer, Splashtop, Supremo, UltraViewer, Remote Utilities, Ammyy, LogMeIn, Action1, Level, Atera, RustDesk, RealVNC, TightVNC, UltraVNC, OpenSSH, ngrok, Cloudflare Tunnel, Tailscale | Who connected and when, files sent, commands run from the tool's console, tunnels opened |
+| SQL Server's log | `ERRORLOG` and the older `ERRORLOG.1` to `ERRORLOG.6` in the server's `Log` folder | Failed sign-ins with their address, and `xp_cmdshell` and the like being switched on, for as long as the last seven starts of the server |
 | Settings files | `rclone.conf`, ScreenConnect, SimpleHelp, MeshAgent, NetSupport and RustDesk settings, `.rdp` files, SSH `known_hosts` and `authorized_keys`, FileZilla and WinSCP, `hosts` | Where a tool was set up to send to or who controls it, and saved connections |
 | Windows' own text logs | `setupapi.dev.log`, the PCA lists in `C:\Windows\appcompat\pca`, Defender's `MPLog`, `pfirewall.log`, crash reports, PowerShell transcripts | USB drives being set up, programs started from the desktop, what Defender checked and found, crashes of programs from odd folders |
+
+### Logs of other machines
+
+A log needs no collection around it. Drop one file or many, packed or not, and Trawl tells by what is in them whose
+they are. Dropped on an open case, it asks whether they belong to it. If they do, everything is read together on one
+time line, and marks and notes stay.
+
+| Kind | Made by | What it adds |
+| ---- | ------- | ------------ |
+| Firewall logs | pfSense, OPNsense, FortiGate, FortiClient, Palo Alto, Cisco ASA, FTD, IOS and Meraki, SonicWall, Sophos, WatchGuard, Check Point, Juniper SRX, Barracuda, Stormshield, DrayTek, Netgear routers, Connect Secure, F5, Citrix, Arista, MikroTik, UniFi, iptables and Windows Firewall. Also the flow logs of cloud networks: AWS VPC and transit gateway, Azure NSG, VNet and Azure Firewall, and Google VPC and firewall rules | Who was let in to remote control, where data went, scanning from inside, sign-ins to the firewall and its VPN, and changes to it |
+| Network device settings and support files | FortiGate, Cisco ASA, FTD, IOS and NX-OS, SonicWall, Sophos, WatchGuard, Palo Alto, Check Point, Juniper, EdgeOS, VyOS, UniFi, Zyxel, pfSense, OPNsense and MikroTik, and Aruba, HPE Comware, Netgear and TP-Link switches | Administrators and VPN accounts that look wrong, rules that let the internet in too far, scripts, and versions that known attacks work on |
+| Virus protection logs | Symantec, Sophos, ESET, McAfee and Trellix, Trend Micro, Malwarebytes, ClamAV, Microsoft's removal tool, and exports of CrowdStrike, SentinelOne, Cortex XDR, Carbon Black, Cisco Secure Endpoint, GravityZone, Vision One, Cylance and WithSecure | What was found, on which machines, and what was left there; protection that was switched off, and commands sent from the console |
+| Sensors, proxies, name servers, mail gateways and RADIUS servers | Snort, Suricata, Zeek, Squid, ProxySG, Sophos UTM, Zscaler, Forcepoint, Cisco Umbrella, Windows DNS and DHCP, CoreDNS, Infoblox, Amazon's Route 53 Resolver and Network Firewall, Cisco Secure Email, FortiMail, Proofpoint, Mimecast, Barracuda, amavis, rspamd, Exim, Windows NPS, Cisco ISE and FreeRADIUS | Break-ins that worked, machines that called out the way malware does, programs that were fetched, and data carried out in names |
+| Storage boxes and backup servers | Synology, QNAP, Netgear ReadyNAS, TrueNAS, NetApp, PowerScale, Pure Storage and Veeam | Sign-ins, files deleted or renamed by the hundred, and snapshots and backups that were deleted |
+| Cloud logs | Microsoft 365, Entra ID, Exchange, AWS CloudTrail, Google Workspace, Okta, Duo, Slack, Box, GitHub and others | Sign-ins that do not fit, mailbox rules, forwarding, mail that was read, and rights that were given. A log saved as thousands of small files is read as one |
+| Clusters, password vaults and work services | Kubernetes (also EKS, GKE and AKS), 1Password, Bitwarden, LastPass, HashiCorp Vault, CyberArk, Delinea, BeyondInsight, Keycloak, authentik, Auth0, Ping, Teleport, GitLab, Atlassian, Zoom, Salesforce, Zscaler and Cloudflare audit logs | Very many secrets read at once, containers that can reach the machine under them, new keys and rights, and an audit log that was switched off |
+| Log servers | One file for many machines, or one folder for each | Each Linux machine's sign-ins and commands under its own name |
+| Any other log | Any text with times on its lines | A table to search and sort. Trawl says nothing about what it means, except where it falls silent for unusually long |
+
+Every internet address in them is held against the rest of the case: a finding says when the same address was let through
+the firewall, signed in to the cloud or shows in the web log. **Internet addresses** in the Toolkit lists them all.
+
+**Not read** in the Toolkit lists the files of a collection that Trawl left alone. One can be read as a kind you choose, and an archive
+among them can be opened. Files that hold passwords are never offered.
+
+Passwords and keys in these files are hidden. The readers were checked against public samples from the makers and from
+Elastic's integrations, which are not in this repository. Few logs from real break-ins are public, so what Trawl points at in them
+is less tried than on Windows. A maker's newer version can write its lines another way: the
+Evidence page then says how many lines were not understood.
+
+### What Trawl does not show
 
 Trawl never reads the `SECURITY` hive or password hashes, and never shows a
 password or key from a settings file such as `rclone.conf`: it says one is
@@ -119,6 +155,12 @@ through a registry hive key by key, read an event log whole, open a browser's
 own database, or see every file a program loaded. Passwords, keys, cookies and
 tokens are shown as "(hidden)", and files that hold nothing else are not opened.
 
+**The search box at the top** looks through the whole case: the findings, every
+list in the Toolkit, what was running, and the names in the file list. Type an
+address, an account, a program, part of a command or a whole path. The results
+are grouped by where they came from, and each group opens its own list with the
+same search. It does not look inside documents.
+
 ![The Toolkit: every kind of record on the same 42 days](screenshots/toolkit.jpg)
 
 ![One tool: every program with a Prefetch file, by when it last ran](screenshots/toolkit-prefetch.jpg)
@@ -177,8 +219,8 @@ Investigate page too.
 
 The file list is the collection's `$MFT`. Without one, Triage lists only the
 files that were collected, and the journal has names but not the folders they
-were in. A zip with a password, and a `.7z`, `.rar` or `.tar.xz` collection, has
-to be unpacked first. The browser keeps the newest 4.9 million journal changes.
+were in. A `.zip`, a `.7z` and a `.tar`, also packed as `.gz`, `.bz2` or `.xz`, open as they
+are. A `.rar`, and anything with a password, has to be unpacked first. The browser keeps the newest 4.9 million journal changes.
 
 A zip whose collection is in another zip inside it opens as it is, and so does
 one packed with Deflate64, which Windows and KAPE use. If it holds collections
@@ -187,7 +229,9 @@ would share one time line.
 
 For a UAC collection of a Linux machine the file list is its bodyfile, so it is
 every file on the machine. Trawl also reads its sign-in logs, audit log and shell
-histories, and an ESXi host's own logs. It leaves UAC's other output alone. Files over
+histories, an ESXi host's own logs, UAC's lists of the programs that were
+running, and what a web server put in the environment of those it started. Nothing
+else in an environment is shown, because passwords are kept there. It leaves UAC's other output alone. Files over
 8 MB that it does not read are listed but cannot be opened from a `.tar.gz`:
 unpack it and drop the folder to open those. A `.tar.gz` that was cut short opens
 with what came before the cut, and says so.
@@ -205,7 +249,8 @@ library behind it. How far each has been checked:
 | User Access Logging | Windows' own database engine: every row the same, on databases it built with the tables the public write-ups describe | A database from a real server, so the real column types and layout are unconfirmed |
 | Shortcuts, jump lists, tasks | Made-up files in the real formats | Files from a live machine |
 | Browser history | Python's `sqlite3`: the same rows, on made-up files and two real profiles | Firefox and the less common browsers on a real machine |
-| Web server logs | Made-up logs in each format | A log from a real server; Exchange's layouts are from its documentation and may differ |
+| Internet Explorer and opened files (`WebCacheV01.dat`) | Windows' own database engine on a made-up file, and ten files from five public training images. On NIST's, all 13 searches and the six files opened from the share and the CD have the times its answers give | What later versions of Windows write there |
+| Web server logs | Made-up logs in each format, and the public test files of Elastic for AWS, Azure, Google and Cloudflare | Exchange's layouts are from its documentation and may differ. Front Door, App Service, Akamai and AWS's older load balancer were tried on made-up lines only |
 | Remote tool logs and other text logs | Made-up logs in each format; every text file in one real collection opened | A real log from any remote tool. Several layouts come from partial descriptions, so a line may be missed. Logs of ScreenConnect, SimpleHelp, MeshAgent, Tactical RMM, NetSupport, GoTo and Radmin are named and can be opened, but not put on the time line |
 
 A reader that cannot make sense of a file says so on the Evidence page and
@@ -272,7 +317,13 @@ HijackLibs and the Ransomware Tool Matrix in December 2026. It now also finds:
 - **Bad drivers by their hash**: 2,246 that LOLDrivers lists, found in Amcache and in
   Sysmon's log even when somebody renamed them
 - **Linux servers and ESXi hosts**: commands that hand out a shell, clear a log, mine
-  cryptocurrency, or stop and encrypt virtual machines
+  cryptocurrency, or stop and encrypt virtual machines; a web server's own account
+  that becomes somebody else; somebody who was root when nothing says how; data
+  sent out in the names a computer asked for; and tunnels through DNS
+- **What a Linux rootkit hides**: programs that `ps` leaves out, a library forced into
+  every program, and ports and connections that no program is named for; programs in
+  hidden folders among the system's own, files among the devices, and shell histories
+  that are thrown away
 - **Protection and records switched off**: by a command or a setting, by a driver
   Windows objected to, and what Defender stopped by behaviour
 
@@ -325,18 +376,34 @@ yourself" asks a few questions. It is also in Help and on the start page.
 
 There are rules for Linux, NAS and ESXi too: guessed SSH passwords, commands that
 download and run something, miners, rootkits, cron jobs and services, SSH keys, and
-virtual machines switched off or encrypted. They were only tested on made-up logs.
-Many Linux logs give the machine's own local time, so their findings can be hours
-away from the others, and each one says so.
+virtual machines switched off or encrypted. The ESXi ones were only tested on
+made-up logs and one public set. The Linux ones were tried on public sets of
+attacked servers as well. Many Linux logs give the machine's own local time. With `/etc/localtime` or
+`/etc/timezone` in the collection Trawl turns it into UTC. Without, their findings
+can be hours away from the others, and each one says so.
+
+In **Analyst** the time line stays at the top and every finding is under it, day by
+day in the order things happened. The list is the only part of the page that
+scrolls, and what it has on screen is marked on the time line. Press a finding to
+open it and press it again to close it. **Below** and **At the side**, at the top,
+choose where it opens: under its own line, or in a panel beside the list, which
+**Hide** or Esc puts away. Rest the mouse on either to see a small moving picture
+of it. Trawl remembers the choice in this browser. The other
+records from in between are folded away as "+3 records". **Fold** makes the time
+line one row, **Pin** decides whether it stays while the list scrolls, and the
+edge under it can be dragged to size it. When to look first, the filters and the
+checklist drop down from the line at the top. **Pin** on the checklist keeps it
+open on the right of the findings, on a window at least 1,200 pixels wide.
 
 Findings are drawn on a time line with one row for each question, or as one
-cluster for each question. The time line zooms from years down to a single
+cluster for each question (**More**, By question). The time line zooms from years down to a single
 minute: scroll over it, double-click, or use **+** and **−**, and drag to move
 along it. Dragging along the days underneath picks a stretch too. **Month**,
 **Day**, **Hour** and **Minute** jump straight to that much time around the
 middle of the view, and the trail above the lanes (All dates, March 2026,
 Sat 14 Mar, 01:35 to 02:35) says where you are: click a step to go back out to
-it. Up close, the findings in view are also listed in the order they happened.
+it. In Expert the findings in view are also listed in the order they happened when
+three days or less are showing.
 Each finding gives its times, what it shows, what it cannot show and what to do
 next. The checklist has one line for each kind of file found: tick it
 once it has been looked at. The server keeps the ticks with the listing's name.
@@ -382,7 +449,8 @@ In Triage, a file behind one of the stronger findings carries a badge, and
 **Signs to investigate** in the side list counts them.
 
 To see it without a listing of your own, open the browser-only version and
-click **Open this break-in**, or **Pick another**. There are fifteen. On a
+click **Open this break-in**, or one of the cards under it. **Show the other
+eight** brings the rest: there are fifteen. On a
 made-up Windows drive there are a pasted command (ClickFix),
 an ASPX web shell on an IIS web site, Remote Desktop open to the internet, a
 stolen VPN password, TeamViewer with a weak password, a fake invoice that
@@ -651,13 +719,19 @@ There are three ways. None of them sends anything anywhere.
 
 ## The tutorial and Help
 
-The first time someone opens the website, **How Trawl works** says it in three
-steps: collect from the machine, drop it on the page, work through the five
-steps. **Show me on a made-up break-in** then goes through Evidence, Triage,
-Investigate, Toolkit and Report, ringing the part to look at and saying what it
-is for. **Skip** ends it at any point. The answer is remembered in that browser,
-so it is asked once, and **How it works** at the top of the start page brings it
-back.
+**How it works**, at the top of the start page, says it in three steps: collect
+from the machine, drop it on the page, work through the five steps. **Show me on
+a made-up break-in** then goes through Evidence, Triage, Investigate, Toolkit and
+Report, ringing the part to look at and saying what it is for. **Skip** ends it at
+any point. The first case somebody opens offers the same tutorial, once per
+browser.
+
+**What do you have?** on the start page says what to collect from a Windows
+machine, a Linux server, an ESXi host, a firewall, a cloud account or a share.
+**Look something up**, below it, explains an event number, a sign-in type, an
+error code or a record with no case open, from the
+[JWDFIR field notes](https://jwdfir.com/field-notes/). What you type stays in the
+tab.
 
 ![The tutorial, at the step about reading one finding](screenshots/tutorial.jpg)
 
@@ -673,11 +747,12 @@ the tour the first time.
 ## Light and dark
 
 Trawl opens in Pine, a dark green. The sun or moon button at the top goes between
-light and dark. The arrow beside it has four dark shades, none of them black:
-Pine, Slate, Graphite and Plum. It can also follow the device. The choice is
-remembered in that browser.
+the last dark and the last light theme you wore. The arrow beside it lists them
+all. Eight are dark, none of them black: Pine, Slate, Graphite, Plum, Ocean,
+Indigo, Wine and Cocoa. Five are light: Daylight, Paper, Sage, Lilac and High
+contrast. It can also follow the device. The choice is remembered in that browser.
 
-![The Toolkit in Slate, with the list of shades open](screenshots/shades.jpg)
+![The Toolkit in Slate, with the list of themes open](screenshots/shades.jpg)
 
 ## Whole-drive listings
 
@@ -895,7 +970,7 @@ in.
 - **Expanded PII detection** — keyword-based patterns across 12 categories (legal, government ID, personal identifiers, contact info, tax/payroll, financial, health, employment, education, credentials, IT security) with density-weighted scoring. Patterns live in SQLite and are editable.
 - **Startup skip** — `data/*.json` files are hashed on startup; unchanged files are skipped (no reimport), keeping boot fast even with a large `data/` directory
 - **SQLite database** — all imported exports stored with full tree and PII signals; enables fast listing, searching, and querying across imports
-- **Dark / light mode** — toggle in the top nav; respects system preference on first visit
+- **Themes** — eight dark and five light, from the button in the top nav; Pine until something is picked
 - **Keyboard shortcuts** — `?` opens a cheatsheet; `g d / g s / g c` navigate to dashboard / settings / compare; `⌘K` or `/` focuses search
 - **Error boundary + toasts** — graceful error UI and non-blocking notifications
 - **Single-command startup** — `python3 app.py` serves the pre-built React frontend and API
@@ -1224,3 +1299,4 @@ what was taken from the threat lists and how to go through them again.
 | [LOLBAS](https://github.com/LOLBAS-Project/LOLBAS) and [HijackLibs](https://github.com/wietze/HijackLibs) | GPL-3.0: read, not copied | Which parts of Windows are misused |
 | [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) | MIT | A second source for names |
 | [CISA advisories](https://www.cisa.gov/news-events/cybersecurity-advisories) and [The DFIR Report](https://thedfirreport.com) | Read, not copied | Which tools were seen in real cases |
+| Incident reports by [Huntress](https://www.huntress.com/blog), Cisco Talos, Google, Rapid7, Microsoft, Group-IB, Unit 42 and Arctic Wolf | Read, not copied | Which commands intruders used. [THREAT-DATA.md](THREAT-DATA.md) has the list |

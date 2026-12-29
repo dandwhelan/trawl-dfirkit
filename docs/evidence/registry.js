@@ -778,8 +778,15 @@
       const h = x.h;
       for (const wow of BOTH) for (const k of h.subkeys(h.key(wow + CURRENT + "\\Image File Execution Options"), MOST.keys)) {
         const command = h.text(h.values(k), "Debugger");
-        if (command) x.event({ t: k.t, kind: "autostart", what: "Set to start in place of another program", path: program(command), command,
+        // With one of these in its place, which do nothing by themselves, the program named here never runs at all.
+        if (/^"?(?:(?:[a-z]:\\windows|%\w+%)\\(?:system32|syswow64)\\)?(?:systray|svchost|taskkill|conhost|dllhost|rundll32|where|find|sort|hostname|nul|null|blocked)(?:\.exe)?"?\s*$/i.test(command)) x.event({ t: k.t, kind: "cannot-start", what: "Set so that it cannot start", path: "", command: k.name,
+          detail: `${k.name} is never started: Windows starts ${command.slice(0, 80)} in its place, which does nothing. The time is when the ${k.name} key last changed`, from: x.from(k, "Debugger") });
+        else if (command) x.event({ t: k.t, kind: "autostart", what: "Set to start in place of another program", path: program(command), command,
           detail: `Starts whenever ${k.name} is started (its Debugger). The time is when the ${k.name} key last changed`, from: x.from(k, "Debugger") });
+        // How much memory to set aside for its first thread. Windows itself asks for 32 KB in places; 256 MB and more is there to make it fail.
+        const stack = h.int(h.values(k), "MinimumStackCommitInBytes") >>> 0;
+        if (stack >= 0x10000000) x.event({ t: k.t, kind: "cannot-start", what: "Set so that it cannot start", path: "", command: k.name,
+          detail: `${k.name} is asked to set aside ${Math.round(stack / 1e6).toLocaleString("en-GB")} MB before it starts. The time is when the ${k.name} key last changed`, from: x.from(k, "MinimumStackCommitInBytes") });
       }
       // The same trick at the other end: a program to start whenever another one closes.
       for (const wow of BOTH) for (const k of h.subkeys(h.key(wow + CURRENT + "\\SilentProcessExit"), MOST.keys)) {
@@ -794,7 +801,7 @@
         const v = h.values(k), name = h.text(v, "DisplayName"), version = h.text(v, "DisplayVersion"), maker = h.text(v, "Publisher"), day = /^(\d{4})(\d\d)(\d\d)$/.exec(h.text(v, "InstallDate"));
         if (!name) continue;
         const said = [name + (version && !name.includes(version) ? " " + version : ""), maker && "by " + maker, day && `install date ${day[1]}-${day[2]}-${day[3]}`].filter(Boolean).join(", ");
-        x.event({ t: k.t, kind: "installed", what: "Program installed or updated", who: x.who, path: h.text(v, "InstallLocation"), detail: said + ". The time is when its uninstall key last changed", from: x.from(k) });
+        x.event({ t: k.t, kind: "installed", what: "Program installed or updated", who: x.who, path: h.text(v, "InstallLocation"), detail: said + ". The time is when its uninstall key last changed", from: x.from(k), ...(h.int(v, "SystemComponent") === 1 ? { hidden: true } : {}) });
       }
     }
     // USB drives recorded by Windows Portable Devices: FriendlyName is the volume label or drive letter.
@@ -965,12 +972,14 @@
     const SYSTEM_WEAK = [
       ["\\Control\\Lsa", "DisableRestrictedAdmin", [0], "Remote Desktop can be used with a password's hash alone", "DisableRestrictedAdmin is 0"],
       ["\\Control\\Lsa", "DsrmAdminLogonBehavior", [1, 2], "The recovery account of a domain controller can sign in at any time", "DsrmAdminLogonBehavior is set"],
+      ["\\Control\\Lsa", "EveryoneIncludesAnonymous", [1], "Somebody with no account gets whatever everyone here gets", "EveryoneIncludesAnonymous is 1"],
       ["\\Control\\Lsa", "LimitBlankPasswordUse", [0], "Accounts with no password can sign in over the network", "LimitBlankPasswordUse is 0"],
       ["\\Control\\Terminal Server\\WinStations\\RDP-Tcp", "UserAuthentication", [0], "Remote Desktop shows its sign-in screen to anybody", "Network Level Authentication is off (UserAuthentication is 0)"]];
     const SOFTWARE_WEAK = [
       ["Microsoft\\Windows\\CurrentVersion\\Policies\\System", "EnableLUA", [0], "Windows no longer asks before a program takes administrator rights", "EnableLUA is 0"],
       ["Microsoft\\Windows\\CurrentVersion\\Policies\\System", "LocalAccountTokenFilterPolicy", [1], "Local administrators have full rights over the network", "LocalAccountTokenFilterPolicy is 1"],
       ["Policies\\Microsoft\\Windows NT\\Terminal Services", "Shadow", [2, 4], "A Remote Desktop session can be watched without asking", "Shadow lets it be done without permission"]];
+    const AFAR = /^(?:screenconnect client|connectwise|anydesk|teamviewer|remote access service$|simplehelp|splashtop|atera|rustdesk|mesh ?agent|netsupport|client32$|logmein|radmin|tacticalrmm|dwagent|ultraviewer|action1|aeroadmin|supremo)/i;
     function weakened(x) {
       const h = x.h, system = x.hive === "SYSTEM";
       if (system && !x.ccs) return;
@@ -980,9 +989,50 @@
         if (value === "UserAuthentication" && h.int(h.values(h.key(x.ccs + "\\Control\\Terminal Server")), "fDenyTSConnections") !== 0) continue;
         if (n !== null && bad.includes(n)) weak(x, k, value, what, detail);
       }
-      if (!system) return;
+      if (!system) { forcedExtensions(x); return legalNotice(x); }
+      // Shares that open for somebody with no account. Windows leaves the list empty; old versions had two of their own.
+      const server = h.key(x.ccs + "\\Services\\LanmanServer\\Parameters"), open = server ? h.strings(h.values(server).get("nullsessionshares")).filter((s) => !/^(?:COMCFG|DFS\$|\s*)$/i.test(s)) : [];
+      if (open.length) weak(x, server, "NullSessionShares", "A shared folder opens for somebody with no account", "NullSessionShares has " + open.slice(0, 5).join(", "));
+      // Remote control on the list of what starts in Safe Mode, where virus protection mostly does not run.
+      const safe = new Map();
+      for (const way of ["Minimal", "Network"]) for (const k of h.subkeys(h.key(x.ccs + "\\Control\\SafeBoot\\" + way), 1000)) if (AFAR.test(k.name)) safe.set(k.name.toLowerCase(), [k, way]);
+      for (const [k, way] of safe.values()) x.event({ t: k.t, kind: "safe-remote", what: "Remote control set to work in Safe Mode", name: k.name.slice(0, 120), detail: `On the list of what starts in Safe Mode${way === "Network" ? " with networking" : ""}`, from: x.from(k, "") });
       const digest = h.key(x.ccs + "\\Control\\SecurityProviders\\WDigest");
       if (digest && h.int(h.values(digest), "UseLogonCredential") === 1) x.event({ t: digest.t, kind: "plain-passwords", what: "Windows told to keep passwords in plain text in memory", detail: "WDigest's UseLogonCredential is 1. The time is when its key last changed", from: x.from(digest, "UseLogonCredential") });
+    }
+    // What Windows shows before somebody signs in. A company puts a warning there, and ransomware puts its message.
+    // What was done, to files or systems. A company that says its computers are encrypted with BitLocker, or locked by its own
+    // people, says that too. So it also has to say "your", or have what only such a message has: a way to pay or to reach them.
+    const RANSOM_WORDS = /\b(?:files?|data|networks?|servers?|documents?|systems?|infrastructure|backups?)\b[^.!]{0,80}\b(?:have|has|had|were|was)\s+(?:all\s+|now\s+)?(?:been\s+)?(?:encrypted|stolen|locked|exfiltrated|leaked|compromised|hacked|breached|penetrated)\b|\b(?:files|documents|backups)\b[^.!]{0,40}\bare\s+(?:all\s+|now\s+)?(?:encrypted|stolen|locked)\b|\b(?:to|will)\s+(?:decrypt|publish)\s+(?:all\s+)?your\b/i;
+    const RANSOM_REACH = /\.onion\b|\btox\s?(?:id|chat)\b/i, RANSOM_ASKS = /\bransom|\bbitcoins?\b|\bbtc\b|\bpay(?:ment|ing)?\b|\b(?:be|get)\s+(?:leaked|published)\b/i;
+    const OWN_NOTICE = /\bbitlocker\b|\b(?:by|contact|call|ask)\s+(?:the\s+|your\s+|our\s+)?(?:it|ict|company|administrators?|service\s?desk|help\s?desk|security\s+team)\b|\b(?:company|security|organi[sz]ation)(?:'s)?\s+policy\b/i;
+    const isRansom = (said) => RANSOM_REACH.test(said) || (RANSOM_WORDS.test(said) && (RANSOM_ASKS.test(said) || (/\byour\b/i.test(said) && !OWN_NOTICE.test(said))));
+    // Extensions a policy puts into every browser here, each as "ID;address of its updates". A company does this with ones from the
+    // store, so only another address is told.
+    const STORE = /^https?:\/\/(?:clients\d*\.google\.com|edge\.microsoft\.com|extension-updates\.opera\.com)\//i;
+    function forcedExtensions(x) {
+      for (const [place, browser] of [["Google\\Chrome", "Chrome"], ["Microsoft\\Edge", "Edge"], ["BraveSoftware\\Brave", "Brave"], ["Chromium", "Chromium"]]) {
+        const k = x.h.key("Policies\\" + place + "\\ExtensionInstallForcelist");
+        if (!k) continue;
+        const vals = x.h.values(k);
+        for (const name of [...vals.keys()].slice(0, 200)) {
+          const [id, url] = x.h.text(vals, name).split(";").map((s) => s.trim());
+          if (!/^[a-p]{32}$/.test(id) || !url || STORE.test(url)) continue;
+          const host = (/^[a-z]+:\/\/([^/?#]+)/i.exec(url) || [0, url.slice(0, 80)])[1].replace(/^.*@/, "");
+          x.event({ t: k.t, kind: "extension", what: "A policy adds an extension to the browser", who: "", detail: `Kept up to date from ${host}, not from a store. In ${browser}, for everybody here; ID ${id}. The time is when the list last changed`, from: x.from(k, name) });
+        }
+      }
+    }
+    function legalNotice(x) {
+      const h = x.h;
+      for (const place of ["Microsoft\\Windows\\CurrentVersion\\Policies\\System", "Microsoft\\Windows NT\\CurrentVersion\\Winlogon"]) {
+        const k = h.key(place);
+        if (!k) continue;
+        const v = h.values(k), said = [h.text(v, "legalnoticecaption"), h.text(v, "legalnoticetext")].filter(Boolean).join(": ");
+        if (!isRansom(said)) continue;
+        x.event({ t: k.t, kind: "ransom-message", what: "A ransom message is shown before anybody signs in", who: "", detail: `${said.replace(/\s+/g, " ").slice(0, 300)}. The time is when its key last changed`, from: x.from(k, "legalnoticetext") });
+        return;
+      }
     }
     // Switches that stop Windows or PowerShell from writing things down, or from showing scripts to virus protection.
     function recordsOff(x) {
@@ -990,8 +1040,8 @@
       const mini = x.hive === "SYSTEM" && x.ccs ? h.key(x.ccs + "\\Control\\MiniNt") : null;
       if (mini) off(mini, "", "Windows told not to write its event logs", "The key MiniNt is there. It belongs to Windows' set-up disc, and with it the event log service stops writing");
       if (x.hive === "SYSTEM") return;
-      const script = h.key(x.soft + "Microsoft\\Windows Script\\Settings"), power = h.key(x.soft + "Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging");
-      if (script && h.int(h.values(script), "AmsiEnable") === 0) off(script, "AmsiEnable", "Scripts no longer shown to virus protection", "AmsiEnable is 0");
+      const settings = [x.soft + "Microsoft\\Windows Script\\Settings", x.soft + "Policies\\Microsoft\\Windows Script\\Settings"].map((p) => h.key(p)), script = settings.find((k) => k && h.int(h.values(k), "AmsiEnable") === 0), power = h.key(x.soft + "Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging");
+      if (script) off(script, "AmsiEnable", "Scripts no longer shown to virus protection", "AmsiEnable is 0");
       if (power && h.int(h.values(power), "EnableScriptBlockLogging") === 0) off(power, "EnableScriptBlockLogging", "PowerShell told not to write down what it runs", "EnableScriptBlockLogging is 0, set as a policy");
     }
 
@@ -1009,6 +1059,18 @@
           x.event({ t: k.t, kind: "com-server", what: "COM object registered for one account", who: x.who, path: script ? "" : way === "LocalServer32" ? program(runs) : runs.replace(/^"([^"]*)"$/, "$1"), command: runs,
             detail: `${id.name}${h.text(h.values(id), "") ? " (" + h.text(h.values(id), "") + ")" : ""}. The time is when its key last changed`, from: x.from(k) });
         }
+      }
+    }
+    // Parts of Windows that are trusted to run with full rights without asking look here, in what one account may change, for
+    // what to start. "Folder" is left out: other file managers put themselves there.
+    const TRUSTED_OPENS = ["ms-settings", "mscfile", "exefile", "Launcher.SystemSettings", "AppX82a6gwre4fdg3bt635tn5ctqjf8msdd2"];
+    function handlers(x) {
+      const h = x.h;
+      for (const name of TRUSTED_OPENS) for (const verb of ["open", "runas"]) {
+        const k = h.key(`${name}\\shell\\${verb}\\command`), command = k ? h.text(h.values(k), "").trim() : "";
+        // What Windows itself has for a program: the program, with what it was given.
+        if (!command || /^"?%1"?(?:\s+%\*)?$/.test(command)) continue;
+        x.event({ t: k.t, kind: "uac-handler", what: "Account's own answer to what Windows should start", who: x.who, path: program(command), command, detail: `${name}, ${verb}. The time is when its key last changed`, from: x.from(k) });
       }
     }
     // Linux systems inside Windows.
@@ -1285,7 +1347,7 @@
       { id: "Amcache.hve", is: has("Root\\InventoryApplicationFile", "Root\\InventoryApplication", "Root\\InventoryDriverBinary", "Root\\File", "Root\\Programs"), read: [amcacheFiles, amcacheDrivers, amcacheApps] },
       { id: "SOFTWARE", is: (h) => h.key(CURRENT + "\\ProfileList") || (!account(h) && has(CURRENT, "Microsoft\\Windows\\CurrentVersion")(h)), soft: "",
         read: [facts, profiles, autostarts, winlogon, debuggers, loadedBySoftware, weakened, recordsOff, installed, portableDevices, defender, networks] },
-      { id: "UsrClass.dat", is: (h) => h.key("Local Settings") && !account(h), user: true, read: [muiCache, comServers, bags] },
+      { id: "UsrClass.dat", is: (h) => h.key("Local Settings") && !account(h), user: true, read: [muiCache, comServers, handlers, bags] },
       { id: "NTUSER.DAT", is: (h) => account(h) || has("Software\\Microsoft", "Software\\Classes")(h), soft: "Software\\", user: true, read: [autostarts, winlogon, loadedByAccount, recordsOff, installed, userAssist, rdpOut, shares, lists, office, typed, dialogs, remotes, trusted, linuxInside, licences, bags] },
       { id: "BCD", is: (h) => h.key("Objects") && h.key("Description") },
     ];

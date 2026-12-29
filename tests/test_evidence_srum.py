@@ -700,6 +700,25 @@ class SrumTests(unittest.TestCase):
         self.assertEqual(notes["Example.Notes_8wekyb3d8bbwe"]["Kind"], "An app from the Store")
         self.assertEqual(notes["Dnscache"]["Kind"], "A Windows service")
 
+    def test_a_number_with_no_name_is_held_against_the_programs_with_one(self):
+        """Windows counts everything under one number too. ``apart`` is how far that is from the sum of the named programs."""
+        hours, named = [f"2026-03-1{d} 0{h}:00:00" for d in range(2) for h in range(1, 5)], {RCLONE: 600_000_000, CHROME: 40_000_000}
+        use = [dict(t=t, path=p, sid=PERSON, sent=n, received=0) for t in hours for p, n in named.items()]
+        total = lambda n, more=0: [dict(t=t, nameless=n, sid=PERSON, sent=sum(named.values()) + more, received=0) for t in hours]
+        for name, rows, want in (
+                ("the sum", total(901), {901: 0}),
+                ("the sum, and a program that hides its name", total(901, 300_000_000) + [dict(t=t, nameless=902, sid=PERSON, sent=300_000_000, received=0) for t in hours],
+                 {901: 8 * 300_000_000, 902: 8 * 300_000_000}),
+                ("only a program that hides its name", [dict(t=t, nameless=902, sid=PERSON, sent=5_000_000_000, received=0) for t in hours], {902: 8 * 4_360_000_000})):
+            got = node("read", self.make(dict(usage=use + rows), "nameless"))
+            apart = {}
+            for e in got["events"]:
+                if e["kind"] == "network-use" and e["path"].startswith("program "):
+                    apart[int(e["path"].split()[1])] = apart.get(int(e["path"].split()[1]), 0) + e["apart"]
+                else:
+                    self.assertNotIn("apart", e)
+            self.assertEqual({k: round(v) for k, v in apart.items()}, want, name)
+
     def test_full_and_empty(self):
         asked = full()
         ours = node("rows", self.make(asked, "full"))
@@ -734,7 +753,8 @@ class SrumTests(unittest.TestCase):
             got = node("make", self.work / "no.json", self.work / "no.dat")
             self.assertEqual((got["said"], got["size"]), (said, 0))
             self.assertFalse((self.work / "no.dat").exists())
-        self.assertEqual(got["room"], dict(names=160, usage=4000, apps=2000, connections=400, ual=dict(clients=400, dns=120, roles=24), identity=dict(roles=40, system=4, years=8)))
+        self.assertEqual(got["room"], dict(names=160, usage=4000, apps=2000, connections=400, ual=dict(clients=400, dns=120, roles=24), identity=dict(roles=40, system=4, years=8),
+                                            webcache=dict(history=100, day=40, saved=8, cached=8, edge=40, cookies=2)))
 
     def test_the_maker_can_leave_it_open(self):
         got = node("read", self.make(dict(spec(), dirty=True), "made-open"))

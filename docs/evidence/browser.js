@@ -3,6 +3,8 @@
 // small reader of that format (https://sqlite.org/fileformat2.html): tables only, never indexes.
 // `read` takes only the tables named in WANTED. `look` opens the file for a person: the pages, downloads, searches
 // and sites, and any other table as it is.
+// The third is `WebCacheV01.dat`, where Windows itself keeps the history of Internet Explorer and the first Edge, and of
+// every file somebody opens from File Explorer. It is another kind of database, which srum.js opens.
 // A database that holds saved passwords, cookies or form data is not read at all, and what an address carries to
 // let someone in (a token, a code, a password) is hidden wherever an address is given.
 // docs/evidence/README.md says what a reader is given and what it returns. `tables(bytes)` is for the tests.
@@ -354,6 +356,10 @@
       return { name: name || (kind === "firefox" ? "Firefox kind" : "Chromium"), profile, said: said + (/^default(?:-release)?$|^$/i.test(profile) ? "" : ` (${profile})`), what: (name ? name + " history" : "History of " + said) + (profile ? `, profile ${profile}` : "") };
     }
 
+    // Quick Assist and Remote Help are web pages inside a program of their own, whose history says when a session began and ended.
+    const HELPER = /^(?:quick ?assist|remote ?help)\b/i, HELP_PAGE = /^https:\/\/remoteassistance\.support\.services\.microsoft\.com\/(?:(screenshare)|status\/ended)(?:[?#\/]|$)/i;
+    const helpPage = (own, url) => { const m = HELPER.test(own.name) && HELP_PAGE.exec(url || ""); return m ? (m[1] ? "Joined a Quick Assist session" : "A Quick Assist session ended") : ""; };
+
     // ---- what was searched for
     // The search engines everybody knows, by their address: the site, the page of results and what holds the words.
     const ENGINES = [
@@ -491,10 +497,219 @@
     // What to say of a download's end, in each browser's own numbers.
     const ENDED = { chromium: { 0: "Still going", 1: "Yes", 2: "No, cancelled", 3: "No, broken off", 4: "No, broken off" }, firefox: { 0: "Still going", 1: "Yes", 2: "No, it failed", 3: "No, cancelled", 4: "No, paused", 6: "No, blocked", 8: "No, blocked" } };
 
+    // ---- Internet Explorer, the first Edge, and what was opened in File Explorer: WebCacheV01.dat
+    // Windows keeps one of these for each account, an ESE database like SRUM's (`where.ese` opens it: it is `database` in
+    // srum.js). Each list in it is a table of its own, Container_<number>, and "Containers" says what each one is:
+    //   History                    every address once, with when it was last opened. Files opened from File Explorer
+    //                              are in it as well (file:///), also when nobody ever used Internet Explorer.
+    //   MSHist01<day><day>         the same for one day or one week, so an address can have an earlier time there.
+    //   iedownload                 what was downloaded, with the address and where it was saved.
+    //   Content                    copies of what was fetched. Only programs, scripts and archives are told from here:
+    //                              they were run without being saved, or were fetched by a program that is no browser.
+    // The tables with cookies, forms and what sites store are never opened.
+    const CACHED = /\.(?:exe|com|scr|pif|cpl|dll|msi|msix|appx|application|appinstaller|ps1|psm1|bat|cmd|vbs|vbe|jse|wsf|hta|sct|jar|xll|lnk|zip|rar|7z|iso|vhdx?)$/i;
+    const KEPT_DAYS = 26 * 86400, MOST_TIMES = 200;
+    const bare = (v) => (typeof v === "string" ? v.replace(/\0[^]*$/, "") : "");
+    const filetime = (v) => { const n = typeof v === "bigint" ? Number(v) : typeof v === "number" ? v : 0, t = n / 1e7 - 11644473600; return t > 946684800 && t < 4102444800 ? t : 0; };
+    // Lists for a day or a week give the time as the clock on the wall had it. How far that is from UTC can be told from
+    // the row's other times: when it was written, or when Windows will drop it, which is 26 days on. Zones go by the quarter hour.
+    function zoneOf(wall, seen, drop) {
+      for (const [at, slack] of [[drop && drop - KEPT_DAYS, 60], [seen, 2]]) {
+        if (!at) continue;
+        const by = Math.round((at - wall) / 900) * 900;
+        if (Math.abs(at - wall - by) <= slack && Math.abs(by) <= 50400) return by;
+      }
+      return null;
+    }
+    // The words in a download's record: the page it was on, the kind of file, its address and where it was saved, in that order.
+    function savedAs(b) {
+      if (!(b instanceof Uint8Array)) return null;
+      const all = utf16.decode(b.subarray(b.length & 1)).split("\0").filter((s) => s.length > 3), paths = all.filter((s) => /^(?:[a-z]:\\|\\\\[^\\?])[^\u0000-\u001f<>"|?*]+$/i.test(s)), urls = all.filter((s) => /^(?:https?|ftp|file):\/\//i.test(s));
+      if (!paths.length && !urls.length) return null;
+      const path = paths[paths.length - 1] || "", url = urls[urls.length - 1] || "";
+      return { path, url, page: urls.length > 1 && urls[0] !== url ? urls[0] : "", temp: paths.length > 1 ? paths[0] : "", mime: all.find((s) => /^[a-z]+\/[\w.+-]+$/i.test(s)) || "" };
+    }
+    function webcache(db) {
+      const list = db.find("Containers"), at = (t, names) => names.map((name) => t.columns.findIndex((c) => c.name.toLowerCase() === name.toLowerCase()));
+      if (!list) return null;
+      const [ID, NAME, DIR, FOLDERS] = at(list, ["ContainerId", "Name", "Directory", "SecureDirectories"]), data = { records: 0, timeless: 0, unsure: 0, seen: [], downloads: [], cached: [] }, tables = [];
+      if (ID < 0 || NAME < 0) return null;
+      db.scan(list, (v) => { tables.push({ id: v[ID], name: bare(v[NAME]), dir: DIR < 0 ? "" : bare(v[DIR]), folders: FOLDERS < 0 ? "" : bare(v[FOLDERS]) }); });
+      const known = new Map(), zones = [], later = [];
+      const app = (dir) => { const m = /\\packages\\([^\\]+)/i.exec(dir); return !m ? "Internet Explorer" : /^microsoft\.microsoftedge_/i.test(m[1]) ? "Edge Legacy" : m[1].replace(/_[a-z0-9]{13}$/i, ""); };
+      // The same opening is told by more than one list. Two seconds apart, for one address, is the same one.
+      const see = (t, url, box, count, from) => {
+        let times = known.get(url);
+        if (!times) known.set(url, times = []);
+        if (times.length >= MOST_TIMES || times.some((x) => Math.abs(x - t) <= 2)) return;
+        times.push(t);
+        data.seen.push({ t, url, host: hostOf(url), app: app(box.dir), count, from });
+      };
+      // The lists of every address first: the time in them is UTC.
+      for (const box of tables.sort((x, y) => (/^mshist/i.test(x.name) ? 1 : 0) - (/^mshist/i.test(y.name) ? 1 : 0))) {
+        const day = /^mshist01\d{16}$/i.test(box.name), kind = day || /^history$/i.test(box.name) ? "history" : /^iedownload$/i.test(box.name) ? "saved" : /^content$/i.test(box.name) ? "cached" : "";
+        const t = kind && db.find("Container_" + box.id);
+        if (!t) continue;
+        const from = `WebCacheV01.dat, ${box.name}`, [URL_, SEEN, WALL, DROP, MADE, COUNT, FILE, FOLDER, WORDS] = at(t, ["Url", "AccessedTime", "ModifiedTime", "ExpiryTime", "CreationTime", "AccessCount", "Filename", "SecureDirectory", "ResponseHeaders"]);
+        if (URL_ < 0 || SEEN < 0) continue;
+        db.scan(t, (v) => {
+          data.records++;
+          const seen = filetime(v[SEEN]), raw = bare(v[URL_]).slice(0, MOST_URL), wall = WALL < 0 ? 0 : filetime(v[WALL]), drop = DROP < 0 ? 0 : filetime(v[DROP]), count = Math.max(1, num(v[COUNT]));
+          if (kind === "saved") {
+            const d = savedAs(WORDS < 0 ? null : v[WORDS]);
+            if (!d) return;
+            if (seen) data.downloads.push({ ...d, t: Math.floor(seen), app: app(box.dir), from }); else data.timeless++;
+          } else if (kind === "cached") {
+            const name = FILE < 0 ? "" : bare(v[FILE]), n = FOLDER < 0 ? 0 : num(v[FOLDER]), made = (MADE < 0 ? 0 : filetime(v[MADE])) || seen;
+            if (!CACHED.test(name) || !/^[a-z]+:\/\//i.test(raw)) return;
+            const folder = n > 0 ? box.folders.slice(n * 8 - 8, n * 8) : "";
+            if (made) data.cached.push({ t: Math.floor(made), url: raw, path: box.dir.replace(/\\$/, "") + "\\" + (folder ? folder + "\\" : "") + name, app: app(box.dir), from }); else data.timeless++;
+          } else {
+            const m = /^(?:Visited|:\d{16}): [^]*?@([a-z][a-z0-9+.-]*:[^]*)$/i.exec(raw);
+            if (!m || /^ms-appx(?:-web)?:/i.test(m[1])) return; // the rows that only name a site, and Edge's own pages
+            if (!day) {
+              // Windows writes "seen" anew when it moves a list. The day the row is dropped then still says which time is the visit's.
+              const t0 = !wall || Math.abs(seen - wall) <= 2 || (drop && Math.abs(drop - KEPT_DAYS - seen) <= 60) ? seen : wall;
+              if (t0) see(t0, m[1], box, count, from); else data.timeless++;
+              return;
+            }
+            const by = wall ? zoneOf(wall, seen, drop) : null;
+            if (by !== null) { zones.push([wall, by]); see(wall + by, m[1], box, count, from); } else if (wall) later.push([wall, m[1], box, count, from]); else data.timeless++;
+          }
+        });
+      }
+      // A row that does not say goes by the one nearest to it in time, no more than a week away. Without one it is left out.
+      for (const [wall, url, box, count, from] of later) {
+        let best = null;
+        for (const z of zones) if (Math.abs(z[0] - wall) <= 604800 && (!best || Math.abs(z[0] - wall) < Math.abs(best[0] - wall))) best = z;
+        if (best) see(wall + best[1], url, box, count, from); else data.unsure++;
+      }
+      const saved = new Set(data.downloads.map((d) => d.url));
+      data.cached = data.cached.filter((d) => !saved.has(d.url));
+      for (const all of [data.seen, data.downloads, data.cached]) all.sort((x, y) => x.t - y.t);
+      return data;
+    }
+    const isFile = (s) => /^file:/i.test(s.url), filePath = (url) => fromFileUrl(url.replace(/[?#].*$/, "")); // a "#" in a name is written %23
+    const ofCache = (d) => `Kept in the web cache of ${d.app === "Internet Explorer" ? "Windows, which Internet Explorer and many other programs use" : d.app}, and in no list of downloads`;
+    function cacheNotes(db, data) {
+      const notes = ["Files opened from File Explorer are in here too, also when nobody used Internet Explorer. The lists of cookies and of what sites store are not opened."], bad = db.lost.pages + db.lost.links + db.lost.rows + db.lost.longs + db.lost.packed;
+      if (db.state !== "clean shutdown") notes.push(`The database was not closed properly (its state is "${db.state}"), so the newest records may still be in the log files beside it (V01*.log), which are not read.`);
+      if (data.unsure) notes.push(`${many(data.unsure, "row gives", "rows give")} a time without saying how far it is from UTC, and ${data.unsure === 1 ? "is" : "are"} not shown.`);
+      if (data.timeless) notes.push(`${many(data.timeless, "row has", "rows have")} no usable time and ${data.timeless === 1 ? "is" : "are"} not shown.`);
+      if (bad) notes.push(`Damage was found and skipped: ${many(bad, "part", "parts")} could not be read.`);
+      return notes;
+    }
+    // The searches of a list like that: the same words within five minutes are one search.
+    function searchedIn(data) {
+      const found = [], latest = new Map();
+      for (const s of data.seen) {
+        const term = searched(s.url, s.host), key = engineOf(s.host) + "\n" + term.toLowerCase(), was = latest.get(key);
+        if (!term) continue;
+        if (was && s.t - was.last <= AGAIN) { was.last = s.t; continue; }
+        const one = { t: s.t, last: s.t, term, engine: engineOf(s.host), host: s.host, app: s.app, from: s.from };
+        latest.set(key, one); found.push(one);
+      }
+      return found;
+    }
+    function readCache(db, where) {
+      const data = webcache(db);
+      if (!data) return null;
+      const who = where.user, notes = cacheNotes(db, data), newest = (list, most) => { if (list.length > most) notes.push(`Only the newest ${count(most)} rows are shown. ${many(list.length - most, "older one was", "older ones were")} left out.`); return list.slice(-most); };
+      const events = newest(data.seen, KEEP).map((s) => (isFile(s)
+        ? { t: Math.floor(s.t), kind: "opened", what: "Opened a file or folder", who, path: filePath(s.url), detail: "In the list Windows keeps of files and pages that were opened" + (s.count > 1 ? `, ${count(s.count)} times` : "") + (/^file:\/\/(?!localhost\/)[^/]/i.test(s.url) ? ", on a network share" : ""), from: s.from, browser: "Windows", profile: "" }
+        : { t: Math.floor(s.t), kind: "visit", what: "Visited a page", who, detail: short(tidy(hide(s.url)), 200), from: s.from, host: s.host, browser: s.app, profile: "" }));
+      for (const d of data.downloads) {
+        const host = hostOf(d.url) || hostOf(d.page), e = { t: d.t, kind: "download", what: "Downloaded a file", who, path: d.path, detail: capital([host && "From " + host, "in " + d.app, /\.partial$/i.test(d.path) && "not finished"].filter(Boolean).join(", ")), from: d.from, url: short(hide(d.url), 300), host, browser: d.app, profile: "" };
+        if (d.page) e.page = short(hide(d.page), 300);
+        if (d.mime) e.mime = d.mime;
+        events.push(e);
+      }
+      for (const d of data.cached) events.push({ t: d.t, kind: "download", what: "Fetched a file into the web cache", who, path: d.path, detail: `From ${short(tidy(hide(d.url)), 200)}. ${ofCache(d)}`, from: d.from, url: short(hide(d.url), 300), host: hostOf(d.url), browser: d.app === "Internet Explorer" ? "Windows" : d.app, profile: "" });
+      const asked = searchedIn(data), out = { what: "Internet Explorer, old Edge and opened files", records: data.records };
+      for (const s of asked.slice(-KEEP_FEW)) events.push({ t: Math.floor(s.t), kind: "search", what: "Searched the web", who, detail: `${short(s.term, 200)} \u00b7 ${s.engine}, in ${s.app}`, from: s.from, term: short(s.term, 500), engine: s.engine, host: s.host, browser: s.app, profile: "" });
+      if (asked.length) out.lists = [{ title: "Searched for, in Internet Explorer or old Edge", who, from: "WebCacheV01.dat, History", t: Math.floor(asked[asked.length - 1].t), rows: [...new Set([...asked].reverse().map((s) => s.term))].slice(0, LISTED) }];
+      out.events = events.sort((x, y) => x.t - y.t);
+      if (events.length) { out.from = events[0].t; out.to = events[events.length - 1].t; }
+      out.notes = notes;
+      return out;
+    }
+    const isCache = (bytes, where) => bytes.length > 8192 && bytes[4] === 0xef && bytes[5] === 0xcd && bytes[6] === 0xab && bytes[7] === 0x89 && typeof where.ese === "function";
+
+    // ---- extensions: the settings Chrome and its kind keep in JSON, and Firefox's extensions.json
+    // Both files have a person's own settings too. Only what they say of extensions is ever read.
+    const SETTINGS = /^(?:(?:secure )?preferences|extensions\.json)$/i, STORES = /^(?:clients\d*\.google\.com|edge\.microsoft\.com|extension-updates\.opera\.com|(?:[\w-]+\.)?addons\.mozilla\.org|addons\.cdn\.mozilla\.net)$/;
+    const EVERY = /^(?:<all_urls>|(?:\*|https?):\/\/\*\/\*?)$/;
+    const MAY = { debugger: "take over any page the way a developer's tools do", nativeMessaging: "talk to a program on this machine", proxy: "send the browser's traffic another way", cookies: "read cookies", history: "read the history", management: "switch other extensions off" };
+    const strings = (...lists) => lists.flat().filter((s) => typeof s === "string");
+    // What an extension is allowed to do, in words: the things a harmful one asks for.
+    function allowed(rights, sites) {
+      const all = new Set([...rights, ...sites]);
+      return [[...all].some((s) => EVERY.test(s)) && "read and change every page", ...Object.keys(MAY).filter((k) => all.has(k)).map((k) => MAY[k])].filter(Boolean);
+    }
+    function installed(bytes, where) {
+      if (!SETTINGS.test(where.name) || bytes.length > 64e6) return null;
+      let from = 0;
+      while (from < 8 && bytes[from] !== 0x7b) from++;
+      if (bytes[from] !== 0x7b) return null;
+      let all;
+      try { all = JSON.parse(new TextDecoder().decode(bytes.subarray(from))); } catch (e) { throw new Error("This settings file is damaged and could not be read."); }
+      const fox = /^extensions\.json$/i.test(where.name), own = browserOf(where, fox ? "firefox" : "chromium"), found = [], file = fox ? "extensions.json" : where.name;
+      if (fox) {
+        if (!Array.isArray(all.addons)) return null;
+        for (const a of all.addons) {
+          // Firefox's own parts are in the same list.
+          if (!a || a.type !== "extension" || /system|builtin/i.test(String(a.location || ""))) continue;
+          const rights = a.userPermissions || {}, host = hostOf(typeof a.sourceURI === "string" ? a.sourceURI : ""), id = short(tidy(String(a.id || "")), 80);
+          const how = STORES.test(host) ? "" : a.foreignInstall ? "put there by another program" : host ? "came from " + host : "added from a file";
+          found.push({ id, name: tidy((a.defaultLocale || {}).name) || id, version: tidy(String(a.version || "")), t: seconds(Number(a.installDate) * 1000 || 0, 0), how, path: "", off: a.active === false, may: allowed(strings(rights.permissions || []), strings(rights.origins || [])) });
+        }
+      } else {
+        const settings = (all.extensions || {}).settings;
+        for (const [id, v] of settings && typeof settings === "object" ? Object.entries(settings) : []) {
+          // 5 and 10 are parts of the browser. One without a place is only a note about an extension that is not there.
+          if (!/^[a-p]{32}$/.test(id) || !v || typeof v !== "object" || !v.location || v.location === 5 || v.location === 10) continue;
+          const m = v.manifest || {}, at = v.active_permissions || v.granted_permissions || {}, place = typeof v.path === "string" ? v.path : "", away = /^(?:[a-z]:\\|\\\\|\/)/i.test(place) ? place : "", host = hostOf(typeof m.update_url === "string" ? m.update_url : "");
+          const byHand = { 4: "loaded from a folder", 8: "loaded by the command that started the browser" }[v.location];
+          const how = byHand || (host ? !STORES.test(host) && "kept up to date from " + host : v.from_webstore !== true && !!v.manifest && "with no address for updates");
+          const set = v.disable_reasons, title = tidy(m.name);
+          found.push({ id, name: title && !/^__MSG_/.test(title) ? title : away.split(/[\\/]/).filter(Boolean).pop() || id, version: tidy(String(m.version || "")), t: seconds(BigInt(/^\d{1,18}$/.exec(v.first_install_time || v.install_time || "") || 0), -11644473600), how: how || "",
+            by: { 2: "another program", 3: "another program", 6: "another program or the browser itself", 7: "a policy", 9: "a policy" }[v.location] || "", path: away, off: v.state === 0 || (Array.isArray(set) ? set.length > 0 : !!set),
+            may: allowed(strings(m.permissions || [], at.api || []), strings(m.host_permissions || [], at.explicit_host || [], at.scriptable_host || [])) });
+        }
+      }
+      return { own, file, found: found.sort((a, b) => a.t - b.t) };
+    }
+    const calledIt = (x) => short(x.name, 100) + (x.version ? " " + short(x.version, 30) : "");
+    const origin = (x) => (x.how ? x.how + ", not from a store" : "from the browser's store") + (x.by ? ", put there by " + x.by : "");
+    function readExtensions({ own, file, found }, where) {
+      const out = { what: "Extensions of " + own.said, records: found.length }, at = own.name + (own.profile ? ", profile " + own.profile : ""), mark = { browser: own.name, profile: own.profile };
+      const saidOf = (x) => [capital(origin(x)), x.may.length && "It may " + x.may.join(", "), x.off && "Switched off"].filter(Boolean).join(". ");
+      out.events = found.filter((x) => x.t).slice(-KEEP_FEW).map((x) => ({ t: Math.floor(x.t), kind: "extension", what: "Added an extension to the browser", who: where.user, path: x.path, detail: `${calledIt(x)}. ${saidOf(x)}. In ${own.said}; ID ${x.id}`, from: file, ...mark }));
+      if (found.length) out.lists = [{ title: "Extensions in " + own.said, who: where.user, from: `${file}, ${at}`, t: Math.floor(found[found.length - 1].t), rows: [...found].reverse().slice(0, LISTED).map((x) => ({ text: calledIt(x), note: saidOf(x) })) }];
+      if (out.events.length) { out.from = out.events[0].t; out.to = out.events[out.events.length - 1].t; }
+      return out;
+    }
+    function lookExtensions({ own, file, found: rows }) {
+      const title = "Extensions of " + own.said, at = (i) => rows[i], view = grid({ n: rows.length, unit: "extensions", first: "t", time: (i) => at(i).t,
+        columns: [{ id: "t", label: "Added", type: "time", show: (i) => Math.floor(at(i).t) }, { id: "name", label: "Extension", type: "text", show: (i) => calledIt(at(i)) }, { id: "how", label: "Where from", type: "text", show: (i) => capital(origin(at(i))) },
+          { id: "may", label: "It may", type: "text", show: (i) => capital(at(i).may.join(", ")) }], filters: [{ id: "how", label: "Where from", of: (i) => (at(i).how ? "Not from a store" : "From a store") }],
+        has: (q) => (i) => [at(i).name, at(i).id, at(i).path, origin(at(i))].join("\n").toLowerCase().includes(q), more: (i) => { const x = at(i); return facts(["Extension", calledIt(x)], ["ID", x.id], ["Folder", x.path], ["Where from", capital(origin(x))], ["It may", x.may.join(", ")], ["Switched off", x.off && "Yes"], ["Read from", file]); } });
+      return { view(asking) { return { title, at: "", crumbs: [{ at: "", name: title }], ...view(asked(asking)), notes: ["Only what this file says of extensions is shown. It also holds a person's own settings."] }; } };
+    }
+    // What was asked for, made safe: every part is there and has the right shape.
+    function asked(asking) {
+      const a = asking || {}, given = a.filters && typeof a.filters === "object" ? a.filters : {}, filters = {}, whole = (v, usual) => (v !== null && v !== "" && v !== undefined && Number.isFinite(Number(v)) ? Math.max(0, Math.floor(Number(v))) : usual);
+      for (const id of Object.keys(given)) { const v = given[id]; filters[id] = (Array.isArray(v) ? v : v === null || v === undefined || v === "" ? [] : [v]).map(String); }
+      return { q: tidy(a.q), filters, sort: String(a.sort || ""), desc: a.desc !== false, offset: whole(a.offset, 0), limit: Math.min(MOST_ROWS, whole(a.limit, 200)) };
+    }
+
     // ---- for the page
     const NOT_THERE = "The address of this page could not be read", ELSEWHERE = " (on another device, copied by sync)";
     function read(bytes, given) {
-      const where = placeOf(given), db = database(bytes);
+      if (isCache(bytes, given || {})) { const cache = given.ese(bytes); return cache && readCache(cache, placeOf(given)); }
+      const where = placeOf(given), added = installed(bytes, where);
+      if (added) return readExtensions(added, where);
+      const db = database(bytes);
       if (!db) return null;
       const kind = kindOf(db, where);
       if (!kind) return null;
@@ -507,7 +722,7 @@
         const p = pages.get(V.url[i]) || NO_PAGE, how = V.how[i];
         // A page a typed address sent the browser on to is marked typed too, but nobody typed it.
         const typed = fox ? how === 2 : (how & 255) === 1 && how < 0x40000000;
-        return { t: Math.floor(V.t[i]), kind: "visit", what: typed ? "Typed an address" : fox && how === 7 ? "Followed a download link" : "Visited a page", who, detail: (line(hide(p.title), safe(p)) || NOT_THERE) + (V.here[i] ? "" : ELSEWHERE), from: fox ? "places.sqlite, moz_historyvisits" : "History, visits", host: p.host, ...mark };
+        return { t: Math.floor(V.t[i]), kind: "visit", what: (!fox && helpPage(own, p.url)) || (typed ? "Typed an address" : fox && how === 7 ? "Followed a download link" : "Visited a page"), who, detail: (line(hide(p.title), safe(p)) || NOT_THERE) + (V.here[i] ? "" : ELSEWHERE), from: fox ? "places.sqlite, moz_historyvisits" : "History, visits", host: p.host, ...mark };
       });
       if (data.timeless) notes.push(`${many(data.timeless, "visit has", "visits have")} no usable time and ${data.timeless === 1 ? "is" : "are"} not shown.`);
 
@@ -625,8 +840,34 @@
     // The site a page belongs to. A browser's own pages and files on the disk have no site, and are put together.
     const siteOf = (url, host) => (/^(?:chrome|edge|brave|opera|vivaldi|about|devtools|chrome-search|chrome-untrusted|edge-untrusted|resource|moz-extension|chrome-extension|extension):/i.test(url) ? "(the browser's own pages and extensions)" : /^file:/i.test(url) ? "(files on this computer)" : host || (url ? "(no site)" : "(not known)"));
 
+    // The lists of WebCacheV01.dat that are read, each as a table. Its other tables are not offered: they hold cookies.
+    function lookCache(db) {
+      const data = webcache(db);
+      if (!data) return null;
+      const title = "Internet Explorer, old Edge and opened files", notes = cacheNotes(db, data), pages = data.seen.filter((s) => !isFile(s)), files = data.seen.filter(isFile).map((s) => ({ ...s, path: filePath(s.url) })), cached = data.cached;
+      const when = (rows) => ({ id: "t", label: "When", type: "time", show: (i) => Math.floor(rows[i].t), by: (i) => rows[i].t }), address = (s) => (s.shown === undefined ? (s.shown = hide(s.url)) : s.shown);
+      const TOP = {
+        files: ["Files opened", files, "file", "files", () => grid({ n: files.length, unit: "files", first: "t", time: (i) => files[i].t, columns: [when(files), { id: "path", label: "File or folder", type: "path", show: (i) => files[i].path }, { id: "count", label: "Times", type: "number", show: (i) => files[i].count }],
+          has: (q) => (i) => files[i].path.toLowerCase().includes(q), more: (i) => facts(["File or folder", files[i].path], ["Times", files[i].count], ["Read from", files[i].from]) })],
+        pages: ["Pages visited", pages, "visit", "visits", () => grid({ n: pages.length, unit: "visits", first: "t", time: (i) => pages[i].t, columns: [when(pages), { id: "url", label: "Address", type: "text", show: (i) => address(pages[i]) }, { id: "app", label: "Browser", type: "text", show: (i) => pages[i].app }, { id: "count", label: "Times", type: "number", show: (i) => pages[i].count }],
+          has: (q) => (i) => address(pages[i]).toLowerCase().includes(q), filters: [{ id: "site", label: "Site", of: (i) => pages[i].host }, { id: "app", label: "Browser", of: (i) => pages[i].app }], more: (i) => facts(["Address", address(pages[i])], ["Browser", pages[i].app], ["Times", pages[i].count], ["Read from", pages[i].from]) })],
+        ...Object.fromEntries([["downloads", "Downloads", data.downloads], ["cached", "Programs in the web cache", cached]].map(([id, name, rows]) => [id, [name, rows, "file", "files", () => grid({ n: rows.length, unit: "files", first: "t", time: (i) => rows[i].t,
+          columns: [when(rows), { id: "path", label: "File", type: "path", show: (i) => rows[i].path }, { id: "url", label: "From", type: "text", show: (i) => address(rows[i]) }, { id: "app", label: "Browser", type: "text", show: (i) => rows[i].app }],
+          has: (q) => (i) => (rows[i].path + "\n" + address(rows[i])).toLowerCase().includes(q), more: (i) => { const d = rows[i]; return facts(["Saved as", d.path], ["Address of the file", address(d)], ["Page it was on", hide(d.page || "")], ["Kind of file", d.mime], ["Browser", d.app], ["Read from", d.from]); } })]])),
+      };
+      const views = new Map(), open = (at) => { if (!views.has(at)) views.set(at, TOP[at][4]()); return views.get(at); };
+      return { view(asking) {
+        const ask = asked(asking), wanted = String((asking || {}).at || ""), at = Object.hasOwn(TOP, wanted) ? wanted : "", crumbs = [{ at: "", name: title }];
+        if (at) return { title, at, crumbs: [...crumbs, { at, name: TOP[at][0] }], ...open(at)(ask), notes: at === "cached" && !ask.q ? ["These were run without being saved, or were fetched by a program that is no browser."] : [] };
+        return { title, at, crumbs, branches: Object.entries(TOP).map(([id, [name, rows, one, more]]) => ({ at: id, name, note: many(rows.length, one, more), t: rows.length ? Math.floor(rows[rows.length - 1].t) : 0 })), ...open("files")(ask), notes };
+      } };
+    }
+
     function look(bytes, given) {
-      const where = placeOf(given), db = database(bytes);
+      if (isCache(bytes, given || {})) { const cache = given.ese(bytes); return cache && lookCache(cache); }
+      const where = placeOf(given), added = installed(bytes, where);
+      if (added) return lookExtensions(added);
+      const db = database(bytes);
       if (!db) return null;
       const kind = kindOf(db, where);
       if (NEVER.some((name) => db.tables.has(name)) || (!kind && !db.tables.size)) return null;

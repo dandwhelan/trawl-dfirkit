@@ -50,7 +50,7 @@ window.TrawlAnalyst = (() => {
   // Said only to a model on this computer. Small ones write a call as text, and repeat one that failed.
   const PLAIN = "Use a tool by calling it. What you write outside a call is seen by nobody, and a call written as text does nothing. When a call gives an error, read it and change the call. Do not send the same call again.";
   const system = (size, local = false) => SYSTEM + "\n\n" + SAID[size] + (local ? "\n\n" + PLAIN : "");
-  const KINDS = ["journal", "prefetch", "bin", "registry", "amcache", "logs", "srum", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "ual", "live"];
+  const KINDS = ["journal", "prefetch", "bin", "registry", "amcache", "logs", "srum", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "defender", "wmi", "ual", "live"];
 
   // Every property is required and nothing else is let in. null stands for "not given".
   function tools(size, questions) {
@@ -221,7 +221,7 @@ window.TrawlAnalyst = (() => {
   }
 
   const SHORT_DAY = (text) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(text || "")); return m ? `${+m[3]} ${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][m[2] - 1] || m[2]}` : "one day"; };
-  const KIND_WORDS = { journal: "the change journal", prefetch: "the program runs", bin: "the Recycle Bin", registry: "the registry records", amcache: "Amcache", logs: "the event logs", srum: "the data each program sent", links: "the shortcuts", tasks: "the scheduled tasks", history: "the typed commands", browser: "the browser history", tools: "the tool logs", linux: "the Linux logs", weblog: "the web server logs", ual: "the server access records", live: "what was running" };
+  const KIND_WORDS = { journal: "the change journal", prefetch: "the program runs", bin: "the Recycle Bin", registry: "the registry records", amcache: "Amcache", logs: "the event logs", srum: "the data each program sent", links: "the shortcuts", tasks: "the scheduled tasks", history: "the typed commands", browser: "the browser history", tools: "the tool logs", linux: "the Linux logs", weblog: "the web server logs", defender: "Defender's own records", wmi: "the WMI store", ual: "the server access records", live: "what was running" };
   // What a tool call is doing, in words for the person.
   function describe(name, input, areas) {
     const i = input && typeof input === "object" ? input : {};

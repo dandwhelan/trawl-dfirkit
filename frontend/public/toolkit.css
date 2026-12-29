@@ -3,7 +3,7 @@
 
 /* The tools sit where the folders do in Triage: a pane of their own, down the whole left side. */
 .tk { --tk-side:236px; display:grid; grid-template-columns:var(--tk-side) minmax(0,1fr); align-items:start; margin:0 -20px -40px; min-height:var(--tk-high, 60vh); }
-.tk-side { position:sticky; top:0; height:var(--tk-high, calc(100vh - 190px)); overflow:auto; scrollbar-width:thin; padding:12px 8px 30px; background:var(--side); border-right:1px solid var(--line); }
+.tk-side { position:sticky; top:0; height:var(--tk-high, calc(100vh - 190px)); overflow:auto; padding:12px 8px 30px; background:var(--side); border-right:1px solid var(--line); }
 .tk-side h3 { font-size:13px; font-weight:650; color:var(--soft); margin:15px 10px 2px; letter-spacing:0; }
 .tk-side .quick button { padding:5px 10px; font-size:14.5px; line-height:1.4; gap:10px; align-items:baseline; } .tk-side .quick .icon { align-self:center; width:17px; height:17px; }
 .tk-side .quick b { font-size:13px; font-weight:400; color:var(--soft); } .tk-side .quick [aria-current] b { color:inherit; }
@@ -177,3 +177,10 @@
 .tk-cards tr[data-i] td.tk-edge { position:absolute; left:0; top:11px; } .tk-cards tr[data-i] td.tk-open { position:absolute; right:0; top:7px; } .tk-cards tr[data-i] td:has(> .tk-nil) { display:none; } .tk-cards .tk-bulk { display:none; } .tk-cards .tk-when { gap:6px; } .tk-cards .tk-when span:first-child { min-width:0; }
 .tk-cards .tk-day, .tk-cards .tk-day th { display:block; } .tk-cards tr.tk-day th { padding:14px 0 5px; }
 .tk-cards .tk-more, .tk-cards .tk-more td { display:block; padding:0; border:0; } .tk-cards .tk-more { margin-bottom:12px; }
+
+/* The top search box: where the words turned up in the findings and records, above the file names. */
+.case-found { margin:4px 0 0; max-width:110ch; } .case-list { padding:10px 0; border-top:1px solid var(--line); } .case-list h3 { margin:0; font-size:16px; } .case-list h3 span { color:var(--soft); font-weight:400; font-variant-numeric:tabular-nums; }
+.case-list ul { list-style:none; margin:4px 0; padding:0; } .case-list li { display:grid; grid-template-columns:11.5em minmax(0,1fr); gap:0 14px; padding:3px 0; font-size:14.5px; } .case-list li[hidden] { display:none; } .case-list li > :only-child { grid-column:1 / -1; }
+.case-list time { color:var(--soft); font-variant-numeric:tabular-nums; } .case-list li > span { overflow-wrap:anywhere; } .case-list small { display:block; color:var(--soft); } .case-list .link { padding:0; text-align:left; } .case-list .weight { white-space:nowrap; }
+.case-found mark { background:color-mix(in srgb, var(--low) 55%, transparent); color:inherit; border-radius:3px; } .case-files { border-top:1px solid var(--line); } .case-files h3 { margin:0; font-size:18px; }
+@media (max-width:620px) { .case-list li { grid-template-columns:minmax(0,1fr); } }

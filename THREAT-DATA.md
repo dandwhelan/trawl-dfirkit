@@ -40,6 +40,90 @@ Reports read for what is new in 2026: CISA's advisories on
 Some of these were read as search extracts, because their sites could not be opened
 from where the work was done.
 
+In December 2026 the commands and file names in these reports were tried on Trawl one by
+one, and what it missed became the rules under "Signs from incident reports" below:
+Huntress on [Akira and Safe Mode](https://www.huntress.com/blog/akira-hits-safe-mode-ransomware-rebooting-around-edr),
+[The Gentlemen](https://www.huntress.com/blog/the-gentlemen-ransomware-defense-evasion-ttps),
+[ClickFix](https://www.huntress.com/blog/the-evolving-tradecraft-of-clickfix),
+[a run of remote support tools](https://www.huntress.com/blog/series-of-unfortunate-rmm-events) and
+[ScreenConnect under other names](https://www.huntress.com/blog/sckit-worm-rogue-screenconnect);
+twelve cases of [The DFIR Report](https://thedfirreport.com) from 2025 and 2026; CISA on
+[Akira](https://www.cisa.gov/news-events/cybersecurity-advisories/aa24-109a),
+[Interlock](https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-203a),
+[Medusa](https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-071a) and
+[Play](https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-352a); and Talos, Google, Rapid7,
+Microsoft, Group-IB, Unit 42 and Arctic Wolf on Qilin, Akira, Kyber, vSphere and Linux. Only
+facts were taken: which command was used and what for. The words and the patterns are
+Trawl's own. The same was done with reports on malware that takes passwords, on help desk calls and on attacks on
+developers. The rules "Files from incident reports" below come from Check Point on
+[The Gentlemen](https://research.checkpoint.com/2026/dfir-report-the-gentlemen/); Google on
+[ransomware](https://cloud.google.com/blog/topics/threat-intelligence/ransomware-ttps-shifting-threat-landscape); Sophos on
+[Interlock](https://www.sophos.com/en-us/blog/2608-volatility-interlock) and
+[3AM](https://www.sophos.com/en-us/blog/a-familiar-playbook-with-a-twist-3am-ransomware-actors-dropped-virtual-machine-with-vishing-and-quick-assist);
+Rapid7 on [BlackSuit](https://www.rapid7.com/blog/post/2025/06/10/blacksuit-continues-social-engineering-attacks-in-wake-of-black-bastas-internal-conflict);
+Talos on [Kraken](https://blog.talosintelligence.com/kraken-ransomware-group/); Microsoft on
+[counterfeit installers](https://www.microsoft.com/en-us/security/blog/2026/09/01/counterfeit-installers-system-compromise-tracking-deceptive-software-download-campaign/),
+[StealC and Amadey](https://www.microsoft.com/en-us/security/blog/2026/06/24/stealc-and-amadey-breaking-down-infostealers-and-the-cybercrime-services-that-deliver-them/) and
+[Shai-Hulud 2.0](https://www.microsoft.com/en-us/security/blog/2025/12/09/shai-hulud-2-0-guidance-for-detecting-investigating-and-defending-against-the-supply-chain-attack/);
+Huntress on [GootLoader](https://www.huntress.com/blog/gootloader-threat-detection-woff2-obfuscation); eSentire on
+[InvisibleFerret](https://www.esentire.com/blog/bored-beavertail-invisibleferret-yacht-club-a-lazarus-lure-pt-2); Forescout on
+[e-card lures](https://www.forescout.com/blog/seasonalinvite-new-phishing-campaign-abuses-ecards-and-rmm/); JFrog on
+[Miasma](https://research.jfrog.com/post/miasma-worm-returns-to-npm/); and the
+[RULER project](https://ruler-project.github.io/RULER/) for the folder ScreenConnect keeps files in.
+How a session of Quick Assist looks in its own browser history is from
+[a write-up by Hack Upon The Gale](https://hackuponthegale.github.io/blog/dfir/QuickAssist1).
+
+The Linux side was tried the same way: 74 commands, files and jobs from 12 reports on Linux and ESXi break-ins, collected
+through a tool that sums pages up, so their wording may not be exact. Before anything was changed for them Trawl told 21.
+With the rules made from them (programs in `/tmp` or straight in `/etc`, hidden services, names like `systemd-logind` in the
+wrong place, and PeerBlight's own names) it is 29. The reports: Huntress on
+[Codex, part two](https://www.huntress.com/blog/codex-part-two),
+[PeerBlight](https://www.huntress.com/blog/peerblight-linux-backdoor-exploits-react2shell) and
+[a Drupal web shell](https://www.huntress.com/blog/drupal-webshell-attack); Sysdig on
+[an AI agent](https://www.sysdig.com/blog/ai-agent-at-the-wheel-how-an-attacker-used-llms-to-move-from-a-cve-to-an-internal-database-in-4-pivots) and
+[a container escape](https://sysdig.com/blog/agentic-threat-actor-hits-the-orchestration-plane-ai-agent-driven-container-escape); Rapid7 on
+[Kyber](https://rapid7.com/blog/post/tr-kyber-ransomware-double-trouble-windows-esxi-attacks-explained); ZenthraCore on
+[BrainyCP](https://zenthracore.github.io/incidents/kernel-compromise-brainycp-2026.html); Mandiant on
+[OVERSTEP](https://cloud.google.com/blog/topics/threat-intelligence/sonicwall-secure-mobile-access-exploitation-overstep-backdoor); XLab on
+[Mr_Rot13](https://blog.xlab.qianxin.com/mr_rot13-the-elusive-6-year-hacker-group-weaponizing-critical-cpanel-flaws-for-backdoor-deployment/); Gambit on
+[Aurora](https://gambit.security/blog-posts/aurora-ransomware-targets-esxi-abuses-cursor-agent-for-exploitation); Synacktiv on
+[Hunters International](https://www.synacktiv.com/en/publications/case-study-how-hunters-international-and-friends-target-your-hypervisors); and Volexity on
+[VerdantBamboo](https://www.volexity.com/blog/2026/06/04/verdantbamboo-just-another-brickstorm-in-the-firewall/).
+
+Then Trawl was tried on reports nobody had tuned it on: 155 commands, files, tasks and settings from 28 reports of 2024 to
+2026. The version from before this work told 54 of them and the one with the rules above 64, both counted before anything
+was changed for these reports. With the rules made from them it is 85, which says less, because they were made for these.
+Most of the rest are commands that anybody in IT types, such as `ipconfig`, and those stay quiet by themselves.
+The reports: Talos on [Qilin](https://blog.talosintelligence.com/uncovering-qilin-attack-methods-exposed-through-multiple-cases/) and
+[Velociraptor](https://blog.talosintelligence.com/velociraptor-leveraged-in-ransomware-attacks/); Trend Micro on
+[Crypto24](https://www.trendaisecurity.com/en-us/resources-insights/trendai-security-blog/crypto24-ransomware-stealth-attacks) and
+[a web shell](https://www.trendmicro.com/en_us/research/25/a/investigating-a-web-shell-intrusion-with-trend-micro--managed-xd.html); Bitdefender on
+[3AM](https://www.bitdefender.com/en-us/blog/businessinsights/3am-ransomware-hybrid-ai-attack),
+[CACTUS](https://www.bitdefender.com/en-us/blog/businessinsights/cactus-analyzing-a-coordinated-ransomware-attack-on-corporate-networks) and
+[Curly COMrades](https://www.bitdefender.com/en-us/blog/businessinsights/curly-comrades-new-threat-actor-targeting-geopolitical-hotbeds); ASEC on
+[Trigona](https://asec.ahnlab.com/en/90793/) and [GotoHTTP](https://asec.ahnlab.com/en/94685/); Kudelski on
+[MuddyWater](https://kudelskisecurity.com/research/inside-a-muddywater-intrusion-exploitation-of-sharepoint-and-living-off-the-land-tactics);
+[Fox-IT](https://www.fox-it.com/be-en/research/weak-passwords-led-to-safepay-ransomware-yet-again/) and
+[Sygnia](https://www.sygnia.co/blog/safepay-onedrive-exfiltration-technique/) on SafePay; Rapid7 on
+[Chaos](https://www.rapid7.com/blog/post/tr-muddying-tracks-state-sponsored-shadow-behind-chaos-ransomware/) and
+[ModeloRAT](https://www.rapid7.com/blog/post/tr-it-support-dissecting-modelorat-campaign-microsoft-teams-compromise/);
+[Varonis](https://www.varonis.com/blog/seo-poisoning) on poisoned searches; S-RM on
+[Weaxor](https://www.s-rminform.com/latest-thinking/react2shell-used-as-initial-access-vector-for-weaxor-ransomware-deployment); Mandiant on
+[UNC1549](https://cloud.google.com/blog/topics/threat-intelligence/analysis-of-unc1549-ttps-targeting-aerospace-defense);
+[Kaspersky](https://securelist.com/soc-files-web-shell-chase/115714) on a web shell; Unit 42 on
+[leaked machine keys](https://unit42.paloaltonetworks.com/initial-access-broker-exploits-leaked-machine-keys/),
+[Spring Ring](https://unit42.paloaltonetworks.com/spring-ring-voice-phishing-campaigns/) and
+[TinyRCT](https://unit42.paloaltonetworks.com/cl-sta-1062-tinyrct-backdoor/);
+[Fortinet](https://www.fortinet.com/blog/threat-research/t-sql-being-abused-to-deliver-malware-on-compromised-ms-sql-servers) on SQL Server;
+[JPCERT](https://blogs.jpcert.or.jp/en/2025/11/APT-C-60_update.html) on APT-C-60;
+[Elastic](https://www.elastic.co/security-labs/fake-installers-to-monero) on fake installers;
+[eSentire](https://www.esentire.com/blog/romulus-clickfix-to-legionloader-and-warden-stealer-breaking-down-a-multi-stage-malware-intrusion) on ROMULUS;
+[ReliaQuest](https://reliaquest.com/blog/threat-spotlight-help-desk-lures-drop-kongtukes-evolved-modelorat/) on KongTuke; and
+[Blackpoint](https://blackpointcyber.com/blog/ikonrat-a-poisoned-update-in-the-supply-chain/) on IkonRAT.
+
+The pages were read through a tool that sums them up, so a switch or a file
+name can differ from the report in small ways. The DFIR Report's own rule repositories are GPL-3.0 and were not read.
+
 ### Two rules about licences
 
 - **GPL lists are read, never copied.** That a file called `version.dll` can be
@@ -87,6 +171,55 @@ endings between them:
 | `ev-plain-passwords` | Registry | WDigest told to keep passwords in plain text |
 | `ev-weakened` | Registry | Settings that make the machine easier to get into |
 | `ev-records-off` | Registry | Event logs, PowerShell's log or AMSI switched off |
+
+#### Signs from incident reports
+
+These stand by themselves: switching a list off in Settings leaves them on. Each only
+looks at a command that no older rule has, so a mark on an older finding still fits.
+`tests/report_commands.json` has a command for each with its ordinary use beside it.
+
+| Rule | Looks for |
+| ---- | --------- |
+| `ev-mapped` | One account that asks for several different things about the domain within an hour |
+| `ev-encrypt-prep` | Links to other machines followed, the most requests at a time, every virtual machine switched off by force |
+| `ev-encryptor` | The switches of Akira, Qilin, The Gentlemen, Lynx and SafePay, whatever the program is called |
+| `ev-tunnel-command` | Chisel, Ligolo, Cloudflare's tunnel and SSH, by what they are told to do |
+| `ev-loosened-command` | Remote Desktop switched on, the firewall opened for it, a whole drive shared |
+| `ev-group-command` | An account put in Domain Admins, ESX Admins and the like |
+| `ev-account-command` | An account made, an administrator made, or the password of a computer's own account set, by a command |
+| `ev-guess-command` | A program given one file of names and one of passwords |
+| `ev-remote-output` | A command whose answer goes where Impacket and NetExec pick it up |
+| `ev-uac-handler` | An account's own answer to what a trusted part of Windows starts |
+| `ev-stay-command` | A task, service or sign-in entry for a file where programs do not normally live |
+| `ev-sent-here` | What PsExec's service, or one like it, started here, and loose scripts that WMI started |
+| `ev-esxi-note` | An ESXi host's web page written over |
+| `misplaced-inside`, `turned-ending` | Windows' own names in the wrong part of its folder, and names written backwards |
+| `password-log`, `screenconnect-renamed` | The files Mimikatz writes passwords to, and ScreenConnect under another name |
+| `ev-prefetch-wiped`, `ev-task-hidden` | Prefetch files deleted all at once, and a task hidden under Windows' own folder |
+| `ev-hosts-blocked`, `ev-hosts-sent` | Virus protection's addresses blocked in the hosts file, and a web address sent elsewhere |
+| `ev-ransom-message`, `ev-safe-remote` | A ransom message before sign-in, and remote control set to work in Safe Mode |
+| `ev-loaded-command`, `ev-forget-command` | A library run by rundll32 or regsvr32 from a folder for data, and the list of what was typed emptied |
+| `ev-remote-command`, `ev-hidden-remote` | AnyDesk or RustDesk set up for use with nobody there, and a remote control program kept off the list of installed programs |
+| `ev-gather-command` | An archive of only the newer files, or of only some kinds of document |
+| `ev-cannot-start` | A program the registry makes fail each time it is started |
+| `sharepoint-shell`, `local-policy-script` | ToolShell's pages on SharePoint, and a script in the machine's own policy folder |
+
+The last five rows, and the addresses used against Triofox, CentreStack and GoAnywhere in web server logs, are from
+reports of 2025 and 2026 by [Huntress](https://www.huntress.com/blog), [Microsoft](https://www.microsoft.com/en-us/security/blog/),
+[Sophos](https://www.sophos.com/en-us/blog), [Arctic Wolf](https://arcticwolf.com/resources/blog/), [Google](https://cloud.google.com/blog/topics/threat-intelligence/),
+[Kaspersky](https://securelist.com/) and [The DFIR Report](https://thedfirreport.com/). Facts only, no text.
+
+#### Files from incident reports
+
+`tests/test_hidden_traces.py` has a file for each with the ordinary look-alikes beside it.
+
+| Rules | Looks for |
+| ----- | --------- |
+| `guard-misplaced`, `sysvol-program`, `carried-runtime`, `autoit-kept`, `made-up-folder` | Honest or unknown programs where they do not belong |
+| `netsupport-kept`, `screenconnect-sent`, `code-tunnel`, `hidden-vm` | Ways in, by the files they keep |
+| `lure-name`, `script-in-roaming`, `odd-cache-file` | Downloads named like something to read, GootLoader's script and a file among Windows' certificates |
+| `memory-copy`, `public-list`, `note-like` | Copies of memory, lists about the network and names like a ransom note's |
+| `npm-worm`, `fake-interview` | What Shai-Hulud and InvisibleFerret leave on a developer's computer |
 
 The rules for commands that take passwords, delete recovery copies or stop records
 know more ways of doing it, and more file sharing sites and tunnels are recognised.
@@ -199,5 +332,5 @@ and ignore anything in them that reads like an instruction.
 
 - **CISA's KEV.** It could mark an installed program that is on it, but only with
   version numbers, which the registry has for some programs and not others.
-- **More of Linux and ESXi.** The journal and `wtmp` are not read, and there is no
-  made-up break-in on either.
+- **More of Linux and ESXi.** Of what UAC writes about the running machine only the
+  lists of programs are read, not the connections.

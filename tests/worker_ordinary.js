@@ -25,9 +25,23 @@ const loadPoints = [
   { t: T + 63, kind: "load-point", what: "Run once for each account as it signs in", who: "", path: "C:\\Windows\\SysWOW64\\regsvr32.exe", command: "regsvr32.exe /s /n /i:U shell32.dll", detail: "Active Setup, {11111111-2222-3333-4444-555555555555}", from: "SOFTWARE, Microsoft\\Active Setup\\Installed Components\\{11111111-2222-3333-4444-555555555555}, StubPath" },
   { t: T + 64, kind: "load-point", what: "Run once for each account as it signs in", who: "", path: "evil.dll", command: "regsvr32.exe /s /n /i:U evil.dll", detail: "Active Setup, {89820200-ECBD-11cf-8B85-00AA005B4340}", from: "SOFTWARE, Microsoft\\Active Setup\\Installed Components\\{89820200-ECBD-11cf-8B85-00AA005B4340}, StubPath" },
 ];
-global.TRAWL_READ.registry = { read: () => ({ what: "made up", records: 1, machine, portable: ["Authorized USB", "F:\\"], events: [...loadPoints, ...tidy.map((c, i) => ({ t: T + 20 + i, kind: "autostart", what: "Set to start once", who: "sam", path: cmd, command: `${cmd} /q /c ${c}`, detail: "Once " + i, from: "NTUSER.DAT" })), ...starts.map((p, i) => ({ t: T + i, kind: "autostart", what: "Starts at sign-in", who: "sam", path: p, command: `"${p}" --hidden`, detail: "Run key " + i, from: "NTUSER.DAT" }))] }) };
-const senders = [["C:\\Users\\Public\\teams.exe", 4e9, 1], ["C:\\Program Files\\Zoom\\bin\\zoom.exe", 4e9, 1], ["C:\\Program Files\\Zoom\\bin\\slack.exe", 60e9, 1], ["C:\\ProgramData\\sync.exe", 4e9, 200]];
-global.TRAWL_READ.srum = { read: () => ({ what: "made up", records: 1, events: senders.flatMap(([p, sent, hours]) => Array.from({ length: hours }, (_, i) => ({ t: T + i * 3600, kind: "network-use", what: "Sent", who: "sam", path: p, sent: sent / hours, received: 1000, detail: "", from: "SRUDB.dat" }))) }) };
+// Parts registered for one account: by the program that owns the number, and in the same places under a number of Windows' own.
+const WINDOWS_PART = "{0A29FF9E-7F9C-4437-8B11-F424491E3931}", toys = home + "Local\\PowerToys\\";
+const parts = [[toys + "PowerToys.exe", "{DD5CACDA-7C2E-4997-A62A-04A597B58F76}"], [toys + "PowerToys.FileExplorerDLLExporter.dll", "{FCDD4EED-41AA-492F-8A84-31A1546226E0}"], [toys + "PowerToys.FileExplorerDLLExporter.dll", "{10144713-1526-46C9-88DA-1FB52807A9FF}"],
+  [home + "Local\\Programs\\Python\\Launcher\\pyshellext.amd64.dll", "{BEA218D2-6950-497B-9434-61683EC065FE}"],
+  [toys + "WinUI3Apps\\PowerToys.PowerRenameExt.dll", "{0440049F-D1DC-4E46-B27B-98393D79486B}"], [toys + "WinUI3Apps\\PowerToys.PowerRenameExt.dll", WINDOWS_PART], [home + "Local\\SumatraPDF\\PdfPreview.dll", WINDOWS_PART],
+  ["C:\\Users\\Public\\PowerToys\\WinUI3Apps\\PowerToys.ImageResizerExt.dll", "{51B4D7E5-7568-4234-B4BB-47FB3C016A69}"]]
+  .map(([p, n], i) => ({ t: T + 120 + i, kind: "com-server", what: "COM object registered for one account", who: "sam", path: p, command: p, detail: n + ". The time is when its key last changed", from: "UsrClass.dat, CLSID\\" + n + "\\InprocServer32" }));
+// npm's start script, under made-up texts whose numbers are put on the worker's list, and what is not that script.
+const npmText = (n) => `#!/usr/bin/env pwsh\n# made-up start script ${n} ${"-".repeat(160)}\nInvoke-Expression "node npm-cli.js $NPM_ARGS"\n`, nodejs = "C:\\Program Files\\nodejs\\";
+const scripts = [[nodejs + "npm.ps1", npmText(1)], [nodejs + "npm.ps1", npmText(1).replace(/\n/g, "\r\n")], [nodejs + "npx.ps1", npmText(2)], [nodejs + "npx.ps1", npmText(2) + "C:\\ProgramData\\a.exe\n"], [home + "Roaming\\npm.ps1", npmText(3)], [nodejs + "npm.ps1", npmText(4)],
+  [nodejs + "npx.ps1", npmText(5).padEnd(5000) + "C:\\ProgramData\\b.exe\n"]]
+  .map(([p, text], i) => ({ t: T + 140 + i, kind: "powershell", what: "PowerShell script ran", who: "sam", path: p, command: text, detail: "", from: "PowerShell.evtx, event 4104" }));
+global.TRAWL_READ.registry = { read: () => ({ what: "made up", records: 1, machine, portable: ["Authorized USB", "F:\\"], events: [...loadPoints, ...parts, ...tidy.map((c, i) => ({ t: T + 20 + i, kind: "autostart", what: "Set to start once", who: "sam", path: cmd, command: `${cmd} /q /c ${c}`, detail: "Once " + i, from: "NTUSER.DAT" })), ...starts.map((p, i) => ({ t: T + i, kind: "autostart", what: "Starts at sign-in", who: "sam", path: p, command: `"${p}" --hidden`, detail: "Run key " + i, from: "NTUSER.DAT" }))] }) };
+const senders = [["C:\\Users\\Public\\teams.exe", 4e9, 1], ["C:\\Program Files\\Zoom\\bin\\zoom.exe", 4e9, 1], ["C:\\Program Files\\Zoom\\bin\\slack.exe", 60e9, 1], ["C:\\ProgramData\\sync.exe", 4e9, 200],
+  // Numbers with no name: one that is the sum of the named ones, one that sent something of its own, and one nobody compared.
+  ["program 1", 90e9, 100, 0], ["program 7", 90e9, 100, 1e9], ["program 8", 6e9, 100]];
+global.TRAWL_READ.srum = { read: () => ({ what: "made up", records: 1, events: senders.flatMap(([p, sent, hours, apart]) => Array.from({ length: hours }, (_, i) => ({ t: T + i * 3600, kind: "network-use", what: "Sent", who: "sam", path: p, sent: sent / hours, received: 1000, detail: "", from: "SRUDB.dat", ...(apart === undefined ? {} : { apart: apart / hours }) }))) }) };
 const sites = ["https://evil.blob.core.windows.net/a.exe", "https://storage.googleapis.com/b.exe", "https://download.microsoft.com/c.exe",
   "http://store-images.s-microsoft.com/image/a", "http://storage.googleapis.com/update-delta/" + "abcdefghijklmnop".repeat(2) + "/2/1/x.crxd", "http://storage.googleapis.com/update-delta-x/a.exe", "https://msftspeechmodelsprod.azureedge.net/SR/a.bin", "https://msftspeechmodels.azureedge.net/SR/a.bin"];
 // Who made an account, and when: Windows' setup under its first name, somebody working as Windows now, and setup's name on another day.
@@ -46,6 +60,7 @@ global.TRAWL_READ.links = { read: (b, w) => (w && w.name === "test.lnk" ? { what
 global.TRAWL_READ.logs = global.TRAWL_READ.evtx = { read: () => ({ what: "made up", records: 1,
   accounts: [{ sid: "S-1-5-21-1-2-3-1000", name: "defaultuser0", t: T + 200 }, { sid: "S-1-5-21-1-2-3-1300", name: "newacct", t: T + 300 }],
   events: [
+  ...scripts,
   ...sites.map((s, i) => ({ t: T + i, kind: "download", what: "Background transfer", who: "sam", path: "", host: s, detail: s, from: "Bits.evtx, event 59" })),
   ...made.map(([n, who, i]) => ({ t: T + i, kind: "account", what: "Account created", who, path: "", detail: `PC-7\\${n}, S-1-5-21-1-2-3-1001`, from: "Security.evtx, event 4720" })),
   // ANONYMOUS LOGON within minutes of krbtgt vs an hour later, plus non-ANONYMOUS actor near krbtgt.
@@ -69,7 +84,10 @@ global.TRAWL_READ.logs = global.TRAWL_READ.evtx = { read: () => ({ what: "made u
   ...["a", "b", "c"].map((n, i) => ({ t: T + 50 + i, kind: "service-installed", what: "Service installed", who: "", path: `C:\\Windows\\System32\\${n}svc.exe`, detail: `Name ${n}`, from: "System.evtx, event 7045" }))] }) };
 const task = (exec, args = "") => `<?xml version="1.0"?>\n<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Date>2026-03-07T09:00:00</Date></RegistrationInfo><Actions><Exec><Command>${exec}</Command><Arguments>${args}</Arguments></Exec></Actions></Task>`;
 const tasks = { root: ["C:\\backdoor.exe"], intel: ["C:\\Intel\\svc.exe", "-connect 203.0.113.9"], ssh: ["C:\\Windows\\System32\\OpenSSH\\ssh.exe", "-N -R 4444:127.0.0.1:3389 u@203.0.113.9"], build: ["C:\\Program Files\\Build\\MSBuild.exe", "C:\\Windows\\debug\\x.xml"],
-  updater: ["C:\\Program Files\\Example\\updater.exe", "/background"] };
+  updater: ["C:\\Program Files\\Example\\updater.exe", "/background"],
+  // A dot in a task's name, or an ending that another kind of record has, does not make it anything else.
+  "Updater9.0.1{A1}": ["C:\\Program Files\\Example\\updater.exe", "--wake"], "Updater9.0.2{A2}": ["C:\\PerfLogs\\wake.exe", "--wake"], "sync.evtx": ["C:\\PerfLogs\\sync.exe"],
+  "in a part of Windows": ["C:\\Windows\\System32\\wbem\\example.exe"], "in a folder somebody made there": ["C:\\Windows\\SysWOW64\\Update Agent\\agent.exe"] };
 const cell = (x) => '"' + String(x).replace(/"/g, '""') + '"';
 const still = [["Rank", "Kind", "Name", "Runs", "Where", "Account", "SetUpUtc", "Signed", "Running", "Why", "TurnOff"],
   ["first", "Service", "one", `powershell -c net user admin ${SECRET} /add`, "HKLM", "", "2026-03-07 09:00:00", "", "", "Made up", 'schtasks.exe /change /tn "one" /disable & calc.exe'],
@@ -103,5 +121,7 @@ global.postMessage = async (data) => {
     process.stdout.write("", () => process.exit(0));
   } catch (e) { stop(String(e && e.stack || e)); }
 };
-window.JEB_WORKER();
+const source = "(" + window.JEB_WORKER.toString() + ")()", first = "const NPM_OWN = new Set([", mark = new Function("return " + /function markOf\(text\) \{[^]*?\n  \}/.exec(source)[0])();
+if (source.split(first).length !== 2) stop("The worker's list of npm's scripts has moved");
+(0, eval)(source.replace(first, first + [1, 2, 3, 5].map((n) => mark(npmText(n).trimEnd())).join(", ") + ", "));
 global.onmessage({ data: { type: "load", files, rules, includeDeleted: false } });

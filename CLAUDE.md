@@ -28,7 +28,8 @@ copied across; never change those files over there.
 - A new forensic part in a shared file needs marks. `tests/test_make_pii.py` fails
   if a mark has no partner, if what is left is not JavaScript or Python, or if a
   forensic word is left on the page. Run the other repository's tests too.
-- `FILES` in the script says what is shared, `KIT_ONLY` what is not. The other
+- `FILES` in the script says what is shared, `KIT_ONLY` what is not. A new test is
+  shared unless `KIT_ONLY` names it, and so is a script it runs. The other
   one's README, CLAUDE.md, `docs/index.html` and pictures are its own.
 - Both sites have the same address, so what each keeps in the browser has a name
   of its own (`trawl-dfir-…` here, `trawl-…` there; the script changes them). The
@@ -112,14 +113,15 @@ Backend (split from the old `app.py` monolith):
   files with no build step. Edit the copies in `web/`, then run
   `python3 tools/build_static.py`, which copies them to `docs/` and
   `frontend/public/` (Vite copies that folder back to `web/`).
-- `web/look.js` — light, dark and the dark shades, and the button for them on
-  every page. It is loaded in each page's head and puts `data-look` (the shade)
+- `web/look.js` — the themes (`DARKS` and `LIGHTS`), and the button for them on
+  every page. It is loaded in each page's head and puts `data-look` (the theme)
   and `data-dark` on `<html>`; the style sheets never ask the device themselves.
   A page wears Pine (`DARK`) until somebody picks something; `device` follows the
-  device. The shades are variables at the top of `web/explorer.css`, and the local app's
-  own page gets a copy (`frontend/src/shades.css`, generated). Use the variables,
-  not fixed colours. A new shade needs its block there and a row in `LOOKS`;
-  `tests/test_looks.py` checks its contrast.
+  device, and the button goes between the last dark and the last light one. The
+  themes are variables at the top of `web/explorer.css`, and the local app's own
+  page gets a copy (`frontend/src/shades.css`, generated). Use the variables, not
+  fixed colours. A new theme needs its block there and a row in `DARKS` or
+  `LIGHTS`; `tests/test_looks.py` checks its contrast.
 - `web/review.{html,js}` — the listings page: import, menus and the `source`
   that calls the API. Copied the same way.
 - `docs/` — browser-only version for static hosting. `docs/patterns.js` is
@@ -247,8 +249,9 @@ Frontend (`frontend/src/`):
   on a phone the folders only stay open for steps marked `side`. With evidence there
   is also the tutorial, `startTour("steps")`: each of its steps has a `place` it
   opens, one with nothing to ring is passed over, and the page goes back to where
-  it was at the end. `welcome` in `docs/app.js` is shown on the first visit and
-  starts it on a made-up break-in (`start: "tour"`). Both are offered once per
+  it was at the end. `welcome` in `docs/app.js` ("How it works") starts it on a
+  made-up break-in (`start: "tour"`). It opens by itself on a first visit only in Trawl
+  PII Check; here the first case that is opened offers the tutorial (`offerTour`), once per
   browser, remembered under the `trawl-dfir-tour-offered` localStorage key.
 - "What counts as High, Medium and Low" in the Help menu is `labelIndex` in
   `web/explorer.js`. Each version gives it `source.index()`: the website from
@@ -289,6 +292,17 @@ Frontend (`frontend/src/`):
   to do next. `Spotter.see` is mirrored by `spot` in `docs/worker.js`, and
   `listings.findings` by the worker's `findings`, so change both;
   `tests/test_artefacts.py` runs the worker in Node and compares the two.
+- A file rule with `check="runs"` is only about files that may be run. Only a bodyfile says so (`Entry.runs`, `more.runs`), so any
+  other list gives nothing there. `RUNNABLE` in `tests/test_artefacts.py` has its examples. `void` (a link to `/dev/null`) and `plain`
+  (an ordinary file, no link or device) are the same.
+- `strangers` in the worker holds the owners in a bodyfile against `/etc/passwd`: files that can be run, in folders only packages fill
+  (`SYSTEM_PLACES`), whose owner is a number no account has.
+- A file rule's `like` is a regular expression that the whole path, in lower case, has to match as well. It is looked
+  at in `rulesFor` in the worker, so it holds for a name from the journal or another record too. `check` does not.
+- "When to look first" on Investigate is `firstLook` in `web/explorer.js`: stretches of time, from the findings alone.
+  `timesFrom` gives it what stands, and the report gets the same times as `first`. It is a place to start and no verdict,
+  so the page and the report say so. `tests/test_first_look.py` has the made-up cases it must point at, and those with
+  nothing to point at: try it on all of them after any change.
 - A listing's findings are worked out at import and stored
   (`listing_findings`, `listing_forensics`), so a listing from before needs
   importing again. A deleted record is shown to the `Spotter` but only listed as
@@ -300,6 +314,15 @@ Frontend (`frontend/src/`):
   has `findings`, so an offline copy has none. Each question has a colour,
   `--q0` to `--q6` in `web/explorer.css`: a new question needs one, in light and
   dark.
+- In Analyst the Investigate page is `inOrder` in `web/explorer.js` (`ti-` in the CSS): a line of buttons, the time line, and
+  one list that is the only thing that scrolls (`rolls()` says what scrolls; `main` does not, by the class `in-order`). It is
+  handed what `investigate` made and works nothing out itself. The card is one node, `finding`, moved under its line or into
+  the panel at the side (`card`). What somebody chose of the layout is `laid`, kept as `trawl-dfir-layout` and read by
+  `layoutFrom`: where a finding opens, pinned, folded, the checklist kept on the right (`placeChecks`, from 1200px), the
+  sizes. A choice of the layout has a card with a moving picture (`shows`, `layoutPicture`), moved by the style sheet alone and
+  still when less motion is asked for. A new part of the page goes in a drop-down (`drop`) or in
+  the list, never in a box with a scroll bar of its own, and a warning goes in `warnings`, which stays outside the list. The
+  tutorial and the lessons open what they talk about with `unveil`. Simple and Expert keep the page that scrolls as a whole.
 - The website's demo is `docs/sample.js`: 5,000 made-up business files and
   made-up break-ins (`STORIES`), written out as an MFTECmd CSV so it has
   every time and deleted records. A story with `linux: true` is not that drive:
@@ -311,7 +334,7 @@ Frontend (`frontend/src/`):
   one, the same every time; with no id it is `full`, the long one, which has every kind
   of finding. A story's random numbers are its place in the list, so add new ones
   at the end. What each story should be read as is in `tests/stories.json`
-  (facts and the ordinary look-alikes), kept in step by `tests/test_stories.py`. "Pick another" on the start page lists them and opens the chosen one on
+  (facts and the ordinary look-alikes), kept in step by `tests/test_stories.py`. Cards on the start page, each with the story's `tag`, open the chosen one on
   Investigate (`start: "investigate"` in `Explorer.open`). A new kind of rule
   is worth a file or two there. Keep it made up.
 - A case for testing AI models can be a JSON file of plain records (`tools/ai_test/cases/`), read by `tools/ai_test/case.js`,
@@ -332,6 +355,10 @@ Frontend (`frontend/src/`):
   `placeOf` says what each file is from its path. A new kind goes in `placeOf`,
   `readEvidence`, `evidence()` and `EVIDENCE` in `web/explorer.js`; one that is
   only recognised goes in `LATER`.
+- A drive has millions of names, so what is asked of every one is asked quickly: expressions are joined into one (`anyOf`,
+  `laterOf`, `ANY` in the text, nas and linux readers), and the times of a file (`More`) are only written out when a rule asks.
+  So no expression in `LATER`, `ROUTES` or `KNOWN` may have a flag, and in the Linux reader a `|` outside brackets needs `NIX`
+  after it. `tests/test_quick_ways.py` holds each quick way against the plain one.
 - A journal record's folder is a record number. Both `$MFT` readers note which
   folder each number is (`noteDir`, `L.dirs`), and `finish` renumbers them with
   the folders. Names a rule is about are kept as `E.hits` and settled into
@@ -358,17 +385,33 @@ Frontend (`frontend/src/`):
   touched (PII Check shares the address), and it takes over only when the page asks,
   never with a case open. The page's policy still has `connect-src 'none'`.
   `tests/test_install.py`.
-- The start page is `docs/index.html` with `docs/home.css` and the example in `docs/preview.{js,css}`, which only the
+- The start page is `docs/index.html` with `docs/home.css` and the example in `docs/preview.css`, which only the
   kit has; what both sites share of it stays in `web/explorer.css`. Keep it short: what Trawl does, where to drop a
-  file, the collector, three facts about files. The long words about files are `docs/privacy.html`. The lines of the
+  file, break-ins to try, what to collect, the look-up, three facts about files. The long words about files are `docs/privacy.html`. The lines of the
   example are steps of the "paste" story in `docs/sample.js`: change both. The Windows versions and the size said
   beside the collector's download have to match `collector/README.md` and the release.
+- The six cards on the start page are in the page itself, in the words of `docs/sample.js` (tested), so that they show at once;
+  `app.js` adds the others from there. "What do you have?" is radio buttons and a part for each (`data-have`), shown by
+  `docs/home.css` alone: a new choice needs its button, its part and its line there. What it says of other people's programs
+  and clouds was checked against their own pages in December 2026. ESXi's logs are copied with `scp`, because UAC can miss
+  them there (its issue 473). The look-up is `docs/lookup.js` (`TRAWL_LOOKUP`), over the same `docs/fieldnotes.js` as the
+  Toolkit's `notes` and `codes`: keep its credit and the link on each answer. On a phone the example comes before the place
+  to drop a file (the end of `docs/home.css`).
+- The start page waits for five small scripts. All the others are in `<template id="rest">` in `docs/index.html`, which a
+  browser neither fetches nor runs: `fetchRest` in `docs/app.js` puts them on the page, in that order, once it has loaded.
+  A new script goes in the template, unless the start page cannot be drawn without it. Until `here` is true, `RULES`,
+  `Explorer` and the rest do not exist, so nothing may use them while `app.js` starts: that goes in `settle()`. Whatever
+  opens something goes through `load` or `scriptsFor`, which wait on the reading screen, and a button that stays on the
+  start page through `whenHere`. A script tag outside the template needs `defer`: the page's policy is in a `<meta>`,
+  which makes Chrome fetch the others one after another. What a script adds to the start page needs its room kept in
+  `docs/home.css`, or the page jumps. Trawl PII Check's page has no template and loads everything at once.
+  `tests/test_start_page.py`.
 - "What's new" on the start page is `docs/news.js` (the kit's own): the list is `TRAWL_NEWS` at its top, with the
   button and the box under it. Every change a user of the website, the collector or the local app can notice adds a
   line there in the same pull request: `kind` (`new`, `better`, `fixed`), a short `name` and one plain sentence,
   `words`, under its date, newest first. A published collector goes in `collector` beside the date. Text only, never
   HTML. What was seen is `trawl-dfir-news-seen`. `tests/test_news.py`.
-- `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar
+- `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar, bzip2, xz, 7z
   and bodyfiles. `docs/app.js` puts it into the worker as `TRAWL_OPEN`; an
   offline copy has none, so the worker checks `OPEN` first. `sourcesOf` lays out
   every archive. `innerZips` opens zips one level deep, and only when the outer
@@ -376,7 +419,8 @@ Frontend (`frontend/src/`):
   source's `path` is unique and has the inner zip's name in front, and `inside`
   is the path without it, which is what `placeOf` is given. `tarFiles` keeps the
   files that may be wanted later in one Blob, so a source with `file: null` is
-  listed but `openSource` refuses it. `bodyRow` mirrors `_read_body` in
+  listed but `openSource` refuses it. A file alone in its archive is read in a second
+  go if it was not kept (`onlyFile`). `bodyRow` mirrors `_read_body` in
   `backend/readers.py`, so change both. `tests/archives.py` writes made-up
   Deflate64, which Python cannot.
 - Other kinds of evidence are read by a reader in `docs/evidence/<kind>.js`
@@ -401,6 +445,14 @@ Frontend (`frontend/src/`):
   inside it, in `OWN_TIME`. A reader marks an event `local: true` when its
   time is local time; `orderMore` moves it by the time zone the registry gave
   (`E.more.zone`) and says so. Readers never show a password or key.
+- `WebCacheV01.dat` (Internet Explorer, the old Edge, and files opened in File Explorer) is read by the `browser` reader
+  (`webcache`) with the `srum` reader's `database`, handed over as `where.ese`. It has cookies in the clear: those tables
+  are never opened or shown, and the collector only takes the file with `-tool-settings`. A `file:///` line is an `opened`
+  event, a program in the `Content` cache that no download explains is `ev-web-cached`. The rules that can stand on this
+  file alone need the kind `webcache`. `python tools/evidence/make_srum.py --just WEBCACHE` makes its empty one again.
+- Extensions are read from the browsers' settings (`installed` in the browser reader), which hold a person's own settings too: only
+  the extensions may be read or shown. "not from a store" in an event's detail is what `ev-extension` goes by. A settings file
+  counts as the kind `extensions` for the rules and not as `browser`, because it says nothing of the pages somebody was on.
 - User Access Logging (`LogFiles\Sum\*.mdb`, Windows Server) is its own kind,
   `ual`, read by the `srum` reader because it is the same database format. It
   gives `server-access` events with the address in `host` and the first time
@@ -439,6 +491,10 @@ Frontend (`frontend/src/`):
   is sent as `tool`. One file is opened by its reader's `look(bytes, where)`;
   files that hold passwords or keys (`SECRET`) never are.
   `tests/test_toolkit.py` runs it all on a made-up break-in.
+- The top search box is `searchCase` in the worker and `caseFound` in `web/explorer.js` (the website only). It asks every
+  list of `TOOLKIT` with its own `text`, so a new tool is searched by itself, and each number has to be what that list
+  shows when it is opened with the same words (tested). A path is searched as one line, folder and name together
+  (`pathAnd`), without its drive (`withoutDrive`); `listings._file_filter` does the same for the names of files.
 - The Toolkit's look-up tools (`notes`, `codes`: `ref: true`) read `docs/fieldnotes.js`,
   an index of the JWDFIR field notes (Joseph Williams, https://jwdfir.com, used
   with permission; keep the credit in the README). `tools/field_notes.py <folder of
@@ -501,6 +557,13 @@ Frontend (`frontend/src/`):
   (`PROXIES`) and `ev-blind-command` (`BLINDS`) take only what `fresh(e)` lets
   through: a command an older rule already has stays with it, so its `key` does not
   move. `COMMANDS` in `tests/worker_signs.js` has each with its ordinary use beside it.
+- `SIGNS` in the worker is what published incident reports have intruders type: each is a test and what the command does.
+  They only see what `unclaimed(e)` lets through, a command no older rule has, so no older finding moves. A new one needs a
+  telling line and an ordinary one in `tests/report_commands.json`. Never put such a line in a shell command: Defender reads it.
+  `ev-mapped` is the one that needs several (`LOOKING`, `mapped`): kinds of question to the domain, by one account, in an hour.
+- Where a file came from is the note Windows puts beside a download (`Zone.Identifier`): `webMark` reads it from a raw `$MFT`
+  or MFTECmd's `ZoneIdContents`, only for files a rule is about, and `sayMark` puts it on the finding as a record of its own.
+  What follows a "?" in an address is left out. The server does not read it.
 - `ev-server-command` asks what started a program and which account it had: `servedBy(e)` gives the server, which is
   also the finding's key. A site being compiled (`csc`, `vbc`) and what a server's own add-ons start stay out: `SERVED`
   in `tests/worker_signs.js` has both. On Linux it is `ev-served-linux`: `servedNix(e)` goes by the account
@@ -586,7 +649,13 @@ Frontend (`frontend/src/`):
 - An account's number becomes a name in `orderMore`: from the registry, or else from the event logs (`whose`,
   `E.more.logged`). A finding's `key` is made from the words of its events, so whatever is changed there has to keep the
   old words in the event's `was`, which `eventFindings` gives to `pick`. The account a Security line is about, not the one
-  that did it, is `accountIn`; a finding says it first (`told`). `tests/test_accounts.py`.
+  that did it, is `accountIn`; a finding says it first (`told`). `tests/test_accounts.py`. Groups whose number is the same
+  everywhere are named by `groupOf`, last of all.
+- Tailscale's addresses (`MESH`) are neither on the internet nor inside: a sign-in from one is `ev-mesh-in` and in no other
+  rule (`overMesh`), except when passwords were guessed first. Its `before(e)` gives the rule and the words that made the key
+  when another rule told it: use that when single findings of several rules move to one, as `keyed` is for a whole rule.
+- A finding made from a list is one for each file and account, whatever number of lists the reader made of it (the newest
+  commands of a history and its older ones are two).
 - Which record a finding came from is `chipOf` in the worker and `seenBy` in
   `web/explorer.js`; the Investigate filters are drawn from it (`paintPicker`).
 - `calm` on a finding is why it looks ordinary: `CALM` in
@@ -600,19 +669,92 @@ Frontend (`frontend/src/`):
   `ROUTES`, and tells the worker with `knows(folder\name)`: a new remote tool's
   log needs an entry there and nothing in `LATER`. A log with no year or a
   settings file with no time needs its name in `ownTime`.
+- Defender's detection records are the kind `defender` (one small file for each detection, `ref` is its number) and WMI's
+  `OBJECTS.DATA` the kind `wmi`. `joinTwice` in the worker keeps what the event logs say as well to one: the log's event
+  stays, so that no key moves, and only takes over the file's hash. The WMI file cannot say whether a subscription was
+  deleted, so nothing may say that one is still in place. `tests/test_evidence_defender_wmi.py`. SQL Server's `ERRORLOG`
+  (the text reader) has the Application log's lines too, in the evtx reader's words: change those in both.
+- Logs of other machines are the kinds `firewall`, `device` (settings and support files), `nas`, `antivirus`, `sensor` (mail gateways and RADIUS
+  servers too), `cloud` and `anylog` (`FROM_AFAR`
+  in the worker). They are known by what is in them: `tellApart` shows each reader the start of every file with no kind (`mine`,
+  in the order of `BY_CONTENT`), and `anylog` only gets what was dropped by itself or asked for. A name can be wrong: a file its reader finds nothing in is asked for by content
+  (`again` in `readEvidence`), because a page with nothing on it reads as "nothing happened". `wrapOf` finds the device's own lines in one field of an
+  export of Splunk, Elastic, Graylog or Docker (`OWN_LINE`), and `streamOf` gives a reader only those: open such a file with it, never with `openSource`. A line is counted, an event is
+  one matter with a `level`, and the rules are `ev-fw-*`, `ev-device-*`, `ev-nas-*`, `ev-av-*`, `ev-sensor-*` and `ev-cloud-*`. Every internet address goes in `seen`,
+  and `crossed` holds them against the findings. A log can hold two kinds: `HOLDS` has the lines that ask for a second reading.
+  Try a change on real samples, and never copy one into the repository: tests have made-up lines only.
+- What is worth a word of its own in AWS is `AWS_ACTS` in the cloud reader, judged in `amazon`; what only counts by the hundred is `aws` there (`starts`,
+  `asked`, `refused`, by the hour). A new act needs both, a telling case and an ordinary one in `tests/evidence_cloud.js`. What a request takes back
+  (`remove`) is no sharing. Our own words must not say "password is", because what follows is hidden.
+- Cloud logs that come as thousands of small files are read as one (`setOf`, `setsOf`, `readSet` in the worker), because a slow attack is in none of them
+  alone. Only names a cloud service itself makes put files together, never names that are merely alike. A reader's `next()` starts the next file, and an event's
+  `at` is the file it is in. When nothing comes of a set, its files are read one by one as before.
+- A virus protection log can be this machine's own or a console's export of a thousand. `ownFinds` takes the machine's name off when it is this
+  collection's, and only then is the file held against the file rules. A threat is one finding over all machines (`across`, `onMachines`). A date
+  such as 03/04/2026 is read the way the whole file says (`orderOf` in the reader, `order` in the firewall's), and a note says when nothing did.
+- Which table is the list of the drive is settled in `load`: `isListing` says what a table is (`s.listing`), one dropped by itself comes before those in
+  an archive, and a log is never taken for one. Two that were dropped are not guessed between, and that is said (`several`). `E.list` is the one used.
+- A matter in another machine's log has a `first` and a last time, and "When to look first" counts both. What settings show is dated by when the file was
+  saved (`event.saved`), so it never counts there.
+- `asked` in the worker is what somebody chose under "Not read" in the Toolkit: files to read as a kind (`READ_AS`) and archives to open, by
+  number (`markOf`) and never by name. Adding files reads everything again and puts the marks and dates back (`carried` in `docs/app.js`).
+- Whatever is given and not read has to be said: a file past the most of its kind (`s.over`, `sayOver`), one that failed (`failedMore` counts those past the
+  first 20), one given twice (`twice`). Two different files of one name are told apart as `(2)/name`; what `placeOf` is given stays the name itself.
+- Many alerts a sensor gives for one address on one day are one finding (`visit` in the sensor reader, `ALERT` in the worker). A command sent to a web site that every
+  page refused is `ev-web-sent-refused`, which is weak. A denied, stopped or taken back act is never told as one that worked.
+- A log server's file can hold many machines (`where.central`). Events then have `machine`, which is part of the finding's key,
+  and nothing that needs a whole machine (`rising`) is judged there. The key of an event without `machine` is what it always was.
 - Web server logs are the kind `weblog` (`docs/evidence/weblog.js`). Events
   have `page` (a web address, so it is never run through the file rules),
   `level` and `sign`; the rules are `ev-web-*`. Ordinary scanning is one calm
-  finding.
+  finding. A request that a load balancer, WAF or CDN refused in front never counts as answered (`refused` in the reader).
 - Linux and ESXi logs are the kind `linux` (`docs/evidence/linux.js`). `SIGNS` there
   says what a command is a sign of, and each sign has one `ev-nix-*` or `ev-esxi-*`
   rule (tested). A new sign needs telling and ordinary commands in
   `tests/evidence_linux.js`. A log with no year gets it from the file's last change.
+  `wtmp` and `btmp` are records of one size (`signIns`, `FORMS`: 384 bytes, or 400 on ARM), always in UTC, so their route says `"bytes"`.
+  What was running (`running`) is from two files of UAC's `live_response/process`. UAC itself is known by the `ps` that wrote the file and
+  what started it, never by the name of its folder. An older UAC's `ps` has no parents: those are in `ps_-ef.txt` beside it.
+  What a web request started (`webStarted`) is from every `proc/<number>/environ.txt`, read as one (`programsOf` in the worker). An
+  environment can hold passwords: only the names a web server puts there and the folder are taken, and `opens` lets nobody open one.
+  `syslog` is a name both have: `system` goes by the lines, and gives ESXi's to `syslog` and Linux's to `onLinux`.
+  systemd's journal (`journalLines`) is turned into the lines `auth.log` would have and goes through `syslog`: only what signs somebody in, `sudo`, `su`
+  and accounts count there, and its packed long lines are counted and said, not opened.
+  Some of UAC's files only say something beside another: `BESIDE` names them and `whereOf` hands them over as `where.beside`. A program is hidden
+  (`leftOut`) only when it is in /proc, `ps` lacks it, its number is lower than that very `ps`'s, and UAC's own list has it: that list alone also has
+  programs that had just ended. A connection with no program named (`sockets`) counts only when UAC ran as root and both of its lists say so, never on a
+  port the kernel holds (`KERNEL_PORT`). `ld.so.preload` read past the system and missing from the bodyfile is `hiddenFile` in the worker.
+  Logs that lost their place (`log/secure`) are `placeLogs` there: only without a `/var/log` and with nothing of Windows, one folder deep, because
+  `log/<host>/secure` is another machine. Where a file really was is still what is shown; `where.as` is only for telling what it is.
   `joinLinux` in the worker drops an event two logs both have and counts failed tries
   before a sign-in. `onNix` says that a collection is Linux or ESXi (`nix` in what
   `findings` and `evidence` give), so that no advice sends anybody to a Windows record.
+  What the machine starts by itself (`crontab`, `cron.d`, `.service`, `rc.local`, `ld.so.preload`) is read by `starts` there:
+  every line is in a list, and only one with a sign (`TELLS_HERE`, `FROM_TMP`, `FROM_HIDDEN`) is an event, `sign: "set"`, whose
+  time is the file's last change. A backup, a certificate or a tunnel is an ordinary job, so those signs do not count there.
+  The machine's time zone is from `/etc/localtime` (a link, which `untar` keeps as its words, or a zone file), `timedatectl`, `/etc/timezone` or
+  `/etc/sysconfig/clock` (`clock` in the reader, `nixClock` and `X.clock` in the worker, `rank` says which counts). `orderMore` turns `local` events
+  into UTC with it and keeps the words from before in `was.detail`, so that no key moves. A name server's questions (`questions`) and OpenVPN's
+  sign-ins (`vpn`) have rules that need `dnslog` and `vpnlog`. The same questions can be in the system log (`system`: `messages`, `syslog`, `daemon.log`),
+  which is read for what has no other place, and never for `rising`. A tunnel is known by what only it asks (`HELLO`, `CAT2`, `ONLY_TUNNELS`) or by iodine's own lines. A rule's `and` is a second kind of record it cannot do without: `ev-web-far-in`
+  joins the web server's log to the sign-ins by address (`wentFurther`), only for an account that had never come from there before.
   A time nobody could turn into UTC is marked `loose`, and nothing may call it UTC. The hiding patterns are the text reader's (tested), with
   `MORE_HIDE` for Linux.
+- A program is known by what it is told, not by its name: `ANY_NAME` with `WITH_SHELL` in `docs/evidence/linux.js` is netcat called anything.
+  `rising` there says when somebody was root and the log has nothing that made them so. It only speaks when the start of the machine is
+  in the same file, and anything that could have made somebody root silences it until the next start: keep it that careful.
+  `rootStarts` in the worker holds what root starts (`asRoot`) beside whose each file is in the bodyfile (`E.theirs`, `owner` and `open`
+  from `bodyRow`). Files under `/home` are left out.
+- An attack that got the home page back (`level: "home"` in the web log reader) is `ev-web-home`, and only for a kind that shows when it
+  works (`shows` in `SIGNS`), with an answer as large as ordinary visits got. Its `keyed` keeps the key it had as `ev-web-attack`: use that
+  when a finding moves to another rule. The server's own shell reached by path traversal is one `web-ran` event for each log.
+- What one command on Linux did to an account is one finding: `byOneCommand` in the worker goes by `ref` (the program and its
+  number, which the reader gives each account event), and a password set within a minute of the account being made belongs to
+  it. The finding keeps the key of the line it is named after. A later command always stays a finding of its own, and the
+  Toolkit still lists every line. `OneCommandIsOneFinding` in `tests/test_evidence_linux.py`.
+- A web address can go on after a script's name (`/index.php/apps/files/a.pdf`): that part is told to the script and is no
+  folder, so only what stands before it says where the script is, and only the last name says what a PUT saves.
+- `Entry.link` (`more.link`) says a bodyfile's row is a symbolic link. Nothing in a link can be encrypted.
 - Refresh and Back: every place is a browser history entry (`{key, pos}`), and
   `Explorer.open` takes `resume` (a snapshot) and `changed` (told when there is
   a new one). `docs/remember.js` keeps the snapshot in this tab's
@@ -817,5 +959,5 @@ on GitHub's machine and must never be uploaded.
 - Bulk import from .zip or drag-and-drop multi-file.
 - Local auth (password gate + session cookie) for shared LAN use.
 - "Explain this score" — per-import breakdown of score contributions.
-- Evidence still to read: `.7z` collections, what UAC writes besides its
-  bodyfile, Linux's journal and `wtmp`, and the server version reading evidence at all.
+- Evidence still to read: what UAC writes of the running machine besides its programs and connections,
+  and the server version reading evidence at all.

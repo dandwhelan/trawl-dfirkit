@@ -129,7 +129,7 @@ $script:Stopped = $false
 $ErrorActionPreference = 'Stop'
 
 $script:ToolName = 'Collect-Trawl.ps1'
-$script:ToolVersion = '0.8.0'
+$script:ToolVersion = '0.9.0'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:Utf8 = New-Object System.Text.UTF8Encoding($false)      # UTF-8 without a byte order mark
 $script:TimeFormat = 'yyyy-MM-ddTHH:mm:ss.fffffffZ'
@@ -722,6 +722,15 @@ $script:CatalogueJson = @'
         "kind": "browser", "tools": "both", "switch": "", "server": false
       },
       {
+        "id": "web-cache",
+        "name": "History of Internet Explorer and File Explorer",
+        "where": [
+          "C:\\Users\\*\\AppData\\Local\\Microsoft\\Windows\\WebCache\\WebCacheV01.dat"
+        ],
+        "why": "Lists files opened in File Explorer and what programs fetched, but also holds cookies that can still sign in.",
+        "kind": "browser", "tools": "both", "switch": "-tool-settings", "server": false
+      },
+      {
         "id": "bookmarks",
         "name": "Bookmarks",
         "where": [
@@ -749,10 +758,16 @@ $script:CatalogueJson = @'
           "C:\\Users\\*\\AppData\\Roaming\\Opera Software\\*\\*\\Extensions\\*\\*\\manifest.json",
           "C:\\Users\\*\\AppData\\Roaming\\*\\Profiles\\*\\extensions.json",
           "C:\\Users\\*\\AppData\\Roaming\\*\\*\\Profiles\\*\\extensions.json",
-          "C:\\Users\\*\\AppData\\Local\\Packages\\*\\LocalCache\\Roaming\\Mozilla\\Firefox\\Profiles\\*\\extensions.json"
+          "C:\\Users\\*\\AppData\\Local\\Packages\\*\\LocalCache\\Roaming\\Mozilla\\Firefox\\Profiles\\*\\extensions.json",
+          "C:\\Users\\*\\AppData\\Local\\*\\User Data\\*\\Secure Preferences",
+          "C:\\Users\\*\\AppData\\Local\\*\\*\\User Data\\*\\Secure Preferences",
+          "C:\\Users\\*\\AppData\\Local\\*\\User Data\\*\\Preferences",
+          "C:\\Users\\*\\AppData\\Local\\*\\*\\User Data\\*\\Preferences",
+          "C:\\Users\\*\\AppData\\Roaming\\Opera Software\\*\\Secure Preferences",
+          "C:\\Users\\*\\AppData\\Roaming\\Opera Software\\*\\Preferences"
         ],
-        "why": "Says what each browser add-on is and what it is allowed to do, because a bad one can read every page.",
-        "kind": "", "tools": "both", "switch": "", "server": false
+        "why": "Says what each browser add-on is and may do, because a bad one can read every page; the settings files of Chrome and its kind also name the signed-in account.",
+        "kind": "browser", "tools": "both", "switch": "", "server": false
       }
     ]
   },
@@ -1229,7 +1244,7 @@ $script:CatalogueJson = @'
           "C:\\Windows\\System32\\wbem\\Repository\\MAPPING*.MAP"
         ],
         "why": "Windows can be told to run something whenever an event happens, and that is written only here.",
-        "kind": "", "tools": "both", "switch": "", "server": false
+        "kind": "wmi", "tools": "both", "switch": "", "server": false
       },
       {
         "id": "policy-scripts",
@@ -1280,7 +1295,7 @@ $script:CatalogueJson = @'
   {
     "id": "antivirus",
     "name": "Antivirus and backups",
-    "question": "What did Microsoft Defender see, and were the backups touched?",
+    "question": "What did the virus protection see, and were the backups touched?",
     "items": [
       {
         "id": "defender-log",
@@ -1294,7 +1309,28 @@ $script:CatalogueJson = @'
         "name": "Microsoft Defender detections",
         "where": ["C:\\ProgramData\\Microsoft\\Windows Defender\\Scans\\History\\Service\\DetectionHistory\\**"],
         "why": "One record for each thing Defender caught; the caught files themselves are not taken.",
-        "kind": "", "tools": "both", "switch": "", "server": false
+        "kind": "defender", "tools": "both", "switch": "", "server": false
+      },
+      {
+        "id": "antivirus-logs",
+        "name": "Logs of other virus protection",
+        "where": [
+          "C:\\ProgramData\\Symantec\\Symantec Endpoint Protection\\*\\Data\\Logs\\*.log",
+          "C:\\ProgramData\\Symantec\\Symantec Endpoint Protection\\*\\Data\\Logs\\AV\\*.log",
+          "C:\\ProgramData\\Sophos\\Sophos Anti-Virus\\logs\\SAV.txt",
+          "C:\\ProgramData\\ESET\\ESET Security\\Logs\\virlog.dat",
+          "C:\\ProgramData\\ESET\\ESET NOD32 Antivirus\\Logs\\virlog.dat",
+          "C:\\ProgramData\\McAfee\\DesktopProtection\\*.txt",
+          "C:\\ProgramData\\McAfee\\Endpoint Security\\Logs\\*_Activity.log",
+          "C:\\ProgramData\\Malwarebytes\\MBAMService\\ScanResults\\*.json",
+          "C:\\ProgramData\\Malwarebytes\\MBAMService\\RtpDetections\\*.json",
+          "C:\\Program Files (x86)\\Trend Micro\\*\\Misc\\pccnt35.log",
+          "C:\\Program Files\\Trend Micro\\*\\Misc\\pccnt35.log",
+          "C:\\Windows\\Debug\\mrt.log",
+          "C:\\Windows\\Debug\\msert.log"
+        ],
+        "why": "What Symantec, Sophos, ESET, McAfee, Malwarebytes, Trend Micro or Microsoft's removal tool found here, and whether it was removed; never what they caught.",
+        "kind": "antivirus", "tools": "both", "switch": "", "server": false
       },
       {
         "id": "veeam-logs",
@@ -3489,8 +3525,8 @@ $script:SwitchNames = @{ '-secrets' = '-IncludeSecrets'; '-tool-settings' = '-In
 # What the list of paths cannot say, by item. The program has the same rules.
 $script:MustItems = @('prefetch', 'amcache', 'srum', 'event-logs', 'registry-system', 'registry-secrets', 'task-files')    # every Windows has these
 $script:WholeItems = @('amcache', 'srum', 'event-logs', 'registry-system', 'registry-secrets', 'registry-users', 'user-access', 'activities',
-    'chromium-history', 'firefox-history', 'wmi', 'bits', 'search-index')                                               # taken whatever their size
-$script:LockedItems = @('srum', 'user-access', 'activities', 'chromium-history', 'firefox-history', 'wmi', 'bits', 'device-log', 'firewall-log',
+    'chromium-history', 'firefox-history', 'web-cache', 'wmi', 'bits', 'search-index')                                               # taken whatever their size
+$script:LockedItems = @('srum', 'user-access', 'activities', 'chromium-history', 'firefox-history', 'web-cache', 'wmi', 'bits', 'device-log', 'firewall-log',
     'defender-log', 'anydesk', 'teamviewer', 'screenconnect', 'splashtop', 'rustdesk', 'dhcp-log', 'dns-log', 'gateway-log', 'sql-log', 'veeam-logs',
     'search-index', 'small-pictures', 'notepad-tabs')                                                                   # often held open by Windows or the tool
 $script:NoProgramItems = @('startup', 'policy-scripts', 'domain-scripts')                                               # programs in there are named, not copied

@@ -4,9 +4,11 @@ docs/worker.js does this with docs/unpack.js, so the tests run it in Node.
 """
 from __future__ import annotations
 
+import bz2
 import gzip
 import io
 import json
+import lzma
 import shutil
 import struct
 import subprocess
@@ -16,7 +18,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tests.archives import zip64
+from tests.archives import sevenz, zip64
 from tests.test_unpack import BODY, tar
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,17 +36,23 @@ def _attribute(kind: int, content: bytes) -> bytes:
     return struct.pack("<IIBBHHHIHH", kind, size, 0, 0, 24, 0, 0, len(content), 24, 0) + content.ljust(size - 24, b"\0")
 
 
-def record(number: int, parent: int, name: str, *, folder=False, gone=False, size=0, changed="2024-05-06 07:08:09", opened="2024-06-07 08:09:10", short="") -> bytes:
+def record(number: int, parent: int, name: str, *, folder=False, gone=False, size=0, changed="2024-05-06 07:08:09", opened="2024-06-07 08:09:10", short="", note="", base=0) -> bytes:
     """One record of an $MFT, as NTFS lays it out, with its two protected sector ends."""
     times = struct.pack("<QQQQ", filetime("2020-01-01 00:00:00"), filetime(changed), filetime(changed), filetime(opened))
     link = lambda text, space: _attribute(0x30, struct.pack("<IHH", parent, 0, 1) + times + bytes(24) + bytes([len(text), space]) + text.encode("utf-16le"))
-    body = _attribute(0x10, times + bytes(16)) + (link(short, 2) if short else b"") + link(name, 1)
-    if not folder:
+    body = b"" if base else _attribute(0x10, times + bytes(16)) + (link(short, 2) if short else b"") + link(name, 1)
+    if note:  # the note Windows puts beside a download, in a stream with a name
+        said, text = "Zone.Identifier".encode("utf-16le"), note.encode()
+        size = (24 + 32 + len(text) + 7) & ~7
+        body += (struct.pack("<IIBBHHHIHH", 0x80, size, 0, 15, 24, 0, 0, len(text), 56, 0) + said.ljust(32, b"\0") + text).ljust(size, b"\0")
+    if not folder and not base:
         # A file kept elsewhere on the drive: its true size is in the first extent.
         body += struct.pack("<IIBBHHHQQHHIQQQ", 0x80, 72, 1, 0, 64, 0, 0, 0, 0, 64, 0, 0, size, size, size) + bytes(8)
     body += struct.pack("<I", 0xFFFFFFFF)
     out = bytearray(1024)
     struct.pack_into("<4sHHQHHHHII", out, 0, b"FILE", 48, 3, 0, 1, 1, 56, (0 if gone else 1) | (2 if folder else 0), 56 + len(body), 1024)
+    if base:  # what did not fit in a file's own record goes into another, which names it
+        struct.pack_into("<IHH", out, 32, base, 0, 1)
     out[56:56 + len(body)] = body
     out[48:50] = b"\x07\x00"
     for i in (1, 2):  # the last two bytes of each sector are swapped for a check number
@@ -111,6 +119,25 @@ class ContainerTests(unittest.TestCase):
     def test_the_only_list_in_a_zip_is_read(self):
         self.assertEqual(self.names(self.open({"in.zip": plain_zip({"out/list.csv": SMALL})})), ["C:\\HR\\payslip jan.pdf"])
 
+    def test_the_only_file_in_a_packed_archive_is_the_list(self):
+        packed = {"tar": lambda files: tar(files), "tar.gz": lambda files: gzip.compress(tar(files), 1), "tar.xz": lambda files: lzma.compress(tar(files), preset=0),
+                  "tar.bz2": lambda files: bz2.compress(tar(files)), "7z": lambda files: sevenz([("lzma2", files)])}
+        for end, pack in packed.items():
+            with self.subTest(end):
+                self.assertEqual(self.names(self.open({"in." + end: pack({"out/list.csv": SMALL})})), ["C:\\HR\\payslip jan.pdf"])
+
+    def test_a_large_list_is_read_whatever_it_is_called(self):
+        # Such a file is not kept while the archive is read, because it could be anything, so it is read once more.
+        path = "C:\\HR\\" + "\\".join(["a long made-up folder name"] * 40)
+        large = SMALL + "".join(f"{path}\\{i}.pdf,1,2024-02-02 03:04:05\n" for i in range(8500)).encode()
+        self.assertGreater(len(large), 9 * 10**6)
+        for end, data in {"tar.gz": gzip.compress(tar({"everything": large}), 1), "7z": sevenz([("lzma2", {"everything": large})])}.items():
+            with self.subTest(end):
+                self.assertEqual(self.open({"in." + end: data})["summary"]["files"], 8501)
+
+    def test_a_list_that_cannot_be_had_says_why(self):
+        self.assertIn("This 7z has a password", self.open({"in.7z": sevenz([("aes", {"list.csv": SMALL})])}, fails=True))
+
     def test_the_bodyfile_in_a_tar_is_read(self):
         got = self.open({"uac.tar.gz": gzip.compress(tar({"uac.log": b"made up", "bodyfile/bodyfile.txt": BODY.encode()}))})
         self.assertEqual((got["summary"]["format"], got["summary"]["files"]), ("Bodyfile", 4))
@@ -123,8 +150,9 @@ class ContainerTests(unittest.TestCase):
         self.assertIn("one listing at a time", self.open({"a.csv": SMALL, "b.csv": LARGE}, fails=True))
 
     def test_other_archives_are_refused_by_name(self):
-        for name, magic in (("7z", b"7z\xbc\xaf\x27\x1c"), ("xz", b"\xfd7zXZ\0"), ("rar", b"Rar!\x1a\x07\x01\0")):
-            self.assertIn(f"This archive is {name}", self.open({"in": magic + bytes(600)}, fails=True))
+        self.assertIn("This archive is rar", self.open({"in": b"Rar!\x1a\x07\x01\0" + bytes(600)}, fails=True))
+        for magic in (b"7z\xbc\xaf\x27\x1c", b"\xfd7zXZ\0"):  # these are opened, so one that is not whole is said to be damaged
+            self.assertIn("damaged or cut short", self.open({"in": magic + bytes(600)}, fails=True))
 
     def test_an_offline_copy_opens(self):
         got = self.open({"list.csv": LARGE})

@@ -16,15 +16,19 @@ window.Visuals = (() => {
   const plural = (n, word) => num(n) + " " + word + (n === 1 ? "" : "s");
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  // A hidden character can turn the rest of a name round, so that a program reads as a document. It is shown as an arrow
+  // and turns nothing: a name on this page always reads the way it is written.
+  const readable = (text) => String(text).replace(/[\u202a-\u202e\u2066-\u2069]/g, "\u2190");
   function el(tag, props = {}, ...kids) {
     const node = Object.assign(document.createElement(tag), props);
-    node.append(...kids.filter((k) => k !== null && k !== undefined && k !== "").map((k) => k instanceof Node ? k : String(k)));
+    if (props.title) node.title = readable(props.title);
+    node.append(...kids.filter((k) => k !== null && k !== undefined && k !== "").map((k) => k instanceof Node ? k : readable(k)));
     return node;
   }
   function svg(tag, attrs = {}, text) {
     const node = document.createElementNS(SVG, tag);
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-    if (text !== undefined) node.textContent = text;
+    if (text !== undefined) node.textContent = readable(text);
     return node;
   }
 
@@ -34,6 +38,10 @@ window.Visuals = (() => {
     chevron: "M9 5l7 7-7 7",
     paneleft: "M4 5h16v14H4zM10 5v14",
     paneright: "M4 5h16v14H4zM14 5v14",
+    // [kit
+    panebelow: "M4 5h16v14H4zM4 12h16",
+    pin: "M9 4h6l-.8 6 3.3 3.5h-11L9.8 10zM12 13.5V20",
+    // kit]
     copy: "M9 9h10v11H9zM5 15V4h10",
     tick: "M5 13l4.5 4.5L19 7",
     up: "M12 19V5M6 11l6-6 6 6",
@@ -454,12 +462,14 @@ window.Visuals = (() => {
   // and ``wider``.
   const CLOSEST = MINUTE;
   function investigate(box, model, on) {
-    const { questions, marks } = model;
+    const { questions, marks } = model, look = model.look || null; // ``look`` is the smaller time line that stands over a list: {lane, flat, flags}
     const stage = svg("svg", { class: "inv", role: "img" });
     const back = svg("g", { class: "inv-back" }), bars = svg("g", { class: "inv-bars" }), words = svg("g"), cloud = svg("g", { class: "inv-cloud" }), layer = svg("g");
     const brush = svg("rect", { class: "inv-brush", rx: 5 }), span = svg("rect", { class: "inv-span", rx: 2 }), ring = svg("rect", { class: "inv-ring" });
     const sweep = svg("line", { class: "inv-sweep" }), hit = svg("rect", { class: "inv-hit" });
-    stage.append(back, hit, bars, brush, words, cloud, span, layer, ring, sweep);
+    const band = svg("rect", { class: "inv-here", rx: 3, opacity: 0 });
+    let here = null;
+    stage.append(back, band, hit, bars, brush, words, cloud, span, layer, ring, sweep);
     const cells = readCells(model.cells || []), total = sum(cells.map((c) => c.files));
     const grey = makeDots(cells, 140).map((d) => ({ d, round: true, node: svg("circle", { class: colour(d.severity), r: 0 }) }));
     grey.forEach((g) => cloud.append(g.node));
@@ -560,32 +570,36 @@ window.Visuals = (() => {
         labels.push(text(10, laid.height, "Every other file: " + num(total), ""));
         height = laid.height + 30 + Math.ceil(grey.length / across) * 9;
       } else {
-        const side = width > 760 ? 176 : 0, left = side + 10, right = width - 14, top = 48, lane = side ? 48 : 62, wide = right - left;
+        const side = width > 760 ? (look ? 164 : 176) : 0, left = side + 10, right = width - 14, top = look ? 36 : 48, lane = look ? (look.flat ? 30 : look.lane) : side ? 48 : 62, wide = right - left;
+        const flat = !!(look && look.flat), lanes = flat ? 1 : questions.length, bare = !!look && !side && lane < 40;
         const x = (t) => left + (t - domain[0]) / (domain[1] - domain[0]) * wide;
-        const stripTop = top + questions.length * lane + 30, stripTall = 52;
+        const stripTop = top + lanes * lane + (look ? 9 : 30), stripTall = look ? 20 : 52;
         const sx = (t) => left + (t - full[0]) / (full[1] - full[0]) * wide;
-        plot = { left, right, top, bottom: top + questions.length * lane, stripTop, stripTall, t: (px) => full[0] + (Math.max(left, Math.min(right, px)) - left) / wide * (full[1] - full[0]) };
+        plot = { left, right, top, bottom: top + lanes * lane, stripTop, stripTall, t: (px) => full[0] + (Math.max(left, Math.min(right, px)) - left) / wide * (full[1] - full[0]) };
         // Up close the labels are only times, so the day is written above them.
-        if (domain[1] - domain[0] <= 2 * DAY) labels.push(text(left, 15, dayOf(domain[0]) === dayOf(domain[1]) ? sayDay(domain[0]) : sayTime(domain[0], false) + " to " + sayTime(domain[1], false), "strong small"));
+        if (domain[1] - domain[0] <= 2 * DAY && !look) labels.push(text(left, 15, dayOf(domain[0]) === dayOf(domain[1]) ? sayDay(domain[0]) : sayTime(domain[0], false) + " to " + sayTime(domain[1], false), "strong small"));
         for (const [t, label] of ticks(domain[0], domain[1], Math.max(2, Math.floor(wide / 96)))) {
-          back.append(svg("line", { x1: x(t), x2: x(t), y1: top - 6, y2: top + questions.length * lane, class: "inv-grid" }));
-          labels.push(text(x(t), top - 14, label, "", "middle"));
+          back.append(svg("line", { x1: x(t), x2: x(t), y1: top - 6, y2: top + lanes * lane, class: "inv-grid" }));
+          labels.push(text(x(t), look ? top - 9 : top - 14, label, look ? "small" : "", "middle"));
         }
         let shown = 0;
         questions.forEach((q, i) => {
-          const y = top + i * lane, mid = y + (side ? lane / 2 : lane / 2 + 8), mine = dated.filter((n) => n.m.q === i && !n.off);
+          const y = top + (flat ? 0 : i) * lane, mid = y + (side || bare ? lane / 2 : lane / 2 + 8), mine = dated.filter((n) => n.m.q === i && !n.off);
           for (const n of dated) if (n.off && n.m.q === i) n.to = { x: Math.max(left - 30, Math.min(right + 30, x(n.m.t))), y: mid, w: 6, h: 6, r: 3, o: 0 };
-          back.append(svg("rect", { x: 0, y, width, height: lane, class: "inv-lane" + (i % 2 ? " odd" : "") }));
+          if (!flat || !i) back.append(svg("rect", { x: 0, y, width, height: lane, class: "inv-lane" + (i % 2 ? " odd" : "") }));
           const inside = mine.filter((n) => n.m.t >= domain[0] && n.m.t <= domain[1]);
           shown += inside.length;
-          if (side) labels.push(text(12, mid + 5, q.title, inside.length ? "strong" : "faint"), text(side - 6, mid + 5, inside.length ? num(inside.length) : "", "", "end"));
+          if (flat) { if (!i && side) labels.push(text(12, mid + 5, "All findings", "strong small")); }
+          else if (bare) { /* too narrow for names: the colours are named in the list */ }
+          else if (look && side) labels.push(svg("circle", { cx: 14, cy: mid, r: 4, class: "inv-dot q" + i }), text(24, mid + 4.5, q.title, "small " + (inside.length ? "strong" : "faint")), text(side - 4, mid + 4.5, inside.length ? num(inside.length) : "", "small", "end"));
+          else if (side) labels.push(text(12, mid + 5, q.title, inside.length ? "strong" : "faint"), text(side - 6, mid + 5, inside.length ? num(inside.length) : "", "", "end"));
           else labels.push(text(8, y + 15, q.title + (inside.length ? "  " + num(inside.length) : ""), inside.length ? "strong small" : "faint small"));
           // Marks that would sit on top of each other share a column instead.
-          const room = side ? lane - 12 : lane - 26;
+          const room = look ? lane - 6 : side ? lane - 12 : lane - 26;
           for (let a = 0; a < inside.length;) {
             let b = a + 1;
             while (b < inside.length && x(inside[b].m.t) - x(inside[a].m.t) < 8) b++;
-            const k = b - a, tall = Math.max(2.5, Math.min(28, room / k - 2)), each = Math.min(tall + 2, room / k);
+            const k = b - a, tall = Math.max(look ? 1.5 : 2.5, Math.min(28, room / k - (look && k > 3 ? 1 : 2))), each = Math.min(tall + 2, room / k);
             for (let j = a; j < b; j++) inside[j].to = { x: x(inside[a].m.t), y: mid - (k * each - (each - tall)) / 2 + (j - a) * each + tall / 2, w: 6, h: tall, r: Math.min(3, tall / 2), o: 1 };
             a = b;
           }
@@ -601,7 +615,8 @@ window.Visuals = (() => {
         const most = Math.max(1, ...bins), base = stripTop + stripTall;
         bins.forEach((n, i) => { if (n) { const tall = Math.max(2, n / most * (stripTall - 4)); bars.append(tip(svg("rect", { x: left + i * wide / count + 0.5, y: base - tall, width: Math.max(1, wide / count - 1), height: tall, class: series === "opened" ? "opened" : "" }), sayTime(full[0] + i * each, false) + (each > DAY ? " to " + sayTime(full[0] + (i + 1) * each, false) : ""), plural(n, "file") + (series === "opened" ? " last opened" : " last changed"))); } });
         back.append(svg("line", { x1: left, x2: right, y1: base + 0.5, y2: base + 0.5, class: "inv-grid" }));
-        labels.push(text(side ? 12 : 8, side ? stripTop + stripTall / 2 + 5 : stripTop - 8, series === "opened" ? "Sensitive files opened" : series === "changes" ? "Changes in the journal, by day" : "Every file, by day", "small"),
+        if (look) { if (side) labels.push(text(12, stripTop + 14, series === "opened" ? "Sensitive files opened" : series === "changes" ? "Journal changes" : `${new Date(full[0]).getUTCFullYear()} to ${new Date(full[1]).getUTCFullYear()}`, "small")); }
+        else labels.push(text(side ? 12 : 8, side ? stripTop + stripTall / 2 + 5 : stripTop - 8, series === "opened" ? "Sensitive files opened" : series === "changes" ? "Changes in the journal, by day" : "Every file, by day", "small"),
           text(left, base + 18, sayTime(full[0], false), "small"), text(right, base + 18, sayTime(full[1], false), "small", "end"));
         // The other files fall into the days they were last changed.
         const filled = bins.map((n, i) => [i, n]).filter(([, n]) => n);
@@ -610,9 +625,10 @@ window.Visuals = (() => {
           g.to = { x: left + (bin + 0.5) * wide / count, y: base - 2 - ((i * 7) % 10) / 10 * Math.max(2, n / most * (stripTall - 6)), w: 4, h: 4, r: 2, o: 0 };
         });
         const a = Math.max(left, sx(domain[0])), b = Math.min(right, sx(domain[1]));
-        for (const [k, v] of Object.entries({ x: a, y: stripTop - 4, width: Math.max(3, b - a), height: stripTall + 8 })) brush.setAttribute(k, v);
+        for (const [k, v] of Object.entries({ x: a, y: stripTop - 4, width: Math.max(3, b - a), height: stripTall + 8 - (look ? 4 : 0) })) brush.setAttribute(k, v);
         for (const [k, v] of Object.entries({ x: left, y: stripTop - 6, width: wide, height: stripTall + 12 })) hit.setAttribute(k, v);
-        height = base + 30;
+        height = base + (look ? 7 : 30);
+        if (look && look.flags) flags(look.flags, x, left, right, top, top + lanes * lane, labels);
         on.range?.(domain[0], domain[1], domain[0] <= full[0] && domain[1] >= full[1], shown, domain[1] - domain[0] <= CLOSEST * 1.01);
       }
       stage.dataset.view = view;
@@ -620,6 +636,31 @@ window.Visuals = (() => {
       stage.style.height = height + "px";
       stage.setAttribute("aria-label", view === "time" ? `${num(nodes.filter((n) => !n.off).length)} findings on a time line, in one row for each question.` : `${num(nodes.filter((n) => !n.off).length)} findings grouped by the question each one helps to answer.`);
       words.replaceChildren(...labels);
+      showHere();
+    }
+    // What the list under it has on screen, as a band on the lanes.
+    function showHere() {
+      const on_ = here && plot && view === "time" && here[1] >= domain[0] && here[0] <= domain[1];
+      band.setAttribute("opacity", on_ ? 1 : 0);
+      if (!on_) return;
+      const wide = plot.right - plot.left, x = (t) => Math.max(plot.left - 4, Math.min(plot.right + 4, plot.left + (t - domain[0]) / (domain[1] - domain[0]) * wide)), a = x(here[0]) - 5, b = x(here[1]) + 5;
+      for (const [k, v] of Object.entries({ x: a, y: plot.top - 2, width: Math.max(10, b - a), height: plot.bottom - plot.top + 4 })) band.setAttribute(k, v);
+    }
+    // Numbered places on the time line: the times to look at first.
+    function flags(list, x, left, right, top, bottom, labels) {
+      let used = -99;
+      for (const f of [...list].sort((a, b) => a.from - b.from)) {
+        const a = x(f.from), b = x(f.to);
+        if (b < left || a > right) continue;
+        const from = Math.max(left, a - 5), to = Math.min(right, b + 5), mid = Math.max(used + 20, Math.min(right - 9, Math.max(left + 9, (from + to) / 2)));
+        used = mid;
+        back.append(svg("rect", { x: from, y: top - 6, width: Math.max(6, to - from), height: bottom - top + 6, rx: 3, class: "inv-flag" + (to - from > (right - left) / 3 ? " wide" : "") }));
+        const g = svg("g", { class: "inv-flag-n" });
+        g.append(svg("rect", { x: mid - 9, y: 1, width: 18, height: 15, rx: 7.5 }), text(mid, 12.5, String(f.n), "", "middle"));
+        tip(g, ...f.tip);
+        g.addEventListener("click", (e) => { e.stopPropagation(); f.run(); });
+        labels.push(g);
+      }
     }
 
     // The ring round the chosen finding, and the stretch of time it covers.
@@ -749,6 +790,8 @@ window.Visuals = (() => {
     });
     hit.addEventListener("dblclick", () => { on.brushed?.("all"); zoom("all"); });
     stage.addEventListener("dblclick", (e) => { if (overLanes(e)) scale(0.25, across(e)); });
+    // Over a list, a click on an empty part of the lanes goes to that time in it.
+    stage.addEventListener("click", (e) => { if (on.seek && overLanes(e) && !e.target.closest(".inv-mark,.inv-flag-n")) on.seek(domain[0] + across(e) * (domain[1] - domain[0])); });
     // The wheel zooms when it starts over the lanes. A scroll of the page that passes over them carries on scrolling.
     let wheeled = 0, zooming = false;
     const page = box.ownerDocument;
@@ -803,6 +846,10 @@ window.Visuals = (() => {
         else showPicked();
       },
       checked(i, on_) { nodes[i].node.classList.toggle("checked", on_); },
+      // For the list under it: another size, the part of the list on screen, and moving along to a time that is out of view.
+      relook(next) { Object.assign(look, next); draw(false); },
+      here(a, b) { here = a === null ? null : [a, b]; showHere(); },
+      follow(t) { if (full && t !== null && (t < domain[0] || t > domain[1])) move(t - (domain[1] - domain[0]) / 2, domain[1] - domain[0], false); },
     };
   }
   // kit]
@@ -1144,5 +1191,5 @@ window.Visuals = (() => {
     return 4294967296 * (2097151 & b) + (a >>> 0);
   }
 
-  return { markOf, LEVELS, NAMES, noDate, timeOf, sayTime/*[kit*/, sayLength, dayOf, investigate/*kit]*/, el, svg, icon, tip, bar, choice, legend, splitBar, logo, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
+  return { markOf, readable, LEVELS, NAMES, noDate, timeOf, sayTime/*[kit*/, sayLength, dayOf, investigate/*kit]*/, el, svg, icon, tip, bar, choice, legend, splitBar, logo, folderArt, fileArt, dots, yearGrid, typeTable, bubbles, blocks, terminals, resized, colour, num, size, sum, plural };
 })();

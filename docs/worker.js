@@ -79,6 +79,32 @@ window.JEB_WORKER = function jebWorker() {
   const isOff = (rule) => OFF.has((R.lists ? R.lists.rules : {})[rule]);
   // kit]
 
+  // [kit
+  // One test in place of many, with the same answer as asking each. Nearly all of them start with "after a backslash or at the start",
+  // and looking for that once, and not three hundred times for each folder of a drive, is most of the work.
+  function anyOf(sources) {
+    const START = "(?:^|\\\\)", after = new Set(), apart = new Set();
+    for (const source of sources) {
+      let depth = 0, from = 0;
+      for (let i = 0; i <= source.length; i++) {
+        const c = source[i];
+        if (c === "\\") i++;
+        else if (c === "[") { while (source[++i] !== "]") if (source[i] === "\\") i++; }
+        else if (c === "(") depth++;
+        else if (c === ")") depth--;
+        else if (i === source.length || (c === "|" && !depth)) {
+          const one = source.slice(from, i);
+          if (one.startsWith(START)) after.add(one.slice(START.length)); else apart.add("(?:" + one + ")");
+          from = i + 1;
+        }
+      }
+    }
+    return new RegExp([...(after.size ? [START + "(?:" + [...after].join("|") + ")"] : []), ...apart].join("|") || "(?!)");
+  }
+  // Folders with nothing special about them. A rule with a place as wide as these is asked about nearly every folder; the others are not.
+  const PLAIN = ["users\\a\\b\\c", "programdata\\a\\b", "program files\\a\\b", "windows\\a\\b", "home\\a\\b", "a\\b\\c"];
+  // kit]
+
   function setRules(rules) {
     R = rules;
     RX = {};
@@ -102,6 +128,7 @@ window.JEB_WORKER = function jebWorker() {
     attackOf = (rule) => (OFF.has("attack") ? [] : T.rules[rule] || []).map((number) => [number, T.techniques[number][0]]);
     if (R.artefacts) {
       const rules = R.artefacts.rules.map((r) => ({ ...r, nameSet: new Set(r.names), skipSet: new Set(r.skip), skipLike: r.skip_like ? new RegExp(r.skip_like) : null,
+        skipWhere: r.skip_where ? new RegExp(r.skip_where) : null, likeRx: r.like ? new RegExp(r.like) : null,
         whereRx: r.where ? new RegExp(r.where) : null, outsideRx: r.outside ? new RegExp(r.outside) : null }));
       const byName = new Map(), byEnd = new Map(), placed = [];
       const put = (map, key, i) => { if (!map.has(key)) map.set(key, []); map.get(key).push(i); };
@@ -111,7 +138,8 @@ window.JEB_WORKER = function jebWorker() {
         for (const ext of new Set(r.ends.map((end) => end.slice(end.lastIndexOf("."))))) put(byEnd, ext, i);
       });
       const quiet = R.artefacts.remote, called = new Map(quiet.flatMap((x) => x.words.map((w) => [w, x.tool])));
-      A = { rules, byName, byEnd, placed, remoteFiles: new Map(quiet.flatMap((x) => x.files.map((f) => [f, x.tool]))), remoteWords: called, remoteRx: new RegExp("\\b(?:" + [...called.keys()].sort((a, b) => b.length - a.length).join("|") + ")\\b"), nested: new RegExp(R.artefacts.nested), afterDisk: new RegExp(R.artefacts.after_disk), calm: R.artefacts.calm.map((c) => ({ ...c, rx: new RegExp(c.where) })), any: new RegExp(placed.map((i) => "(?:" + rules[i].where + ")").join("|")) };
+      A = { rules, byName, byEnd, placed, note: rules.findIndex((r) => r.id === "ransom-note"), noteLike: rules.findIndex((r) => r.id === "note-like"), remoteFiles: new Map(quiet.flatMap((x) => x.files.map((f) => [f, x.tool]))), remoteWords: called, remoteRx: new RegExp("\\b(?:" + [...called.keys()].sort((a, b) => b.length - a.length).join("|") + ")\\b"), nested: new RegExp(R.artefacts.nested), afterDisk: new RegExp(R.artefacts.after_disk), calm: R.artefacts.calm.map((c) => ({ ...c, rx: new RegExp(c.where) })), wide: placed.filter((i) => PLAIN.some((path) => rules[i].whereRx.test(path))) };
+      A.narrow = anyOf(placed.filter((i) => !A.wide.includes(i)).map((i) => rules[i].where));
     }
     // kit]
     index = new Map();
@@ -367,7 +395,7 @@ window.JEB_WORKER = function jebWorker() {
       lastPath: "", lastFolder: 0, badStatus: 0, hasStatus: false, warnings: [],
       // [kit
       // Investigate: last opened as Unix seconds, and what the artefact rules found.
-      accessed: new Numbers(Uint32Array), spots: new Map(), copies: new Set(), hereOf: [], examined: 0, goneSeen: 0,
+      accessed: new Numbers(Uint32Array), spots: new Map(), copies: new Set(), hereOf: [], hereBy: new Map(), examined: 0, goneSeen: 0,
       checked: new Map(),
       relevant: new Map(), aside: new Map(), // findings marked by hand as relevant or not: the finding's key, then when and the note
       // kit]
@@ -402,6 +430,12 @@ window.JEB_WORKER = function jebWorker() {
 
   // The year from 2024-01-31, or from a date written 31/1/2024 or 1/31/2024.
   function yearOf(date) {
+    // Nearly every date starts with "2024-", and a drive has millions of them.
+    if (date.charCodeAt(4) === 45) {
+      let year = 0;
+      for (let i = 0; i < 4 && year >= 0; i++) { const digit = date.charCodeAt(i) - 48; year = digit >= 0 && digit <= 9 ? year * 10 + digit : -1; }
+      if (year >= 1000 && year < 3000) return year;
+    }
     const m = /^(?:([12]\d{3})[-/.]|\d{1,2}[/.-]\d{1,2}[/.-]([12]\d{3}))/.exec(date);
     return m ? Number(m[1] || m[2]) : 0;
   }
@@ -413,7 +447,19 @@ window.JEB_WORKER = function jebWorker() {
     const s = Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) / 1000;
     return s > 0 && s < 4294967296 ? s : 0;
   }
-  const stampOf = (s) => (s ? new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ") : "");
+  // Seconds as "2024-03-13 22:02:11". A drive has millions of times on a few thousand days, so the days are kept.
+  const DAYS = new Map(), TWO = Array.from({ length: 60 }, (_, n) => (n < 10 ? "0" : "") + n);
+  function written(s) {
+    if (!(s >= 0 && s < 253402300800)) return new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
+    const day = Math.floor(s / 86400), left = s - day * 86400;
+    let date = DAYS.get(day);
+    if (date === undefined) {
+      if (DAYS.size >= 20000) DAYS.clear();
+      DAYS.set(day, date = new Date(day * 864e5).toISOString().slice(0, 10) + " ");
+    }
+    return date + TWO[Math.floor(left / 3600)] + ":" + TWO[Math.floor(left / 60) % 60] + ":" + TWO[Math.floor(left % 60)];
+  }
+  const stampOf = (s) => (s ? written(s) : "");
 
   // [kit
   // As artefacts.Spotter.see. ``f`` is the folder's number, or -1 for a deleted
@@ -427,30 +473,56 @@ window.JEB_WORKER = function jebWorker() {
     return [...order, born, changed].find((t) => t) || "";
   }
   // A name a rule says it does not mean. One with a random part is only meant when the file is small.
-  const skips = (r, low, size = 0) => r.skipSet.has(low) || (!!r.skipLike && size <= 1024 && r.skipLike.test(low));
+  const skips = (r, low, size = 0, path = "") => r.skipSet.has(low) || (!!r.skipLike && size < (r.skip_max || 1025) && (!r.skipWhere || r.skipWhere.test(path)) && r.skipLike.test(low));
   // Whether a plain name is in a folder it means something in. As remote.in_place.
   const inPlace = (r, folder, low) => { const places = r.places[low]; return !places || !!folder && places.some((p) => ("\\" + folder.toLowerCase() + "\\" + low).endsWith("\\" + p)); };
   // The folder that holds what looks like a drive, for a folder inside one.
   const rootOf = (folder) => { const m = A.nested.exec(folder.toLowerCase()); return m ? m[1] : ""; };
   // The rules a name in a folder could be about, or null. The evidence readers ask this too.
   function rulesFor(f, folder, low) {
-    let here = f >= 0 ? L.hereOf[f] : undefined;
+    let here = f >= 0 ? L.hereOf[f] : L.hereBy.get(folder);
     if (here === undefined) {
       const path = folder.toLowerCase();
-      here = A.any.test(path) ? A.placed.filter((i) => A.rules[i].whereRx.test(path) && (A.rules[i].check !== "copy" || A.nested.test(path))) : NO_RULES;
+      here = (A.narrow.test(path) ? A.placed : A.wide).filter((i) => A.rules[i].whereRx.test(path) && (A.rules[i].check !== "copy" || A.nested.test(path)));
+      if (!here.length) here = NO_RULES;
       if (f >= 0) L.hereOf[f] = here;
+      else { if (L.hereBy.size >= 50000) L.hereBy.clear(); L.hereBy.set(copy(folder), here); } // a journal names the same lost folders again and again
     }
     const named = A.byName.get(low), dot = low.lastIndexOf("."), ended = dot >= 0 ? A.byEnd.get(low.slice(dot)) : undefined;
     if (!named && !ended && !here.length) return null; // nearly every file leaves here
     const hits = new Set((named || NO_RULES).filter((i) => inPlace(A.rules[i], folder, low)));
     if (ended) for (const i of ended) if (fits(A.rules[i], low)) hits.add(i);
     for (const i of here) if (A.rules[i].nameSet.has(low) || fits(A.rules[i], low)) hits.add(i);
+    for (const i of hits) if (A.rules[i].likeRx && !A.rules[i].likeRx.test(folder.toLowerCase() + "\\" + low)) hits.delete(i);
+    if (hits.has(A.note)) hits.delete(A.noteLike); // the louder one says it
     return hits.size ? hits : null;
+  }
+  // The note Windows puts beside a file that came from another computer (Zone.Identifier, "the mark of the web"): where it
+  // came from, or the archive it was unpacked from. What follows a "?" in an address can be a key, so it is left out.
+  const MARK = "zone.identifier", MARKED_AT_MOST = 200000;
+  const webMark = (note) => {
+    const at = (key) => { const m = new RegExp("^\\s*" + key + "\\s*=\\s*([^\\r\\n]{1,2000})", "im").exec(note); return m ? m[1].trim() : ""; }, zone = Number(at("ZoneId") || -1);
+    if (!(zone === 3 || zone === 4)) return "";
+    const web = (u) => (/^https?:\/\/[^\s/]/i.test(u) ? copy(u.replace(/[?#].*$/, "").replace(/^(https?:\/\/)[^/@]*@/i, "$1").slice(0, 300)) : ""), from = at("HostUrl"), by = at("ReferrerUrl");
+    return { host: web(from), by: web(by), pack: /^(?:[a-z]:\\|\\\\)/i.test(by) ? copy(by.slice(0, 300)) : "" };
+  };
+  const sayMark = ({ web, created, modified }) => ({ by: "File list", src: "mft", kind: "download", t: created || modified || "", who: "", from: "", command: "",
+    what: web.pack && !web.host ? "Unpacked from a file that came from the internet" : "Came from the internet",
+    detail: web.host ? `the mark Windows puts on a download names ${web.host}${web.by && web.by !== web.host ? ", reached from " + web.by : ""}` : web.pack ? `the mark Windows puts on a download names ${web.pack}`
+      : web.by ? `the mark Windows puts on a download names the page ${web.by}` : "it has the mark Windows puts on a download, which does not say from where" });
+  // MFTECmd lists the note after the file it belongs to.
+  function noteMark(folder, name, note, gone) {
+    const low = name.toLowerCase(), hits = rulesFor(-1, folder, low), web = hits && webMark(note);
+    if (web) for (const i of hits) { const row = L.spots.get(i + "|" + folder.toLowerCase() + "\\" + low + "|" + (gone ? 1 : 0)); if (row) row.web = web; }
   }
   function spot(f, folder, name, size, modified, more) {
     L.examined++;
     if (more.gone) L.goneSeen++;
     const low = name.toLowerCase(), hits = rulesFor(f, folder, low);
+    if (low === "ntds.dit" && !more.gone && /^(?:[a-z]:\\)?windows\\ntds$/i.test(folder.toLowerCase())) {
+      const t = secondsOf(more.created || modified || more.born);
+      if (t && (!L.ntdsLive || t < L.ntdsLive)) L.ntdsLive = t;
+    }
     if (E && !more.gone && (low.endsWith(".lnk") || low.endsWith(".rdp") || ownTime(folder, low)) && E.lnk.size < 20000) E.lnk.set(folder.toLowerCase() + "\\" + low, [more.created, modified]);
     if (!hits) return;
     const path = folder.toLowerCase();
@@ -458,14 +530,18 @@ window.JEB_WORKER = function jebWorker() {
     const back = !!(created && born && created < born);
     for (const i of hits) {
       const r = A.rules[i];
-      if (skips(r, low, size) || size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
+      if ((r.id === "misplaced" || r.id === "guard-misplaced") && /^unknown path(?:\\|$)/i.test(path)) continue;
+      if (skips(r, low, size, path) || size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
       if (r.check === "backdated" && !(back && zero)) continue;
       if (r.check === "after-disk" && !A.afterDisk.test(low)) continue;
+      if (r.check === "turned" && !name.includes("\u202e")) continue;
+      if ((r.check === "runs" && !more.runs) || (r.check === "void" && !more.void) || (r.check === "plain" && !more.plain)) continue;
+      if (r.id === "encrypted-files" && more.link) continue; // a link holds nothing that could be encrypted
       const at = clockOf(r, created, modified, changed, born, accessed);
       const key = i + "|" + path + "\\" + low + "|" + gone, old = L.spots.get(key);
       if (!old || at >= old.at) {
         L.spots.set(key, { rule: i, f, folder: copy(folder), name: copy(name), size, created, modified, changed, born, accessed,
-          gone, flags: (back ? "b" : "") + (zero && created ? "z" : ""), at });
+          gone, flags: (back ? "b" : "") + (zero && created ? "z" : "") + (more.empty ? "e" : ""), at, web: more.web ? webMark(more.web) : "" });
       }
     }
   }
@@ -483,15 +559,19 @@ window.JEB_WORKER = function jebWorker() {
     const c = classify(L.info[f], name, false);
     L.names.push(name);
     L.modified.push(modified);
-    L.year.push(yearOf(modified));
-    L.folder.push(f);
-    L.size.push(size);
-    L.severity.push(c.severity);
-    L.rule.push(c.rule);
-    L.evidence.push(c.evidence);
-    L.why.push(c.why);
-    L.status.push(number);
-    L.accessed.push(more ? secondsOf(more.accessed) : 0);
+    // Written where each goes and not with push: one function that writes to arrays of so many kinds is slow, and this is every file.
+    const { year, folder: into, size: sizes, severity, rule, evidence, why, status: known, accessed } = L, at = sizes.length;
+    if (at === sizes.a.length) for (const all of [year, into, sizes, severity, rule, evidence, why, known, accessed]) all.grow(at + 1);
+    year.a[at] = yearOf(modified);
+    into.a[at] = f;
+    sizes.a[at] = size;
+    severity.a[at] = c.severity;
+    rule.a[at] = c.rule;
+    evidence.a[at] = c.evidence;
+    why.a[at] = c.why;
+    known.a[at] = number;
+    accessed.a[at] = !more ? 0 : more.opened !== undefined ? more.opened : secondsOf(more.accessed);
+    year.length = into.length = sizes.length = severity.length = rule.length = evidence.length = why.length = known.length = accessed.length = at + 1;
     // [kit
     if (A) spot(f, folder, name, size, modified, more || NO_MORE);
     // kit]
@@ -758,6 +838,9 @@ window.JEB_WORKER = function jebWorker() {
       const cell = (i) => (i >= 0 && i < row.length ? row[i] : "");
       if (!header) return;
       const gone = cell(col.use) !== "True";
+      // [kit
+      if (A && cell(col.ads) === "True" && cell(col.zone) && cell(col.name).toLowerCase().endsWith(":" + MARK)) noteMark(cleanPath(cell(col.parent)), cell(col.name).slice(0, -MARK.length - 1), cell(col.zone), gone);
+      // kit]
       if (cell(col.ads) === "True") return;
       const folder = cleanPath(cell(col.parent));
       const name = cell(col.name);
@@ -802,7 +885,7 @@ window.JEB_WORKER = function jebWorker() {
           dir: at("isdirectory"), size: at("filesize"), modified: at("lastmodified0x10"),
           entry: at("entrynumber"), seq: at("sequencenumber"), pentry: at("parententrynumber") };
         if (Object.values(col).some((i) => i < 0)) throw new ListingError("The MFTECmd CSV is missing some columns. Export it again without removing any.");
-        Object.assign(col, { created: at("created0x10"), born: at("created0x30"), changed: at("lastrecordchange0x10"), accessed: at("lastaccess0x10") });
+        Object.assign(col, { created: at("created0x10"), born: at("created0x30"), changed: at("lastrecordchange0x10"), accessed: at("lastaccess0x10")/*[kit*/, zone: at("zoneidcontents")/*kit]*/ });
       },
       end: () => parse.end(),
     };
@@ -879,6 +962,13 @@ window.JEB_WORKER = function jebWorker() {
     };
   }
 
+  // [kit
+  // Files somebody other than root may change, for "Root starts a file that another account may change" (rootStarts). People's own
+  // folders are left out: what lies there is always theirs.
+  const SCRIPT_FILE = /\.(?:sh|bash|php\d?|phar|py|pl|rb|js|jar|lua)$/i, OWN_PLACES = /^\/(?:home|tmp|var\/tmp|dev|proc|sys|run|snap|media|mnt|var\/lib\/(?:docker|containerd|lxcfs|kubelet))\//;
+  // Where only packages and root put things. What somebody unpacks for themselves is in /usr/local, /usr/src or /opt.
+  const SYSTEM_PLACES = /^\/(?:usr\/(?!local\/|src\/|lib\/node_modules\/)|bin\/|sbin\/|lib\w*\/|etc\/|boot\/|dev\/(?!pts\/|shm\/|mqueue\/))/;
+  // kit]
   // A bodyfile: the list of every file that UAC, fls and MFTECmd write. OPEN.bodyRow has what each part of a line is.
   function bodyReader(includeDeleted) {
     return {
@@ -890,7 +980,16 @@ window.JEB_WORKER = function jebWorker() {
         if (r.folder) { if (includeDeleted || !r.gone) folderIndex(full); return; }
         const cut = full.lastIndexOf("\\"), folder = cut < 0 ? "" : full.slice(0, cut), name = full.slice(cut + 1);
         // [kit
-        const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed };
+        if (E && !r.gone && (r.path === "/etc/passwd" || r.path === "/etc/ld.so.preload")) E.saw.add(r.path);
+        if (E && r.owner > 0 && !r.gone && !r.link && SYSTEM_PLACES.test(r.path)) {
+          const one = E.strangers.get(r.owner) || { n: 0, runs: 0, t: 0, first: "", some: [] };
+          one.n++; if (r.runs && !one.runs++) one.first = r.path;
+          one.t = Math.max(one.t, secondsOf(r.changed || r.modified) || 0);
+          if (one.some.length < 6 && (r.runs || one.some.length < 3)) one.some.push(r.path);
+          if (E.strangers.size < 5000) E.strangers.set(r.owner, one);
+        }
+        if (E && (r.owner > 0 || r.open) && !r.gone && !r.link && E.theirs.size < 200000 && (r.runs || SCRIPT_FILE.test(r.path)) && !OWN_PLACES.test(r.path)) E.theirs.set(r.path, r.open ? "Every account may change it" : `It belongs to account number ${r.owner} and not to root`);
+        const more = { created: r.created, changed: r.changed, born: "", gone: r.gone, zero: false, accessed: r.accessed, runs: r.runs, link: r.link, empty: r.empty, void: r.void, plain: r.plain };
         if (r.gone && !includeDeleted) { if (A) spot(-1, folder, name, r.size, r.modified, more); }
         else addFile(folder, name, r.size, r.modified, "", more);
         // kit]
@@ -1034,27 +1133,53 @@ window.JEB_WORKER = function jebWorker() {
   // archive it was in, where that is part of ``path``.
   async function sourcesOf(given, opening) {
     const out = [];
+    // [kit
+    // Files are dropped from many places, and one that is there already is read once.
+    const had = new Map(), ends = async (f) => [await bytesOf(f.slice(0, 65536)), await bytesOf(f.slice(Math.max(0, f.size - 65536)))];
+    const alike = async (a, b) => { if (a.size !== b.size) return false; const [p, q] = [await ends(a), await ends(b)]; return p.every((x, i) => x.length === q[i].length && x.every((v, k) => v === q[i][k])); };
+    let twice = 0;
+    // kit]
     for (const { file, path } of given) {
+      // [kit
+      const called = path || file.name || "", before = had.get(called) || [];
+      let same = false;
+      for (const f of before) if ((same = await alike(f, file))) break;
+      if (same) { twice++; continue; }
+      had.set(called, [...before, file]);
+      // kit]
       const magic = await bytesOf(file.slice(0, 512));
       const no = OPEN && given.length === 1 ? OPEN.cannotOpen(magic) : "";
       if (no) throw new ListingError(no);
       if (magic.length >= 4 && u32(magic, 0) === 0x04034b50) {
         const members = (await zipDirectory(file)).map((m) => ({ path: m.name, size: m.size, packed: m.packed, when: m.when, zip: file, m }));
-        for (const s of OPEN ? await innerZips(members, opening) : members) out.push(s);
+        for (const s of OPEN ? await innerTars(await innerZips(members, opening), opening) : members) out.push(s);
+      } else if (OPEN && OPEN.kind(magic) === "7z") {
+        const again = (boxes) => sevenAgain(file, opening, boxes);
+        for (const s of await innerTars(/*[kit*/await largeLogs(/*kit]*/await onlyFile(await sevenFiles(file, opening), again)/*[kit*/, again)/*kit]*/, opening, again)) out.push(s);
       } else if (OPEN && (await isTar(file, magic))) {
-        for (const s of await tarFiles(file, magic, opening)) out.push(s);
+        for (const s of await tarFiles(file, magic, opening, true)) out.push(s);
       } else {
-        out.push({ path: path || file.name || "", size: file.size, packed: file.size, file, gzip: magic[0] === 0x1f && magic[1] === 0x8b,
+        out.push({ path: path || file.name || "", size: file.size, packed: file.size, file, ...squeezed(magic),
           when: file.lastModified ? new Date(file.lastModified).toISOString().slice(0, 19).replace("T", " ") : "" });
       }
     }
+    // [kit
+    // Two different files of one name, dropped together or out of two archives: the second gets a path of its own.
+    const paths = new Map();
+    for (const s of out) {
+      const nth = (paths.get(s.path) || 0) + 1;
+      paths.set(s.path, nth);
+      if (nth > 1) Object.assign(s, { inside: s.inside || s.path, path: `(${nth})/${s.path}`, nth });
+    }
+    if (twice) L.warnings.push(twice === 1 ? "One file was given twice, and is read once." : `${twice.toLocaleString("en-GB")} files were given twice, and are read once.`);
+    // kit]
     return out;
   }
 
   // [kit
   // What only a Windows collection has. A log or a settings file could be anybody's, or the collector's own.
   const COLLECTED = new Set(["index", "journal", "registry", "logs", "prefetch", "srum"]);
-  const collected = (list) => list.some((s) => COLLECTED.has(placeOf(s.inside || s.path).kind));
+  const collected = (list) => list.some((s) => COLLECTED.has(placeOf(s.inside || s.path).kind) || BODYFILE.test(s.path));
   // kit]
   // pii: // Whether some files have a drive's own list of its files among them.
   // pii: const collected = (list) => list.some((s) => placeOf(s.inside || s.path).kind === "index");
@@ -1087,50 +1212,136 @@ window.JEB_WORKER = function jebWorker() {
     return out;
   }
 
-  // The start of a tar, gzipped or not.
+  // UAC's own archive is often packed once more, beside its log, before somebody sends it. Tars inside what was opened are
+  // opened too, one level deep, when there is no collection around them and there is one inside. Any other stays a file in the list.
+  const MOST_TARS = 20;
+  // [kit
+  const gathered = (list) => list.some((s) => { const p = placeOf(s.inside || s.path); return BODYFILE.test(s.path) || COLLECTED.has(p.kind) || p.kind === "linux" || p.kind === "weblog" || (!p.drive && !!asLog(p.folder, p.name)); });
+  // kit]
+  // pii: const gathered = (list) => list.some((s) => BODYFILE.test(s.path) || placeOf(s.inside || s.path).kind === "index");
+  // ``bytesFor`` gives the bytes of those that were not kept when the archive around them was read.
+  async function innerTars(files, opening, bytesFor) {
+    const boxes = files.filter((s) => /\.(?:tgz|tbz2?|txz|tar(?:\.(?:gz|bz2|xz))?)$/i.test(s.path) && s.size > 0 && (s.tar || !s.inside) && !(s.m && s.m.flags & 1));
+    if (!boxes.length || boxes.length > MOST_TARS || boxes.reduce((n, s) => n + s.size, 0) > MAX_INNER || gathered(files)) return files;
+    const later = boxes.filter((s) => s.tar && !s.file), got = later.length ? await bytesFor(later) : new Map(), out = files.filter((s) => !boxes.includes(s)), found = [];
+    for (const box of boxes) {
+      let list = [];
+      try {
+        const blob = box.file || got.get(box) || (box.zip ? await kept(await OPEN.toBlob(await openSource(box, opening("Unpacking the archive inside the zip", box.packed), MAX_INNER))) : null);
+        const magic = blob && await bytesOf(blob.slice(0, 512));
+        if (blob && await isTar(blob, magic)) list = await tarFiles(blob, magic, opening, false);
+      } catch (e) { L.warnings.push(`${box.path.split("/").pop()}, an archive inside this one, could not be opened. It is damaged or cut short.`); }
+      if (!gathered(list)) { out.push(box); continue; }
+      found.push(box.path.split("/").pop());
+      for (const s of list) out.push({ ...s, path: box.path + "/" + s.path });
+    }
+    // Two machines on one time line would be wrong, as with zips.
+    if (found.length > 1) throw new ListingError(`This archive holds ${found.length} collections (${found.slice(0, 4).join(", ")}). They may be from different machines, so unpack it and open one at a time.`);
+    return out;
+  }
+
+  // How one file by itself is packed, or null when it is not.
+  function squeezed(magic) {
+    if (magic[0] === 0x1f && magic[1] === 0x8b) return { gzip: true };
+    const how = OPEN ? OPEN.kind(magic) : "";
+    return how === "xz" || how === "bzip2" ? { squeeze: how } : null;
+  }
+
+  // The start of a tar, packed or not.
   async function isTar(file, magic) {
-    if (magic[0] !== 0x1f || magic[1] !== 0x8b) return OPEN.isTar(magic);
+    const how = squeezed(magic);
+    if (!how) return OPEN.isTar(magic);
     const parts = [];
     let have = 0;
     try {
-      const next = await openSource({ file, gzip: true }, () => {});
+      const next = await openSource({ file, ...how }, () => {});
       for (let chunk; have < 512 && (chunk = await next());) { parts.push(chunk); have += chunk.length; }
     } catch (e) { return false; } // it is damaged, which is said when it is read
     return OPEN.isTar(join(parts, have));
   }
 
+  // [kit
+  // A large file nobody knows by its name is not kept while such an archive is read, which is right for a collection of a whole
+  // machine. An archive of logs alone is read once more for them, the smallest first.
+  async function largeLogs(list, bytesFor) {
+    const machine = (s) => { const p = placeOf(s.inside || s.path); return p.drive || COLLECTED.has(p.kind) || BODYFILE.test(s.path) || /(?:^|\/)(?:var\/log|etc|proc|vmkernel)\//i.test(s.path); };
+    let have = 0;
+    const left = list.filter((s) => !s.file && s.size > 0 && /\.(?:csv|tsv|json|jsonl|ndjson|log|txt|xml|syslog|out)(?:[.-]\d{1,8})?$/i.test(s.path)).sort((a, b) => a.size - b.size).filter((s) => (have += s.size) <= KEEP_READ);
+    if (!left.length || list.some(machine)) return list;
+    const got = await bytesFor(left);
+    for (const s of left) if (got.has(s)) { s.file = got.get(s); s.packed = s.size; }
+    return list;
+  }
+  // kit]
+
   // UAC's folder for the machine's own files is not part of their paths. Its bodyfile is the list of every file.
   const insideTar = (name) => name.replace(/^(?:\.\/)?(?:\[root\]\/)?/, "");
   const BODYFILE = /(?:^|\/)bodyfile\/bodyfile\.txt$/;
 
-  // A gzipped tar can only be read from start to end, so what may be wanted later is kept as it goes by. The files
-  // of a plain one are read from where they are.
-  async function tarFiles(file, magic, opening) {
-    const gzip = magic[0] === 0x1f && magic[1] === 0x8b;
-    const onRead = opening("Unpacking the archive", file.size);
+  // Which files are kept from an archive that can only be read from start to end.
+  function wanted() {
     // [kit
     let others = 0;
-    // kit]
-    // [kit
-    const want = (name, size) => {
-    // kit]
-    // pii: const want = (name) => {
-      if (!gzip) return false;
-      // [kit
-      if (BODYFILE.test(name) || placeOf(insideTar(name)).kind !== "other") return true;
+    return (name, size) => {
+      const p = placeOf(insideTar(name));
+      if (isAsked(name) || BODYFILE.test(name) || p.kind !== "other" || (!p.drive && (asLog(p.folder, p.name) || /^(?:linux|weblog)$/.test(placeOf(p.name).kind)))) return true;
       if (size > KEEP_SMALL || others + size > KEEP_OTHERS) return false;
       others += size;
       return true;
-      // kit]
-      // pii: return BODYFILE.test(name) || placeOf(insideTar(name)).kind === "index";
     };
-    const got = await OPEN.untar(await openSource({ file, gzip }, onRead, MAX_TAR), want, KEEP_READ);
+    // kit]
+    // pii: return (name) => BODYFILE.test(name) || placeOf(insideTar(name)).kind === "index";
+  }
+
+  // A file by itself in an archive is what somebody wanted to send, most often the list, whatever it is called and
+  // however large. One that was not kept is read in a second go. A 7z that cannot be opened says why there.
+  async function onlyFile(list, bytesFor) {
+    const [s] = list;
+    if (list.length === 1 && !s.file && s.size > 0) {
+      s.file = (await bytesFor(list)).get(s) || null;
+      if (s.file) s.packed = s.size;
+    }
+    return list;
+  }
+
+  // A .7z packs many files as one run, so what may be wanted later is kept in the one pass.
+  async function sevenFiles(file, opening, want = wanted(), most = KEEP_READ) {
+    let got;
+    try { got = await OPEN.sevenZip(file, want, most, opening("Unpacking the archive", file.size)); }
+    catch (e) { throw e instanceof RangeError || e instanceof ListingError ? e : new ListingError(e.message); }
+    if (got.blob.size) await kept(got.blob);
+    if (got.why && !L.warnings.includes(got.why)) L.warnings.push(got.why);
+    return got.files.map((f) => ({ path: f.name, inside: insideTar(f.name), size: f.size, packed: f.at < 0 ? 0 : f.size, when: f.when, file: f.at < 0 ? null : got.blob.slice(f.at, f.at + f.size), tar: true }));
+  }
+  // The archives inside it that were not kept the first time.
+  async function sevenAgain(file, opening, boxes) {
+    const by = new Map(boxes.map((s) => [s.path, s])), all = new Map();
+    for (const s of await sevenFiles(file, opening, (name) => by.has(name), MAX_INNER)) if (s.file && by.has(s.path)) all.set(by.get(s.path), s.file);
+    return all;
+  }
+
+  // A packed tar can only be read from start to end, so what may be wanted later is kept as it goes by. The files
+  // of a plain one are read from where they are.
+  async function tarFiles(file, magic, opening, deep) {
+    const how = squeezed(magic), gzip = !!how, want = gzip ? wanted() : () => false;
+    const onRead = opening("Unpacking the archive", file.size);
+    const got = await OPEN.untar(await openSource({ file, ...how }, onRead, MAX_TAR), want, KEEP_READ);
     if (gzip && got.blob.size) await kept(got.blob);
     if (got.short) L.warnings.push("The archive is damaged or cut short, so files are missing. What came before that was read.");
-    return got.files.map((f) => {
+    const list = got.files.map((f) => {
       const at = gzip ? f.at : f.from, bytes = at < 0 ? null : (gzip ? got.blob : file).slice(at, at + f.size);
       return { path: f.name, inside: insideTar(f.name), size: f.size, packed: bytes ? f.size : 0, when: f.when, file: bytes, tar: true };
     });
+    // Those that are wanted after all are read in a second go: most archives have none.
+    if (!deep) return list;
+    const later = async (boxes) => {
+      const names = new Map(boxes.map((s) => [s.path, s])), all = new Map();
+      const again = await OPEN.untar(await openSource({ file, ...how }, opening("Unpacking the archive again", file.size), MAX_TAR), (name) => names.has(name), MAX_INNER);
+      if (again.blob.size) await kept(again.blob);
+      for (const f of again.files) if (f.at >= 0 && names.has(f.name)) all.set(names.get(f.name), again.blob.slice(f.at, f.at + f.size));
+      return all;
+    };
+    return innerTars(/*[kit*/await largeLogs(/*kit]*/await onlyFile(list, later)/*[kit*/, later)/*kit]*/, opening, later);
   }
 
   // A Blob the browser had no room for is only found out when it is read.
@@ -1171,11 +1382,16 @@ window.JEB_WORKER = function jebWorker() {
       if (unpacked > most) throw new ListingError("The unpacked file is too large.");
       return result.value;
     };
-    if (!s.zip || s.m.method !== 9) return next;
-    const inflated = OPEN.inflate64(next, s.m.size); // Deflate64, which the browser cannot unpack by itself
+    // Deflate64, xz and bzip2, which the browser cannot unpack by itself.
+    const inflated = s.zip ? s.m.method === 9 && OPEN.inflate64(next, s.m.size) : s.squeeze === "xz" ? OPEN.unxz(next) : s.squeeze === "bzip2" ? OPEN.bunzip(next) : null;
+    if (!inflated) return next;
+    let n = 0;
     return async () => {
-      try { return await inflated(); }
-      catch (e) { throw e instanceof ListingError ? e : new ListingError(e.message); }
+      let got;
+      try { got = await inflated(); }
+      catch (e) { throw e instanceof ListingError || e instanceof RangeError ? e : new ListingError(e.message); }
+      if (got && s.squeeze && (n += got.length) > most) throw new ListingError("The unpacked file is too large.");
+      return got;
     };
   }
 
@@ -1230,10 +1446,14 @@ window.JEB_WORKER = function jebWorker() {
     const linkName = new Strings();
     let damaged = 0, hugeSizes = 0, records = 0;
     const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
-    const seconds = (b, o) => { // FILETIME to Unix seconds, or Infinity
-      const t = (BigInt(u32(b, o + 4)) << 32n) | BigInt(u32(b, o));
-      if (!t) return Infinity;
-      const s = Number(t / 10000000n) - 11644473600;
+    // [kit
+    const recMark = new Map(), utf8 = new TextDecoder(); // the note beside a download, for a record's number
+    // kit]
+    // FILETIME to Unix seconds, or Infinity. 2^32 is 429 times ten million and 4967296 more, so no step is too large for a number.
+    const seconds = (b, o) => {
+      const low = u32(b, o), high = u32(b, o + 4);
+      if (!(low || high) || high >= 0x40000000) return Infinity; // no time, or one after the year 9999
+      const s = high * 429 + Math.floor((high * 4967296 + low) / 1e7) - 11644473600;
       return s < 253402300800 ? s : Infinity;
     };
     const size64 = (b, o) => {
@@ -1291,6 +1511,10 @@ window.JEB_WORKER = function jebWorker() {
             // kit]
             linkName.push(utf16.decode(b.subarray(c + 66, c + 66 + nameLen * 2)));
           } else if (type === 0x80 && !named) recSize.set(number, contentLen);
+          // [kit
+          else if (type === 0x80 && A && named === MARK.length && contentLen < 4096 && recMark.size < MARKED_AT_MOST
+            && utf16.decode(b.subarray(at + u16(b, at + 10), at + u16(b, at + 10) + named * 2)).toLowerCase() === MARK) recMark.set(number, utf8.decode(b.subarray(c, c + contentLen)));
+          // kit]
         } else if (type === 0x80 && !named && len >= 64) {
           // Only the first extent holds the true size.
           if (u32(b, at + 16) === 0 && u32(b, at + 20) === 0) recSize.set(number, size64(b, at + 48));
@@ -1331,6 +1555,10 @@ window.JEB_WORKER = function jebWorker() {
       const base = ownerOf(n);
       if (base >= 0 && recSize.get(base) < 0 && !(recFlags.get(n) & 2) === !(recFlags.get(base) & 2)) recSize.set(base, recSize.get(n));
     }
+
+    // [kit
+    for (const [n, note] of [...recMark]) if (baseEntry.get(n) >= 0) { recMark.delete(n); if (ownerOf(n) >= 0) recMark.set(ownerOf(n), note); }
+    // kit]
 
     // Chain each record's names, in order.
     const first = new Int32Array(records).fill(-1), after = new Int32Array(linkRec.length);
@@ -1379,7 +1607,20 @@ window.JEB_WORKER = function jebWorker() {
       return prefix;
     }
 
-    const stamp = (s) => s === Infinity ? "" : new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
+    const stamp = (s) => s === Infinity ? "" : written(s);
+    // [kit
+    // What Investigate may ask of a file. Nearly no file is one a rule is about, so its times are only written out when they are asked for.
+    class More {
+      constructor(n, i, gone) { this.n = n; this.i = i; this.gone = gone; }
+      get created() { return stampOf(recCreated.get(this.n)); }
+      get changed() { return stampOf(recChanged.get(this.n)); }
+      get born() { return stampOf(linkBorn.a[this.i]); }
+      get accessed() { return stampOf(recAccessed.get(this.n)); }
+      get opened() { return recAccessed.get(this.n); }
+      get zero() { return !!(recFlags.get(this.n) & 8); }
+      get web() { return recMark.get(this.n) || ""; }
+    }
+    // kit]
     for (let n = 0; n < records; n++) {
       if (!(n & 4095)) onRead.checking(n / records);
       if (first[n] < 0 || !(recFlags.get(n) & 1)) continue;
@@ -1414,13 +1655,12 @@ window.JEB_WORKER = function jebWorker() {
         if (seen.has(key)) continue;
         seen.add(key);
         // [kit
-        const more = { created: stampOf(recCreated.get(n)), changed: stampOf(recChanged.get(n)), born: stampOf(linkBorn.a[i]), gone,
-          zero: !!(recFlags.get(n) & 8), accessed: stampOf(recAccessed.get(n)) };
+        const more = new More(n, i, gone);
         // A deleted file is not listed, but Investigate still looks at it.
         if (listed) addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", more);
         else spot(-1, folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), more);
         // kit]
-        // pii: addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", { accessed: stampOf(recAccessed.get(n)) });
+        // pii: addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", { opened: recAccessed.get(n) });
       }
     }
     if (damaged) L.warnings.push(damaged.toLocaleString("en-GB") + " damaged records or attributes were skipped, so some files may be missing.");
@@ -1439,8 +1679,8 @@ window.JEB_WORKER = function jebWorker() {
   const MADE = 1, GONE = 2, NAMED = 4, WAS = 8, WROTE = 16, TIMES = 32, FOLDER = 128;
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
-    bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null,
-    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), portable: new Set(), dropped: 0, zone: null } });
+    bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null, asRoot: [], strangers: new Map(), theirs: new Map(), saw: new Set(), beneath: null,
+    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), portable: new Set(), seen: new Map(), dropped: 0, zone: null, clock: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
   // stored secrets, is left out on purpose and never read.
@@ -1449,27 +1689,42 @@ window.JEB_WORKER = function jebWorker() {
     "client32.ini", "client32u.ini", "ngrok.yml", "ngrok.yaml", "serviceconfig.xml"]);
   // The same, for names that say nothing without their folder, and for logs that leave the year out.
   const ownTime = (folder, low) => OWN_TIME.has(low) || (low.endsWith(".msh") || (low.endsWith(".toml") && low.startsWith("rustdesk")) || /^(?:splog|ftclog)[^\\]*\.(?:txt|log)$/.test(low)
-    || /_history$|^(?:auth|secure|audit|shell|hostd|vobd)(?:[.-][\w.-]{0,40})?$/.test(low) // Linux and ESXi logs, and shell histories
+    || /_history$|^(?:auth|secure|audit|shell|hostd|vobd|dnsmasq|pihole|syslog|messages|daemon|named\.run|querylog)(?:[.-][\w.-]{0,40})?$|^(?:running_processes_full_paths\.txt|environ\.txt|\.viminfo)$/.test(low) // Linux and ESXi logs, shell histories, and what UAC saw running
+    || /(?:^|\\)(?:etc|etc\\(?:cron\.d|crontabs|rc\.d|rc\.local\.d|systemd\\system(?:\\[^\\]+)?)|var\\spool\\cron(?:\\(?:crontabs|tabs))?|\.config\\systemd\\user)$/i.test(folder) // what a Linux machine is set to start
     || (low.endsWith(".config") && /(?:^|\\)screenconnect client[^\\]*(?:\\|$)/i.test(folder)) || (/^config\.ya?ml$/.test(low) && /cloudflared$/i.test(folder)));
   const LATER = [
+    // Everything here is a task, whatever its name: it can have a dot in it (Google's updater), or end like something else.
+    ["tasks", /(?:^|\\)windows\\system32\\tasks\\.+$/],
     ["registry", /^(?:system|software|sam)$|(?:^|\\)(?:windows\\system32\\config\\(?:system|software|sam)|ntuser\.dat|usrclass\.dat|amcache\.hve)$/],
     ["srum", /(?:^|\\)srudb\.dat$/],
     ["logs", /\.evtx$/],
     ["links", /\.(?:lnk|automaticdestinations-ms|customdestinations-ms)$/],
-    ["tasks", /(?:^|\\)windows\\system32\\tasks\\[^.]+$/],
     ["history", /(?:^|\\)consolehost_history\.txt$/],
     ["ual", /(?:^|\\)logfiles\\sum\\[^\\]+\.mdb$|^(?:current|systemidentity)\.mdb$|^\{[0-9a-f-]{36}\}\.mdb$/],
-    ["browser", /(?:^|\\)(?:(?:user data|opera software|ebwebview)\\(?:[^\\]+\\){1,3}history|places\.sqlite)$|^history$/],
+    ["browser", /(?:^|\\)(?:(?:user data|opera software|ebwebview)\\(?:[^\\]+\\){1,3}history|(?:user data|opera software)\\(?:[^\\]+\\){1,2}(?:secure )?preferences|places\.sqlite|profiles\\[^\\]+\\extensions\.json)$|(?:^|\\)webcachev\d+\.dat$|^history$/],
     // IIS and the part of Windows below it, Apache, nginx and Tomcat wherever they are installed, Exchange, and a log by itself.
+    // Squid calls its log access.log, as Apache does, so its folder is asked first.
+    ["sensor", { test: (at) => { const reader = (self.TRAWL_READ || {}).sensor; return !!(reader && reader.knows && reader.knows(at)); } }],
     ["weblog", new RegExp([/(?:^|\\)inetpub\\logs\\.*\.log$/, /(?:^|\\)system32\\logfiles\\(?:w3svc[^\\]*|httperr)\\[^\\]+\.log$/, /^(?:u_|n_|u_n)?(?:ex|in|nc)\d{6,8}(?:_x)?\.log$|^httperr\d+\.log$/,
       /(?:^|\\)(?:xampp|wamp\d*|apache[^\\]*|httpd[^\\]*|nginx[^\\]*|[^\\]*tomcat[^\\]*)\\(?:.*\\)?logs?\\[^\\]*(?:access|error|log)[^\\]*$/, /(?:^|\\)var\\log\\(?:apache2|httpd|nginx)\\[^\\]*log[^\\]*$/,
       /(?:^|\\)exchange server\\v\d+\\logging\\(?:httpproxy|ecp|owa)\\.*\.log$/, /^(?:.*[._-])?(?:access|error)[._-]log(?:[._-][\w.-]+)?$|^(?:.*[._-])?access\.log[^\\]*$|^localhost_access_log.*\.txt$/].map((x) => x.source).join("|"))],
-    // Linux and ESXi: shell histories, auth.log, secure, the audit log and the ESXi host's own logs. The reader keeps the list.
+    // One small file for each thing Defender found, named by a number, and the store WMI keeps its subscriptions in.
+    ["defender", /(?:^|\\)detectionhistory\\[^\\]{1,3}\\\{?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}?$/],
+    ["wmi", /(?:^|\\)wbem\\repository\\(?:fs\\)?objects\.data$|^objects\.data$/],
+    // Linux and ESXi: shell histories, auth.log, secure, the audit log, the ESXi host's own logs, a name server's and OpenVPN's, and the time zone. The reader keeps the list.
     ["linux", { test: (at) => { const reader = (self.TRAWL_READ || {}).linux; return !!(reader && reader.knows(at)); } }],
     ["tools", /(?:^|\\)(?:connection_trace\.txt|ad(?:_svc)?\.trace|connections_incoming\.txt|\.?rclone\.conf|setupapi\.dev(?:\.[0-9_]+)?\.log|known_hosts|(?:administrators_)?authorized_keys|recentservers\.xml|sitemanager\.xml|winscp\.ini|[^\\]+\.rdp)$|(?:^|\\)teamviewer[^\\]*\\connections\.txt$|^connections\.txt$|(?:^|\\)drivers\\etc\\hosts$|^hosts$/],
     // Every other log or settings file the text reader knows. It keeps the list.
     ["tools", { test: (at) => { const reader = (self.TRAWL_READ || {}).text; return !!(reader && reader.knows && reader.knows(at)); } }],
+    // Firewalls and storage boxes, by the names only they use. The rest are known by what is in them (tellApart).
+    ...["antivirus", "nas", "device", "firewall"].map((k) => [k, { test: (at) => { const reader = (self.TRAWL_READ || {})[k]; return !!(reader && reader.knows && reader.knows(at)); } }]),
   ];
+  // kit]
+
+  // [kit
+  // The kind of a path, whole and in small letters, or "". Nearly no file of a drive is any of them, so the plain ones are asked together first.
+  const PLAINLY = LATER.filter(([, rx]) => rx.source !== undefined), KNOWN_BY = LATER.filter(([, rx]) => rx.source === undefined), ANY_PLAIN = anyOf(PLAINLY.map(([, rx]) => rx.source));
+  const laterOf = (whole) => ((ANY_PLAIN.test(whole) ? LATER : KNOWN_BY).find(([, rx]) => rx.test(whole)) || [""])[0];
   // kit]
 
   // Where a collected file came from, and what kind it is. Collectors keep the path, each under folders of
@@ -1490,11 +1745,312 @@ window.JEB_WORKER = function jebWorker() {
     else if (low === "$j" || /^\$usnjrnl.{0,3}\$j$/.test(low)) kind = "journal";
     else if (low.endsWith(".pf")) kind = "prefetch";
     else if (/^\$i[a-z0-9]{6}(?:\..*)?$/.test(low)) kind = "bin";
-    else for (const [k, rx] of LATER) if (rx.test(whole)) { kind = k; break; }
+    else kind = laterOf(whole) || kind;
     // kit]
     // pii: if (low === "$mft") kind = "index";
     return { kind, folder, name, drive: letter };
   }
+
+  // [kit
+  const nothingIn = (sources) => new ListingError(`These ${sources.length.toLocaleString("en-GB")} files have nothing among them that Trawl reads: no $MFT, change journal, event log or Prefetch file of Windows, no log of Linux, ESXi, a web server, a firewall, a storage box or a cloud service, and no other log with times in it. Open one listing at a time, or a collection.`);
+  // Somebody who copies a server's logs often hands over "log\secure" and not "var\log\secure", or a few files in a folder with a name of
+  // its own. What such a file would be called on the machine, or "" when it is not in a folder of logs.
+  const LOG_FOLDER = /^(?:.*\\)?logs?\\(?=(?:(?:audit|httpd|apache2|nginx|named|bind9?|openvpn|pihole|journal\\[^\\]+)\\)?[^\\]+$)/i;
+  function asLog(folder, name) {
+    const at = (folder ? folder + "\\" : "") + name, as = LOG_FOLDER.test(at) ? at.replace(LOG_FOLDER, "var\\log\\") : "";
+    return as && /^(?:linux|weblog)$/.test(placeOf(as).kind) ? as : "";
+  }
+  // Only for a collection that has neither its /var/log nor anything of Windows in it, where programs have folders of that name too.
+  // When Trawl knows no file at all, their names have to do.
+  function placeLogs(sources) {
+    if (sources.some((s) => s.drive || WINDOWS_KEEPS.includes(s.kind) || /^\$mft$/i.test(s.name) || /(?:^|\\)var\\log(?:\\|$)/i.test(s.folder))) return;
+    const put = (s, as) => { if (as) Object.assign(s, { kind: placeOf(as).kind, as }); };
+    for (const s of sources) if (s.kind === "other") put(s, asLog(s.folder, s.name));
+    if (sources.every((s) => s.kind === "other")) for (const s of sources) if (s.folder && /^(?:linux|weblog)$/.test(placeOf(s.name).kind)) put(s, s.name);
+  }
+  // kit]
+
+  // [kit
+  // ---- logs of other machines, and files somebody asked for
+  // What was asked for by hand for this case: files to be read as one kind of log, and archives inside the collection to be
+  // opened. Each file is known by the number of its path, so that no name is kept in the browser with them.
+  let asked = { open: new Set(), as: new Map() };
+  function askFor(choices) {
+    const c = choices && typeof choices === "object" ? choices : {}, number = (x) => Number.isSafeInteger(Number(x));
+    asked = { open: new Set((Array.isArray(c.open) ? c.open : []).filter(number).map(Number).slice(0, 50)), as: new Map(Object.entries(c.as && typeof c.as === "object" ? c.as : {}).filter(([k, v]) => number(k) && Object.hasOwn(READ_AS, v)).map(([k, v]) => [Number(k), v]).slice(0, 500)) };
+  }
+  const isAsked = (path) => (asked.open.size > 0 || asked.as.size > 0) && (asked.open.has(markOf(path)) || asked.as.has(markOf(path)));
+  // What a file can be read as when somebody says so.
+  const READ_AS = { anylog: "any log", firewall: "a firewall's log", device: "the settings or support file of a firewall, router or switch", nas: "a storage box's or backup server's log", antivirus: "a virus protection's log", sensor: "a sensor's, proxy's or name server's log", cloud: "a cloud export", linux: "a Linux or ESXi log", weblog: "a web server's log" };
+
+  // An archive inside the collection that somebody asked to look into. Its files join the case, unless it is a collection itself.
+  async function openAsked(sources, opening) {
+    if (!OPEN || !asked.open.size) return sources;
+    const out = [], todo = sources.slice().reverse();
+    // What comes out of one may have been asked for as well.
+    for (let box; (box = todo.pop());) {
+      if (!asked.open.has(markOf(box.path)) || !box.size) { out.push(box); continue; }
+      const name = box.path.split("/").pop();
+      try {
+        const blob = box.file ? box.file : await kept(await OPEN.toBlob(await openSource(box, opening("Unpacking " + name, box.packed), MAX_INNER))), magic = await bytesOf(blob.slice(0, 512)), no = OPEN.cannotOpen(magic);
+        if (no) throw new ListingError(no);
+        let list;
+        if (magic.length >= 4 && u32(magic, 0) === 0x04034b50) list = (await zipDirectory(blob)).map((m) => ({ path: m.name, inside: insideTar(m.name), size: m.size, packed: m.packed, when: m.when, zip: blob, m }));
+        else if (OPEN.kind(magic) === "7z") list = await sevenFiles(blob, opening);
+        else if (await isTar(blob, magic)) list = await tarFiles(blob, magic, opening, false);
+        else if (squeezed(magic)) { const own = name.replace(/\.(?:gz|bz2|xz|z)$/i, ""); list = [{ path: own, inside: own, size: blob.size, packed: blob.size, when: box.when, file: blob, ...squeezed(magic) }]; }
+        else throw new ListingError("It is not an archive Trawl can open.");
+        if (collected(list)) throw new ListingError("It holds a collection of its own, which may be from another machine. Open it by itself.");
+        for (const s of list.reverse()) todo.push({ ...s, path: box.path + "/" + s.path, box: true });
+      } catch (e) {
+        if (e instanceof RangeError) throw e;
+        out.push(box);
+        L.warnings.push(`${name}, an archive inside this one, was not opened. ${e instanceof ListingError ? e.message : "It is damaged or cut short."}`);
+      }
+    }
+    return out;
+  }
+
+  // A firewall, a storage box and a cloud service give their files names nobody can be sure of. So each reader is shown the start
+  // of every file that has no kind yet, and says whether it is one of its own. Any other log is read when somebody dropped it by
+  // itself, or asked for it. The Toolkit lists what is left.
+  const BY_CONTENT = ["cloud", "device", "firewall", "nas", "antivirus", "sensor", "weblog", "linux"], HEAD = 65536, MOST_SNIFFED = 3000, MOST_LOOSE = 60;
+  const MAY_BE_LOG = /\.(?:log|txt|csv|tsv|jsonl?|ndjson|xml|conf|cfg|config|exp|wri|out|syslog|dat|old|bak|report|\d{1,8})(?:\.(?:gz|bz2|xz))?$|^[^.]+(?:\.(?:gz|bz2|xz))?$/i;
+  const NOT_ONE = /^(?:readme|licen[cs]e|collection\.json|hashes?\.(?:txt|csv))/i;
+  async function headOf(s) {
+    const next = await streamOf(s, () => {}), parts = [];
+    let n = 0;
+    for (let chunk; n < HEAD && (chunk = await next());) { parts.push(chunk); n += chunk.length; }
+    return join(parts, n).subarray(0, HEAD);
+  }
+  // Whether a table or list is a list of files, which is read as one. A log is full of paths too, but its lines do not start with one.
+  const PATH_LINE = /^"?(?!\d{1,4}\/\d{1,2}\/\d)(?:[a-z]:[\\/]|\.{0,2}[\\/]|~\/|[^\\/:"<>|?*=\t]{0,254}[^\\/:"<>|?*=\s][\\/])/i;
+  function isListing(head, guess) {
+    let text = "";
+    try {
+      text = decoderFor(encodingOf(head))(head, false).slice(0, 65536);
+      const format = formatOf(text);
+      if (format === "json") return guess !== "json" && (/^\s*\[\s*(?:[{"\]]|$)/.test(text) || /"children"\s*:/.test(text));
+      if (format !== "text") return format;
+      if (guess) return false;
+      const some = text.split(/\r?\n/).filter((l) => /[\\/]/.test(l));
+      return some.filter((l) => PATH_LINE.test(l)).length * 2 >= some.length;
+    } catch (e) { return !guess && !/^Could not work out/.test(e.message); } // the others say how to make a better list
+  }
+  // A log system that is asked for its lines puts each in a record of its own, with the line as the device wrote it in one field.
+  // Splunk calls it _raw, Elastic event.original or message, and Docker log. That line is for the reader that knows the device.
+  const OWN_LINE = ["_raw", "event.original", "full_message", "raw_message", "rawMessage", "raw_log", "rawLog", "RawData", "raw", "log.original", "message", "Message", "MESSAGE", "msg", "log"], MOST_FIELD = 1 << 20;
+  function heldIn(record, name) {
+    for (const o of [record, record && record._source, record && record.result, record && record.fields]) {
+      if (!o || typeof o !== "object") continue;
+      let v = Object.hasOwn(o, name) ? o[name] : name.includes(".") ? name.split(".").reduce((x, k) => (x && typeof x === "object" && Object.hasOwn(x, k) ? x[k] : undefined), o) : undefined;
+      if (Array.isArray(v) && v.length === 1) v = v[0];
+      if (typeof v === "string" && v.trim()) return v;
+    }
+    return "";
+  }
+  // The rows of a table as text comes in: a value in quotes can go on over several lines.
+  function tableRows(on) {
+    let row = [], cell = "", quoted = false, ended = false; // ended: a quote inside quotes, which is the end or one of two
+    const close = () => { row.push(cell); cell = ""; quoted = ended = false; };
+    return {
+      push(text) {
+        for (let i = 0; i < text.length; i++) {
+          const c = text[i];
+          if (quoted) { if (c === '"') { quoted = false; ended = true; } else if (cell.length < MOST_FIELD) cell += c; continue; }
+          if (c === '"') { if (ended) { cell += c; quoted = true; ended = false; } else if (!cell) quoted = true; else cell += c; continue; }
+          ended = false;
+          if (c === ",") close();
+          else if (c === "\n") { close(); on(row); row = []; }
+          else if (c !== "\r" && cell.length < MOST_FIELD) cell += c;
+        }
+      },
+      end() { if (cell || row.length) { close(); on(row); row = []; } },
+    };
+  }
+  // Which reader knows the lines inside such an export, and where they are: null when none does.
+  function wrapOf(head, readers) {
+    const any = READERS.anylog, text = new TextDecoder().decode(head).replace(/^\ufeff/, ""), first = text.trimStart()[0], to = new TextEncoder();
+    if (!any || !any.records) return null;
+    const known = (lines, all) => (lines.length && lines.length >= all * 0.5 ? readers.find((k) => READERS[k].mine(to.encode(lines.join("\n") + "\n"))) : "");
+    if (first === "{" || first === "[") {
+      for (const inside of [false, true]) {
+        const rows = [];
+        any.records((t) => { if (rows.length < 300) { try { rows.push(JSON.parse(t)); } catch (e) { /* cut short */ } } }, () => {}, inside).push(head);
+        for (const field of rows.length ? OWN_LINE : []) {
+          const kind = known(rows.map((r) => heldIn(r, field)).filter(Boolean), rows.length);
+          if (kind) return { kind, field, inside, json: true };
+        }
+      }
+      return null;
+    }
+    const names = text.slice(0, 20000).split(/\r?\n/, 1)[0].split(",").map((n) => n.replace(/^\s*"|"\s*$/g, ""));
+    for (const field of names.length > 1 ? OWN_LINE : []) {
+      const at = names.indexOf(field), rows = [];
+      if (at < 0) continue;
+      tableRows((r) => { if (rows.length < 300) rows.push(r); }).push(text);
+      const lines = rows.slice(1), kind = known(lines.map((r) => r[at] || "").filter(Boolean), lines.length);
+      if (kind) return { kind, field, at, json: false };
+    }
+    return null;
+  }
+  // Only the device's own lines, out of such an export.
+  function unwrapped(next, wrap) {
+    const to = new TextEncoder(), words = new TextDecoder();
+    let out = [], ended = false;
+    const say = (line) => { if (line) out.push(line.replace(/[\r\n]+$/, "").replace(/\r?\n/g, " "), "\n"); };
+    let head = !wrap.json;
+    const into = wrap.json ? READERS.anylog.records((t) => { let r; try { r = JSON.parse(t); } catch (e) { return; } say(heldIn(r, wrap.field)); }, () => {}, wrap.inside) : tableRows((r) => { if (head) head = false; else say(r[wrap.at] || ""); });
+    return async () => {
+      while (!ended) {
+        const chunk = await next();
+        if (chunk) into.push(wrap.json ? chunk : words.decode(chunk, { stream: true })); else { ended = true; into.end(); }
+        if (!out.length) continue;
+        const got = to.encode(out.join(""));
+        out = [];
+        return got;
+      }
+      return null;
+    };
+  }
+  // A log that PowerShell saved again has two bytes for each letter, which its first two say. The readers get it as it was.
+  const wideOf = (b) => (b && b.length > 1 ? (b[0] === 0xff && b[1] === 0xfe ? "utf-16le" : b[0] === 0xfe && b[1] === 0xff ? "utf-16be" : "") : "");
+  async function narrow(next) {
+    let first = await next();
+    const wide = wideOf(first), words = wide ? new TextDecoder(wide) : null, to = new TextEncoder();
+    let ended = false;
+    return async () => {
+      while (!ended) {
+        const chunk = first || (await next());
+        first = null;
+        if (!wide) return chunk;
+        if (!chunk) ended = true;
+        const got = to.encode(chunk ? words.decode(chunk, { stream: true }) : words.decode());
+        if (got.length) return got;
+      }
+      return null;
+    };
+  }
+  async function streamOf(s, onRead) {
+    const next = await narrow(await unpacked(await openSource(s, onRead, Infinity)));
+    return s.wrap ? unwrapped(next, s.wrap) : next;
+  }
+  async function allOf(s, onRead) {
+    const next = await streamOf(s, onRead), parts = [];
+    let have = 0;
+    for (let chunk; (chunk = await next());) { parts.push(chunk); have += chunk.length; if (have > MOST_WHOLE) throw new ListingError("Not read: it is too large to hold in the browser."); }
+    return join(parts, have);
+  }
+  // A cloud service puts its log in a bucket as thousands of small files, one for each few minutes. They are one log, and
+  // what only shows over an hour or a day (one password tried on many accounts, regular calls out) is in none of them alone.
+  // Gives the set a file belongs to and when it is from, by the ways AWS, Azure and Google name such files.
+  const IN_PARTS = new Set(["cloud", "firewall", "sensor", "weblog"]), MOST_PARTS = 200000;
+  function setOf(path) {
+    const p = path.replace(/\//g, "\\").toLowerCase(), cut = p.lastIndexOf("\\"), name = p.slice(cut + 1), folder = p.slice(0, cut + 1).replace(/\\\d{4}\\\d\d\\\d\d(?:\\\d\d)?(?=\\)/g, "");
+    let m;
+    // 123456789012_CloudTrail_eu-west-2_20260301T0005Z_x.json.gz. A trail is one for all accounts and regions.
+    if ((m = /^(\d{12}_([a-z0-9-]+)_[a-z0-9-]+_.{0,200}?)(\d{8}t\d{4,6}z)_[^\\]*$/.exec(name))) return m[2] === "cloudtrail" ? [folder.replace(/(^|\\)awslogs\\.*$/, "$1") + "cloudtrail", m[3], "CloudTrail"] : [folder + m[1], m[3], m[2]];
+    if ((m = /^(e[0-9a-z]{8,20})\.(\d{4}-\d\d-\d\d-\d\d)\.[0-9a-f]{8}\.gz$/.exec(name))) return [folder + m[1], m[2], "CloudFront " + m[1].toUpperCase()];
+    if ((m = /^(.{0,200}?)(\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d)-(?:[0-9a-f]{16}|[0-9a-f]{8}-[0-9a-f-]{27}(?:\.[a-z.]{2,12})?)$/.exec(name))) return [folder + m[1], m[2], m[1].replace(/-(?:\d+-)?$/, "") || "Log"];
+    if ((m = /^(.*?\\)?y=(\d{4})\\m=(\d\d)\\d=(\d\d)\\h=(\d\d)\\m=(\d\d)\\(?:macaddress=[0-9a-f]+\\)?[^\\]+\.json(?:\.gz)?$/.exec(p))) return [m[1] || "", m.slice(2).join(""), "Azure"];
+    if ((m = /\\(\d{4})\\(\d\d)\\(\d\d)\\(\d\d)[:_](\d\d)[:_](\d\d)_\d\d[:_]\d\d[:_]\d\d_s\d+\.json$/.exec(p))) return [p.slice(0, m.index), m.slice(1).join(""), "Google Cloud"];
+    return null;
+  }
+  // The files of each set of two or more, in order of time.
+  function setsOf(sources) {
+    const all = new Map();
+    for (const s of sources) {
+      const at = s.zip || s.file ? setOf(s.path) : null;
+      if (!at) continue;
+      const one = all.get(at[0]);
+      if (one) one.parts.push([at[1], s]); else all.set(at[0], { name: at[2], parts: [[at[1], s]] });
+    }
+    for (const [key, one] of all) {
+      if (one.parts.length < 2) { all.delete(key); continue; }
+      one.parts = one.parts.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1].path < b[1].path ? -1 : 1)).map(([, s]) => s);
+    }
+    return [...all.values()];
+  }
+  // Reads a set as one log. An event says which file it is in, and where in that one.
+  async function readSet(set, kind, reader, onRead, failed) {
+    const first = set.parts[0], label = `${set.name}, ${set.parts.length.toLocaleString("en-GB")} files`, into = reader.open({ ...(await whereOf(first)), name: label }), starts = [], read = [];
+    let have = 0;
+    for (const s of set.parts) {
+      starts.push([have, s]);
+      try {
+        const next = await streamOf(s, onRead);
+        for (let chunk; (chunk = await next());) into.push(chunk);
+        read.push(s);
+        s.partOf = first.path;
+      } catch (e) { if (e instanceof RangeError) throw e; failed(s, e); }
+      have = into.next();
+    }
+    const got = into.end();
+    if (!got) return null;
+    for (const e of got.events || []) {
+      const m = /, (record|first on line) ([\d,]+)$/.exec(e.from || "");
+      if (!m) continue;
+      const line = +m[2].replace(/,/g, "");
+      let lo = 0, hi = starts.length - 1;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid][0] < line) lo = mid; else hi = mid - 1; }
+      const [before, s] = starts[lo];
+      e.from = `${s.name}, ${m[1]} ${(line - before).toLocaleString("en-GB")}`;
+      e.at = s.path;
+    }
+    got.notes = [`These ${set.parts.length.toLocaleString("en-GB")} files are parts of one log, so they were read as one, in order of time.`, ...(got.notes || [])];
+    return { got, where: { name: label, folder: first.folder, modified: 0 }, as: { ...first, kind, name: label }, read };
+  }
+
+  // A log dropped by itself is opened even when nothing in it says so. A letter or a shopping list is not one.
+  const LOG_NAME = /(?:^|[^a-z])(?:logs?|syslog|audit|events?|trace)(?:[^a-z]|$)/i;
+  async function tellApart(sources, told) {
+    const readers = BY_CONTENT.filter((k) => READERS[k] && READERS[k].mine), any = READERS.anylog && READERS.anylog.mine ? READERS.anylog : null, unknown = [];
+    for (const s of sources) {
+      s.mark = asked.as.size ? markOf(s.path) : 0;
+      const as = asked.as.get(s.mark);
+      if (as && READERS[as] && !SECRET.test(s.name) && !OF_PROGRAM.test(s.path) && !/^(?:index|journal|registry|srum|ual)$/.test(s.kind)) { s.kind = as; s.chosen = true; s.central = as === "linux" && !READERS.linux.knows((s.folder ? s.folder + "\\" : "") + s.name); }
+      else if (s.kind === "other" && s.size > 0 && !s.still && (s.zip || s.file) && (MAY_BE_LOG.test(s.name) || sources.length === 1) && !NOT_ONE.test(s.name) && !SECRET.test(s.name)) unknown.push(s);
+      // A log server names a file after the program that wrote to it. OpenSSH for Windows calls its own log the same.
+      else if (s.kind === "tools" && s.size > 0 && /^sshd\.log/i.test(s.name) && !/(?:programdata|windows)(?:\\|$)/i.test(s.folder)) unknown.push(s);
+    }
+    if (!unknown.length || (!readers.length && !any)) return;
+    // Files of Windows itself come last: there can be thousands, and none is another machine's.
+    const last = (s) => (/^(?:windows|program files)/i.test(s.folder) ? 2 : s.drive ? 1 : 0);
+    unknown.sort((a, b) => last(a) - last(b));
+    // Of the parts of one log only the first few are looked at, and the others are what those are.
+    const known = new Set();
+    for (const set of setsOf(unknown)) {
+      told("Looking for logs of other machines");
+      for (const s of set.parts.slice(0, 5)) {
+        let head;
+        try { head = await headOf(s); } catch (e) { if (e instanceof RangeError) throw e; continue; }
+        const mine = readers.find((k) => READERS[k].mine(head)), wrap = mine === "cloud" ? null : wrapOf(head, readers), kind = wrap ? wrap.kind : mine;
+        if (!IN_PARTS.has(kind)) continue;
+        for (const x of set.parts.slice(0, MOST_PARTS)) { x.kind = kind; if (wrap) x.wrap = wrap; known.add(x); }
+        break;
+      }
+    }
+    for (const s of unknown.filter((x) => !known.has(x)).slice(0, MOST_SNIFFED)) {
+      told("Looking for logs of other machines");
+      let head;
+      try { head = await headOf(s); } catch (e) { if (e instanceof RangeError) throw e; continue; } // it is said when somebody opens it
+      const mine = readers.find((k) => READERS[k].mine(head));
+      if (s.kind === "other" && mine === "linux" && READERS.linux.mine(head) === "audit") { Object.assign(s, { kind: mine, as: "var\\log\\audit\\audit.log" }); continue; }
+      if (s.kind === "tools") { if (mine === "linux") { s.kind = mine; s.central = true; } continue; }
+      // A device's line can be made out inside such an export too, but not where the line begins and which time is its own.
+      const wrap = mine === "cloud" ? null : wrapOf(head, readers);
+      if (wrap) { s.kind = wrap.kind; s.wrap = wrap; s.central = wrap.kind === "linux"; continue; }
+      if (mine) { s.kind = mine; s.central = mine === "linux"; continue; }
+      s.guess = any ? any.mine(head) : "";
+      s.listing = isListing(head, s.guess);
+      if (any && !s.guess && !s.listing && sources.length === 1) { const layout = any.mine(head, true); if (layout && (layout !== "lines" || LOG_NAME.test(s.name))) s.guess = layout; }
+    }
+    if (!any) return;
+    // A log by itself, or a few beside a collection, were dropped to be read. In an archive that has nothing else for Trawl, so were its logs.
+    const single = sources.filter((s) => s.file && !s.tar && !s.box), loose = single.length <= MOST_LOOSE ? single : single.filter((s) => !s.path.includes("/")), nothing = !sources.some((s) => willRead(s) || s.kind === "index" || s.still);
+    for (const s of unknown) if (s.guess && !s.listing && (s.box || (loose.length <= MOST_LOOSE && loose.includes(s) && !s.drive) || nothing)) s.kind = "anylog";
+  }
+  // kit]
 
   // [kit
   // Which record each folder is, so a journal record's parent can be turned into a path. A deleted record's
@@ -1528,7 +2084,7 @@ window.JEB_WORKER = function jebWorker() {
   // a name before it was renamed. They are kept in time order in blocks, and the oldest blocks are dropped
   // once there are too many for the browser.
   function newJournal() {
-    return { blocks: [], open: null, seen: 0, kept: 0, dropped: 0, other: 0, first: 0, last: 0, days: new Map(), files: 0, bytes: 0, cut: false, endings: new Map(), moved: new Map() };
+    return { blocks: [], open: null, seen: 0, kept: 0, dropped: 0, other: 0, first: 0, last: 0, days: new Map(), files: 0, bytes: 0, cut: false, endings: new Map(), moved: new Map(), pf: new Map() };
   }
   function journalKeep(j, t, what, entry, seq, parent, pseq, name) {
     let c = j.open;
@@ -1569,6 +2125,45 @@ window.JEB_WORKER = function jebWorker() {
     if (r.near.push(t) > RUN_OF) r.near.shift();
     if (!r.began && r.near.length === RUN_OF && t - r.near[0] <= RUN_IN) r.began = r.near[0];
   }
+  // Prefetch files deleted all at once. Windows does that too when it holds too many, but it takes the oldest and leaves
+  // the newest. Somebody who hides what they ran takes the ones written minutes before as well, and those say what it was.
+  const PF_NAME = /-[0-9A-F]{8}\.pf$/i, WIPE_OF = 20, WIPE_IN = 60, WIPE_FRESH = 600;
+  function notePrefetch(j, name, t, gone, parent, pseq) {
+    // Only Windows' own folder. Where the file list has no folders, any one folder will do.
+    dirOf(parent, pseq);
+    if (D.known ? !/^(?:[a-z]:\\)?windows\\prefetch$/i.test(D.path) : L.dirs && (L.dirs.f.length > 6 || L.dirs.lost.size > 0)) return;
+    let w = j.pf.get(parent);
+    if (!w) { if (j.pf.size >= 100) return; j.pf.set(parent, w = { wrote: new Map(), run: [], wipes: [], at: 0, from: Infinity, to: 0, had: [] }); }
+    const low = name.toLowerCase();
+    if (w.had.some(([from, to]) => t >= from && t <= to)) return; // read already, in another copy of this journal
+    // A clock put back: what came before this says nothing about it.
+    if (t < w.at - WIPE_IN) { w.wrote.clear(); w.run.length = 0; }
+    w.at = t;
+    if (t < w.from) w.from = t;
+    if (t > w.to) w.to = t;
+    if (!gone) { if (w.wrote.size < 5000 || w.wrote.has(low)) w.wrote.set(copy(low), t); return; }
+    const at = w.wrote.get(low);
+    w.run.push([t, at !== undefined && t - at >= 0 && t - at <= WIPE_FRESH ? low.replace(/-[0-9a-f]{8}\.pf$/, "") : ""]);
+    w.wrote.delete(low);
+    const last = w.wipes[w.wipes.length - 1];
+    if (last && t >= last.last - WIPE_IN && t - last.last <= WIPE_IN) { last.last = Math.max(last.last, t); last.n++; if (w.run[w.run.length - 1][1]) last.fresh.add(w.run[w.run.length - 1][1]); w.run.length = 0; return; }
+    while (w.run.length && t - w.run[0][0] > WIPE_IN) w.run.shift();
+    if (w.wipes.length >= 50) w.run.length = 0;
+    if (w.run.length >= WIPE_OF) { w.wipes.push({ began: w.run[0][0], last: t, n: w.run.length, fresh: new Set(w.run.map((r) => r[1]).filter(Boolean)) }); w.run.length = 0; }
+  }
+  // The next file is another journal, perhaps an older copy of the same one from a shadow copy.
+  function nextJournal(j) {
+    for (const w of j.pf.values()) { if (w.to) w.had.push([w.from, w.to]); w.wrote.clear(); w.run.length = 0; w.from = Infinity; w.to = w.at = 0; }
+  }
+  function sayWipes(j) {
+    for (const w of [...j.pf.values()].flatMap((f) => f.wipes)) {
+      if (w.fresh.size < 3) continue;
+      const names = [...w.fresh].filter((n) => !/^(?:svchost|dllhost|taskhostw?|conhost|backgroundtaskhost|runtimebroker|searchprotocolhost|searchfilterhost|wmiprvse|audiodg|consent)\.exe$/.test(n));
+      E.more.events.push({ t: w.began, src: "journal", kind: "prefetch-wiped", what: `${w.n.toLocaleString("en-GB")} Prefetch files were deleted at once`, who: "", folder: "", name: "", bare: false,
+        detail: `From ${stampOf(w.began)} to ${stampOf(w.last)} UTC. ${names.length ? `Written in the ten minutes before, so these had just run: ${names.slice(0, 12).join(", ")}${names.length > 12 ? ` and ${names.length - 12} more` : ""}` : "Some had been written in the ten minutes before"}`, from: "$J, the change journal", command: "", decoded: "", browser: "", profile: "", sent: 0, received: 0, local: false, host: "" });
+    }
+    j.pf = null;
+  }
   // Each ending that came in a run like that is one event, at the time the run began.
   function sayEndings(j) {
     for (const [ending, r] of j.endings) {
@@ -1591,7 +2186,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const i of hits) {
       const r = A.rules[i];
       if (r.check === "copy" && D.known) L.copies.add(rootOf(D.path)); // a copy that has been deleted since
-      if (r.many || skips(r, low) || (r.outsideRx && D.known && r.outsideRx.test(path)) || (r.needs_folder && !D.known)) continue;
+      if (r.many || skips(r, low, 0, D.known ? path : "") || (r.outsideRx && D.known && r.outsideRx.test(path)) || (r.needs_folder && !D.known)) continue;
       const key = i + "|" + path + "\\" + low;
       let hit = E.hits.get(key);
       if (!hit) {
@@ -1646,6 +2241,7 @@ window.JEB_WORKER = function jebWorker() {
       // A rename is the old name, then the new one: each is written beside the other.
       const pair = what & NAMED && was && was.entry === entry ? was : null;
       if (pair) { for (const hit of pair.hits) hit.log[hit.log.length - 1][2] = copy(name); if (A) noteEnding(j, pair.name, name, t, parent); }
+      if (A && what & (GONE | MADE | WROTE) && !(what & GONE && what & MADE) && PF_NAME.test(name)) notePrefetch(j, name, t, !!(what & GONE), parent, pseq);
       const wrote = A ? journalSpot(name, parent, pseq, t, what, pair ? pair.name : "") : null;
       if (A && pair && pair.from && D.known && MOVED_FROM.test(pair.from) && !MOVED_FROM.test(D.path) && j.moved.size < 20000)
         j.moved.set(((D.path ? D.path + "\\" : "") + name).toLowerCase(), { from: pair.from, oldName: copy(pair.name), t });
@@ -1789,13 +2385,15 @@ window.JEB_WORKER = function jebWorker() {
   // the worker as self.TRAWL_READ. A reader gives back plain facts, events and programs. What those mean for
   // Investigate is decided here, in one place, so every reader is held to the same rules.
   const READERS = self.TRAWL_READ || {};
-  const READER_OF = { registry: "registry", srum: "srum", ual: "srum", logs: "evtx", links: "links", tasks: "links", history: "links", browser: "browser", tools: "text", linux: "linux", weblog: "weblog", live: "text" };
-  const READ_ORDER = ["registry", "logs", "srum", "ual", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "live"];
-  const SAID_BY = { journal: "Change journal", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", browser: "Browser history", tools: "Tool logs and settings", linux: "Linux and ESXi logs", weblog: "Web server logs", live: "Running when collected" };
-  const READING = { registry: "the registry", srum: "SRUM", ual: "User Access Logging", logs: "the event logs", links: "shortcuts and jump lists", tasks: "scheduled tasks", history: "PowerShell history", browser: "browser history", tools: "tool logs and settings", linux: "Linux and ESXi logs", weblog: "web server logs", live: "what was running" };
+  const READER_OF = { antivirus: "antivirus", registry: "registry", srum: "srum", ual: "srum", logs: "evtx", links: "links", tasks: "links", history: "links", browser: "browser", tools: "text", linux: "linux", weblog: "weblog", defender: "defender", wmi: "wmi", live: "text", cloud: "cloud", firewall: "firewall", device: "device", nas: "nas", sensor: "sensor", anylog: "anylog" };
+  const READ_ORDER = ["registry", "logs", "srum", "ual", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "defender", "wmi", "cloud", "firewall", "device", "nas", "antivirus", "sensor", "anylog", "live"];
+  // Logs that are not from the machine that was collected, or may not be. They can be packed, and most are read a piece at a time.
+  const FROM_AFAR = new Set(["cloud", "firewall", "device", "nas", "antivirus", "sensor", "anylog"]), MAY_BE_PACKED = new Set(["linux", "weblog", ...FROM_AFAR]);
+  const SAID_BY = { journal: "Change journal", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", browser: "Browser history", tools: "Tool logs and settings", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", live: "Running when collected", cloud: "Cloud logs", firewall: "Firewall logs", device: "Network device settings", nas: "Storage box logs", antivirus: "Virus protection logs", sensor: "Sensor and proxy logs", anylog: "Other logs" };
+  const READING = { registry: "the registry", srum: "SRUM", ual: "User Access Logging", logs: "the event logs", links: "shortcuts and jump lists", tasks: "scheduled tasks", history: "PowerShell history", browser: "browser history", tools: "tool logs and settings", linux: "Linux and ESXi logs", weblog: "web server logs", defender: "what Defender found", wmi: "the WMI store", live: "what was running", cloud: "cloud logs", firewall: "firewall logs", device: "settings and support files of network devices", nas: "a storage box's logs", antivirus: "virus protection logs", sensor: "sensor and proxy logs", anylog: "other logs" };
   // Which kind of record something came from, for the filters on Investigate. Amcache is a registry hive with a name of its own.
   const chipOf = (e) => (e.src === "registry" && (e.by === "amcache" || /^amcache/i.test(e.from)) ? "amcache" : e.src);
-  const MOST_WHOLE = 768 * 1024 ** 2, MOST_EVENTS = 600000, SAID_A_FINDING = 40, MOST_SMALL = { links: 6000, tasks: 3000, history: 200, browser: 400, tools: 4000, linux: 2000, weblog: 4000 };
+  const MOST_ADDRESSES = 300000, MOST_WHOLE = 768 * 1024 ** 2, MOST_EVENTS = 600000, SAID_A_FINDING = 40, MOST_SMALL = { links: 6000, tasks: 3000, history: 200, browser: 400, tools: 4000, linux: 2000, weblog: 4000, defender: 4000, wmi: 8, cloud: 2000, firewall: 2000, device: 500, nas: 2000, antivirus: 3000, sensor: 3000, anylog: 500 };
   // The logs with something Trawl looks for. The rest are counted and left alone.
   const LOGS_READ = /^(?:security|system|application|windows powershell|msexchange management|microsoft-windows-(?:backup|(?:powershell|terminalservices-(?:localsessionmanager|remoteconnectionmanager|rdpclient|gateway)|windows defender|taskscheduler|bits-client|sysmon|wmi-activity|winrm|codeintegrity)(?:%4|%254|-)operational|windows firewall with advanced security(?:%4|%254|-)firewall|dnsserver(?:%4|%254|-)audit))\.evtx$/;
   // A log that filled up and was put aside whole is Archive-Security-2026-03-14-02-10-33-512.evtx. A busy server can have hundreds, so only the newest are read.
@@ -1889,8 +2487,9 @@ window.JEB_WORKER = function jebWorker() {
   function take(s, got, where) {
     const X = E.more, text = (v, most) => String(v === undefined || v === null ? "" : v).slice(0, most);
     const at = ((where.folder || "") + "\\" + (where.name || s.name)).toLowerCase();
+    const wrapped = s.wrap ? [`These lines were in the field "${s.wrap.field}" of an export from a log system. The other fields of the export are not shown.`] : [];
     X.files.push({ at, kind: s.kind, path: s.path, name: s.name, what: text(got.what || s.name, 120), records: got.records || 0, from: got.from || 0, to: got.to || 0,
-      notes: (got.notes || []).slice(0, 8).map((n) => text(n, 400)), counts: (got.counts || []).slice(0, 40), events: (got.events || []).length });
+      notes: [...wrapped, ...(got.notes || [])].slice(0, 8).map((n) => text(n, 400)), counts: (got.counts || []).slice(0, 40), events: (got.events || []).length });
     if (got.task) {
       const x = got.task, p = tidy(x.program, s.user);
       E.tasks.set(at, { t: where.modified || 0, src: "tasks", kind: "task", what: "Scheduled task", who: text(x.author, 120), runsAs: text(x.runsAs, 120), task: text(x.name, 200), folder: p ? p.folder : "", name: p ? p.name : "", command: text(x.command, 4000), decoded: "", host: "", handler: !!x.handler,
@@ -1906,6 +2505,10 @@ window.JEB_WORKER = function jebWorker() {
       else if (old ? a.t > old.t || (a.t === old.t && name < old.name) : X.logged.size < 20000) X.logged.set(sid, { name, t: a.t });
     }
     if (got.zone && Number.isFinite(got.zone.bias) && Math.abs(got.zone.bias) <= 900) X.zone = { bias: Math.round(got.zone.bias), name: text(got.zone.name, 80) };
+    // On Linux several files say it, and /etc/localtime is what programs go by.
+    if (s.kind === "linux" && got.zone) { const zone = nixClock(got.zone); if (zone && (!X.clock || zone.rank < X.clock.rank || (zone.rank === X.clock.rank && at < X.clock.at))) X.clock = { ...zone, at }; }
+    if (got.beneath && got.beneath.t > 0) E.beneath = { t: Math.floor(got.beneath.t), path: text(got.beneath.path, 300), from: text(got.beneath.from, 200), at: s.path };
+    for (const r of got.asRoot || []) if (r && r.t > 0 && E.asRoot.length < 20000) E.asRoot.push({ t: Math.floor(r.t), path: text(r.path, 300), command: text(r.command, 4000), from: text(r.from, 200), at: s.path });
     for (const f of got.machine || []) {
       if (X.machine.length >= 300 || !f || X.machine.some((m) => m.label === f.label && m.value === f.value)) continue;
       X.machine.push({ at, i: X.machine.length, label: text(f.label, 80), value: text(f.value, 300), from: text(f.from, 200) });
@@ -1913,15 +2516,25 @@ window.JEB_WORKER = function jebWorker() {
     for (const l of got.lists || []) {
       if (X.lists.length >= 400 || !l || !(l.rows || []).length) continue;
       X.lists.push({ kind: s.kind, title: text(l.title, 80), who: text(l.who || s.user, 80), from: text(l.from, 200), t: l.t > 0 ? Math.floor(l.t) : where.modified || 0,
-        rows: l.rows.slice(0, 200).map((r) => (typeof r === "string" ? { text: r.slice(0, 500), note: "" } : { text: text(r && r.text, 500), note: text(r && r.note, 120) })) });
+        rows: l.rows.slice(0, 200).map((r) => (typeof r === "string" ? { text: r.slice(0, 500), note: "" } : { text: text(r && r.text, 500), note: text(r && r.note, 300) })) });
     }
     for (const e of got.events || []) {
       if (!e || !(e.t > 0) || e.t > 4102444800) continue;
+      if (s.kind === "antivirus") { if (!e.path) e.path = e.file; if (!e.command) e.command = e.process; }
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "", bare: !!p && p.bare,
-        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), began: e.first > 0 ? Math.floor(e.first) : 0,
-        ...(s.kind === "links" && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
-        ...(s.kind === "weblog" ? { path: s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0 } : s.kind === "linux" ? { path: s.path, sign: text(e.sign, 30) } : {}) });
+        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), ref: text(e.ref, 60), ...(e.hidden === true ? { hidden: true } : {}), began: e.first > 0 ? Math.floor(e.first) : 0,
+        ...(e.apart >= 0 ? { apart: e.apart } : {}),
+        ...((s.kind === "links" || s.kind === "browser") && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
+        ...(s.kind === "weblog" || FROM_AFAR.has(s.kind) ? { path: e.at || s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0, ...(s.kind === "antivirus" ? { machine: text(e.machine, 100), threat: text(e.name, 200), done: text(e.done, 10), hash: text(e.hash, 64) } : {}) } : s.kind === "linux" ? { path: s.path, ...(e.machine ? { machine: text(e.machine, 100) } : {}), sign: text(e.sign, 30), ...(e.page ? { page: text(e.page, 300) } : {}) } : {}) });
+    }
+    // Each address a log has, so that every other record can be held against it.
+    for (const a of got.seen || []) {
+      if (!a || typeof a.ip !== "string" || !a.ip || a.ip.length > 45) continue;
+      const num = (v) => (v > 0 ? Math.floor(v) : 0), ip = a.ip.toLowerCase();
+      let list = X.seen.get(ip);
+      if (!list) { if (X.seen.size >= MOST_ADDRESSES) break; X.seen.set(ip, list = []); }
+      if (list.length < 20) list.push({ src: s.kind, path: s.path, name: s.name, n: num(a.n) || 1, first: num(a.first), last: num(a.last), allowed: num(a.allowed), refused: num(a.refused), sent: num(a.sent), received: num(a.received), note: text(a.note, 200) });
     }
     for (const g of got.programs || []) {
       const p = g && tidy(g.path, g.who && !/^S-1-/i.test(g.who) ? g.who : s.user);
@@ -1946,7 +2559,14 @@ window.JEB_WORKER = function jebWorker() {
   // Whose number an account's number is: as the registry says, or else as the event logs do.
   const WINDOWS_OWN = { "S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE" };
   const inRegistry = (sid) => E.more.accounts.get(sid.toUpperCase()) || WINDOWS_OWN[sid.toUpperCase()] || "";
-  const whose = (sid) => inRegistry(sid) || (E.more.logged.get(sid.toUpperCase()) || { name: "" }).name;
+  // Groups have the same number on every machine, or the same end in every domain, and an event often gives nothing else. Accounts
+  // such as number 500 are not here: they can be given another name.
+  const ANY_GROUPS = { "S-1-1-0": "Everyone", "S-1-5-2": "NETWORK", "S-1-5-3": "BATCH", "S-1-5-4": "INTERACTIVE", "S-1-5-6": "SERVICE", "S-1-5-7": "ANONYMOUS LOGON", "S-1-5-9": "Enterprise Domain Controllers",
+    "S-1-5-11": "Authenticated Users", "S-1-5-13": "TERMINAL SERVER USER", "S-1-5-14": "REMOTE INTERACTIVE LOGON", "S-1-5-15": "This Organization", "S-1-5-17": "IUSR" };
+  const DOMAIN_GROUPS = { 498: "Enterprise Read-only Domain Controllers", 512: "Domain Admins", 513: "Domain Users", 514: "Domain Guests", 515: "Domain Computers", 516: "Domain Controllers", 517: "Cert Publishers",
+    518: "Schema Admins", 519: "Enterprise Admins", 520: "Group Policy Creator Owners", 521: "Read-only Domain Controllers", 522: "Cloneable Domain Controllers", 525: "Protected Users", 526: "Key Admins", 527: "Enterprise Key Admins", 553: "RAS and IAS Servers" };
+  const groupOf = (sid) => { const m = /^S-1-5-21-\d+-\d+-\d+-(\d+)$/.exec(sid); return (m ? DOMAIN_GROUPS[m[1]] : ANY_GROUPS[sid]) || ""; };
+  const whose = (sid) => inRegistry(sid) || (E.more.logged.get(sid.toUpperCase()) || { name: "" }).name || groupOf(sid.toUpperCase());
 
   // The account that a line of the Security log is about, which is not the one that did it. The line of a group can have
   // the account as the directory writes it: "CN=Sample\\, Sam,CN=Users,DC=example".
@@ -1959,10 +2579,73 @@ window.JEB_WORKER = function jebWorker() {
     return { name: cn ? cn[1].replace(/\\(.)/g, "$1") : number ? number[1] : put[1], raw: cn ? cn[1] : "", full: put[1], number: number ? number[2] : "", how: put[2], group: put[3] };
   }
 
+  // A Linux machine's clock: turns what it showed into UTC. ``zone`` has the name of a time zone, which the browser knows the
+  // rules of, or the changes themselves as [from, seconds ahead of UTC]. In the hour that comes twice in autumn it is the second.
+  function nixClock(zone) {
+    let ahead = null;
+    if (zone.steps && zone.steps.length) {
+      const steps = zone.steps.slice(0, 6000);
+      ahead = (t) => { let lo = 0, hi = steps.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (steps[mid][0] <= t) lo = mid; else hi = mid - 1; } return steps[lo][1]; };
+    } else {
+      let format = null;
+      try { format = new Intl.DateTimeFormat("en-GB", { timeZone: zone.name, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }); } catch (e) { return null; } // no such zone
+      const known = new Map(); // clocks only ever change on a quarter of an hour
+      ahead = (t) => {
+        const quarter = Math.floor(t / 900) * 900;
+        let off = known.get(quarter);
+        if (off === undefined) { const p = {}; for (const x of format.formatToParts(new Date(quarter * 1000))) p[x.type] = +x.value; known.set(quarter, off = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) / 1000 - quarter); }
+        return off;
+      };
+    }
+    return { name: String(zone.name || "").slice(0, 80), rank: +zone.rank || 0, utc: (t) => t - ahead(t - ahead(t)) };
+  }
+
+  // What a Linux machine starts by itself as root, held beside the file list: a file that another account may change is a way
+  // for that account to be root, and a place for somebody who has it to stay.
+  function rootStarts() {
+    const side = (a, b) => (a < b ? -1 : a > b ? 1 : 0), told = new Set();
+    for (const r of E.theirs.size ? E.asRoot.sort((a, b) => side(a.path, b.path) || a.t - b.t || side(a.from, b.from)) : []) {
+      const whose = E.theirs.get(r.path), p = whose && !told.has(r.path) && tidy(r.path, "");
+      if (!p || !p.name) continue;
+      told.add(r.path);
+      E.more.events.push({ t: r.t, src: "linux", kind: "root-starts", what: "Root starts a file that another account may change", who: "", folder: p.folder, name: p.name, bare: false, detail: `${whose}. The time is when ${r.from.split(",")[0]}, which starts it, last changed`,
+        from: r.from, command: r.command, decoded: "", browser: "", profile: "", sent: 0, received: 0, local: false, host: "", ref: "", began: 0, path: r.at, sign: "" });
+    }
+  }
+
+  // Files in the system's own folders whose owner is a number that no account has. An archive keeps the number of whoever packed it, so
+  // this is what is left when root unpacks somebody else's tools there. Packages give their files to root or to an account they make.
+  async function strangers() {
+    const list = E.sources.find((s) => /(?:^|\\)etc$/i.test(s.folder) && s.name === "passwd" && s.size > 0 && s.size < 4e6);
+    if (!list || !E.strangers.size) return;
+    let text;
+    try { text = new TextDecoder().decode(await wholeOf(list, 4e6, () => {})); } catch (e) { if (e instanceof RangeError) throw e; return; }
+    const known = new Set([...text.matchAll(/^[^:\n]{1,100}:[^:\n]*:(\d{1,10}):/gm)].map((m) => +m[1]));
+    // Accounts of a domain are in no file here, and their numbers are high. So are those systemd lends to a service.
+    if (!known.has(0) || /^\+/m.test(text)) return;
+    for (const [owner, one] of [...E.strangers].sort((a, b) => a[0] - b[0])) {
+      if (known.has(owner) || owner >= 60000 || !one.runs || !one.t) continue;
+      const first = tidy(one.first, "");
+      if (!first || !first.name) continue;
+      E.more.events.push({ t: one.t, src: "linux", kind: "stranger", what: "Files in the system's own folders belong to an account that does not exist", who: "", folder: first.folder, name: first.name, bare: false,
+        detail: `${one.n.toLocaleString("en-GB")} ${one.n === 1 ? "file belongs" : "files belong"} to account number ${owner}, which is not in /etc/passwd, and ${one.runs.toLocaleString("en-GB")} of them can be run. Some of them: ${one.some.join(", ")}`.slice(0, 400),
+        from: `the file list and ${list.name}`, command: "", decoded: "", browser: "", profile: "", sent: 0, received: 0, local: false, host: "", ref: "", began: 0, path: list.path, sign: String(owner) });
+    }
+  }
+
+  // A file that UAC read straight from the disk, and that the list of every file does not have: something keeps it from that list.
+  function hiddenFile() {
+    const b = E.beneath, p = b && E.saw.has("/etc/passwd") && !E.saw.has(b.path) && tidy(b.path, "");
+    if (p && p.name) E.more.events.push({ t: b.t, src: "linux", kind: "hidden", what: "On the disk, but left out of the list of every file", who: "", folder: p.folder, name: p.name, bare: false, detail: "UAC read it straight from the disk. The list of every file, for which it asked the machine itself, does not have it. The time is when it was collected",
+      from: b.from, command: "", decoded: "", browser: "", profile: "", sent: 0, received: 0, local: false, host: "", ref: "", began: 0, path: b.at, sign: "hidden" });
+  }
+
   // After every file is read: account numbers become names, a program's last run becomes an event, and the
   // events go in time order.
   function orderMore() {
     const X = E.more;
+    rootStarts();
+    hiddenFile();
     // The key of a finding is made from its events' words, and must stay what it was before the logs were asked for
     // names. So what they changed is kept in ``was``.
     const named = (it) => {
@@ -1971,21 +2654,29 @@ window.JEB_WORKER = function jebWorker() {
       if (now !== old) it.was = { ...it.was, who: old };
       it.who = now;
     };
-    const ended = (words) => (words ? words.replace(/[.\s]*$/, ". ") : "");
+    const ended = (words) => (words ? words.replace(/[.\s]*$/, ". ") : ""), NOT_UTC = "This is the machine's local time, not UTC: its time zone is not in this collection, so it can be hours out against the other records.";
     for (const e of X.events) {
       named(e);
+      // The full stop of "Example Inc." and then our own.
+      if (e.kind === "installed" && e.detail.includes(".. The time")) { e.was = { ...e.was, detail: e.detail }; e.detail = e.detail.replace(".. The time", ". The time"); }
       // Windows puts an account in a group by its number alone.
       if (e.src === "logs" && e.kind === "group" && !(e.was && e.was.detail)) {
-        const old = e.detail, m = /^(S-1-5-21-[\d-]+)( (?:added to|removed from) .*)$/.exec(old), name = m && whose(m[1]);
+        const old = e.detail, m = /^(S-1-(?:1-0|5-21-[\d-]+|5-\d{1,2}))( (?:added to|removed from) .*)$/.exec(old), name = m && whose(m[1]);
         if (name) { e.detail = `${name} (${m[1]})${m[2]}`; e.was = { ...e.was, detail: old }; }
       }
       // A time the machine wrote as its own clock showed it. With the registry's time zone it becomes UTC.
       if (!e.local) continue;
-      if (X.zone) { e.t += X.zone.bias * 60; if (e.began) e.began += X.zone.bias * 60; e.detail = ended(e.detail) + "Written in the machine's local time and turned into UTC with the time zone in its registry."; }
-      else e.detail = ended(e.detail) + "This is the machine's local time, not UTC: its time zone is not in this collection, so it can be hours out against the other records.";
+      const clock = X.clock && (e.src === "linux" || !X.zone) ? X.clock : null;
+      if (clock) {
+        // What the finding's key was made from before the zone was read, so that a mark still fits.
+        e.was = { ...e.was, detail: ended(e.detail) + NOT_UTC };
+        e.t = clock.utc(e.t); if (e.began) e.began = clock.utc(e.began);
+        e.detail = ended(e.detail) + `Written in the machine's local time and turned into UTC with its time zone${clock.name ? ", " + clock.name : ""}.`;
+      } else if (X.zone) { e.t += X.zone.bias * 60; if (e.began) e.began += X.zone.bias * 60; e.detail = ended(e.detail) + "Written in the machine's local time and turned into UTC with the time zone in its registry."; }
+      else e.detail = ended(e.detail) + NOT_UTC;
       e.detail = e.detail.slice(0, 600);
       e.local = false;
-      e.loose = !X.zone; // still the machine's own clock: nothing may call it UTC
+      e.loose = !X.zone && !clock; // still the machine's own clock: nothing may call it UTC
     }
     for (const g of X.programs) {
       named(g);
@@ -2005,6 +2696,8 @@ window.JEB_WORKER = function jebWorker() {
     for (const x of [...X.files, ...X.machine]) { delete x.at; delete x.i; }
     X.events.sort((a, b) => a.t - b.t || side(a.kind, b.kind) || side(a.what, b.what) || side(a.name, b.name) || side(a.who, b.who) || side(a.detail, b.detail) || side(a.src, b.src) || side(a.from, b.from) || side(a.path || "", b.path || ""));
     joinLinux();
+    ownFinds();
+    joinTwice();
     X.programs.sort((a, b) => a.last - b.last || side(a.by, b.by) || side(a.name, b.name) || side(a.folder, b.folder) || side(a.who, b.who));
     if (X.events.length > MOST_EVENTS) {
       // The oldest go. Failed sign-ins to Linux and ordinary commands go before the rest, as they do in one log.
@@ -2016,20 +2709,57 @@ window.JEB_WORKER = function jebWorker() {
     // The time a task was made is in its own file, when it has one.
     for (const e of X.events) if (e.src === "tasks" && e.kind === "task") { const x = E.tasks.get(e.from.split(",")[0].toLowerCase()); if (x) x.t = e.t; }
     X.loose = X.events.some((e) => e.loose);
+    const HOURS_AWAY = "These times are the machine's own local time, so they can be hours away from UTC.";
+    if (X.clock) for (const f of X.files) if (f.kind === "linux") f.notes = f.notes.map((n) => (n === HOURS_AWAY ? `These times were the machine's own local time. Trawl turned them into UTC with its time zone${X.clock.name ? ", " + X.clock.name : ""}.` : n));
     if (X.known.length) { X.all = X.events; showDrivers(); }
+  }
+
+  // Two records of one matter, each kept by another part of Windows. Defender writes a detection in its log and in a file of its own,
+  // with one number: the file only adds what the log no longer has. A WMI subscription in the store that the log has too is one finding.
+  const SQL_KINDS = /^(?:sql-|logon-failed$)/, isSqlLog = (e) => e.src === "tools" && SQL_KINDS.test(e.kind);
+  function joinTwice() {
+    const X = E.more, told = new Map(), made = [], one = (e) => e.ref.toLowerCase() + e.what;
+    for (const e of X.events) if (e.src === "logs") { if (e.kind === "defender-found" && e.ref) told.set(one(e), e); else if (e.kind === "wmi") made.push(e); }
+    if (told.size) X.events = X.events.filter((e) => {
+      const said = e.src === "defender" && told.get(one(e)), hash = said && /SHA-256 [0-9a-f]{64}/.exec(e.detail);
+      if (hash && !said.detail.includes(hash[0])) { said.was = { detail: said.detail, ...said.was }; said.detail += ", " + hash[0]; } // the log does not have the file's hash
+      return !said;
+    });
+    // SQL Server writes its lines in a log of its own and in the Application log, to the second.
+    const own = X.events.some(isSqlLog) && new Set(X.events.filter((e) => e.src === "logs" && SQL_KINDS.test(e.kind) && /SQL Server/.test(e.what)).map((e) => e.t + e.what + e.who));
+    if (own && own.size) X.events = X.events.filter((e) => !(isSqlLog(e) && [-1, 0, 1].some((d) => own.has(e.t + d + e.what + e.who))));
+    for (const e of X.events) if (e.src === "wmi" && e.ref) { const same = made.find((x) => x.detail.includes('"' + e.ref + '"')); if (same) e.twin = (same.command || same.detail).slice(0, 160); }
   }
 
   // Linux and ESXi logs beside each other, once every event is in time order. The same line in two copies of a log is
   // one event. A sign-in that auth.log and the audit log both have counts once. And each sign-in says how many tries
   // came before it from the same address.
   function joinLinux() {
-    const X = E.more, seen = new Map(), twice = new Set(), told = new Map(), tries = new Map(), audit = (e) => /^audit\.log/i.test(e.from), signIn = (e) => e.kind === "logon" || e.kind === "logon-failed";
+    const X = E.more, twice = new Set(), told = new Map(), tries = new Map(), logs = new Map();
+    const second = (e) => { let is = logs.get(e.from); if (is === undefined) logs.set(e.from, is = (/^(audit)\.log|^[wb](tmp)|\.(journal)\b/i.exec(e.from) || []).slice(1).join("")); return is; }, audit = (e) => !!second(e), again = new Map(), signIn = (e) => e.kind === "logon" || e.kind === "logon-failed";
     const mine = X.events.filter((e) => e.src === "linux");
     if (!mine.length) return;
+    // What a log server has of the machine this collection is from is that machine's own.
+    const bare = (name) => String(name || "").toLowerCase().split(".")[0], own = new Set(X.machine.filter((m) => m.label === "Computer name").map((m) => bare(m.value)));
+    for (const e of mine) if (e.machine && !/^[\d.]+$/.test(e.machine) && own.has(bare(e.machine))) delete e.machine;
+    // A library that a log names is told once, by the file that names it where that was collected.
+    const forced = new Set(mine.filter((e) => e.sign === "set" && e.ref !== "ld.so").map((e) => e.folder + "\\" + e.name));
+    for (const e of mine) if (e.ref === "ld.so") { const at = e.folder + "\\" + e.name; if (forced.has(at)) twice.add(e); forced.add(at); }
+    // Two copies of a line have the same time, so only what one second has from more than one log is held against each other.
+    for (let i = 0, end; i < mine.length; i = end) {
+      let mixed = false;
+      for (end = i + 1; end < mine.length && mine[end].t === mine[i].t; end++) if (mine[end].path !== mine[i].path) mixed = true;
+      if (!mixed) continue;
+      const seen = new Map();
+      for (const e of mine.slice(i, end)) {
+        // A switch of account that auth.log has in local time and the journal in UTC is one, now that both are in UTC.
+        const detail = e.kind === "explicit-logon" ? e.detail.replace(/(?:^|\. )(?:This is the machine's|Written in the machine's) .*$/, "") : e.detail;
+        const key = [e.kind, e.what, e.who, e.host, e.command, detail, e.machine || ""].join("|"), first = seen.get(key);
+        if (first === undefined) seen.set(key, e.path); else if (first !== e.path) twice.add(e);
+      }
+    }
     for (const e of mine) {
-      const key = [e.t, e.kind, e.what, e.who, e.host, e.command, e.detail].join("|"), first = seen.get(key);
-      if (first === undefined) seen.set(key, e.path); else if (first !== e.path) twice.add(e);
-      if (signIn(e) && !audit(e)) { const at = e.kind + "|" + (e.host || e.who), by = told.get(at); if (by) by.push(e.t); else told.set(at, [e.t]); }
+      if (signIn(e) && !audit(e)) { const at = e.kind + "|" + (e.host || e.who) + (e.machine ? "|" + e.machine : ""), by = told.get(at); if (by) by.push(e.t); else told.set(at, [e.t]); }
     }
     for (const [at, times] of told) { const by = new Map(); for (const t of times) { const part = t % 900, l = by.get(part); if (l) l.push(t); else by.set(part, [t]); } told.set(at, { times, by }); }
     // Whether auth.log has it too. That log can be in local time, so many quarters of an hour out. A sign-in it does not have
@@ -2045,9 +2775,17 @@ window.JEB_WORKER = function jebWorker() {
     for (const e of mine) {
       if (twice.has(e) || !signIn(e)) continue;
       if (audit(e) && inAuth(e)) { e.again = true; continue; }
+      // The audit log, wtmp and the journal all go by UTC. A sign-in that only those have is still one.
+      if (audit(e)) {
+        // Some of them have the number of an account and not its name.
+        const at = e.kind + "|" + (e.host || e.who), last = (again.get(at) || []).filter((x) => e.t - x.t <= 5).slice(-50);
+        if (last.some((x) => second(x) !== second(e) && (x.who === e.who || /^\d*$/.test(x.who) || /^\d*$/.test(e.who)))) { e.again = true; continue; }
+        again.set(at, [...last, e]);
+      }
       if (!e.host) continue;
-      let by = tries.get(e.host);
-      if (!by) tries.set(e.host, by = { at: [], failed: [], won: false });
+      const from = e.machine ? e.host + "|" + e.machine : e.host;
+      let by = tries.get(from);
+      if (!by) tries.set(from, by = { at: [], failed: [], won: false });
       if (e.kind === "logon-failed") { by.at.push(e.t); by.failed.push(e); continue; }
       by.won = true;
       let lo = 0, hi = by.at.length;
@@ -2056,6 +2794,20 @@ window.JEB_WORKER = function jebWorker() {
       if (e.tried) e.detail = e.detail.replace(/(?=\. (?:This is the machine's|Written in the machine's)|$)/, `, after ${e.tried.toLocaleString("en-GB")} failed ${e.tried === 1 ? "try" : "tries"} from there in the day before`);
     }
     for (const by of tries.values()) if (by.won) for (const e of by.failed) e.won = true; // this address got in, before or after
+    for (const e of mine) if (e.machine) { const on = `On ${e.machine}`; e.detail = e.detail ? `${on}. ${e.detail}` : on; }
+  }
+
+  // What virus protection found. An export of its console has many machines: a file it names is on that one, and what it has of
+  // the machine this collection is from is that machine's own.
+  function ownFinds() {
+    const X = E.more, bare = (name) => String(name || "").toLowerCase().split(".")[0], own = new Set(X.machine.filter((m) => m.label === "Computer name").map((m) => bare(m.value)));
+    for (const e of X.events) {
+      if (e.src !== "antivirus") continue;
+      if (e.machine && !/^[\d.]+$/.test(e.machine) && X.computers.size < 2000) X.computers.add(e.machine); // so that an AI export hides it
+      if (e.machine && !/^[\d.]+$/.test(e.machine) && own.has(bare(e.machine))) e.machine = "";
+      if (e.machine) e.detail = e.detail ? `On ${e.machine}. ${e.detail}` : `On ${e.machine}`;
+      if (e.hash && !e.detail.includes(e.hash)) e.detail += `${/[.]$/.test(e.detail) ? "" : "."} Hash ${e.hash}`;
+    }
   }
 
   // The first event at or after a time.
@@ -2069,11 +2821,64 @@ window.JEB_WORKER = function jebWorker() {
   // ---- what an event means by itself
   // A rule here is about something that happened, not about a file. ``pick`` says whether an event is one of
   // its kind and gives the words that make two events the same thing; ``keep`` can ask for more than one.
-  const PRIVATE = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0$|::1$|fe80:|f[cd][0-9a-f]{2}:)/i;
+  const PRIVATE = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.0\.0\.0$|::1$|fe80:|f[cd][0-9a-f]{2}:)/i;
+  // Tailscale gives these to the machines on its private network, and some providers use the first range between a customer and the
+  // internet. So they are no addresses on the internet, and the machine behind one can still be anywhere.
+  const MESH = /^(?:100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|fd7a:115c:a1e0:)/i;
   const addressOf = (text) => { const m = /\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}|[0-9a-f:]*::[0-9a-f:]+/i.exec(text || ""); return m ? m[0] : ""; };
   const outside = (e) => { const a = addressOf(e.detail); return !!a && !PRIVATE.test(a); };
   const cameFrom = (e) => addressOf(e.src === "linux" ? e.host : e.detail); // in a Linux detail an address can be part of a command
   const outsideHost = (e) => { const a = addressOf(e.host); return !!a && !PRIVATE.test(a); };
+  const createdAsUser = (who) => !!(createdIdx && createdIdx.byName.has(bareAccount(who)));
+  const netIn = (e) => e.src === "logs" && e.kind === "logon" && e.what === "Signed in over the network" && /\bevent 4624\b/i.test(e.from)
+    && !!e.who && !/^(?:[^\\]+\\)?ANONYMOUS LOGON$/i.test(e.who) && (!/\$$/.test(e.who) || createdAsUser(e.who));
+  const netOutside = (e) => netIn(e) && outside(e);
+  const netOutsideKey = (e) => e.who.toLowerCase() + " from " + addressOf(e.detail).toLowerCase();
+  // A sign-in that worked from such an address: the rule that had it before it had one of its own, and that rule's words. A
+  // finding's key is made from them, so that a mark on it still fits.
+  function overMesh(e) {
+    const host = e.src === "linux" || e.kind === "server-access", ip = addressOf(host ? e.host : e.detail);
+    if (!ip || !MESH.test(ip)) return null;
+    const six = ip.includes(":"), own = "ev-mesh-in"; // the longer kind of address was "inside" before
+    if (e.src === "linux") return nixIn(e) && !(e.tried >= GUESSES) ? [six ? own : "ev-ssh-outside", "from " + e.host + " " + e.who] : null;
+    if (e.kind === "server-access") return e.who.endsWith("$") ? null : [six ? own : "ev-server-outside", "from " + ip];
+    if (e.kind === "gateway") return ["ev-gateway-outside", e.who + " from " + ip];
+    if (rdpIn(e)) return [six ? "ev-rdp-in" : "ev-rdp-outside", e.who + " from " + ip];
+    return netIn(e) ? [six ? own : "ev-net-outside", netOutsideKey(e)] : null;
+  }
+  const netElevated = (e) => /\bwith administrator rights\b/i.test(e.detail);
+  const netCreatedDollar = (e) => /\$$/.test(e.who) && createdAsUser(e.who);
+  let failedByIp = null, netOutsideIdx = null;
+  function buildFailedByAddress(events) {
+    const m = new Map();
+    for (const e of events) {
+      if (e.src !== "logs" || e.kind !== "logon-failed") continue;
+      const ip = addressOf(e.detail).toLowerCase();
+      if (ip) m.set(ip, (m.get(ip) || 0) + 1);
+    }
+    return m;
+  }
+  function buildNetOutsideIndex(events, failedMap) {
+    const adminNames = new Set(["administrator"]);
+    if (E && E.more) {
+      for (const [sid, name] of E.more.accounts) if (/-500$/i.test(sid) && name) adminNames.add(bareAccount(name));
+      for (const [sid, a] of E.more.logged) if (/-500$/i.test(sid) && a && a.name) adminNames.add(bareAccount(a.name));
+    }
+    const isBuiltInAdmin = (e) => adminNames.has(bareAccount(e.who)) || /-500$/i.test(e.who || "");
+    const pairs = new Map();
+    for (const e of events) {
+      if (!netOutside(e)) continue;
+      const k = netOutsideKey(e), ip = addressOf(e.detail).toLowerCase();
+      let info = pairs.get(k);
+      if (!info) pairs.set(k, info = { elevated: false, admin: false, dollar: false, failed: (failedMap && failedMap.get(ip)) || 0 });
+      if (netElevated(e)) info.elevated = true;
+      if (isBuiltInAdmin(e)) info.admin = true;
+      if (netCreatedDollar(e)) info.dollar = true;
+    }
+    const priority = new Set();
+    for (const [k, info] of pairs) if (info.elevated || info.admin || info.dollar || info.failed >= 10) priority.add(k);
+    return { split: pairs.size > 10, priority, info: pairs, otherPairs: pairs.size - priority.size };
+  }
   const ODD_PLACE = /^(?:users\\|programdata\\|windows\\temp(?:\\|$)|windows\\tasks(?:\\|$)|temp(?:\\|$)|perflogs(?:\\|$)|\$recycle\.bin\\|\\\\)/i;
   const SCRIPTED = /\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl|msiexec)(?:\.exe)?\b/i;
   const odd = (e) => (e.name && ODD_PLACE.test(e.folder + "\\")) || SCRIPTED.test(e.command || e.name);
@@ -2108,6 +2913,7 @@ window.JEB_WORKER = function jebWorker() {
     return m && !TOOL_NAMES.test((e.what + " " + e.detail.slice(0, 400) + " " + e.name).replace(/[_.\-]+/g, " ")) ? A.remoteWords.get(m[0]) : "";
   }
   const toolFile = (e) => TOOL_NAMES.test((e.name + " " + e.host).replace(/[_.\-]+/g, " "));
+  const CACHED_COPY = /^From \S+\. Kept in the web cache of /;
   const RUNS_OR_PACKS = /\.(?:exe|msi|msix|dll|scr|com|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|lnk|iso|img|vhd|vhdx|zip|7z|rar|cab|jar|py|appx|appinstaller)$/i;
   const SHARE_SITES = /(?:^|\.)(?:mega\.nz|mega\.io|transfer\.sh|gofile\.io|file\.io|anonfiles\.com|wetransfer\.com|we\.tl|pastebin\.com|paste\.ee|temp\.sh|catbox\.moe|pixeldrain\.com|sendspace\.com|mediafire\.com|dropmefiles\.com|filebin\.net|easyupload\.io|bashupload\.com|0x0\.st|oshi\.at|ufile\.io|krakenfiles\.com|workupload\.com|uguu\.se|send\.cm|filetransfer\.io|swisstransfer\.com|fromsmash\.com|termbin\.com|rentry\.co|privatebin\.net|webhook\.site|ngrok\.io|ngrok\.app|ngrok-free\.app|trycloudflare\.com|pinggy\.link|loca\.lt|serveo\.net|devtunnels\.ms|bublup\.com|tempsend\.com|transfert-my-files\.com|privatlab\.com|qaz\.im|tmpfiles\.org|bayfiles\.com|limewire\.com|share\.riseup\.net|pcloud\.com|backblazeb2\.com|wasabisys\.com|storjshare\.io|localhost\.run|lhr\.life|zrok\.io|bore\.pub|portmap\.io|playit\.gg|pinggy\.io)$/i;
   // Where Windows and the common updaters fetch their own files from. Not the parts of the same companies where
@@ -2128,9 +2934,29 @@ window.JEB_WORKER = function jebWorker() {
   const RUNS_ANYTHING = /^(?:ssh|scp|sftp|msbuild|installutil|regasm|regsvcs|wmic|forfiles|pcalua|python\w*|node|deno|bun|java\w*|bash|wsl|conhost|scriptrunner|cdb|dnx|rcsi|hh|control|explorer|msdt|presentationhost|odbcconf|cmstp|ieexec|mavinject)(?:\.exe)?$/i;
   // What a harmless command line of a task or service does not have: an address, a script, or code.
   const ARGUMENT_WORTH = /https?:|\\\\[\w.$-]+\\|\b\d{1,3}(?:\.\d{1,3}){3}\b|\.(?:ps1|vbs|vbe|jse?|wsf|hta|bat|cmd|sct|py)\b|\s-(?:e|en|enc\w*|connect|R)\s|\\(?:users|programdata|temp|perflogs)\\[^\"]*\.(?:exe|dll|com|scr|cpl|ocx|xml)\b/i;
-  const usualTask = (e) => /^"?(?:c:\\windows|%windir%|%systemroot%)\\explorer\.exe"? \/nouaccheck$/i.test((e.command || "").trim()) || (USUAL_SERVICE.test(e.folder + "\\") || !!usualApp(e)) && !SCRIPTED.test(e.command || e.name) && !RUNS_ANYTHING.test(e.name) && !ARGUMENT_WORTH.test((e.command || "").replace(/^\s*(?:"[^"]*"|\S+)/, "")) && !toolFile(e);
+  // A folder in System32 that Windows did not make. An intruder with an administrator's rights can make one there and
+  // give it any name, so a task that starts something in it is not ordinary for where it is.
+  const MADE_INSIDE = /^windows\\(?:system32|syswow64)\\(?!(?:wbem|windowspowershell|oobe|sysprep|spool|driverstore|drivers|com|inetsrv|openssh|migwiz|migration|dism|macromed|speech(?:_onecore)?|f12|msdtc|perceptionsimulation|winbioplugins|restore|appv|appraiser|compattel|unp|servermanager\w*|ias|config\\systemprofile\\appdata\\local\\microsoft|mrt|dolbyaposvc|intel|nvidia\w*|amd\w*|rtcom|boot|setup|sru|networklist|mui|[a-z]{2,3}(?:-[a-z]{2,4}){1,2})(?:\\|$))[^\\]+/i;
+  const usualTask = (e) => /^"?(?:c:\\windows|%windir%|%systemroot%)\\explorer\.exe"? \/nouaccheck$/i.test((e.command || "").trim()) || (USUAL_SERVICE.test(e.folder + "\\") && !MADE_INSIDE.test(e.folder) || !!usualApp(e)) && !SCRIPTED.test(e.command || e.name) && !RUNS_ANYTHING.test(e.name) && !ARGUMENT_WORTH.test((e.command || "").replace(/^\s*(?:"[^"]*"|\S+)/, "")) && !toolFile(e);
   // A task worth a finding of its own: a script, a program out of its place, or one of the above given work to do.
   const oddTask = (e) => odd(e) || (!!e.name && (!!e.folder || /^\s*"?[a-z]:\\[^\\]+$/i.test(e.command || "")) && !USUAL_SERVICE.test(e.folder + "\\") && !usualApp(e)) || (RUNS_ANYTHING.test(e.name) && /\s\S/.test((e.command || "").trim().replace(/^(?:"[^"]*"|\S+)/, "")) );
+  // A task kept among Windows' own, which runs something Windows did not bring: from a folder for data, from the web, as
+  // coded text, or with a program such as Node that Windows does not have. Jobs people make in PowerShell are kept there too.
+  const NOT_WINDOWS = /(?:^|[\\"'\s=])(?:users\\|programdata\\(?!microsoft\\windows defender\\platform\\)|perflogs\\|windows\\temp\\|windows\\system32\\config\\)|%(?:appdata|localappdata|programdata|allusersprofile|public|userprofile|te?mp)%|\bhttps?:|\s[-/]e(?:n|nc\w*|c)?\s+[a-z0-9+/=]{40}/i;
+  const NOT_BROUGHT = /^(?:node|pythonw?|php|ruby|perl|javaw?|deno|bun|autoit3|qemu-system-\w+)(?:\.exe)?$/i;
+  const hiddenTask = (e) => {
+    if (e.kind !== "task" || !/^(?:Task )?\\Microsoft\\Windows\\(?!PowerShell\\ScheduledJobs\\)/i.test(e.detail || "") || !(e.name || e.command)) return false;
+    return NOT_BROUGHT.test(e.name) || NOT_WINDOWS.test(e.folder + "\\" + e.name) || NOT_WINDOWS.test(e.command || "");
+  };
+  const PSEXEC_TASK_BIN = /^(?:p[as]exec(?:64)?)(?:\.exe)?$/i;
+  const PSEXEC_REMOTE_ARG = /(?:^|\s)(?:\\\\(?!(?:localhost|127\.0\.0\.1|\.)(?:[\s,"']|$))(?:\*|[a-z0-9_.-]+(?:,[a-z0-9_.-]+)*)(?=[\s"']|$)|@(?:"[^"\r\n]+"|[^\s"']+))/i;
+  const taskPsexec = (e) => {
+    if (e.kind !== "task") return false;
+    const cmd = (e.command || "").trim(), q = /^"([^"]+)"/.exec(cmd);
+    const exe = q ? q[1] : (/^[^\r\n]*?\.(?:exe|com|bat|cmd|ps1|vbs|js|hta|msi)(?=\s|$)/i.exec(cmd) || [cmd.split(/\s/)[0]])[0];
+    if (!PSEXEC_TASK_BIN.test(exe.split("\\").pop())) return false;
+    return PSEXEC_REMOTE_ARG.test(cmd.slice(q ? q[0].length : exe.length));
+  };
   // Programs that put themselves in a data folder. The whole path has to fit, down to the program's own name.
   const USUAL_APP = new RegExp(("^(?:users/[^/]+/appdata/(?:" + ["discord", "slack", "githubdesktop"].map((x) => `local/${x}/(?:app-[\\d.]+/)?(?:update|${x})`).join("|")
     + "|(?:local|roaming)/spotify/spotify(?:migrator|launcher)?|local/microsoft/onedrive/(?:[\\d.]+/)?(?:onedrive\\w*|filecoauth|filesynchelper|microsoft\\.sharepoint)|local/microsoft/teams/(?:current/|stage/)?(?:update|teams)"
@@ -2149,21 +2975,90 @@ window.JEB_WORKER = function jebWorker() {
   // Accounts and groups that Windows' own setup makes. It works under a name of its own (MINWINPC, or WIN- and eleven letters)
   // until the machine gets one. An intruder working as Windows has the name the machine has now, so the two have to differ, on
   // the day the registry says that Windows was installed.
-  const installDay = () => {
-    const m = E.more.machine.find((x) => x.label === "Windows installed");
-    return m ? Date.parse(m.value.slice(0, 19).replace(" ", "T") + "Z") / 1000 : NaN;
-  };
+  const installedAt = () => { const m = E.more.machine.find((x) => x.label === "Windows installed"); return m ? m.value.slice(0, 19) : ""; };
+  const installDay = () => Date.parse(installedAt().replace(" ", "T") + "Z") / 1000;
+  // A package that is installed makes an account for its service, locks its password and puts it in a group, all within seconds.
+  // Nobody can sign in to such an account. One that is put in a group with extra rights is not passed over.
+  const byPackage = (g) => (g.e.src === "linux" && g.all.every((e) => {
+    const at = (createdIdx || buildCreatedIndex(E.more.events)).service.get(e.who + "|" + (e.machine || ""));
+    return at && at.some((t) => e.t >= t && e.t - t <= 60) && (/^usermod\b/.test((e.ref || "").replace(/^\S+ (?=\S+ )/, "")) && e.what === "Password changed" || (e.kind === "group" && !EXTRA_RIGHTS.test(e.what)));
+  }) ? "The account was made for a service in the same minute, as a package does when it is installed, and nobody can sign in to it. This is a part of that." : "");
   const bySetup = (e) => {
     const by = /^(?:[^\\]+\\)?(MINWINPC|WIN-[A-Z0-9]{11})\$$/.exec(e.who || ""), m = E.more.machine.find((x) => x.label === "Computer name");
     const name = m ? m.value : "", day = installDay();
     return by && name && name.toUpperCase() !== by[1] && Math.abs(e.t - day) <= 86400
       ? "Windows' own setup did this, on the day it was installed and under the name it uses until the machine has one. The first person's account is made this way too." : "";
   };
+  // Once the machine has its name, setup goes on under it for a few minutes and makes the last of its accounts: the first
+  // person's (always number 1000), its own temporary one, and the password of the built-in Administrator. What puts this
+  // apart is that it follows within minutes of what was done under the name from before. Only what setup does counts, and nothing
+  // does when somebody put the clock back to that day. Guest switched on, or made an administrator, is never setup's work.
+  let setupEnd = null;
+  const CLOCK_MOVE = /^From (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) to (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)/;
+  const movedBackTo = (t) => E.more.events.some((x) => {
+    const m = x.kind === "clock" && CLOCK_MOVE.exec(x.detail), [was, now] = m ? [m[1], m[2]].map((s) => Date.parse(s.replace(" ", "T") + "Z") / 1000) : [0, 0];
+    return !!m && was > t + 900 && now <= t + 900;
+  });
+  const setupsOwn = (e, it) => {
+    const id = /-(\d+)$/.exec(sidOf(it));
+    if (!id) return false;
+    if (id[1] === "1000" || (id[1] === "1001" && bareAccount(it.name) === "defaultuser0")) return true;
+    return e.kind === "account" && ((id[1] === "500" && e.what === "Account password reset") || (/^50[0134]$/.test(id[1]) && e.what === "Account disabled"));
+  };
+  const lateSetup = (e) => {
+    if (e.src !== "logs" || !/\$$/.test(e.who || "")) return "";
+    if (setupEnd === null) {
+      setupEnd = E.more.events.reduce((t, x) => (x.src === "logs" && (x.kind === "account" || x.kind === "group") && x.t > t && bySetup(x) ? x.t : t), 0);
+      if (setupEnd && movedBackTo(setupEnd)) setupEnd = 0;
+    }
+    const it = setupEnd && e.t >= setupEnd && e.t - setupEnd <= 900 ? accountIn(e) : null;
+    return it && setupsOwn(e, it)
+      ? "Windows' own setup did this, minutes after it gave the machine its name on the day it was installed. The first person's account is made this way too." : "";
+  };
   const sidOf = (x) => (x.number || (/^S-1-\d+-/i.test(x.name || "") ? x.name : "")).toUpperCase();
   const bareAccount = (n) => String(n || "").split("\\").pop().toLowerCase();
   let createdIdx = null;
+  // On Linux one command writes a line for each group it puts an account in, and a new account gets its password right
+  // after. That is one thing somebody did: which event each of those lines belongs to. A later command is one of its own.
+  const EXTRA_RIGHTS = /, a group with extra rights$/, ACCOUNT_MADE = /^Account made(?: with the rights of root)?$/;
+  function byOneCommand(events) {
+    const lines = new Map(), made = new Map(), of = new Map();
+    for (const e of events) {
+      if (e.src !== "linux" || e.again || !e.ref || (e.kind !== "account" && e.kind !== "group")) continue;
+      const isMade = e.kind === "account" && ACCOUNT_MADE.test(e.what);
+      if (isMade) { const l = made.get(e.who); if (l) l.push(e); else made.set(e.who, [e]); }
+      if (!isMade && e.kind !== "group") continue;
+      const key = e.ref + "|" + e.who, list = lines.get(key) || [], last = list[list.length - 1];
+      // A number is used again after a while, and a log without numbers has only the time to go by.
+      if (last && e.t - last[0].t <= (/\d$/.test(e.ref) ? 60 : 2)) last.push(e); else list.push([e]);
+      lines.set(key, list);
+    }
+    for (const list of lines.values()) for (const all of list) {
+      const first = all.find((e) => e.kind === "account") || all.find((e) => EXTRA_RIGHTS.test(e.what)) || all[0];
+      for (const e of all) if (e !== first && e.kind === "group") of.set(e, first);
+    }
+    for (const e of made.size ? events : []) {
+      if (e.src !== "linux" || e.what !== "Password changed" || !e.ref) continue;
+      const first = (made.get(e.who) || []).find((m) => e.t >= m.t && e.t - m.t <= 60 && m.machine === e.machine);
+      if (first) of.set(e, first);
+    }
+    return of;
+  }
+  const partOf = (e) => (e.src === "linux" ? (createdIdx || buildCreatedIndex(E.more.events)).one.get(e.self || e) : undefined);
+  function toldTogether(e, g) {
+    // Every part of every time it was done, so that a group with rights is never left out for a newer line without one.
+    const parts = g.all.filter((x) => partOf(x)), groups = parts.filter((x) => x.kind === "group"), says = [], made = e.kind === "account", came = (createdIdx || buildCreatedIndex(E.more.events)).cameIn.get(e.self || e);
+    if (!parts.length && !came) return null;
+    const named = (list) => { const all = [...new Set(list.map((x) => x.what.replace(/^Put in (?:the group )?/, "").replace(EXTRA_RIGHTS, "")))].sort(); return all.length > 12 ? `${all.slice(0, 12).join(", ")} and ${all.length - 12} more` : all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}` : all[0]; };
+    const extra = groups.filter((x) => EXTRA_RIGHTS.test(x.what)), others = groups.filter((x) => !EXTRA_RIGHTS.test(x.what)), rights = extra.length && named(extra);
+    if (groups.length) says.push((made ? "As it was made it was put in " : "The same command put it in ") + [rights && `${rights}, which ${/ and /.test(rights) ? "give" : "gives"} extra rights`, others.length && named(others)].filter(Boolean).join(", and in "));
+    if (parts.some((x) => x.kind === "account")) says.push("Its password was set within a minute");
+    if (came) { const m = Math.round((came.t - e.t) / 60), h = Math.round(m / 60); says.push(`${m < 1 ? "Less than a minute" : m < 90 ? `${m} ${m === 1 ? "minute" : "minutes"}` : `${h} hours`} later it signed in from ${came.host}`); }
+    return { ...(made && extra.length && e.what === "Account made" ? { what: "Account made, with extra rights" } : {}),
+      detail: e.detail.replace(/(?=\. (?:This is the machine's|Written in the machine's)|$)/, () => (e.detail ? ". " : "") + says.join(". ")) };
+  }
   function buildCreatedIndex(events) {
-    const bySid = new Map(), byName = new Map(), noSid = new Map(), krbtgt = [];
+    const bySid = new Map(), byName = new Map(), noSid = new Map(), krbtgt = [], one = byOneCommand(events);
     for (const c of events) {
       if (c.src !== "logs" || c.kind !== "account" || c.what !== "Account created") continue;
       const ci = accountIn(c);
@@ -2175,7 +3070,16 @@ window.JEB_WORKER = function jebWorker() {
       else if (name) { let l = noSid.get(name); if (!l) noSid.set(name, l = []); l.push(entry); }
       if (name) { let l = byName.get(name); if (!l) byName.set(name, l = []); l.push(entry); }
     }
-    return { bySid, byName, noSid, krbtgt };
+    // On Linux: the first time an account that was just made came in from another machine.
+    const cameIn = new Map(), making = new Map(), service = new Map();
+    for (const e of events) { // in time order
+      if (e.src !== "linux") continue;
+      const whose = e.machine ? e.who + "|" + e.machine : e.who;
+      if (e.kind === "service-account") { const at = e.who + "|" + (e.machine || ""), l = service.get(at); if (l) l.push(e.t); else service.set(at, [e.t]); }
+      else if (e.kind === "account" && ACCOUNT_MADE.test(e.what)) making.set(whose, e);
+      else if (e.kind === "logon" && !e.again && e.host && !LOOPBACK.test(e.host) && making.has(whose)) { const made = making.get(whose); making.delete(whose); if (e.t - made.t <= 86400 && !e.loose === !made.loose) cameIn.set(made, e); }
+    }
+    return { bySid, byName, noSid, krbtgt, one, cameIn, service };
   }
   // Active Directory promotes a new domain as ANONYMOUS LOGON, creating krbtgt and filling the built-in groups within seconds.
   const nearKrbtgt = (t) => (createdIdx || buildCreatedIndex(E.more.events)).krbtgt.some((k) => Math.abs(t - k) <= 600);
@@ -2209,7 +3113,7 @@ window.JEB_WORKER = function jebWorker() {
     if (e.src !== "logs") return "";
     const it = accountIn(e);
     if (!it || !/^(?:[^\\]+\\)?defaultuser0$/i.test(it.name)) return "";
-    if (!((e.kind === "account" && e.what === "Account deleted") || (e.kind === "group" && it.how === "removed from"))) return "";
+    if (!((e.kind === "account" && (e.what === "Account deleted" || e.what === "Account disabled")) || (e.kind === "group" && it.how === "removed from"))) return "";
     const day = installDay();
     return Number.isFinite(day) && Math.abs(e.t - day) <= 86400
       ? "Windows removes its temporary setup account, defaultuser0, after the first sign-in on the day Windows was installed." : "";
@@ -2228,6 +3132,28 @@ window.JEB_WORKER = function jebWorker() {
     }
     return null;
   };
+  // What Defender did about a threat it found, by the records of its event log. Finding (1116) and acting (1117, or 1118
+  // and 1119 when that failed) are two records with one number between them. Its text log only has the first.
+  const GUARD_ACTED = /^Defender (?:acted|could not act) on a threat$/;
+  const guardDid = (g) => {
+    const cases = new Map();
+    for (const e of g.all) {
+      if (e.src !== "defender" && !/\bevent 111[6-9]\b/.test(e.from)) continue;
+      const id = (e.ref || e.folder + "\\" + e.name).toLowerCase(), it = cases.get(id) || { did: "", failed: false }, m = /\baction: ([^,.]{1,40})/i.exec(e.detail);
+      if (/could not act/.test(e.what)) it.failed = true;
+      else if (GUARD_ACTED.test(e.what)) { it.did = m && !/^(?:not applicable|unknown|no action)$/i.test(m[1].trim()) ? m[1].trim().toLowerCase() : "acted"; it.failed = false; }
+      cases.set(id, it);
+    }
+    if (!cases.size) return "";
+    const all = [...cases.values()], of = (list) => (all.length === 1 ? "it" : `${list.length.toLocaleString("en-GB")} of ${all.length.toLocaleString("en-GB")}`), said = [];
+    const failed = all.filter((c) => c.failed), let_ = all.filter((c) => !c.failed && c.did === "allow"), did = all.filter((c) => !c.failed && c.did && c.did !== "allow"), none = all.filter((c) => !c.failed && !c.did);
+    const how = [...new Set(did.map((c) => c.did).filter((v) => v !== "acted"))].sort();
+    if (failed.length) said.push(`Defender tried to act on ${of(failed)} and could not.`);
+    if (let_.length) said.push(`Defender was told to allow ${of(let_)}, so nothing was stopped there.`);
+    if (none.length) said.push(`No record says Defender did anything about ${of(none)}.`);
+    if (did.length) said.push(`Defender acted on ${of(did)}${how.length ? ": " + how.join(", ") : ""}.`);
+    return " " + said.join(" ");
+  };
   // The same program under another version number is one program.
   const programOf = (e) => (e.folder + "\\" + e.name).toLowerCase().replace(/\\(?:app-)?\d+(?:\.\d+)+[^\\]*(?=\\)|\\[0-9a-f]{8,}(?=\\)/g, "\\*");
   // A fixed-drive shortcut counts as opened from a USB drive only when Windows Portable Devices lists its label or letter as USB.
@@ -2240,6 +3166,9 @@ window.JEB_WORKER = function jebWorker() {
   // Programs whose work is to send, by name. Browsers and sync tools only up to a point: they can also carry data away.
   const usualSender = (g) => {
     const name = g.e.name.toLowerCase(), safe = USUAL_SERVICE.test(g.e.folder + "\\");
+    // The reader says how far this one is from the sum of the programs that have a name (``apart``). What a program sends
+    // without a name is on top of that sum, so it stays.
+    if (!g.e.folder && /^program \d+$/.test(name)) return g.apart < 0.5 * GB ? "This is not one program. Hour by hour it is what all the programs with a name sent, added together, and each of those is counted by itself." : "";
     // A name is easy to copy, so it counts only where the real program is kept.
     // SRUM gives a service by its own name, with no folder and no ending.
     if (!safe && !usualApp(g.e) && (g.e.folder || /\.exe$/.test(name))) return "";
@@ -2258,6 +3187,42 @@ window.JEB_WORKER = function jebWorker() {
   };
   // Scanning, and attacks that were all refused.
   const webNoise = (e) => e.kind === "web-scan" || (e.kind === "web-attack" && e.sign === "refused");
+  // The addresses that did more to the web site than look at it, by the web server's own log, and those that got in over SSH
+  // after guessing. Worked out before the rules are asked.
+  let farOnWeb = new Map(), farAtAll = new Set(), firstIn = new Map();
+  // One account whose password is used from many places. Somebody at home, on a phone and at work has three. Addresses that begin
+  // with another number are other providers, and most often other countries.
+  const MANY_PLACES = 5, A_MONTH = 30 * 86400;
+  function manyPlaces(events) {
+    const by = new Map();
+    for (const e of events) {
+      if (!nixIn(e) || !outsideHost(e) || !/\bwith a password\b/.test(e.detail)) continue;
+      const at = e.who + "|" + (e.machine || ""), l = by.get(at), one = { e, place: e.host.split(/[.:]/)[0].toLowerCase() };
+      if (l) l.push(one); else by.set(at, [one]);
+    }
+    for (const l of by.values()) {
+      const now = new Map();
+      for (let i = 0, from = 0; i < l.length; i++) {
+        now.set(l[i].place, (now.get(l[i].place) || 0) + 1);
+        for (; l[i].e.t - l[from].e.t > A_MONTH; from++) { const n = now.get(l[from].place) - 1; if (n) now.set(l[from].place, n); else now.delete(l[from].place); }
+        if (now.size >= MANY_PLACES) for (let k = i; k >= from && !l[k].e.places; k--) l[k].e.places = true;
+      }
+    }
+  }
+  function wentFurther(events) {
+    manyPlaces(events);
+    farOnWeb = new Map(); firstIn = new Map(); farAtAll = new Set();
+    for (const e of events) { // in time order
+      if (!e.host) continue;
+      if (e.src === "weblog" && ((e.kind === "web-shell" && e.level !== "low") || (e.kind === "web-attack" && (e.level === "high" || e.level === "home")) || (e.kind === "web-login" && e.level !== "low" && e.after))) { const t = e.began || e.t; farAtAll.add(e.host); if (!(farOnWeb.get(e.host) <= t)) farOnWeb.set(e.host, t); }
+      if (nixIn(e) && e.tried >= GUESSES) farAtAll.add(e.host);
+      if (nixIn(e) || vpnIn(e)) { const at = e.host + " " + e.who; if (!firstIn.has(at)) firstIn.set(at, e.t); }
+    }
+  }
+  // Somebody who came from there before the attack as well is most likely at work behind the same address. In a log that is
+  // still in local time nobody can say what came first.
+  const newAfter = (e) => !e.loose && farOnWeb.has(e.host) && firstIn.get(e.host + " " + e.who) >= farOnWeb.get(e.host);
+  const vpnIn = (e) => e.src === "linux" && e.kind === "vpn-in";
   // Linux and VMware ESXi. docs/evidence/linux.js says what a command does (``sign``); the rules, ev-ssh-*, ev-nix-* and
   // ev-esxi-*, ask for it by name. One command in a history, in auth.log and in the audit log is one finding. They
   // write its quotes in ways of their own, so those do not count.
@@ -2277,7 +3242,7 @@ window.JEB_WORKER = function jebWorker() {
   // Commands the field notes name. Each is about what is done, not about which program does it, so a renamed copy counts.
   const TAKES_PASSWORDS = /\breg(?:\.exe)?"?\s+(?:save|export)\s+"?(?:hklm|hkey_local_machine)\\(?:sam|security|system)\b|\bntdsutil\b.{0,200}\bifm\b|\bcomsvcs(?:\.dll)?\b.{0,40}(?:minidump|#\+?0*24)|\bprocdump\w*(?:\.exe)?"?\s.{0,120}\blsass|\besentutl\b.{0,200}(?:\bntds\.dit|\\config\\(?:sam|system|security)\b)|harddiskvolumeshadowcopy\d*\\windows\\(?:ntds\\ntds\.dit|system32\\config\\(?:sam|system|security))|\b(?:sekurlsa|lsadump|kerberos|privilege|token|dpapi|vault)::\w|\brdrleakdiag\b.{0,120}\/fullmemdmp|\btttracer\b.{0,120}-dumpfull|\bwbadmin\b.{0,300}\bntds\.dit|\bdiskshadow(?:\.exe)?"?\s+[\/-]s\s+"?\S*\\(?:users|programdata|temp|perflogs)\\|\bfindstr\b.{0,120}\bcpassword\b|\binvoke-(?:mimikatz|kerberoast|dcsync)\b|\bget-adreplaccount\b/i;
   // Not SharePoint's own commands for its keys, the folder MachineKeys, or MachineKeySet, which is about certificates.
-  const MACHINE_KEY = /(?<!sp)machinekey(?!s(?!ection))|\bvalidationkey\b/i;
+  const MACHINE_KEY = /(?<!sp)machinekey(?!s(?!ection))|\bvalidationkey\b|\\asp\.net\\[\d.]{3,20}\\autogenkeys\b/i;
   const NO_RECOVERY = /\bvssadmin(?:\.exe)?"?\s+(?:delete\s+shadows|resize\s+shadowstorage)|\bshadowcopy\b.{0,120}\bdelete\b|win32_shadowcopy[^]{0,300}(?:\.delete\(|remove-(?:wmi|cim)(?:object|instance))|\bwbadmin(?:\.exe)?"?\s+delete\s+(?:catalog|systemstatebackup|backup)|\bbcdedit(?:\.exe)?"?\s.{0,120}(?:recoveryenabled\s+(?:no|off|false)|bootstatuspolicy\s+ignoreallfailures)|\breagentc(?:\.exe)?"?\s+\/disable|\bdisable-computerrestore\b/i;
   const STOPS_RECORDS = /\bwevtutil(?:\.exe)?"?\s+(?:cl|clear-log)\b|\bwevtutil(?:\.exe)?"?\s+(?:sl|set-log)\b.{0,160}\/e(?:nabled)?:false|\bclear-eventlog\b|\bauditpol(?:\.exe)?"?\s+.{0,120}(?:\/clear|\/remove|:disable)|\bfsutil(?:\.exe)?"?\s+usn\s+deletejournal|historysavestyle\s+savenothing|remove-item.{0,120}consolehost_history|(?:\bsc|\bnet1?)(?:\.exe)?"?\s+(?:stop|config)\s+"?(?:eventlog|sysmon)|\bfltmc(?:\.exe)?"?\s+unload\s+"?sysmon|\bsysmon(?:64)?(?:\.exe)?"?\s+[\/-]u\b|\blogman(?:\.exe)?"?\s+(?:stop|delete)\s+"?eventlog|\breg(?:\.exe)?"?\s+add\s.{0,60}\\control\\minint\b|\bremove-etwtraceprovider\b/i;
   const RUN_BOX = /^(?:powershell|pwsh|cmd|mshta|msiexec|curl|rundll32|regsvr32|wscript|cscript|finger|certutil|conhost|bitsadmin|ssh|forfiles|python\w*|node)(?:\.exe)?$/i;
@@ -2309,6 +3274,29 @@ window.JEB_WORKER = function jebWorker() {
   // Parts that OneDrive and the Teams add-in register for one account, by their whole path.
   const USUAL_PART = /^users\\[^\\]+\\appdata\\local\\microsoft\\(?:onedrive\\[\d.]+\\(?:amd64\\|i386\\|arm64\\)?(?:filesyncshell(?:64)?|filecoauthlib(?:64)?|filesyncapi(?:64)?|filecoauth)\.(?:dll|exe)|teamsmeetingaddin\\[\d.]+\\x(?:64|86)\\microsoft\.teams\.addinloader\.dll|teamsmeetingadd-?in\\[\d.]+\\x(?:64|86)\\microsoft\.teams\.addinloader\.dll)$/i;
   const usualPart = (e) => (USUAL_PART.test(e.folder + "\\" + e.name) && !SCRIPTED.test(e.command || e.name) ? "OneDrive and Teams register this part for each account. That does not prove the file is the real one: check its signature if anything near it looks wrong." : "");
+  // Parts that programs installed for one account register there: the whole path, and the number its makers gave that part.
+  // Taking the place of a part of Windows needs that part's number, and any other number here stays a finding.
+  // From modulesRegistry.h and the RuntimeRegistration.h files of PowerToys, pyshellext.cpp of Python and RegistryPreview.h of SumatraPDF.
+  const OWN_PARTS = [
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\powertoys\.fileexplorerdllexporter\.dll$/i, "0e6d5bdd-d5f8-4692-a089-8bb88cdd37f4 10144713-1526-46c9-88da-1fb52807a9ff 5c93a1e4-99d0-4fb3-991c-6c296a27be21 60789d87-9c3c-44af-b18c-3de2c2820ed3 729b72cd-b72e-4fe9-bcbf-e954b33fe699 77257004-6f25-4521-b602-50ecc6ec62a6 a0257634-8812-4ce8-af11-fa69acaeafae a5a41cc7-02cb-41d4-8c9b-9087040d6098 ad856b15-d25e-4008-afb7-afaa55586188 d8034cfa-f34b-41fe-ad45-62fcbb52a6da d8bb9942-93bd-412d-87e4-33fab214dc1a f2847cbe-cd03-4c83-a359-1a8052c1b9d5 fcdd4eed-41aa-492f-8a84-31a1546226e0"],
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\winui3apps\\powertoys\.filelocksmithext\.dll$/i, "84d68575-e186-46ad-b0cb-baeb45ee29c0"],
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\winui3apps\\powertoys\.imageresizerext\.dll$/i, "51b4d7e5-7568-4234-b4bb-47fb3c016a69"],
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\winui3apps\\powertoys\.powerrenameext\.dll$/i, "0440049f-d1dc-4e46-b27b-98393d79486b"],
+    ["PowerToys", /^users\\[^\\]+\\appdata\\local\\powertoys\\powertoys\.exe$/i, "dd5cacda-7c2e-4997-a62a-04a597b58f76"],
+    ["Python", /^users\\[^\\]+\\appdata\\local\\programs\\python\\launcher\\pyshellext\.(?:amd64|arm64|win32)\.dll$/i, "bea218d2-6950-497b-9434-61683ec065fe"],
+    ["SumatraPDF", /^users\\[^\\]+\\appdata\\local\\sumatrapdf\\pdfpreview\.dll$/i, "2e2d1999-4830-4c98-a584-99886aa68d41 3d3b1846-cc43-42ae-bff9-d914083c2ba3 42ca907e-bdf5-4a75-994a-e1aec8a10954 6689d0d4-1e9c-400a-8bca-fa6c56b2c3b5 80c4e4b1-2b0f-40d5-95af-be7b57fea4f9 c29d3e2b-8ff6-4033-a4e8-54221d859d74 cb1d63a6-fe5e-4ded-bea5-3f6af1a70d08 d427a82c-6545-4fbe-8e87-030edb3be46d d5878036-e863-403e-a62c-7b9c7453336a"],
+  ];
+  const ownPart = (g) => {
+    const at = g.e.folder + "\\" + g.e.name, one = OWN_PARTS.find(([, rx]) => rx.test(at));
+    const its = (e) => { const m = /^\{([0-9a-f-]{36})\}/i.exec(e.detail); return !!m && one[2].includes(m[1].toLowerCase()) && !SCRIPTED.test(e.command || e.name); };
+    return one && (g.all || [g.e]).every(its) ? `${one[0]} registers this part for each account, under the number its makers gave it. That does not prove the file is the real one: check its signature if anything near it looks wrong.` : "";
+  };
+  // npm's own start scripts, npm.ps1 and npx.ps1, which end by running a line they put together, so PowerShell writes them
+  // down. Every version its makers published that does so, as a number made from its whole text: one more word in it makes
+  // another number. The longest is 1,737 letters. A text near the 4,000 that are kept may have been cut, so it is never one.
+  const NPM_OWN = new Set([872031415784053, 1208669292601278, 2966116036537077, 3346448793958149, 4220009310189135, 4228628481344397, 5008883467321064, 5754997084259043, 6131151796731674, 6286546060203222, 6744286622589960, 6755061164531759, 6866288956111269, 8166555609397263]);
+  const npmOwn = (g) => ((g.all || [g.e]).every((e) => /^program files\\nodejs\\np[mx]\.ps1$/i.test(e.folder + "\\" + e.name) && /\bevent 4104\b/i.test(e.from) && e.command.length < 2000 && NPM_OWN.has(markOf(e.command.replace(/\r\n/g, "\n").trimEnd())))
+    ? "This is the script that starts npm, which comes with Node.js, and its text is what its makers published. What npm was asked to do is not in it." : "");
   // A shell or script host started by a parent that has no reason to start one (boot, sign-in, accessibility, updater, FTP,
   // WMI writing back to the local ADMIN$ share, or DCOM-embedded MMC). Commands an older rule already has stay with it.
   const SHELL_HOST = /^(?:cmd|powershell|pwsh|wscript|cscript|mshta)\.exe$/i;
@@ -2324,7 +3312,7 @@ window.JEB_WORKER = function jebWorker() {
   // Programs that answer strangers, and what none of them needs in order to do it: a shell, or a tool people type into one.
   // A page that is compiled when it is first asked for (csc, vbc, cvtres) is not among them. The second list are servers whose
   // ordinary add-ons do run commands, so there the command has to be one for looking round, fetching or signing in.
-  const SERVES = /started by (?:[^,]*\\)?(w3wp|nginx|umworkerprocess|wsusservice|sqlservr|mysqld)\.exe\b/i, SERVES_BUSY = /started by (?:[^,]*\\)?(httpd|php-cgi|(?:ws_)?tomcat[\w.]*|java|postgres|oracle)\.exe\b/i;
+  const SERVES = /started by (?:[^,]*\\)?(w3wp|nginx|umworkerprocess|wsusservice|sqlservr|mysqld|crushftp(?:service)?|gladinetcloudmonitor)\.exe\b|started by [a-z]:\\(?:[^,]*\\)?(lexicom|vltrader|harmony)\\(?:[^,]*\\)?javaw?\.exe\b/i, SERVES_BUSY = /started by (?:[^,]*\\)?(httpd|php-cgi|(?:ws_)?tomcat[\w.]*|javaw?|postgres|oracle|cbssvcx64)\.exe\b/i;
   const TYPED_TOOL = /^(?:cmd|powershell|pwsh|[cw]script|mshta|rundll32|regsvr32|msbuild|installutil|certutil|bitsadmin|curl|wmic|reg|net1?|whoami|hostname|ipconfig|systeminfo|tasklist|taskkill|netstat|nltest|quser|qwinsta|query|arp|route|nslookup|ping|schtasks|sc|vssadmin|wevtutil|findstr|icacls|ssh|ftp|tar|finger|dsquery|klist|cmdkey|bash|wsl)\.exe$/i;
   const LOOKS_ROUND = /\b(?:whoami|nltest|quser|qwinsta|systeminfo|cmdkey|klist|dsquery|net1?(?:\.exe)?"?\s+(?:user|group|localgroup)|certutil|bitsadmin|mshta|downloadstring|downloadfile|invoke-webrequest|iwr|iex)\b|\s-e(?:nc\w*|c)?\s+[a-z0-9+\/=]{20,}|\bcurl(?:\.exe)?"?\s.{0,200}https?:/i;
   // The accounts Windows itself makes for a web site or a database: nobody signs in with one, so whatever it types was typed through the server.
@@ -2333,7 +3321,7 @@ window.JEB_WORKER = function jebWorker() {
     if (e.kind === "powershell") return SITE_ACCOUNT.test(e.who) ? "w3wp" : "";
     if (e.kind !== "process") return "";
     const typed = TYPED_TOOL.test(e.name) || ODD_PLACE.test(e.folder + "\\"), by = SERVES.exec(e.detail), busy = by ? null : SERVES_BUSY.exec(e.detail);
-    if (by) return typed ? by[1].toLowerCase() : "";
+    if (by) return typed ? (by[1] || by[2]).toLowerCase() : "";
     if (busy) return typed && LOOKS_ROUND.test(e.name + " " + saidBy(e)) ? busy[1].toLowerCase() : "";
     return !typed ? "" : SITE_ACCOUNT.test(e.who) ? "w3wp" : BASE_ACCOUNT.test(e.who) ? "sqlservr" : "";
   };
@@ -2351,6 +3339,167 @@ window.JEB_WORKER = function jebWorker() {
     String.raw`\bcurl(?:\.exe)?"?\s(?=.{0,400}\b(?:https?|ftps?|sftp):\/\/(?:[^\s\/@"']{1,100}@)?${HERE_ONLY})(?=(?:.{0,400}\s)?(?:-T\s?|--upload-file[\s=]|(?:-F|--form)[\s=]{0,3}["']?[\w-]{1,40}=["']?@|(?:-d|--data(?:-binary|-raw)?)[\s=]{0,3}["']?@))`,
     String.raw`\b(?:invoke-(?:restmethod|webrequest)|irm|iwr)\b(?=.{0,400}\s-infile\s)(?=.{0,400}\bhttps?:\/\/${HERE_ONLY})`, String.raw`\.uploadfile(?:async|taskasync)?\(\s*["']?(?:https?|ftp):\/\/${HERE_ONLY}`, String.raw`\bstart-bitstransfer\b.{0,300}-transfertype\s+upload`, String.raw`\bbitsadmin(?:\.exe)?"?\s.{0,200}\/upload\b`,
     String.raw`\b(?:scp|pscp|psftp|sftp)(?:\.exe)?"?\s.{0,300}@${HERE_ONLY}(?:\d{1,3}\.){3}\d{1,3}\b`, String.raw`\bftp(?:\.exe)?"?\s.{0,60}-s:`].join("|"), "i");
+  // Signs from the incident reports named in THREAT-DATA.md. Each is a test and what the command does, in plain words. They
+  // are only asked about a command that no rule above has (``unclaimed``), so a mark on an older finding still fits.
+  const setTo = (name, value) => String.raw`${name}.{0,80}?(?:\/d|-value|-propertyvalue)\s+["']?(?:0x0{0,7})?${value}["']?(?=[\s;)]|$)`;
+  const rx = (...parts) => { const all = parts.map((p) => (p instanceof RegExp ? p : new RegExp(p, "i"))); return (text) => all.every((r) => r.test(text)); };
+  const REG_SET = String.raw`\b(?:reg(?:\.exe)?"?\s+add|(?:set|new)-itemproperty)\b.{0,300}`;
+  const OPEN_PLACE = String.raw`(?:[a-z]:\\(?:users|programdata|perflogs|temp|windows\\temp|windows\\tasks)\\|%(?:public|programdata|allusersprofile|temp|tmp|appdata|localappdata|userprofile)%\\|\$env:(?:public|programdata|allusersprofile|temp|tmp|appdata|localappdata|userprofile)\\|\\\\[\w.-]+\\)`;
+  const POWER_GROUP = String.raw`(?:domain admins|enterprise admins|schema admins|administrators|esx admins|backup operators|account operators|server operators|dnsadmins|group policy creator owners)`;
+  const IN_REPORTS = (who) => `Switches like these were reported for ${who} ransomware.`;
+  // The program a command starts with, without its folder. A record does not always name it apart from the command.
+  const calledBy = (text) => { const m = /^\s*(?:"([^"]{1,300})"|(\S{1,300}))/.exec(text); return m ? (m[1] || m[2]).split(/[\\/]/).pop() : ""; };
+  const SIGNS = {
+    prepares: [
+      [rx(String.raw`\bfsutil(?:\.exe)?"?\s+behavior\s+set\s+symlinkevaluation\b.{0,80}\br2[rl]:1\b`), "It lets programs here follow links on other computers, so that one run reaches the files on shares too."],
+      [rx(REG_SET + setTo(String.raw`\bmaxmpxct\b`, "(?:65535|ffff)")), "It raises how many requests this machine takes over the network at a time to the most there is."],
+      // All but a few, or by pulling the plug. "-Force" alone only means "do not ask", which every shutdown script says.
+      [rx(String.raw`\bget-vm\b.{0,200}(?:\s-(?:ne|notin|notlike|notmatch)\s.{0,200}\|\s*stop-vm\b.{0,80}-force|\|\s*stop-vm\b.{0,80}-turnoff)\b`), "It switches off the virtual machines on this host by force, which lets go of their disks."]],
+    noShadows: [[rx(String.raw`\bwmic(?:\.exe)?"?\s+service\b.{0,80}\b(?:vss|swprv|wbengine|sdrsvc)\b.{0,60}\bchangestartmode\b.{0,12}\bdisabled|\bsc(?:\.exe)?"?\s+config\s+"?(?:vss|swprv|wbengine|sdrsvc)"?\s+start=\s*disabled|\bset-service\b(?=.{0,120}\b(?:vss|swprv|wbengine|sdrsvc)\b).{0,120}\bdisabled\b`), "It switches off the service that makes shadow copies or backups."]],
+    encrypts: [
+      [rx(String.raw`\s-dellog\b|\s--?encryption[-_]p(?:ath|ercent)\b`), IN_REPORTS("Akira")],
+      [rx(String.raw`\s-p="?(?:[a-z](?::\\?[^\s"]{0,200})?|\\\\[^\s"]{1,200})"?(?=\s|$)`, String.raw`\s-n=\d{1,3}(?=\s|$)`), IN_REPORTS("Akira")],
+      [rx(String.raw`\s--password[\s=]`, String.raw`\s--spread(?:-process|-vcenter)?(?=\s|$)`), IN_REPORTS("Qilin")],
+      [rx(String.raw`\s--password[\s=]`, String.raw`\s--(?:super|ultra)fast\b`), IN_REPORTS("The Gentlemen")],
+      [rx(String.raw`\s--dir\s`, String.raw`\s--mode\s+(?:fast|medium|slow|entire)\b`, String.raw`\s--noprint\b`), IN_REPORTS("Lynx")],
+      [rx(String.raw`\s-pass=\S`, String.raw`\s-enc=\d`), IN_REPORTS("SafePay")]],
+    tunnels: [
+      // VS Code's own way in from elsewhere, started from somewhere VS Code does not install itself.
+      [(text) => { const m = /^\s*(?:"([^"]+)"|(\S+))\s+(?:.{0,200}\s)?tunnel(?=\s|$)/i.exec(text), p = m && (m[1] || m[2]); return !!p && /\\code(?:-insiders|-tunnel(?:-insiders)?)?(?:\.exe)?$/i.test(p) && !/\\microsoft vs code(?: insiders)?\\/i.test(p); }, "It opens this computer to whoever holds an account with Microsoft or GitHub, through VS Code, which does not normally run from this folder."],
+      [rx(/\bqemu-system-\w{1,20}(?:\.exe)?"?\s/, /\bhostfwd=\w{1,10}:[^\s,]{0,80}:22(?=[\s,"']|$)/), "It starts a second computer inside this one, with a way in from outside by SSH."],
+      [rx(/\bqemu-system-\w{1,20}(?:\.exe)?"?\s/, /(?:-hd[a-d]\s{1,5}|\bfile=)"?[^\s,"]{1,200}\.(?:db|dll|dat|sys|log|txt|bin|tmp|png|jpg)(?=[\s,"']|$)/), "It starts a second computer inside this one, from a disk whose name says it is something else."],
+      [rx(/\sclient\s(?:.{0,200}\s)?R:(?:socks|[\w.]{1,80}(?::[\w.]{1,80}){1,3})(?=[\s"]|$)/), "The order of these words is that of Chisel, a tunnel, whatever the program is called. R: opens the way back into this network."],
+      [rx(/\s-connect\s+\S{1,200}:\d{2,5}\b/, /\s-(?:ignore-cert|accept-fingerprint)\b/), "These are the switches of Ligolo, a tunnel, whatever the program is called."],
+      [rx(/\b(?:ssh|plink|klink)(?:\.exe)?"?\s(?:.{0,300}\s)?-R\s*"?(?:(?:\*|[\w.]+):)?(?:\d{1,5}|\d{1,5}:[\w.-]{1,80}:(?:22|135|445|3389|5985|5986))"?(?=\s|$)/), "It gives the other end a way back into this network through SSH."],
+      [(text) => /\s(?:service\s+install|tunnel\s(?:.{0,200}\s)?run(?:\s.{0,80})?\s--token)\s+"?eyJ[\w+\/=-]{10,}/.test(text) && !/\bcloudflared\b/i.test(text), "It is given a key of the kind Cloudflare's tunnel takes, but the program goes by another name."],
+      [rx(String.raw`^\s*"?(?:[a-z]:\\(?:programdata|perflogs|temp|windows\\temp|users\\public)|%(?:public|programdata|allusersprofile|temp|tmp)%)\\[^"]{1,200}?\.exe"?\s(?:.{0,200}[\s=\/@"])?${HERE_ONLY}(?:\d{1,3}\.){3}\d{1,3}:\d{2,5}\b`, String.raw`\s--?(?:key|secret|token|auth|psk)\b`), "It gives a program, kept where programs do not normally live, an address on the internet and a key to get in there with."]],
+    loosens: [
+      [rx(REG_SET + setTo(String.raw`\bfdenytsconnections\b`, "0")), "It switches on Remote Desktop."],
+      [rx(REG_SET + setTo(String.raw`\blocalaccounttokenfilterpolicy\b`, "1")), "It gives local accounts full administrators' rights over the network."],
+      [rx(REG_SET + setTo(String.raw`\bdisablerestrictedadmin\b`, "0")), "It lets someone sign in by Remote Desktop with the hash of a password in place of the password."],
+      [rx(REG_SET + setTo(String.raw`\buserauthentication\b`, "0")), "It shows Remote Desktop's sign-in screen to anybody who connects."],
+      [rx(String.raw`\bnetsh(?:\.exe)?"?\s+advfirewall\s+firewall\s+add\s+rule\b`, String.raw`\blocalport=(?:\d+,)*(?:22|135|445|3389|5985|5986)\b`, String.raw`\baction=allow\b`, String.raw`\bdir=in\b`), "It opens the firewall for signing in from other computers."],
+      [rx(String.raw`\bnew-netfirewallrule\b`, String.raw`-localport\s+["']?(?:22|135|445|3389|5985|5986)\b`, String.raw`-action\s+["']?allow\b`), "It opens the firewall for signing in from other computers."],
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+share\s+"?[^\s="]{1,80}=\s*"?[a-z]:\\?"?(?=\s|$)`), "It shares a whole drive with the network."],
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+share\s+"?[^\s="]{1,80}=\s*"?` + OPEN_PLACE + String.raw`.{0,200}\/grant:"?everyone\b`), "It shares a folder that anybody here can write to with everybody on the network."],
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+localgroup\s+"?remote (?:desktop|management) users"?\s.{0,120}\/add\b|\badd-localgroupmember\b.{0,120}["']remote (?:desktop|management) users["']`), "It lets an account sign in to this machine from another computer."],
+      [rx(String.raw`\b(?:takeown|icacls)(?:\.exe)?"?\s.{0,120}\\termsrv\.dll\b`), "It takes hold of the file Remote Desktop itself is made of. Changing it lets several people be signed in at once without the first one noticing."],
+      [rx(String.raw`\bnetsh(?:\.exe)?"?\s+advfirewall\s+firewall\s+set\s+rule\s+group="?(?:network discovery|file and printer sharing|remote desktop|windows management instrumentation[^"]{0,10}|windows remote management)"?\s+new\s+enable="?yes\b`), "It opens the firewall for a whole group of ways in from other computers."]],
+    empowers: [
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+group\s+"?` + POWER_GROUP + String.raw`"?\s.{0,200}\/add\b|\badd-adgroupmember\s+(?:.{0,160}?-identity\s+)?["']?` + POWER_GROUP + String.raw`(?=["'\s;|]|$)`), "It puts an account in a group with power over the whole domain, or over the VMware hosts that trust it."]],
+    accounts: [
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+localgroup\s+"?administr[^\s"]{3,10}"?\s.{1,120}\/add\b|\badd-localgroupmember\b.{0,120}["'\s]administr[^\s"']{3,10}`), "It gives an account an administrator's rights on this machine."],
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+user\s+(?:"?[^\s"\/]{1,60}"?\s.{0,120}\/add\b|\/add\s+\S)|\bnew-localuser\s`), "It makes an account."],
+      [rx(String.raw`\bnet1?(?:\.exe)?"?\s+user\s+"?[\w-]{1,15}\$"?\s+"?[^\s"\/]`), "It sets the password of a computer's own account. Nobody signs in with one, and whoever knows its password can act as that computer."]],
+    guesses: [
+      [rx(String.raw`\s--?(?:u|users?|l|login|usernames?)[\s=]+"?[^\s"]*(?:user|name|login|account)[^\s"]*\.(?:txt|lst|csv)\b`, String.raw`\s--?(?:p|pass\w*)[\s=]+"?[^\s"]*(?:pass|pwd|pw)[^\s"]*\.(?:txt|lst|csv)\b`), "It is given one file with names and one with passwords."]],
+    sent: [
+      [rx(String.raw`\\\\(?:127\.0\.0\.1|localhost|%computername%)\\(?:admin|[a-z])\$\\\w{1,40}\s+2\^?>\^?&1`), "What it answers is written to a hidden share of this same machine, to be read from another one."],
+      [rx(String.raw`\/q\s+\/c\s.{1,4000}\s1?\^?>\s*"?(?:(?:[a-z]:|%systemroot%|%windir%)?\\(?:windows\\)?temp\\)[a-z]{4,12}(?:\.tmp)?"?\s+2\^?>\^?&1`), "What it answers is written to a file with a name made of random letters, to be read from another computer."]],
+    stays: [
+      [rx(String.raw`\bsc(?:\.exe)?"?\s+(?:\\\\\S+\s+)?create\s.{0,200}\bbinpath=\s*.{0,60}?\\svchost(?:\.exe)?"?\s+-k\b`), "It makes a service that hides among Windows' own, inside svchost. Windows and real installers do not make theirs with this command."],
+      [rx(String.raw`\bschtasks(?:\.exe)?"?\s.{0,300}\/create\b`, String.raw`\/xml\s+"?(?:(?:[a-z]:\\(?:programdata|perflogs|users\\public|windows\\temp)|%(?:programdata|allusersprofile|public)%)\\[^\\"]{1,120}\.\w{2,4})"?(?:\s|$)`), "It makes a scheduled task from a file lying loose in a folder where every account can write."],
+      [rx(String.raw`\bschtasks(?:\.exe)?"?\s.{0,300}\/create\b`, String.raw`\/tr\s.{0,120}?` + OPEN_PLACE + String.raw`(?!chocolatey\\(?:bin\\)?choco\.exe\b)`), "It makes a scheduled task that starts something from a folder where programs do not normally live."],
+      [rx(String.raw`\bsc(?:\.exe)?"?\s+(?:\\\\\S+\s+)?create\s.{0,200}\bbinpath=\s*.{0,60}?` + OPEN_PLACE), "It makes a service from a file in a folder where programs do not normally live."],
+      [rx(String.raw`\breg(?:\.exe)?"?\s+add\s.{0,60}\\currentversion\\run(?:once)?\b.{0,200}\/d\s.{0,60}?` + OPEN_PLACE + String.raw`(?![^\\]+\\appdata\\local\\(?!temp\\))(?<!%localappdata%\\)`), "It makes something start at every sign-in, from a folder where programs do not normally live."]],
+    blinds: [
+      [rx(String.raw`\bbcdedit(?:\.exe)?"?\s.{0,120}\bdisableelamdrivers\s+(?:yes|on|true|1)\b`), "It stops virus protection from starting before other drivers do."],
+      [rx(String.raw`\breg(?:\.exe)?"?\s+(?:add\s.{0,120}\\autologger\\(?:defender\w*|eventlog-\w+|sense\w*)\b.{0,80}\/d\s+"?(?:0x)?0"?(?=\s|$)|delete\s.{0,120}\\autologger\\(?:defender|eventlog-|sense))`), "It stops Windows from recording what Defender or the event logs are told."],
+      [rx(String.raw`\breg(?:\.exe)?"?\s+add\s.{0,120}\\control\\safeboot\\(?:network|minimal)\\(?!msiserver(?:["\s]|$))`), "It makes a program of somebody's choice start in Safe Mode, where most security software does not."],
+      [rx(String.raw`\breg(?:\.exe)?"?\s+delete\s.{0,120}\\contextmenuhandlers\\epp\b`), "It takes away Defender's own entry in the menu for scanning a file."],
+      [rx(String.raw`\bsystemsettingsadminflows(?:\.exe)?"?\s+defender\s+(?:(?:rtp|disableenhancednotifications)\s+1|(?:submitsamplesconsent|spynetreporting)\s+0)\b`), "It changes Defender's switches with the program behind the Settings page. A click there can start the same one."]],
+    passwords: [
+      [rx(REG_SET + setTo(String.raw`\buselogoncredential\b`, "1")), "It tells Windows to keep the password of everybody who signs in readable in memory."],
+      [rx(String.raw`\b(?:esentutl|copy|xcopy|robocopy|copy-item|cp)\b.{0,300}\\(?:login data|logins\.json|key4\.db|network\\cookies)(?=["'\s]|$)`), "It copies the file a browser keeps saved passwords or signed-in sessions in."],
+      // Stealers start the browser on somebody's real profile with its developer's door open. A test does it on an empty one.
+      [rx(String.raw`--remote-debugging-(?:port|pipe)\b`, String.raw`--user-data-dir=.{0,120}\\(?:google\\chrome|microsoft\\edge|bravesoftware\\brave-browser)\\user data\b|--window-position=-\d{4,}`), "It starts the browser so that another program can control it, on a person's own profile or where nobody sees it. Cookies can be read that way."],
+      [rx(String.raw`\bveeambackup\b`, String.raw`\bselect\b.{0,200}\bpassword\b.{0,200}\bcredentials\b`), "It reads the passwords the Veeam backup program has saved."],
+      [rx(String.raw`\bselect\b.{0,200}\bveeambackup\]?\.\[?dbo\]?\.\[?credentials\b`), "It reads the passwords the Veeam backup program has saved."],
+      [rx(String.raw`\breg(?:\.exe)?"?\s+(?:query|export|save)\s.{0,120}\\(?:simontatham\\putty\\sessions|martin prikryl\\winscp 2\\sessions|(?:orl|realvnc|tightvnc|tigervnc)\\(?:winvnc\w*|vncserver|server))\b`), "It reads what PuTTY, WinSCP or a VNC program has saved of the machines somebody signs in to, which can hold their passwords."],
+      [rx(String.raw`\b(?:compress-archive|7z\w?|rar|winrar|tar|makecab)\b.{0,300}(?:\*\.(?:hiv|hive)\b|\bsam\.(?:hiv|hive|save?)\b|\b(?:system|security)\.(?:hiv|hive)\b)`), "It packs saved copies of the registry's password files."]],
+    sends: [
+      [(text) => /^(?:"[^"]{1,300}"|\S+)\s+(?:copy|copyto|sync|move)\s.{0,300}?\s"?[\w-]{2,40}:(?!\\|\/\/)/i.test(text) && /\s(?:--(?:transfers|max-age|min-age|max-size|copy-links|multi-thread-streams|no-check-certificate|bwlimit|config|ignore-existing|exclude|include|checkers|drive-\w+)\b|-q(?=\s|$)|-P(?=\s|$))/.test(text) && !/^rclone/i.test(calledBy(text)), "These are the words and switches of rclone, which copies to cloud storage, but the program goes by another name."],
+      [(text) => /^(?:"[^"]{1,300}"|\S+)\s+(?:.{0,200}\s)?backup\s.{0,300}--(?:files-from|repository-file|exclude-file|exclude-caches)\b/i.test(text) && !/^(?:restic|autorestic|rustic|borg|kopia|wbadmin)/i.test(calledBy(text)), "These are the words of restic, which sends backups to another place, but the program goes by another name."]],
+    fetches: [
+      [rx(String.raw`\b(?:irm|invoke-restmethod)\b(?!\s+(?:-(?:uri|usebasicparsing)\s+){0,2}["']?https:\/\/(?:community\.chocolatey\.org|dot\.net|builds\.dotnet\.microsoft\.com|get\.scoop\.sh)\/).{0,300}(?:\bout-file\b|\s-outfile\b|>).{0,200}\.(?:ps1|bat|cmd|vbs|js|hta)\b.{0,100}?(?:;|&&|\|)\s*(?:&|start\b|saps\b|start-process\b|powershell|pwsh)`), "It fetches a script, saves it and runs it."],
+      [rx(String.raw`\bhttps?:\/\/(?:\d{8,10}|(?=[\da-fx.]{0,40}0x)(?:0x[\da-f]{1,8}|\d{1,3})(?:\.(?:0x[\da-f]{1,2}|\d{1,3})){0,3})(?=[:\/\s"']|$)|\b(?:irm|iwr|invoke-restmethod|curl|wget)(?:\.exe)?\s+["']?\d{8,10}\/`), "The address is written as one number or in hexadecimal, which hides where it goes."],
+      [rx(OPEN_PLACE + String.raw`[^"]{0,200}\\(?:node|php|pythonw?|deno|bun|javaw?|autoit3|luajit|lua)\.exe"?\s+(?:(?!-m\s)-\S+\s+(?:[\w.=]+\s+)?){0,6}"?` + OPEN_PLACE + String.raw`[^\s"]{1,200}\.(?:cfg|conf|txt|log|dat|tmp|ini|bin|png|jpg)"?(?=\s|$)`), "It runs a script that has the ending of a settings or text file."],
+      [rx(String.raw`\bfor\s+\/r\b|\bget-childitem\b|\bgci\b|\bfindstr\b`, String.raw`\\user data\b|\\cache_data\b|\\firefox\\profiles\b`, String.raw`\(?["']?f_\*|\\cache_data\b|\\cache2\\entries\b`, String.raw`%~z\w|\.length\b|\b(?:copy|move|ren|copy-item|move-item|expand|start|call|iex)\b`), "It looks through the browser's cache for a file a web page had put there, so that nothing had to be downloaded."]],
+    saves: [
+      [rx(String.raw`\bbcp(?:\.exe)?"?\s.{0,400}\bqueryout\s+"?[^"\s]{1,200}\.(?:exe|dll|ps1|bat|cmd|hta|vbs|sys|aspx?)\b`), "It writes a program out of a table in the database. A program can be brought to a database server that way with nothing being downloaded."],
+      [rx(String.raw`\b(?:curl|wget)(?:\.exe)?"?\s`, String.raw`\bhttps?:\/\/${HERE_ONLY}(?:\d{1,3}\.){3}\d{1,3}(?=[:\/])`, String.raw`\.(?:exe|dll|ps1|bat|cmd|hta|vbs|js|msi|scr)\b`), "It fetches a program from an address that is only a number, with no name."],
+      [rx(String.raw`\b(?:curl|wget)(?:\.exe)?"?\s.{0,400}[a-z]:\\windows\\(?:servic~\d|serviceprofiles)\\.{0,200}\.(?:exe|dll|ps1|bat|cmd|hta|vbs|js|msi|scr)\b`), "It has the account of a service, which nobody signs in with, fetch a program."],
+      [rx(String.raw`\bhttp:\/\/${HERE_ONLY}(?:\d{1,3}\.){3}\d{1,3}:443(?=[\/\s"']|$)`), "It talks openly through the door that is kept for protected pages. That gets past a firewall which only looks at the door."],
+      [rx(String.raw`\bcurl(?:\.exe)?"?\s.{0,200}-o\s+"?` + OPEN_PLACE + String.raw`[^"]{1,200}\.(?:exe|dll|ps1|bat|cmd|hta|vbs|js|msi|scr)"?\s.{0,60}https?:\/\/\S{1,300}\s*&&?\s*\S`), "It fetches a program into a folder for temporary files and goes straight on to the next command."]],
+    loads: [ // one that sets it to start by itself is with ``stays``
+      [rx(String.raw`^(?!.{0,200}(?:\bschtasks\b|\breg(?:\.exe)?"?\s+add\b|\bsc(?:\.exe)?"?\s+(?:\\\\\S+\s+)?create\b))`, String.raw`\b(?:rundll32|regsvr32)(?:\.exe)?"?\s+(?:[\/-]\w+(?::\w*)?\s+){0,4}"?(?:[a-z]:\\(?:programdata|perflogs|temp|windows\\temp|windows\\tasks|users\\public|users\\[^\\"]{1,60}\\(?:downloads|desktop|documents|music|pictures|videos|appdata\\(?:roaming|local\\temp)))\\|%(?:public|programdata|allusersprofile|temp|tmp|appdata)%\\)`), "It has Windows' own program run code from a file that any account can put there."]],
+    forgets: [
+      [rx(String.raw`\bpsconsolereadline\]::clearhistory\b|\b(?:remove-item|rm|del|erase|clear-content|set-content)\b.{0,200}(?:\bhistorysavepath\b|\\consolehost_history\.txt\b)|\bset-psreadlineoption\b.{0,80}\bsavenothing\b`), "It empties or switches off the list PowerShell keeps of what was typed."],
+      [rx(String.raw`\breg(?:\.exe)?"?\s+delete\s.{0,200}\\(?:runmru|typedpaths|terminal server client\\(?:default|servers)|recentdocs|userassist)\b`), "It deletes Windows' own list of what this account ran, opened or connected to."]],
+    remotes: [
+      [rx(String.raw`\s--set-password\b`, String.raw`\banydesk\b|\becho\b`), "It gives AnyDesk a password, so that anybody who knows it can come in with nobody at the screen."],
+      [rx(String.raw`\banydesk[\w.-]{0,40}\.exe"?\s.{0,200}--install\b`, String.raw`--silent\b`), "It installs AnyDesk without showing anything."],
+      [rx(String.raw`\brustdesk[\w.-]{0,40}\.exe"?\s.{0,120}--(?:password|silent-install|install-service)\b`), "It sets up RustDesk to be reached with nobody at the screen."]],
+    gathers: [
+      // An archive of only the newer files, or only some kinds of file, in pieces. Backups take everything and need no pieces.
+      [rx(String.raw`^(?:"[^"]{1,300}"|\S+)\s+(?:a|m)\s`, String.raw`\s-t[nab]\d{1,5}[dhm]\b`, String.raw`\s-v\d{1,6}[kmgb]?\b|\s-n@?\*?\.?\w|\s-hp`), "It packs only files changed lately, in the way published reports have for files about to be taken."],
+      [rx(String.raw`^(?:"[^"]{1,300}"|\S+)\s+(?:a|m)\s`, String.raw`(?:\s-n\*\.\w{2,5}\b.{0,40}){2}`, String.raw`\s-(?:v\d{1,6}[kmgb]?|hp\S*|m0)\b`), "It packs only some kinds of document, in the way published reports have for files about to be taken."],
+      [rx(String.raw`(?:^|[\s"\\\/])(?:win)?rar(?:\.exe)?"?\s+(?:a|m)\s`, String.raw`\s-hp\S`, String.raw`\s-inul\b|\\(?:programdata|perflogs|users\\public|windows\\temp)\\(?:[^\\"\s]+\\)?rar\.exe`), "It packs files without a word on the screen, with a password that hides their names as well."]],
+  };
+  // Remote control by itself, and not a tunnel or a copying tool: ZeroTier's own installer hides its two parts this way.
+  const CONTROLS = /\b(?:anydesk|screenconnect|connectwise control|teamviewer|rustdesk|splashtop|netsupport|simplehelp|ultraviewer|supremo|remote utilities|dwagent|dwservice|aeroadmin|ammyy|hoptodesk|action1|mesh ?agent|atera|remotepc|todesk|awesun)\b/i;
+  const heard = new WeakMap(); // what a command says, or nothing when a rule above has it already
+  const unclaimed = (e) => {
+    if (!isCommand(e) || e.src === "linux") return "";
+    let text = heard.get(e);
+    if (text === undefined) { text = saidBy(e); heard.set(e, text = fresh(e) && !BLINDS.test(text) && !PROXIES.test(text) && !MORE_PROXIES.test(text) && !SENDS.test(text) && !MACHINE_KEY.test(text) ? text : ""); }
+    return text;
+  };
+  const meant = (kind, e) => { const text = unclaimed(e), one = text && SIGNS[kind].find(([test]) => test(text)); return one ? one[1] : ""; };
+  const does = (kind) => (e) => meant(kind, e) && saidBy(e).slice(0, 160);
+  const inWords = (...kinds) => (g) => { const words = kinds.map((k) => meant(k, g.e)).find(Boolean); return words ? " " + words : ""; };
+
+  // Commands that map out a company's network. Each by itself is a day's work for somebody in IT. What somebody does who has
+  // just got in is several of them, of different kinds, one after another. The ones marked ask the domain, not this machine.
+  const TO_DOMAIN = String.raw`\/do(?:m|main)?\b`;
+  const LOOKING = [
+    ["who the domain's administrators are", true, String.raw`\bnet1?(?:\.exe)?"?\s+group\s+"?(?:domain|enterprise|schema|esx) admins"?\s(?!.{0,200}\/(?:add|del)).{0,80}` + TO_DOMAIN + String.raw`|\bget-(?:ad|domain)groupmember\b.{0,80}admins`],
+    ["the domain's trusts", true, String.raw`\bnltest(?:\.exe)?"?\s.{0,80}\/(?:domain_trusts|all_trusts|trusted_domains)|\s-sc\s+trustdmp\b|\bget-(?:ad|domain|net(?:domain|forest))trust\b`],
+    ["its domain controllers", true, String.raw`\bnltest(?:\.exe)?"?\s.{0,80}\/dclist|\bnet1?(?:\.exe)?"?\s+group\s+"?domain controllers|\bdsquery(?:\.exe)?"?\s+server\b|\s-sc\s+dclist\b|_ldap\._tcp\.dc\._msdcs|\bget-(?:addomaincontroller|domaincontroller|netdomaincontroller)\b`],
+    ["its computers", true, String.raw`\bnet1?(?:\.exe)?"?\s+group\s+"?domain computers|\bget-(?:adcomputer|domaincomputer|netcomputer)\b.{0,120}-(?:ldap)?filter\s*["'{(]{0,3}\s*(?:\*|enabled|operatingsystem|objectc|(?:dns)?(?:host)?name\s+-like\s+["']{0,2}\*)|\bget-(?:domaincomputer|netcomputer)\b.{0,120}\||\bobjectcategory=computer\b|\bdsquery(?:\.exe)?"?\s+computer\b|\bnet1?(?:\.exe)?"?\s+view\s+` + TO_DOMAIN],
+    ["its accounts", true, String.raw`\bnet1?(?:\.exe)?"?\s+(?:user|accounts|group)\s+` + TO_DOMAIN + String.raw`|\bobjectcategory=(?:person|group|organizationalunit|subnet)\b|\bdsquery(?:\.exe)?"?\s+(?:user|group|\*)|\bget-(?:aduser|domainuser|netuser)\b.{0,120}-filter\s*["'{(]?\s*\*|\bsetspn(?:\.exe)?"?\s.{0,40}-q\s+\*\/`],
+    ["its shares", true, String.raw`\binvoke-sharefinder\b|\bfind-(?:domainshare|interestingdomainsharefile)\b|\bnet1?(?:\.exe)?"?\s+view\s+(?:\/all|\\\\)`],
+    ["which account this is", false, String.raw`^"?(?:\S{0,200}\\)?whoami(?:\.exe)?\b|[&|;]\s*whoami\b|\/c\s+"?whoami\b`],
+    ["what this machine is", false, String.raw`\bsysteminfo\b`],
+    ["its network", false, String.raw`\bipconfig(?:\.exe)?"?\s+\/all\b|\barp(?:\.exe)?"?\s+-a\b|\broute(?:\.exe)?"?\s+print\b|\bnetstat(?:\.exe)?"?\s+-\w*[ano]`],
+    ["who is signed in", false, String.raw`\b(?:quser|qwinsta)\b|\bquery(?:\.exe)?"?\s+(?:user|session)\b`],
+    ["who can administer this machine", false, String.raw`\bnet1?(?:\.exe)?"?\s+localgroup\s+"?administrators"?\s*(?:$|[&|>])`],
+    ["which virus protection it has", false, String.raw`\bsecuritycenter2\b.{0,120}\bantivirusproduct\b`],
+    ["saved passwords and tickets", false, String.raw`\bcmdkey(?:\.exe)?"?\s+\/list\b|\bklist(?:\.exe)?"?\s*(?:$|[&|>])`],
+  ].map(([what, far, words]) => ({ what, far, rx: new RegExp(words, "i") }));
+  const looksFor = (e) => { if (!isCommand(e) || e.src === "linux" || OWN_MODULE.test(saidBy(e))) return []; const text = e.decoded || e.command || e.name; return LOOKING.filter((l) => l.rx.test(text)); };
+  // The run of an hour that asked the most: three commands of three kinds, two of them to the domain, or of four kinds and one.
+  // Where the domain controllers are is what a help desk asks as well, beside this machine's network, when a computer cannot
+  // reach the domain: with those two and no other question to the domain it takes five.
+  function mapped(g) {
+    const all = g.all.map((e) => ({ e, kinds: looksFor(e) }));
+    let best = null;
+    for (let from = 0, to = 0; from < all.length; from++) {
+      while (to < all.length && all[to].e.t - all[from].e.t <= 3600) to++;
+      const run = all.slice(from, Math.min(to, from + 200)), kinds = new Set(run.flatMap((x) => x.kinds)), asked = [...kinds].filter((k) => k.far), far = asked.length;
+      const helped = far === 1 && asked[0].what === "its domain controllers" && [...kinds].some((k) => k.what === "its network");
+      if (run.length >= 3 && far && kinds.size >= (far > 1 ? 3 : helped ? 5 : 4) && (!best || kinds.size > best.kinds.length)) best = { run, kinds: LOOKING.filter((k) => kinds.has(k)) };
+    }
+    if (!best) return false;
+    const events = best.run.map((x) => x.e), last = events[events.length - 1];
+    Object.assign(g, { n: events.length, first: events[0].t, last: last.t, e: last, fresh: last, all: events, asked: best.kinds.map((k) => k.what), each: events.map((e) => `${stampOf(e.t)}  ${e.who}  ${(e.command || e.name).slice(0, 200)}`) });
+    return true;
+  }
+  // Tools that run a command here for somebody at another computer leave a service with their own name, which starts it.
+  // WMI starts things for other computers too, and a script lying loose in a folder for data is no management tool's.
+  const BY_WMI = /started by (?:[^,]*\\)?wmiprvse\.exe\b/i, LOOSE_SCRIPT = /(?:[a-z]:\\(?:programdata|perflogs|temp|users\\public|windows\\temp)|%(?:programdata|allusersprofile|public)%)\\[^\\"\s]{1,80}\.(?:bat|cmd|ps1|vbs|js)(?=["\s]|$)/i;
+  const sentHere = (e) => { if (e.kind === "process" && BY_WMI.test(e.detail) && LOOSE_SCRIPT.test(saidBy(e)) && !oddParent(e) && !meant("sent", e)) return "wmiprvse"; const m = e.kind === "process" && /started by (?:[^,]*\\)?(psexesvc|paexec[\w-]*|csexecsvc|remcomsvc|winexesvc)\.exe\b/i.exec(e.detail); return m ? m[1].toLowerCase() : ""; };
+
   // What a service that was turned off was there for, when it was not to protect: getting files back, or writing things down.
   const guarded = (e) => (e.kind !== "service-stopped" ? "" : /shadow|backup|system restore|veeam/i.test(e.detail) ? "recovery" : /event ?log|sysmon/i.test(e.detail) ? "records" : "");
 
@@ -2362,6 +3511,21 @@ window.JEB_WORKER = function jebWorker() {
   const ownDriver = (e) => (e.other || e.how === "made" || e.how === "deleted" ? "" : (OWN_DRIVERS.find(([rx]) => rx.test(e.folder + "\\" + e.name)) || ["", ""])[1]);
   const LIST_LIMITS = `A driver that is not on the list${HASHES.date ? ", whose newest entry is from " + HASHES.date + "," : ""} gives nothing here, and neither does a file no record has the SHA-1 of.`;
 
+  const joined = (e) => e.what.startsWith("Joined"); // Quick Assist's page for a session, and not the one for its end
+  const SET_SHOWS = "A scheduled job, a service or a start-up script runs something from a hidden folder or one that anyone can write to, or does what intruders' commands do: download and run in one go, hand out a shell, mine cryptocurrency. Or a library is put into every program.";
+  const SET_NEXT = "Read the whole file, and collect what it starts. Then look for who signed in, or what the web server was asked, just before the file changed.";
+  // What stolen keys are used for comes from many addresses, and is one matter for the account whose keys they are.
+  const KEYS_USED = /^(?:aws-probe|aws-root|refused-many|machines-many)$/;
+  const CLOUD_KEY = (e) => e.sign + " " + e.who + (KEYS_USED.test(e.sign) ? "" : " " + e.host);
+  const fromPlaces = (g) => { const all = new Set((g.all || [g.e]).map((e) => e.host).filter(Boolean)); return all.size > 1 ? ` From ${all.size.toLocaleString("en-GB")} addresses.` : ""; };
+  const CLOUD = (e, kinds, levels) => kinds.split(" ").includes(e.kind.slice(6)) && e.kind.startsWith("cloud-") && levels.includes(e.level[0]) && CLOUD_KEY(e);
+  // One finding for each name virus protection gave, whatever machines and files it was in.
+  const avKey = (e) => (e.threat || e.what).toLowerCase();
+  const onMachines = (g) => { const all = new Set(g.all.map((e) => e.machine).filter(Boolean)); return all.size > 1 ? ` On ${all.size.toLocaleString("en-GB")} machines: ${[...all].slice(0, 8).join(", ")}${all.size > 8 ? " and others" : ""}.` : ""; };
+  const nasKey = (e) => e.kind + " " + e.what + " " + e.who + " " + e.host + " " + e.detail.slice(0, 80);
+  // A sensor's alert by its rule's number, or else by its name, for one matter at whatever addresses. A name can hold an address.
+  const ALERT = (e) => { if (/^visit /.test(e.ref)) return e.ref; const name = e.detail.replace(/: [\d,]+ times?\b.*$/s, ""), m = /\[rule (\d+:\d+)(?::\d+)?\]$/.exec(name); return m ? "rule " + m[1] : name; };
+  const REFUSED = /, and refused$/;
   const EV_RULES = [
     { id: "ev-log-cleared", question: "traces", weight: 3, needs: "logs", learn: "log-cleared", title: "An event log was cleared",
       shows: "Someone emptied an event log. Windows writes one last record of it: which log, when, and the account that did it.",
@@ -2378,6 +3542,29 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it worked. Some sites answer every request the same way, and a scanner can look like this.",
       next: "Read what the same address asked for in the minutes after. A visit to a page nobody else uses, or a new file in the site's folders, means it probably worked.",
       pick: (e) => e.kind === "web-attack" && e.level === "high" && (e.what + " from " + e.host) },
+    // Keeps the number it had as an answered attack, so that a mark somebody gave it still fits.
+    { id: "ev-web-home", keyed: "ev-web-attack", question: "remote", weight: 1, needs: "weblog", learn: "weblog", title: "An attack on the web site only got the home page back",
+      shows: "A request that is a known attack was answered with the site's home page, exactly as large as everybody else gets it. This kind of attack sends something else back when it works, or needs a page that is a program.",
+      cannot: "What the server did for certain. The log has the size of an answer and not its words.",
+      next: "Nothing by itself. Read what else the same address asked for, and check that the program the attack is made for is not on this server.",
+      pick: (e) => e.kind === "web-attack" && e.level === "home" && (e.what + " from " + e.host) },
+    { id: "ev-web-ran", question: "remote", weight: 3, needs: "weblog", learn: "weblog", title: "The web server handed out its own shell",
+      shows: "Requests climbed out of the web site's folder to the server's own shell, such as /bin/sh, and were answered OK. Where the server may run programs, that is somebody giving it commands. Where it may not, it gave the file away. Either way the hole is open.",
+      cannot: "What was sent to the shell: that is in the request's body, which this log leaves out. A few sites answer everything with one page.",
+      next: "Take the server off the internet. Look for what the web server's account started and which files it made from the first of these requests on. The server's error log may have what was sent.",
+      pick: (e) => e.kind === "web-ran" && "shell", lead: (e) => e.sign === "own-shell" },
+    { id: "ev-web-sent", question: "ran", weight: 3, needs: "weblog", learn: "weblog", title: "Commands were sent through the web site",
+      shows: "The web server kept what visitors sent it, in its error log or in the audit log of its guard (ModSecurity), and these requests carried commands for the server: to its own shell, or to a page of the site.",
+      cannot: "That a command did what it set out to. An error log does not say what was answered, and an answer of 200 does not show that a page ran anything. Only the start of a long one is kept.",
+      next: "Read them in the Toolkit under Web server logs, those that download or hide something first. Look for the addresses and file names in them in every other record.",
+      pick: (e) => e.kind === "web-sent" && e.level !== "low" && !REFUSED.test(e.what) && "sent", lead: (e) => e.sign !== "sent",
+      sum: (g) => { const tells = new Map(); for (const e of g.all) if (e.sign !== "sent") { const say = e.detail.split(/[;.]/)[0]; tells.set(say, (tells.get(say) || 0) + 1); }
+        return `. In all ${g.n.toLocaleString("en-GB")} different command${g.n === 1 ? "" : "s"}${tells.size ? ". What they do: " + [...tells].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([say, k]) => `${say.toLowerCase()} (${k})`).join("; ") : ""}`; } },
+    { id: "ev-web-sent-refused", question: "ran", weight: 1, needs: "weblog", learn: "weblog", title: "Commands were sent through the web site, and refused", many: "commands",
+      shows: "Requests carried commands for the server, and every one was answered with an error such as 404 Not found. Programs that go round the internet send these to every web site.",
+      cannot: "That nothing ran. A page an intruder left can answer 404 on purpose.",
+      next: "Look for the addresses and file names in them in every other record. Without a trace of them there is nothing more to do.",
+      pick: (e) => e.kind === "web-sent" && REFUSED.test(e.what) && "refused" },
     { id: "ev-web-login", question: "remote", weight: 3, needs: "weblog", learn: "weblog", title: "Passwords were guessed on the web site, and one may have worked",
       shows: "One address sent a sign-in page a long run of tries, then got the answer a good password gets.",
       cannot: "That it was the right answer to a guess: some sites send people on after a failure too.",
@@ -2398,6 +3585,16 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "When the file was made, or by whom.",
       next: "Find the file in Triage and compare its created time with its first visit here.",
       pick: (e) => e.kind === "web-new-page" && e.level !== "low" && e.page },
+    { id: "ev-web-scan-far", question: "remote", weight: 2, needs: "weblog", learn: "weblog", title: "The address behind a stronger finding also searched the web site for a way in",
+      shows: "One address asked for many pages that are not there, or tried attacks that were refused. The same address used a page like a web shell, had an attack answered, or signed in after guessing. So this is no passing scanner: it is how that began.",
+      cannot: "That one person did both. Everybody in an office, or behind a proxy, can come from one address.",
+      next: "Read this address's requests from the first one on. The last pages it looked for before the stronger finding are most likely the way in.",
+      pick: (e) => webNoise(e) && farAtAll.has(e.host) && ("from " + e.host) },
+    { id: "ev-web-far-in", question: "remote", weight: 3, needs: "weblog", and: "linux", learn: "nixlogs", title: "An address that attacked the web site also signed in",
+      shows: "The web server's log has this address using a page like a web shell, or getting an answer to an attack. After that the same address signed in as this account, over SSH or the VPN, and in these logs it never had before.",
+      cannot: "That one person did both. Everybody in an office, or behind a proxy, can come from one address.",
+      next: "Treat the account's password or key as known to somebody else. Read what the account ran after this, and find where else it can sign in.",
+      pick: (e) => (nixIn(e) || vpnIn(e)) && newAfter(e) && ("from " + e.host + " " + e.who) },
     // Every web server on the internet is scanned all day, so these are one finding, and an ordinary-looking one.
     { id: "ev-web-low", question: "remote", weight: 1, needs: "weblog", learn: "weblog", title: "Something on the web site that is a weak sign by itself",
       shows: "A page hardly anyone else uses was sent data, an attack got an answer from inside the network, or a large file went out. Each has an ordinary explanation more often than not.",
@@ -2408,7 +3605,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Addresses asked for pages that are not there, or tried attacks that were refused.",
       cannot: "Whether any of them came back another way, or from another address.",
       next: "Read the list in the Toolkit if a finding above names an address: it may have scanned the site first.",
-      pick: (e) => webNoise(e) && "scan", many: "addresses or signs of scanning",
+      pick: (e) => webNoise(e) && !farAtAll.has(e.host) && "scan", many: "addresses or signs of scanning",
       calm: () => "Every web site that can be reached from the internet is scanned like this all day long." },
     // ---- Linux and VMware ESXi (see asTyped, above)
     { id: "ev-ssh-guessed", question: "remote", weight: 3, needs: "linux", learn: "nixlogs", title: "Someone signed in after many wrong tries from the same address",
@@ -2417,22 +3614,88 @@ window.JEB_WORKER = function jebWorker() {
       next: "Ask the account's owner about that minute. Then read what the account ran after it, in the Toolkit under Commands and PowerShell.",
       pick: (e) => nixIn(e) && e.tried >= GUESSES && ("from " + e.host + " " + e.who) },
     { id: "ev-ssh-outside", question: "remote", weight: 2, needs: "linux", learn: "nixlogs", title: "Someone signed in to this Linux machine or ESXi host from an internet address",
-      shows: "A sign-in that worked came from an address on the internet: over SSH, or to the ESXi host's own page. The first and last time and how many are given for each account and address.",
+      shows: "A sign-in that worked came from an address on the internet: over SSH, Telnet or FTP, or to the ESXi host's own page. The first and last time and how many are given for each account and address.",
       cannot: "Who it was. Rented servers are looked after this way every day, and somebody with a stolen key looks the same as its owner. A name in place of an address is not judged here.",
       next: "Ask whether the address is one your people use. An account that never came from there before comes first. An ESXi host should not be reachable from the internet at all.",
       pick: (e) => nixIn(e) && !(e.tried >= GUESSES) && outsideHost(e) && ("from " + e.host + " " + e.who) },
+    { id: "ev-ssh-many", question: "remote", weight: 3, needs: "linux", learn: "nixlogs", title: "One Linux account was signed in to with its password from many places on the internet",
+      shows: "Within a month this account's password was used from five or more networks on the internet that have nothing to do with each other. A password that was guessed is soon used by others too, because lists of them are sold and shared.",
+      cannot: "Who they were. Somebody who travels, or who uses a VPN that changes its address, can look the same, and so can an account that a team shares.",
+      next: "Ask the account's owner about the addresses. Test accounts and those of services come first: nobody should sign in to them from outside. Then read what the account ran.",
+      pick: (e) => e.places && "many " + e.who,
+      sum: (g) => { const from = [...new Set(g.all.map((e) => e.host))]; return `. In all ${from.length} addresses: ${from.slice(0, 8).join(", ")}${from.length > 8 ? ` and ${from.length - 8} more` : ""}`; } },
     { id: "ev-ssh-in", question: "remote", weight: 1, needs: "linux", learn: "nixlogs", title: "Sign-ins to this Linux machine or ESXi host",
       shows: "Sign-ins that worked from inside the network or at the machine itself, counted together.",
       cannot: "That each was the account's owner. An intruder who is already inside the network comes from an inside address too.",
       next: "Read the list in the Toolkit, under Sign-ins and accounts, for an account or an address that does not belong.",
-      pick: (e) => nixIn(e) && !(e.tried >= GUESSES) && !outsideHost(e) && "inside", names: true, many: "sign-ins from inside or at the machine", each: (e) => `${stampOf(e.t)}  ${e.who}  ${e.host || e.what}` },
+      pick: (e) => nixIn(e) && !(e.tried >= GUESSES) && !outsideHost(e) && !overMesh(e) && "inside", names: true, many: "sign-ins from inside or at the machine", each: (e) => `${stampOf(e.t)}  ${e.who}  ${e.host || e.what}` },
     { id: "ev-ssh-noise", question: "remote", weight: 1, needs: "linux", learn: "nixlogs", title: "Addresses on the internet guessed at passwords and none got in",
       shows: "Failed sign-ins from internet addresses that have no sign-in that worked in these logs, counted together.",
       cannot: "That nobody got in. A log that was turned over, edited or not collected can hold the one that worked.",
       next: "Nothing, unless the count jumps on a day that matters. Closing SSH to the internet, or allowing keys only, ends it.",
       pick: (e) => guesses(e) && "outside", names: true, many: "failed sign-ins from the internet", calm: () => "Any machine that can be reached over SSH from the internet is tried like this all day, every day." },
+    { id: "ev-nix-plain", question: "remote", weight: 1, needs: "linux", learn: "nixlogs", title: "Telnet, FTP or rsh was used to reach this Linux machine",
+      shows: "Somebody connected over a service that sends everything as it is typed, passwords too. Anybody on the way could read them. The addresses are listed.",
+      cannot: "That anybody got in: this is the connection, and the sign-in is a line of its own where the machine wrote one.",
+      next: "Look for a sign-in in the minutes after it, and for new accounts and programs after that. These services were how older machines were broken into. Switch them off.",
+      pick: (e) => e.src === "linux" && e.kind === "reached" && (outsideHost(e) ? "from outside" : "from inside"), many: "connections over Telnet, FTP or rsh", each: (e) => `${stampOf(e.t)}  ${e.host}  ${e.what}` },
+    { id: "ev-vpn-in", question: "remote", weight: 1, needs: "vpnlog", learn: "nixlogs", title: "Sign-ins to the VPN",
+      shows: "OpenVPN wrote down who signed in and from which address. They are counted together, and the account and address that appeared last are named.",
+      cannot: "Who sat at the other end. Somebody with a stolen certificate or password looks the same as its owner.",
+      next: "Look at the account and address that appeared last. An account with an address it never used before, on a day of the break-in, is the one to ask about.",
+      pick: (e) => vpnIn(e) && "vpn", names: true, many: "sign-ins to the VPN", each: (e) => `${stampOf(e.t)}  ${e.who}  ${e.host}` },
+    { id: "ev-dns-out", question: "left", weight: 3, needs: "dnslog", learn: "nixlogs", title: "Data was sent out in the names that were asked for (DNS)",
+      shows: "Hundreds of long names, all different and all under one name, were asked for. That is how data is sent out past a firewall: every question is a piece of it, and whoever owns the end of the name is sent them all. A program on this network can be steered the same way.",
+      cannot: "What was in it. The pieces are coded. The size is the most the names can hold, and a few security programs look things up by hash in a way that is much the same.",
+      next: "The address given is the computer that asked. Go to it, and look for the program that was running then and for files packed or read just before. Block the name at its end, and look for it in other logs.",
+      pick: (e) => e.src === "linux" && e.kind === "dns-out" && e.page, sum: (g) => (g.n > 1 ? `. In ${g.n} logs together about ${sizeText(g.sent)}` : "") },
+    { id: "ev-dns-tunnel", question: "remote", weight: 3, needs: "linux", learn: "nixlogs", title: "A tunnel through DNS",
+      shows: "A program such as iodine or dnscat2 was at work here, or somebody spoke to one. It carries a whole connection inside questions to a name server, which nearly every firewall lets through. Somebody outside can come in that way, and files can go out.",
+      cannot: "Who set it up, or what went through it. An address can be another name server's, which only passed the question on. Some people use one to get past the limits of a hotel's or an airport's network, and testers bring them.",
+      next: "Ask who runs it. Look for the addresses that came in, and for those the tunnel gave out, in the sign-in logs of this machine and of others. Then find what installed it in the shell histories.",
+      pick: (e) => e.src === "linux" && e.kind === "dns-tunnel" && "dns-tunnel " + e.ref, lead: (e) => /^Somebody came in/.test(e.what),
+      sum: (g) => { const from = [...new Set(g.all.map((e) => e.host).filter(Boolean))], under = [...new Set(g.all.map((e) => e.page).filter(Boolean))]; return `${from.length ? `. Addresses that used it: ${from.slice(0, 5).join(", ")}${from.length > 5 ? ` and ${from.length - 5} more` : ""}` : ""}${under.length ? `. Names it used: ${under.slice(0, 4).join(", ")}${under.length > 4 ? " and others" : ""}` : ""}`; } },
+    { id: "ev-dns-flood", question: "remote", weight: 2, needs: "dnslog", learn: "nixlogs", title: "A name server was used to flood somebody else",
+      shows: "One name was asked for by the ten thousand, in the way that brings the longest answer. The address that seems to ask is made up: it is the victim's, who is then sent all the answers (DNS amplification). It means that this server answers anybody who asks.",
+      cannot: "That anybody got into this machine: it need not have been. The log has the questions and not the answers, so how much was sent is not known.",
+      next: "Let the server answer its own network only, and limit how often it answers. The address named here is the victim and not the attacker, so do not go after it.",
+      pick: (e) => e.src === "linux" && e.kind === "dns-flood" && "dns-flood " + e.page },
+    { id: "ev-nix-hidden", question: "traces", weight: 3, needs: "livelist", learn: "nixlogs", title: "Something hides on this Linux machine, as a rootkit does",
+      shows: "UAC asked the same thing in two ways and got two answers: a program was running that ps leaves out, or a file is on the disk that the list of every file does not have. A rootkit does that. It changes what every other program is told.",
+      cannot: "Which rootkit it is, or what else it hides. Anything that is missing from the other lists of this collection may be missing for the same reason.",
+      next: "Do not trust what this machine says about itself. Copy its disk from outside, and its memory, and compare. Read which library is in /etc/ld.so.preload, and look for what was made in the same minutes.",
+      pick: (e) => e.src === "linux" && e.sign === "hidden" && "hidden", lead: (e) => e.kind === "process",
+      sum: (g) => {
+        const of = (test) => [...new Set(g.all.filter(test).map((e) => e.name || "a program only in memory"))].sort((a, b) => a.includes(" ") - b.includes(" ") || (a < b ? -1 : 1)), say = (names) => names.slice(0, 6).join(", ") + (names.length > 6 ? ` and ${names.length - 6} more` : ""), run = of((e) => e.kind === "process"), file = of((e) => e.kind === "hidden");
+        return (run.length ? `. Left out of ps: ${say(run)}` : "") + (file.length ? `. Left out of the list of every file: ${say(file)}` : "");
+      } },
+    { id: "ev-nix-net", question: "remote", weight: 3, needs: "netlist", learn: "nixlogs", title: "An open port or a connection on Linux that does not look right",
+      shows: "UAC writes down every open port and connection, with the program behind it. These had no program named although the others do, or belonged to a shell, to netcat, to a program from a folder anyone can write to, or to the SSH server itself and to no sign-in.",
+      cannot: "What went through it. A part of the kernel can hold a connection with no program named. Trawl leaves out the usual ones, such as network drives.",
+      next: "Look for the address at the other end in every other record. Its program, where one is named, is under its number in live_response/process/proc.",
+      pick: (e) => e.src === "linux" && e.kind === "connection" && "net " + e.what.toLowerCase() + " " + e.ref },
+    { id: "ev-served-switch", question: "remote", weight: 3, needs: "linux", learn: "nixlogs", title: "A web server's own account became somebody else",
+      shows: "An account made for a web server or a database changed into another account with su. Nobody signs in with such an account, so whoever did this was already giving the server commands, and had the other account's password.",
+      cannot: "How they came to the password. The site's own settings files and a password used twice are the usual ways.",
+      next: "Change that password everywhere it was used. Read the web server's log just before this minute, then what the other account ran after it.",
+      pick: (e) => e.src === "linux" && e.kind === "explicit-logon" && SITE_ON_NIX.test(e.who) && (e.who.toLowerCase() + " " + e.what.toLowerCase()) },
+    { id: "ev-nix-root-nowhere", question: "ran", weight: 3, needs: "linux", learn: "nixlogs", title: "Somebody was root, and nothing says how",
+      shows: "Sudo was used by root inside a person's session, and since the machine started the log has no sudo, su or sign-in that made anybody root. A program that uses a hole in the system leaves exactly this.",
+      cannot: "Which hole it was. A line taken out of the log, or a program that gives root in a way of its own, looks the same.",
+      next: "Read what this account ran and copied here just before, and look for programs left in its home folder and in /tmp. Everything done after this was done as root.",
+      pick: (e) => e.src === "linux" && e.kind === "root-nowhere" && "root " + e.who },
+    { id: "ev-nix-root-starts", question: "persist", weight: 2, needs: "linux", learn: "nixlogs", title: "Root starts a file that another account may change",
+      shows: "The machine starts this file by itself with the rights of root, and the file belongs to another account, or everyone may change it. Whoever has that account can put commands in it that run as root.",
+      cannot: "That anybody did. Programs are often set up like this by mistake.",
+      next: "Open the file and read what it does. Hold the day it last changed against the other findings, then give it to root.",
+      pick: (e) => e.src === "linux" && e.kind === "root-starts" && e.folder + "\\" + e.name },
+    { id: "ev-nix-stranger", question: "ran", weight: 2, needs: "nixfiles", learn: "nixlogs", title: "Files among Linux's own belong to an account that does not exist",
+      shows: "Files that can be run lie in folders that only the system fills, and their owner is a number that no account on this machine has. That number came with them: an archive keeps the owner it was packed by, so somebody with the rights of root unpacked one here.",
+      cannot: "That they are harmful. Some makers of software pack their files carelessly, and an account can have been deleted since.",
+      next: "Look at the files named, and list all files with this owner (find / -uid and the number). Hold the time against the sign-ins and the other findings.",
+      pick: (e) => e.src === "linux" && e.kind === "stranger" && "owner " + e.sign },
     { id: "ev-nix-reverse", question: "remote", weight: 3, needs: "linux", learn: "shellhistory", title: "A command handed a shell to another machine",
-      shows: "A command joined a shell to a network connection going out (a reverse shell). Whoever is at the other end can type commands here, and a firewall that only looks at what comes in lets it through.",
+      shows: "A command joined a shell to a network connection. Most go out to somebody who waits (a reverse shell), which a firewall that only looks at what comes in lets through. Some wait on a port here for whoever connects. Either way the other end can type commands on this machine.",
       cannot: "That it connected. Testers use the same lines, and so do lessons on security.",
       next: "Note the address and port and look for them in every other record. Read what the same account did just before and after.",
       pick: did("reverse") },
@@ -2452,7 +3715,7 @@ window.JEB_WORKER = function jebWorker() {
       next: "Find what starts it again: cron, a systemd unit, a changed .bashrc. Then find the way in, starting with the web server and SSH.",
       pick: did("miner") },
     { id: "ev-nix-tool", question: "ran", weight: 3, needs: "linux", learn: "shellhistory", title: "A known attack tool was named in a command",
-      shows: "A command names a tool made for looking for ways to become root, for taking passwords or for moving to other machines.",
+      shows: "A command names a tool made for looking for ways to become root, for taking passwords or for moving to other machines. Or it names a file by a number, the way Exploit-DB names the attacks it publishes.",
       cannot: "Whether it worked, or was allowed. Paid testers use the same tools.",
       next: "Ask whether a test was planned for that day. Then look for what it wrote, often in /tmp.",
       pick: did("tool") },
@@ -2467,17 +3730,33 @@ window.JEB_WORKER = function jebWorker() {
       next: "Look at what started it: a web server's account has no reason to. Then read what the same account ran after it.",
       pick: did("spawn") },
     { id: "ev-nix-tmp-run", question: "ran", weight: 2, needs: "linux", learn: "shellhistory", title: "Something was run from a folder anyone can write to",
-      shows: "A command started something in /tmp, /var/tmp, /dev/shm or the ESXi host's storage, or made a file there ready to run. Intruders use these folders because every account can write to them.",
+      shows: "A command started something in /tmp, /var/tmp, /dev/shm, /run/lock or the ESXi host's storage, or made a file there ready to run. Intruders use these folders because every account can write to them.",
       cannot: "What the file was. Installers and people testing a script do this too.",
       next: "Look for the file in the file list. If it is gone, the audit log or the web server's log may show where it came from.",
       pick: did("tmp-run") },
+    { id: "ev-nix-live", question: "ran", weight: 3, needs: "linux", learn: "nixlogs", title: "A program that does not look right was running on Linux",
+      shows: "UAC writes down every program that was running when it collected. These ran from a hidden folder or one that anyone can write to, were in memory with no file on the disk, had a name only the kernel uses, or were started with a command that intruders use.",
+      cannot: "That it is harmful. Programs that come as one file (AppImage) and some installers run from /tmp, and Docker and its like run from memory for a moment. Some programs people install for themselves live in a hidden folder.",
+      next: "Collect the program: UAC keeps a copy of those whose file was deleted, under live_response/process/proc. Look at what started it and at its connections, in live_response/network.",
+      pick: did("live") },
+    { id: "ev-nix-web-run", question: "ran", weight: 3, needs: "linux", learn: "nixlogs", title: "A web request started programs that were still running",
+      shows: "A web server leaves the request in the environment of a program it starts, and UAC copied that. These programs came from a request that asked for a shell itself or climbed out of the web site's folder. So somebody gave the server commands through the web, and what they started was still there.",
+      cannot: "What the request carried, or who was behind the address. It can be a machine that was itself broken into.",
+      next: "Find the same address and minute in the web server's log. Collect the programs: UAC keeps those whose file was deleted, under live_response/process/proc. Look at their connections, in live_response/network.",
+      pick: (e) => e.src === "linux" && e.sign === "web-run" && ("from " + e.host), lead: (e) => !/^(?:\S*\/)?(?:ba|da|z|k|a)?sh$/.test(e.command.trim()),
+      sum: (g) => (g.n > 1 ? ` In all ${g.n} programs: ${g.all.slice(0, 5).map((e) => `${(/Process (\d+)/.exec(e.detail) || [])[1]} ${e.command.slice(0, 40)}`).join("; ")}${g.n > 5 ? " and others" : ""}.` : "") },
+    { id: "ev-nix-blanked", question: "traces", weight: 2, needs: "linux", learn: "nixlogs", title: "Sign-ins were blanked out of Linux's own record of them",
+      shows: "wtmp has one record after another for each sign-in and each start of the machine. Here a few whole ones between two others hold nothing but zeros, which is what tools leave that take one person's sign-ins out.",
+      cannot: "Whose they were. A machine that lost its power can leave a gap too, though seldom one that begins and ends exactly with a record.",
+      next: "Look in auth.log, the journal, the audit log and the firewall for who signed in between the times on both sides of the gap.",
+      pick: did("blanked") },
     { id: "ev-nix-logs", question: "traces", weight: 3, needs: "linux", learn: "shellhistory", title: "A Linux or ESXi log was emptied, changed or deleted",
-      shows: "A command deleted, emptied or edited one of the system's logs. There is hardly ever an honest reason to do that to the log that is in use.",
+      shows: "A command deleted, emptied or edited one of the system's logs, or opened one in an editor that is no text and that nobody reads there. There is hardly ever an honest reason to do that to the log that is in use.",
       cannot: "What was in it. A person short of disk space can do this without meaning harm.",
       next: "Compare the log with others for the same hours: the audit log, the journal, and any copy sent to another machine. Look at what happened just before.",
       pick: did("logs") },
-    { id: "ev-nix-history", question: "traces", weight: 2, needs: "linux", learn: "shellhistory", title: "The shell's history was switched off or emptied",
-      shows: "A command stopped the shell from writing down what is typed, or deleted what it had written.",
+    { id: "ev-nix-history", question: "traces", weight: 2, needs: "linux", learn: "shellhistory", title: "The shell's history was switched off, emptied or edited",
+      shows: "A command stopped the shell from writing down what is typed, deleted what it had written, or opened that file in an editor, where single lines can be taken out.",
       cannot: "What was typed. Some people do this out of habit, or because they typed a password.",
       next: "Look at the same account in the audit log and auth.log, which do not depend on the history.",
       pick: did("history") },
@@ -2497,7 +3776,7 @@ window.JEB_WORKER = function jebWorker() {
       next: "Check the account against the people who should have it. Then see when it first signed in.",
       pick: did("root") },
     { id: "ev-nix-account", question: "persist", weight: 2, needs: "linux", learn: "shellhistory", title: "A command made an account or set a password",
-      shows: "Somebody typed a command that makes an account or sets a password. Ransomware crews change root's password on an ESXi host to lock its owners out.",
+      shows: "Somebody typed a command that makes an account, sets a password or opens the list of accounts to change it by hand. Ransomware crews change root's password on an ESXi host to lock its owners out.",
       cannot: "That it worked, or whose account it was for when the command does not say.",
       next: "Look for the account in auth.log and in /etc/passwd. Ask whether there is a ticket for it.",
       pick: did("account") },
@@ -2506,11 +3785,19 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Whose key it is. This is also the ordinary way to set up SSH.",
       next: "Open authorized_keys, check each line against the people who should have one, and take out the rest.",
       pick: did("key") },
+    { id: "ev-nix-set", question: "persist", weight: 3, needs: "linux", learn: "nixlogs", title: "Something that does not look right is set to start by itself on Linux",
+      shows: SET_SHOWS, cannot: "When it was added: the time is when its file last changed. A few honest programs keep themselves in a hidden folder.",
+      next: SET_NEXT, pick: did("set") },
     { id: "ev-nix-stay", question: "persist", weight: 2, needs: "linux", learn: "shellhistory", title: "A command set something to start by itself",
       shows: "A command wrote to cron, a systemd folder, a start-up script, the list of libraries every program loads, or a shell's own start file.",
       cannot: "That it is harmful. This is also how services and backups are set up.",
       next: "Open the file it wrote and read what it starts. One that runs something in /tmp, a hidden folder or from the network comes first.",
       pick: did("stay") },
+    { id: "ev-nix-module", keyed: "ev-nix-stay", question: "persist", weight: 2, needs: "linux", learn: "shellhistory", title: "A part was loaded into the kernel from a file",
+      shows: "A command used insmod, which puts a file straight into the running kernel. Rootkits get in this way, and from there they can hide files, programs and connections from everything else on the machine.",
+      cannot: "That it is harmful, or that it is still loaded. Drivers that somebody built here are loaded like this too, and so are tools that copy the memory for an investigation, such as LiME.",
+      next: "Collect the file it names. Look for it in /lib/modules and for what loads it at the next start: /etc/modules, /etc/modules-load.d or a service.",
+      pick: did("module") },
     { id: "ev-nix-suid", question: "persist", weight: 2, needs: "linux", learn: "shellhistory", title: "A program was set to run with its owner's rights",
       shows: "A command set the SUID bit, or gave a program a right of root. If root owns the program, anyone who starts it acts as root. A copy of bash with this bit is an old way back in.",
       cannot: "That it was used. A few programs, such as sudo and ping, need this.",
@@ -2572,6 +3859,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Why. Some of these are switched off to look for a fault.",
       next: "Check whether it was switched on again. A program started from /tmp or the storage soon after comes first.",
       pick: did("esxi-guard") },
+    { id: "ev-esxi-note", question: "ran", weight: 3, needs: "linux", learn: "esxi", title: "The ESXi host's own web page was written over",
+      shows: "A command replaced the page that an ESXi host shows in a browser before anybody signs in. Ransomware crews put their note there, so that it is the first thing an administrator sees.",
+      cannot: "What the page says now. A company may put a notice of its own there, though seldom by hand.",
+      next: "Open the host's address in a browser, or read the file, and look for a note. If there is one, look at the storage before anything is restarted.",
+      pick: did("esxi-note") },
     { id: "ev-esxi-open", question: "remote", weight: 2, needs: "linux", learn: "esxi", title: "SSH or the shell was switched on for an ESXi host",
       shows: "The host was told to let people in by SSH or its own shell. Both are off when ESXi is installed, and ransomware crews switch them on to work from.",
       cannot: "Who did it. Support staff switch SSH on to look for a fault, and some leave it on.",
@@ -2597,7 +3889,49 @@ window.JEB_WORKER = function jebWorker() {
       shows: "An account signed in to this machine by Remote Desktop from an address inside the network, or one the log does not give.",
       cannot: "That the person was who the account says. An intruder already inside moves between machines this way.",
       next: "Ask whether this account is expected to use Remote Desktop here, and from that machine. Then look at the machine it came from.",
-      pick: (e) => rdpIn(e) && !outside(e) && !LOOPBACK.test(addressOf(e.detail)) && (e.who + " from " + (addressOf(e.detail) || "an address not given")), lead: signedIn },
+      pick: (e) => rdpIn(e) && !outside(e) && !overMesh(e) && !LOOPBACK.test(addressOf(e.detail)) && (e.who + " from " + (addressOf(e.detail) || "an address not given")), lead: signedIn },
+    // Remote Desktop with its network sign-in is one matter, so the two are one finding for an account and an address.
+    { id: "ev-mesh-in", question: "remote", weight: 2, needs: "logs linux ual", learn: "logon", title: "Signed in over Tailscale, or from a provider's shared addresses",
+      shows: "A sign-in that worked came from an address that is not on the internet and not of the local network either. Tailscale gives these to the machines on its private network (100.64.0.0 to 100.127.255.255), and some phone and internet providers use the same ones for their customers.",
+      cannot: "Where the other machine was. Over Tailscale it can be anywhere, and intruders set it up too, to come back in without being seen by a firewall.",
+      next: "Ask whether Tailscale is used here, and whose machine has this address: its list of machines says so, with the day each one was added. If nobody knows, look for when it was installed on this machine and by whom.",
+      pick: (e) => { const as = overMesh(e); return as && ((e.src === "linux" ? "linux " : e.kind === "server-access" || e.kind === "gateway" ? e.kind + " " : "") + as[1]).toLowerCase(); },
+      before: overMesh, lead: (e) => rdpIn(e) && signedIn(e), names: true },
+    { id: "ev-net-outside", question: "remote", weight: 3, needs: "logs", learn: "logon", title: "Network sign-in from an internet address",
+      shows: "An account completed a Windows network sign-in (event 4624, logon type 3) from a public internet address.",
+      cannot: "What was done in the session, or whether the address belongs to a legitimate user behind a gateway or VPN.",
+      next: "Check whether the account should sign in from that address, and look for failed sign-ins before it and Remote Desktop or file-share use right after.",
+      pick: (e) => {
+        if (!netOutside(e)) return "";
+        const k = netOutsideKey(e);
+        return (!netOutsideIdx || !netOutsideIdx.split || netOutsideIdx.priority.has(k)) ? k : "";
+      },
+      lead: netElevated,
+      sort: (a, b) => {
+        const ia = netOutsideIdx && netOutsideIdx.info.get(a.key), ib = netOutsideIdx && netOutsideIdx.info.get(b.key);
+        return (Number(!!(ib && ib.elevated)) - Number(!!(ia && ia.elevated)))
+          || (Number(!!(ib && ib.admin)) - Number(!!(ia && ia.admin)))
+          || ((ib ? ib.failed : 0) - (ia ? ia.failed : 0))
+          || (b.last - a.last) || side(a.key, b.key);
+      },
+      capNote: (hidden) => `${hidden.toLocaleString("en-GB")} more qualifying ${hidden === 1 ? "pair is" : "pairs are"} not shown.`,
+      told: (e) => {
+        const ip = addressOf(e.detail), n = failedByIp ? (failedByIp.get(ip.toLowerCase()) || 0) : 0;
+        if (!n) return null;
+        const tail = `The same address also had ${n.toLocaleString("en-GB")} failed ${n === 1 ? "sign-in" : "sign-ins"}.`;
+        return { detail: e.detail ? `${e.detail.replace(/\.$/, "")}. ${tail}` : tail };
+      } },
+    { id: "ev-net-outside-many", question: "remote", weight: 2, needs: "logs", learn: "logon", title: "Many network sign-ins from internet addresses",
+      shows: "More than ten account and internet address pairs completed Windows network sign-ins (event 4624, logon type 3). Pairs without administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address are grouped here.",
+      cannot: "Whether every account was expected to connect from those addresses. Pairs with administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address stay separate above.",
+      next: "Open Sign-ins and accounts in the Toolkit to review the full list of accounts and addresses, especially outside normal hours.",
+      pick: (e) => (!netOutside(e) || !netOutsideIdx || !netOutsideIdx.split || netOutsideIdx.priority.has(netOutsideKey(e))) ? "" : "many",
+      many: "network sign-ins from internet addresses", names: true,
+      by: () => {
+        const p = netOutsideIdx ? netOutsideIdx.otherPairs : 0;
+        return p ? `${p.toLocaleString("en-GB")} other account and address ${p === 1 ? "pair" : "pairs"} grouped here. ` : "";
+      },
+      told: (e) => ({ detail: `1 other account and address pair grouped here. ${e.detail}` }) },
     { id: "ev-server-outside", question: "remote", weight: 3, needs: "ual", learn: "ual", title: "An account reached this server from an internet address",
       shows: "Windows Server counted an account using one of its roles, such as file sharing, from a public internet address.",
       cannot: "What was done, or that it was the account's owner. Behind a VPN or a gateway the address is that device, not the person.",
@@ -2608,8 +3942,8 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Windows Server counted each account using one of its roles from each address, with the first day, the last day and how many times.",
       cannot: "What was opened or changed. It is one count for each account and address, written about once a day.",
       next: "Read the User Access Logging file in the Toolkit for accounts and addresses that do not belong, and for one that first appears on a day of the break-in.",
-      pick: (e) => e.kind === "server-access" && !outsideHost(e) && !e.who.endsWith("$") && !LOOPBACK.test(e.host) && "inside", names: true, many: "accounts and addresses reached this server" },
-    { id: "ev-logon-failed", question: "remote", weight: 2, needs: "logs linux", learn: "logon", title: "Many failed sign-ins",
+      pick: (e) => e.kind === "server-access" && !outsideHost(e) && !overMesh(e) && !e.who.endsWith("$") && !LOOPBACK.test(e.host) && "inside", names: true, many: "accounts and addresses reached this server" },
+    { id: "ev-logon-failed", question: "remote", weight: 2, needs: "logs linux sqllog", learn: "logon", title: "Many failed sign-ins",
       shows: "Twenty or more sign-ins failed from the same place. That is what guessing passwords looks like.",
       cannot: "Whether any guess worked. A service with an old password fails over and over too.",
       next: "Look for a sign-in that worked from the same address, or for the same account, soon after the failures stop.",
@@ -2623,12 +3957,15 @@ window.JEB_WORKER = function jebWorker() {
         if ((e.kind !== "account" && e.kind !== "group") || e.src === "registry") return "";
         const c = createdFor(e);
         if (c) { const o = c.was ? { ...c, ...c.was } : c; return o.what + " " + o.who + " " + o.detail; }
-        return e.what + " " + e.who + (e.src === "linux" ? "" : " " + e.detail);
+        if (e.src === "linux") { const o = partOf(e) || e; return o.what + " " + o.who; }
+        return e.what + " " + e.who + " " + e.detail;
       },
-      lead: (e) => e.what === "Account created",
-      calm: (g) => { const e = g.head || g.e; return bySetup(e) || byDomainSetup(e) || defaultUserRemoved(e); },
+      lead: (e) => e.what === "Account created" || (e.src === "linux" && !partOf(e)),
+      counts: (e) => e.src === "linux" && !partOf(e),
+      calm: (g) => { const e = g.head || g.e; return byPackage(g) || bySetup(e) || lateSetup(e) || byDomainSetup(e) || defaultUserRemoved(e); },
       // The event names who did it. The finding is about the account that it was done to, so it says that one first.
-      told: (e) => {
+      told: (e, g) => {
+        if (e.src === "linux") return toldTogether(e, g);
         const it = accountIn(e), by = e.who ? "by " + e.who : "by an account it does not name";
         if (!it) return null;
         if (!it.how) return { who: it.name, detail: `Done ${by}. Account number ${it.number}` };
@@ -2660,6 +3997,16 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "When it was added. The time is when the service's registry key last changed, and an update changes it too.",
       next: "Open SYSTEM in Registry Explorer and read the service's ImagePath. Then find the file it names and check when it arrived.",
       pick: (e) => e.kind === "service" && oddService(e) && (e.folder + "\\" + e.name + " " + e.command.slice(0, 80)), calm: (g) => usualApp(g.e) },
+    { id: "ev-task-psexec", question: "persist", weight: 3, needs: "logs tasks", learn: "tasks", title: "A scheduled task runs PsExec against other computers",
+      shows: "A scheduled task is set up to run PsExec (or PAExec) against one or more other computers, or a list of computers. Any password in the command is hidden.",
+      cannot: "Whether it succeeded or who placed the file there. IT staff occasionally schedule PsExec tasks too.",
+      next: "Check who registered the task and which computers it targets. Inspect those computers for PSEXESVC and the program the task pushed.",
+      pick: (e) => taskPsexec(e) && ((e.from || "").split(",")[0] + " " + (e.detail || "").split(";")[0]).toLowerCase() },
+    { id: "ev-task-hidden", question: "persist", weight: 3, needs: "logs tasks", learn: "tasks", title: "A task hidden among Windows' own runs something Windows did not bring",
+      shows: "The task is in the folder where Windows keeps its own, under \\Microsoft\\Windows, but it runs something from a folder for data, from the web, or with a program Windows does not have. Intruders put theirs there because nobody reads that long list.",
+      cannot: "That it is harmful. A few companies put their own tasks there.",
+      next: "Read the whole task in Windows\\System32\\Tasks, then the program or script it starts. Look at who made it, and at everything else from those minutes.",
+      pick: (e) => hiddenTask(e) && (/^(?:Task )?([^;]+)/i.exec(e.detail)[1].trim() + " " + e.folder + "\\" + e.name).toLowerCase() },
     { id: "ev-task", question: "persist", weight: 2, needs: "logs tasks", learn: "tasks", title: "A scheduled task runs a script, or a program from an unusual folder",
       shows: "A task is set to run something by itself: a script host such as PowerShell, a program that can be told to run anything, or one kept where programs do not normally live.",
       cannot: "That it is harmful. Updaters for some ordinary software look the same.",
@@ -2675,16 +4022,16 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Who did it, from the registry alone. Some software asks for an exclusion when it installs.",
       next: "See what is in the excluded place. Tools are often dropped into a folder right after it is excluded.",
       pick: (e) => (e.kind === "defender-off" || e.kind === "defender-exclusion" || (e.kind === "service-stopped" && !guarded(e))) && (e.what + " " + e.detail), calm: win7DefenderStop },
-    { id: "ev-defender-found", question: "ran", weight: 3, needs: "logs", learn: "defender", title: "Windows Defender found something",
+    { id: "ev-defender-found", question: "ran", weight: 3, needs: "logs defender", learn: "defender", title: "Windows Defender found something",
       shows: "Defender reported a threat by name, with the file it was in.",
       cannot: "That it was stopped, or that it was the only one. A tool that was caught is often followed by one that was not.",
       next: "Read the threat name and the path. Look at what was made in the same folder in the minutes around it.",
-      pick: (e) => e.kind === "defender-found" && ((/\b[A-Z][A-Za-z]+:[\w./!-]+/.exec(e.detail) || [e.detail])[0]), files: true },
+      pick: (e) => e.kind === "defender-found" && ((/\b[A-Z][A-Za-z]+:[\w./!-]+/.exec(e.detail) || [e.detail])[0]), files: true, ends: (e) => GUARD_ACTED.test(e.what), sum: guardDid },
     { id: "ev-powershell", question: "ran", weight: 2, needs: "logs", learn: "powershell", title: "A PowerShell command worth reading",
       shows: "PowerShell ran a command that downloads, hides what it does, changes virus protection, clears records or names a known tool.",
       cannot: "That it worked. The log has what was run, not what came back.",
       next: "Read the whole script in the PowerShell log, event 4104. If it is encoded, decode the Base64 and read that.",
-      pick: (e) => e.kind === "powershell" && (worth(e) || (/\bevent 4104\b/i.test(e.from) && !OWN_MODULE.test(saidBy(e)) && PS_JOINED_CALL.test(saidBy(e)))) && !stronger(e) && saidBy(e).slice(0, 160) },
+      pick: (e) => e.kind === "powershell" && (worth(e) || (/\bevent 4104\b/i.test(e.from) && !OWN_MODULE.test(saidBy(e)) && PS_JOINED_CALL.test(saidBy(e)))) && !stronger(e) && saidBy(e).slice(0, 160), calm: npmOwn },
     { id: "ev-usb", question: "devices", weight: 2, needs: "registry tools", learn: "usb", title: "A USB storage device was plugged in",
       shows: "A USB drive was connected to this machine. The registry keeps its make, model and serial number.",
       cannot: "What was copied to or from it. Look for shortcuts and jump lists that point at its drive letter.",
@@ -2742,11 +4089,16 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That it is harmful. Some ordinary programs put a shortcut there when they are installed.",
       next: "Read what it runs and with which arguments. A script host, or a program in a user or temporary folder, comes first.",
       pick: (e) => e.kind === "shortcut" && /\\startup(?:$|,|\\)/i.test(e.from) && (e.from + " " + e.folder + "\\" + e.name) },
-    { id: "ev-opened-away", question: "devices", weight: 2, needs: "links", learn: "links", title: "A file was opened from a USB drive, disc or network share",
-      shows: "A shortcut or jump list on this machine points at a file on a removable drive, a CD or DVD, or another machine's share.",
+    { id: "ev-note-opened", question: "ran", weight: 3, needs: "links webcache", learn: "links", title: "Somebody opened a ransom note",
+      shows: "A shortcut, a jump list or Windows' own web history says that this account opened a file with the name of a ransom note. The record stays when the note itself is gone.",
+      cannot: "When the files were encrypted: the note was there before it was opened. An intruder often opens the first one to check it.",
+      next: "Look at which account opened it and how early. One opened within minutes of the first encrypted file is often the intruder's own session.",
+      pick: (e) => e.kind === "opened" && e.ransom && (e.who + " " + e.name).toLowerCase() },
+    { id: "ev-opened-away", question: "devices", weight: 2, needs: "links webcache", learn: "links", title: "A file was opened from a USB drive, disc or network share",
+      shows: "A shortcut, a jump list or Windows' own web history on this machine names a file on a removable drive, a CD or DVD, or another machine's share.",
       cannot: "That the file was copied. It shows the file was opened from there, with the drive's label and serial number.",
       next: "Match the drive's serial number to the USB drives in the registry. Sensitive names on a removable drive are worth a call.",
-      pick: (e) => e.kind === "opened" && (e.src === "links") && (/(?:removable drive|network share|cd or dvd)/i.test(e.detail) || isKnownUsbDrive(e)) && (e.folder + "\\" + e.name).toLowerCase() },
+      pick: (e) => e.kind === "opened" && (e.src === "links" || e.src === "browser") && (/(?:removable drive|network share|cd or dvd)/i.test(e.detail) || isKnownUsbDrive(e)) && (e.folder + "\\" + e.name).toLowerCase() },
     { id: "ev-browsed-away", question: "devices", weight: 2, needs: "registry", learn: "shellbags", title: "A folder on a USB drive or a network share was browsed",
       shows: "File Explorer remembers this account opening a folder that is not on the machine's own drive. It keeps the record after the drive is unplugged.",
       cannot: "Which files were opened or copied. Only the newest folder in each branch has the time it was opened.",
@@ -2762,6 +4114,12 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What was done in it, or who was there. The number belongs to the other computer's copy of the tool, not to a person.",
       next: "Match its times to the files made and opened in the same minutes. Ask the tool's maker, through the proper channel, who the number is registered to.",
       pick: (e) => e.kind === "remote-session" && /came in|accepted a connection/.test(e.what) && (e.what + " " + e.detail.replace(/, until [^,]+/, "")) },
+    { id: "ev-quick-assist", question: "remote", weight: 2, needs: "browser", learn: "remote-tools", title: "A Quick Assist session took place",
+      shows: "Quick Assist, the help tool that comes with Windows, was in a session with another computer. Callers who pretend to be the help desk talk people into opening it and then take over.",
+      cannot: "Who was at the other end, which side was being helped, or whether control was given. The number of a session and the other person's account are not kept here.",
+      next: "Ask the person who they were speaking to. Then read what was started, downloaded or installed in the minutes after it.",
+      pick: (e) => e.kind === "visit" && /Quick Assist session/.test(e.what) && "quick assist " + e.who + " " + Math.floor(e.t / 86400), lead: joined, counts: joined,
+      sum: (g) => { const from = g.head, end = from && g.all.find((e) => e.t >= from.t && !joined(e)); return !from ? "" : end ? ` The session ended at ${stampOf(end.t)}.` : " No record says when the session ended."; } },
     { id: "ev-remote-files", question: "left", weight: 3, needs: "tools logs", learn: "remote-tools", title: "Files were sent through a remote control tool",
       shows: "A remote control tool's log has a file transfer in it. Files sent this way leave no copying tool behind: the log is often the only record.",
       cannot: "How much was sent, in most tools. AnyDesk's log names at most the folder the files were taken from.",
@@ -2797,6 +4155,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What was copied, or whether a copy finished. The time is when the settings were last changed.",
       next: "Note each place it names. Then see how much rclone sent in SRUM, and which folders were opened in the same hours.",
       pick: (e) => e.kind === "transfer-setup" && (e.who + " " + e.what + " " + e.detail) },
+    { id: "ev-extension", question: "persist", weight: 2, needs: "extensions registry", learn: "extensions", title: "A browser extension that is not from a store",
+      shows: "The browser's own settings, or a policy, have an extension that was loaded from a folder or is kept up to date from an address that is no store. An extension starts with the browser and can see the pages it is allowed to, with the person signed in to them.",
+      cannot: "What the extension does. People who write extensions load them from a folder, and some companies and security programs hand out their own.",
+      next: "Open the folder and read manifest.json and the scripts it names. Look at what else happened when it was added.",
+      pick: (e) => e.kind === "extension" && /not from a store/i.test(e.detail) && (e.who + " " + ((/\bID (\S+?)(?:\.|$)/.exec(e.detail) || [])[1] || e.detail)).toLowerCase() },
     { id: "ev-download-tool", question: "ran", weight: 3, needs: "browser", learn: "browser", title: "A remote access, copying or password tool was downloaded",
       shows: "A browser on this machine downloaded a file with the name of a known tool, or from that tool's own site.",
       cannot: "That it was run. A download is a file arriving, nothing more. IT staff download these tools too.",
@@ -2807,11 +4170,16 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That the file was harmful, or that it was run.",
       next: "Find the file on the time line and see what ran in the minutes after it arrived.",
       pick: (e) => e.kind === "download" && e.src === "browser" && !toolFile(e) && /flagged as/.test(e.detail) && (e.folder + "\\" + e.name).toLowerCase() },
+    { id: "ev-web-cached", question: "ran", weight: 2, needs: "webcache", learn: "browser", title: "A program was fetched from a website and not saved",
+      shows: "Windows' web cache has a copy of a program, script or archive that is in no list of downloads. Somebody chose Run instead of Save, or a program fetched it: malware that brings in its next part leaves this too.",
+      cannot: "That it ran, or who asked for it. Some installers and older programs fetch their updates this way.",
+      next: "Read the address. Then look at what started in the minute after it, and look for the same file under another name.",
+      pick: (e) => e.kind === "download" && e.src === "browser" && CACHED_COPY.test(e.detail) && !toolFile(e) && !VENDOR_SITES.test(e.host) && (e.folder + "\\" + e.name).toLowerCase() },
     { id: "ev-download", question: "ran", weight: 1, needs: "browser", learn: "browser", title: "Programs, scripts or archives were downloaded",
       shows: "Browsers on this machine downloaded files of a kind that can run, or that pack other files inside them. This is the newest, and how many there are.",
       cannot: "That any was opened or run. Installers and updates are downloaded all the time.",
       next: "Read the list in the Toolkit, under Browser history. One that arrives minutes before a new program first runs is worth following.",
-      pick: (e) => e.kind === "download" && e.src === "browser" && !toolFile(e) && !/flagged as/.test(e.detail) && RUNS_OR_PACKS.test(e.name) && "downloads", many: "programs, scripts and archives were downloaded", tool: "browser" },
+      pick: (e) => e.kind === "download" && e.src === "browser" && !toolFile(e) && !CACHED_COPY.test(e.detail) && !/flagged as/.test(e.detail) && RUNS_OR_PACKS.test(e.name) && "downloads", many: "programs, scripts and archives were downloaded", tool: "browser" },
     { id: "ev-visit-share", question: "left", weight: 2, needs: "browser", learn: "browser", title: "A file sharing or paste site was visited",
       shows: "A browser on this machine went to a site made for passing files or text to someone else, often with no account.",
       cannot: "That anything was uploaded. History keeps the address of a page, not what was sent to it.",
@@ -2829,10 +4197,10 @@ window.JEB_WORKER = function jebWorker() {
       next: "Look at what ran in the same minute: ntdsutil, vssadmin or diskshadow. Then look for an archive made just after.",
       pick: (e) => e.kind === "database-copy" && (e.folder + "\\" + e.name).toLowerCase() },
     { id: "ev-cred-command", question: "creds", weight: 3, needs: "logs", learn: "lsass", title: "A command that takes passwords out of Windows",
-      shows: "A command here saves the registry's password hives, copies the domain's password database or dumps the memory of LSASS, the part of Windows that holds passwords.",
+      shows: "A command here saves the registry's password hives, copies the domain's password database, dumps the memory of LSASS, the part of Windows that holds passwords, or reads the passwords a browser or a backup program has saved.",
       cannot: "That it worked. Defender stops many of these, and a few backup jobs save the same hives.",
       next: "Look for the file it names, and for Defender's record in the same minute. Then change the passwords of every account that was signed in.",
-      pick: (e) => isCommand(e) && !OWN_MODULE.test(saidBy(e)) && TAKES_PASSWORDS.test(saidBy(e)) && saidBy(e).slice(0, 160) },
+      pick: (e) => isCommand(e) && !OWN_MODULE.test(saidBy(e)) && TAKES_PASSWORDS.test(saidBy(e)) && saidBy(e).slice(0, 160) || does("passwords")(e), sum: inWords("passwords") },
     { id: "ev-machine-key", question: "creds", weight: 2, needs: "logs", learn: "process", title: "A command that reads the keys of a web site",
       shows: "A command here is about the machine keys of an ASP.NET site. The site trusts whatever is signed with them, so somebody who has a copy can send it requests that run code, also after the hole they came in by has been closed.",
       cannot: "Who read them, or that they left. An administrator who makes new keys after an attack, as is advised, types much the same.",
@@ -2878,11 +4246,11 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Who was trying. A saved password that is out of date locks people out every day.",
       next: "Many accounts locked in the same hour means passwords were being guessed. Look at the computer it names.",
       pick: (e) => e.kind === "lockout" && ((/came from (.+)/.exec(e.detail) || [])[1] || "no computer given"), names: true },
-    { id: "ev-wmi", question: "persist", weight: 3, needs: "logs", learn: "wmi", title: "WMI was set to run something by itself",
+    { id: "ev-wmi", question: "persist", weight: 3, needs: "logs wmi", learn: "wmi", title: "WMI was set to run something by itself",
       shows: "A permanent WMI subscription: when something happens, Windows runs a command or a script, as SYSTEM, with no file in any start-up place. The two that come with Windows are left out.",
-      cannot: "Who made it, in Windows' own log. A few management products use these.",
+      cannot: "Who made it, in Windows' own log. The WMI store does not show that it is still in place: a deleted one can be left in it. A few management products use these.",
       next: "Read the command. Then look on the machine with Autoruns, WMI tab: a subscription still there runs again.",
-      pick: (e) => e.kind === "wmi" && (e.command || e.detail).slice(0, 160) },
+      pick: (e) => e.kind === "wmi" && (e.twin || (e.command || e.detail).slice(0, 160)) },
     { id: "ev-task-deleted", question: "traces", weight: 2, needs: "logs", learn: "tasks", title: "A scheduled task was deleted",
       shows: "A task outside Windows' own folder was taken away. An intruder's tool often makes a task, runs it once and deletes it to hide it.",
       cannot: "What it did. That is in the record of it being made, if the log still has it.",
@@ -2922,7 +4290,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A command or a record that takes away the ways of getting files back: shadow copies, Windows' backup catalogue, start-up repair or the services behind them. Ransomware does this minutes before it encrypts.",
       cannot: "Whether every copy is gone. Some backup and disk clean-up programs delete old shadow copies.",
       next: "If this is minutes old, take the machine off the network now. If not, read what ran just before it and check the backups kept elsewhere.",
-      pick: (e) => (e.kind === "backup" && e.what) || (guarded(e) === "recovery" && e.detail) || (isCommand(e) && !OWN_MODULE.test(saidBy(e)) && NO_RECOVERY.test(saidBy(e)) && saidBy(e).slice(0, 160)) },
+      pick: (e) => (e.kind === "backup" && e.what) || (guarded(e) === "recovery" && e.detail) || (isCommand(e) && !OWN_MODULE.test(saidBy(e)) && NO_RECOVERY.test(saidBy(e)) && saidBy(e).slice(0, 160)) || does("noShadows")(e), sum: inWords("noShadows") },
     { id: "ev-cover-command", question: "traces", weight: 3, needs: "logs", learn: "log-cleared", title: "Windows' records were cleared or stopped",
       shows: "A command here empties event logs, turns auditing off, deletes the change journal, stops PowerShell from keeping its history or stops the service that writes logs.",
       cannot: "That it worked. Test benches and set-up scripts clear logs too.",
@@ -2968,7 +4336,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A program that comes with Windows, such as certutil, mshta or regsvr32, was told to download, unpack or run something else. Intruders do this because these programs are already here and are trusted.",
       cannot: "That it is harmful. Some installers and administrators' scripts do the same.",
       next: "Read the address or the file it names, and find what arrived in the same minute. Then see what started it.",
-      pick: (e) => fresh(e) && (PROXIES.test(saidBy(e)) || (MORE_PROXIES.test(saidBy(e)) && !SENDS.test(saidBy(e)))) && !BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) },
+      pick: (e) => fresh(e) && (PROXIES.test(saidBy(e)) || (MORE_PROXIES.test(saidBy(e)) && !SENDS.test(saidBy(e)))) && !BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) || does("fetches")(e) || does("saves")(e), sum: inWords("fetches", "saves") },
     { id: "ev-defender-rule", question: "ran", weight: 2, needs: "logs", learn: "defender", title: "Defender stopped something because of what it did",
       shows: "One of Defender's rules about behaviour was broken, such as an Office program starting another one or a web shell being written. The rule says what was tried, whatever the file was called.",
       cannot: "That it was an attack. These rules also stop ordinary software, and some only write it down and let it happen: read whether it says blocked.",
@@ -3008,7 +4376,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A command here stops virus protection or the firewall, or restarts Windows into Safe Mode, where most security software does not run.",
       cannot: "That it worked. Support staff use some of these while looking for a fault.",
       next: "Look at what ran straight after it: that is what somebody did not want to be seen. If this is minutes old, take the machine off the network.",
-      pick: (e) => fresh(e) && BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) },
+      pick: (e) => fresh(e) && BLINDS.test(saidBy(e)) && saidBy(e).slice(0, 160) || does("blinds")(e), sum: inWords("blinds") },
     { id: "ev-driver", question: "traces", weight: 3, needs: "logs", learn: "driver-check", title: "Windows objected to a driver",
       shows: "Windows checks a driver before it loads it. This one had its signature taken back, or is on a list of drivers not to be loaded, such as Microsoft's list of weak ones that attackers bring with them.",
       cannot: "Which program tried. An old hardware tool can be stopped the same way.",
@@ -3029,12 +4397,12 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "That a page tricked them: a technical person may type a command like this. A shortcut on the desktop starts the same way.",
       next: "Read the Run box list for this account in the Toolkit and the pages visited in the minutes before. Ask the person what they saw.",
       pick: (e) => e.kind === "process" && /started by [^,]*\\explorer\.exe\b/i.test(e.detail) && RUN_BOX.test(e.name) && (worth(e) || /https?:|\\\\[\w.-]+[@\\]/i.test(saidBy(e))) && saidBy(e).slice(0, 160) },
-    { id: "ev-sql-shell", question: "ran", weight: 3, needs: "logs", learn: "sql", title: "SQL Server was allowed to run other programs",
+    { id: "ev-sql-shell", question: "ran", weight: 3, needs: "logs sqllog", learn: "sql", title: "SQL Server was allowed to run other programs",
       shows: "A setting that lets SQL Server start programs, such as xp_cmdshell, was turned on. It is off when SQL Server is installed, and it is the usual way from a database to the whole server.",
       cannot: "Who turned it on, or what was run with it. A few old applications need it.",
       next: "Look for programs started by sqlservr.exe after this time, and for failed SQL Server sign-ins before it.",
       pick: (e) => e.kind === "sql-setting" && e.detail },
-    { id: "ev-sql-blocked", question: "ran", weight: 2, needs: "logs", learn: "sql", title: "Someone tried to run xp_cmdshell in SQL Server",
+    { id: "ev-sql-blocked", question: "ran", weight: 2, needs: "logs sqllog", learn: "sql", title: "Someone tried to run xp_cmdshell in SQL Server",
       shows: "SQL Server blocked a try to run xp_cmdshell because it is turned off. Attackers try this after getting into a database to run Windows commands.",
       cannot: "Which account tried, or whether they later turned xp_cmdshell on.",
       next: "Check failed and successful SQL Server sign-ins in the minutes before, and look for xp_cmdshell being turned on afterwards.",
@@ -3069,6 +4437,31 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Which machine sent the request: look for anonymous network sign-ins in the same seconds.",
       next: "Check for DCSync or domain administrator activity straight after this time, and verify the domain controller is patched.",
       pick: (e) => e.kind === "anon-computer-pw" && (e.detail || e.who).toLowerCase(), calm: anonPwByDomainSetup },
+    { id: "ev-prefetch-wiped", question: "traces", weight: 3, needs: "journal", learn: "prefetch", title: "The Prefetch files were deleted all at once",
+      shows: "Windows keeps a small file about each program that runs. Many of them went within a minute, the newest too. Windows trims this folder by itself, but then it takes the oldest. Somebody, or a program, did not want it known what had run.",
+      cannot: "Who did it. Cleaning programs such as CCleaner delete them as well.",
+      next: "The names in this finding are what ran in the minutes before. Look for them in Amcache, BAM and UserAssist, which are kept elsewhere, and read everything else from that hour.",
+      pick: (e) => e.kind === "prefetch-wiped" && String(e.t) },
+    { id: "ev-hosts-blocked", question: "traces", weight: 3, needs: "tools", learn: "hosts", title: "Virus scanners' sites are blocked on this machine",
+      shows: "The hosts file sends the web sites of several makers of virus scanners, or of sites that check files, nowhere. Malware does this so that nobody here can download a scanner, and so that one already here gets no updates.",
+      cannot: "What wrote it, or when: the time is when the file last changed.",
+      next: "Read the whole file, then look at what ran in the minutes before it last changed. Take the lines out before trying to clean this machine.",
+      pick: (e) => e.kind === "hosts-blocked" && "blocked" },
+    { id: "ev-hosts-sent", question: "traces", weight: 2, needs: "tools", learn: "hosts", title: "The hosts file sends a web address somewhere else",
+      shows: "Whoever opens this address on this machine reaches the computer named here, and not the real one. It can lead to a copy of a well-known site that hands out malware or asks for a password.",
+      cannot: "That it is harmful. Web developers and some companies point their own addresses at a server like this.",
+      next: "Ask whether the address belongs to the company. If it is somebody else's site, look at what was downloaded from it after the file last changed.",
+      pick: (e) => e.kind === "hosts-sent" && e.host },
+    { id: "ev-safe-remote", question: "remote", weight: 2, needs: "registry", learn: "registry", title: "Remote control is set to work in Safe Mode",
+      shows: "A program for remote control is on the list of what Windows starts in Safe Mode. Virus protection mostly does not run there, so intruders restart a computer into Safe Mode and stay connected.",
+      cannot: "That the computer was started in Safe Mode, or who set it. Some support tools do this themselves when they have to restart a computer for a repair.",
+      next: "Ask whether support was being given on that day. Then look for a restart soon after, and for virus protection that stopped.",
+      pick: (e) => e.kind === "safe-remote" && (e.name || e.detail) },
+    { id: "ev-ransom-message", question: "ran", weight: 3, needs: "registry", learn: "registry", title: "Windows was set to show a ransom message before sign-in",
+      shows: "The text Windows shows before anybody signs in says that files or data here were encrypted or stolen. Ransomware writes it there so that the first person in the morning reads it.",
+      cannot: "Which files, or that it is true. The time is when the settings beside it last changed.",
+      next: "Copy the whole message: it can say which crew it was. Then look at what ran in the hour before this setting changed.",
+      pick: (e) => e.kind === "ransom-message" && "message" },
     { id: "ev-renamed-many", question: "ran", weight: 3, needs: "journal", learn: "journal", title: "Many documents were given the same new ending within minutes",
       shows: "The change journal has documents of several kinds, one after another, getting the same extra ending. That is what encryption by ransomware looks like, also when nobody has heard of the ending. The time is when the run began.",
       cannot: "That the files were encrypted, which program did it, or how many it reached before the journal begins. Some programs that move or protect files rename them in the same way. A program that gives each file an ending of its own, or a whole new name, is not seen here.",
@@ -3079,6 +4472,96 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What the request was, or that it was an attack: a few business web sites and database jobs run commands of their own. Only commands are told here, not code that ran inside the server program itself. If this Windows was not set to write down the programs that start, there is nothing to see.",
       next: "Take the minute of the first one and read the web server's log just before it. Then read what started in the minutes after. If the site is ASP.NET, install the updates and make new machine keys as well: keys that were read let somebody back in after the update.",
       pick: servedBy, many: "commands started by a server program", by: (g) => `The server program is ${g.key}.exe. `, each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
+    { id: "ev-mapped", question: "ran", weight: 3, needs: "logs", learn: "process", title: "Several commands that map out the network, close together",
+      shows: "Within an hour one account asked for several different things that somebody needs who does not know this network: its administrators, its domain controllers, its trusts, its computers. In most published break-ins this is the first thing done by hand.",
+      cannot: "Who typed them. Somebody in IT looking for a fault, or a program that takes stock of the network, can ask the same.",
+      next: "Ask whether anybody meant to. If not, the account is in somebody else's hands: read what it did in the hour before to see how they got in, and in the hours after to see where they went.",
+      pick: (e) => looksFor(e).length > 0 && "mapped " + (e.who || ""), run: true, keep: mapped, many: "commands that map out the network", by: (g) => `Asked for: ${g.asked.join(", ")}. `, each: () => "" },
+    { id: "ev-encrypt-prep", question: "ran", weight: 3, needs: "logs", learn: "backup", title: "The machine was made ready for files to be encrypted",
+      shows: "A command here is one that published ransomware attacks have just before the encryption: it opens the way to files on other machines, or frees files that are in use.",
+      cannot: "That anything was encrypted. A file server or a host for virtual machines is sometimes set up with the same commands.",
+      next: "If this is minutes old, take the machine off the network now. If not, look at which files changed in the minutes after it.",
+      pick: does("prepares"), sum: inWords("prepares") },
+    { id: "ev-encryptor", question: "ran", weight: 3, needs: "logs", learn: "process", title: "A program was started the way ransomware is",
+      shows: "The program's name says nothing, but it was given switches that published reports have for a program that encrypts files.",
+      cannot: "Which ransomware it is, or that it ran to the end. Another program may happen to use the same switches.",
+      next: "Take the machine off the network and leave it switched on. Keep the program: it can tell which ransomware this is and whether files can be got back.",
+      pick: does("encrypts"), sum: inWords("encrypts") },
+    { id: "ev-tunnel-command", question: "remote", weight: 3, needs: "logs", learn: "ssh", title: "A command opened a way back into this network",
+      shows: "A program here was told to connect out to another machine and to pass what comes back on into this network. A firewall that stops people coming in does not stop this.",
+      cannot: "What went through it. Developers and support staff use tunnels too, though seldom under another program's name.",
+      next: "Read the address it connects to and block it. Then look for sign-ins on other machines that came from this one while it ran.",
+      pick: does("tunnels"), sum: inWords("tunnels") },
+    { id: "ev-loosened-command", question: "remote", weight: 2, needs: "logs", learn: "accounts", title: "A command made this machine easier to get into",
+      shows: "A command here switches on Remote Desktop, opens the firewall for it, shares a drive or changes a setting that keeps people out.",
+      cannot: "That it was an intruder. Scripts that set up servers have some of the same lines.",
+      next: "Ask whether somebody was setting this machine up that day. If not, look for who signed in over the network in the hours after it.",
+      pick: does("loosens"), sum: inWords("loosens") },
+    { id: "ev-group-command", question: "persist", weight: 3, needs: "logs", learn: "accounts", title: "A command gave an account power over the domain",
+      shows: "A command here adds an account to a group such as Domain Admins. Intruders do this for an account they made, so that they can come back with full rights.",
+      cannot: "That it worked. The domain controller's Security log has the change itself, as event 4728 or 4756.",
+      next: "Ask who the account belongs to. Take it out of the group if nobody knows, and read everything it has done since.",
+      pick: does("empowers"), sum: inWords("empowers") },
+    { id: "ev-account-command", question: "persist", weight: 2, needs: "logs", learn: "accounts", title: "A command made an account, or changed what one may do",
+      shows: "A command here makes an account, gives one an administrator's rights on this machine, or sets the password of a computer's own account. Intruders do the first two one after the other, to have a way back in.",
+      cannot: "That it worked, or that it was an intruder. Help desks and scripts that set up machines type the same.",
+      next: "Ask who the account belongs to. The Security log has the change itself, as events 4720 and 4732, unless it was cleared.",
+      pick: does("accounts"), sum: inWords("accounts") },
+    { id: "ev-guess-command", question: "creds", weight: 3, needs: "logs", learn: "logon", title: "A program was given lists of names and passwords to try",
+      shows: "A command here hands a program one file with names and one with passwords. That is how passwords are guessed on many machines or accounts at once.",
+      cannot: "Which passwords worked. Testers who were hired to do this leave the same.",
+      next: "Look for the two files and for what the program wrote beside them. Then look for failed sign-ins on other machines from this one, and for the ones that worked.",
+      pick: does("guesses"), sum: inWords("guesses") },
+    { id: "ev-remote-output", question: "remote", weight: 3, needs: "logs", learn: "service-installed", title: "A command was sent here the way attack tools send one",
+      shows: "The command has its answer written to a place where another computer picks it up. Impacket, NetExec and tools like them do it in just this way, and Windows' own remote management does not.",
+      cannot: "Which computer it came from. The network sign-in in the Security log in the same second has its address. Testers use the same tools.",
+      next: "Read the commands in the order they came. The account they ran under is one the intruder has the password or hash of.",
+      pick: (e) => (oddParent(e) ? "" : does("sent")(e)), sum: inWords("sent") },
+    { id: "ev-uac-handler", question: "ran", weight: 3, needs: "registry", learn: "load-points", title: "A setting that gets a program past the administrator question",
+      shows: "One account has its own answer to what Windows should start for a kind of link or file that a trusted part of Windows opens with full rights. What it names is then started with those rights, and nobody is asked.",
+      cannot: "That it was used, or that it worked: newer versions of Windows and Defender stop most of these.",
+      next: "Look at what the setting starts, and for the same program running as an administrator just after the time here.",
+      pick: (e) => e.kind === "uac-handler" && (e.what + " " + e.command + " " + e.who).toLowerCase().slice(0, 200) },
+    { id: "ev-stay-command", question: "persist", weight: 2, needs: "logs", learn: "tasks", title: "A command set something to start by itself",
+      shows: "A command here makes a scheduled task, a service or a sign-in entry for something kept where programs do not normally live.",
+      cannot: "That it is harmful, or that it is still there. Updaters of some ordinary software are set up the same way.",
+      next: "Find the file it names and check when it arrived. Then see whether the task, service or entry still exists.",
+      pick: does("stays"), sum: inWords("stays") },
+    { id: "ev-loaded-command", question: "ran", weight: 2, needs: "logs", learn: "process", title: "A program library was run from a folder for data",
+      shows: "Rundll32 or regsvr32, which come with Windows, were told to run a file from ProgramData, a temporary folder or somebody's own folders. Harmful code often comes as a library, because the list of running programs then only shows Windows' own name.",
+      cannot: "That the file is harmful. A few installers and printer programs do the same.",
+      next: "Find the file and check who signed it and when it arrived. Then look at what started the command.",
+      pick: does("loads"), sum: inWords("loads") },
+    { id: "ev-forget-command", question: "traces", weight: 2, needs: "logs", learn: "powershell", title: "A command cleared the record of what somebody typed or opened",
+      shows: "A command here empties a list Windows keeps for the person at the keyboard: what was typed into PowerShell or the Run box, or which machines were reached with Remote Desktop.",
+      cannot: "What was in it. A few people clear the list after they typed a password by mistake.",
+      next: "Look at what the same account did in the hour before. The event logs, Prefetch and the change journal are not touched by this.",
+      pick: does("forgets"), sum: inWords("forgets") },
+    { id: "ev-remote-command", question: "remote", weight: 2, needs: "logs", learn: "remote-tools", title: "A command set up remote control with nobody at the screen",
+      shows: "A command here installs a remote control program silently or gives it a password of its own. Whoever knows the password can come in at any time, and changing the password of a Windows account does not stop them.",
+      cannot: "Who did it. Support firms set up the machines they look after with the same commands.",
+      next: "Ask whether the IT team did this. If not, take the program off, and read its own log for who connected and when.",
+      pick: does("remotes"), sum: inWords("remotes") },
+    { id: "ev-gather-command", question: "left", weight: 2, needs: "logs", learn: "process", title: "A command packed chosen files into an archive",
+      shows: "A command here makes an archive of only some files, by their age or their kind, and in pieces or with a password. That is how files are got ready to be taken.",
+      cannot: "That the archive left this machine. Some people make their own backups this way.",
+      next: "Read which folder it packed and where the archive was written. Then look for what was sent in the hours after.",
+      pick: does("gathers"), sum: inWords("gathers") },
+    { id: "ev-cannot-start", question: "traces", weight: 3, needs: "registry", learn: "autostart", title: "A program was set up so that it cannot start",
+      shows: "The registry makes this program fail each time it is started: it asks for far more memory than there is, or names another program that does nothing in its place. Ransomware crews do this to virus protection and backup programs.",
+      cannot: "Who set it, or since when it failed. The time is when the key was last changed.",
+      next: "Check whether the program it names has been silent since then. Take the value away on the running machine once it has been written down.",
+      pick: (e) => e.kind === "cannot-start" && e.detail.split(". ")[0].toLowerCase() },
+    { id: "ev-hidden-remote", question: "remote", weight: 2, needs: "registry", learn: "remote-tools", title: "A remote control program is kept off the list of installed programs",
+      shows: "This program is installed, but marked so that Settings and Control Panel do not show it. Whoever looks there for something to take off will not find it.",
+      cannot: "That it was hidden on purpose. Some installers mark a program like this because a bigger one brought it.",
+      next: "Ask whether the IT team put it there. If not, read its own log for who connected and when, and take it off from its folder.",
+      pick: (e) => e.kind === "installed" && e.hidden && (CONTROLS.test(e.detail) || remoteName(e)) && "hidden " + (e.detail || e.name) },
+    { id: "ev-sent-here", question: "remote", weight: 2, needs: "logs", learn: "service-installed", title: "Commands were run here from another computer",
+      shows: "PsExec, or a tool like it, put a small service on this machine, and that service started what is listed here for somebody at another computer. Under WmiPrvSE.exe it is Windows' own remote management that started a script lying loose in a folder for data.",
+      cannot: "Which computer. The network sign-in in the Security log in the same second has its address. IT teams use PsExec too, and a program on this machine can also ask WMI.",
+      next: "Read the commands, then find the network sign-in just before the first one: its address is where to look next.",
+      pick: sentHere, many: "commands sent from another computer", by: (g) => `Started by ${g.key}.exe. `, each: (e) => `${stampOf(e.t)}  ${e.who}  ${(saidBy(e) || e.name).slice(0, 200)}` },
     { id: "ev-odd-parent", question: "ran", weight: 3, needs: "logs", learn: "process", title: "A shell or script host was started by an unusual parent",
       shows: "A command shell or script host was started by a Windows program that does not normally start one: sign-in or accessibility tools, Windows Update, FTP, DCOM-embedded MMC, or WMI writing output to the local ADMIN$ share.",
       cannot: "What the command returned. An administrator running a tool over WMI or MMC can look similar if it matches these exact patterns.",
@@ -3103,7 +4586,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A command line uploads a file: with curl, PowerShell, scp, FTP from a list of commands, or Windows' own transfer service, to an address that is not on this network.",
       cannot: "What was in the file, or that it arrived. Some programs send their logs and backups this way.",
       next: "Read the file's name and where it went. Then look for the archive being made in the minutes before, and for how much the program sent.",
-      pick: (e) => fresh(e) && SENDS.test(saidBy(e)) && !PROXIES.test(saidBy(e)) && saidBy(e).slice(0, 160) },
+      pick: (e) => fresh(e) && SENDS.test(saidBy(e)) && !PROXIES.test(saidBy(e)) && saidBy(e).slice(0, 160) || does("sends")(e), sum: inWords("sends") },
     { id: "ev-mail-command", question: "persist", weight: 2, needs: "logs", learn: "exchange", title: "An Exchange management command worth reading",
       shows: "A command that exports a mailbox, changes where Exchange keeps its pages, forwards mail or gives an account new rights. The well-known Exchange attacks left a web shell with commands like these.",
       cannot: "Who was behind the account. Mail administrators use every one of them.",
@@ -3118,7 +4601,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "This account's registry names a program to load for a COM object, from a folder it can write to. Windows looks here before the machine's own list, so it can take the place of a real one and start whenever that part is used.",
       cannot: "That it takes the place of anything. Many programs installed for one account register parts of their own like this.",
       next: "Check the file's signature. Look up the number: if the machine's own list has the same one, this takes its place.",
-      pick: (e) => e.kind === "com-server" && (odd(e) || /scriptlet|scrobj/i.test(e.command)) && (e.folder + "\\" + e.name + " " + (/scriptlet/i.test(e.command) ? e.command : "")).toLowerCase(), calm: (g) => usualApp(g.e) || usualPart(g.e) },
+      pick: (e) => e.kind === "com-server" && (odd(e) || /scriptlet|scrobj/i.test(e.command)) && (e.folder + "\\" + e.name + " " + (/scriptlet/i.test(e.command) ? e.command : "")).toLowerCase(), calm: (g) => usualApp(g.e) || usualPart(g.e) || ownPart(g) },
     { id: "ev-macros", question: "ran", weight: 2, needs: "registry", learn: "macros", title: "Someone allowed the macros in an Office document",
       shows: "This account opened the document and pressed Enable Content, so any macro in it could run. The registry keeps the document's path.",
       cannot: "That the document had a macro, or a harmful one. The time is the one Office keeps for the document, which can be when the file was made.",
@@ -3134,6 +4617,432 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "What it was used for. These are Microsoft's own tools and IT staff use them. A renamed copy still leaves the real name here.",
       next: "Ask whether this account's owner is in IT. For PsExec, look for a sign-in from this machine to others at the time.",
       pick: (e) => e.kind === "tool-used" && /^(?:psexec|procdump|sdelete|adexplorer|active directory explorer|pskill|psloggedon|psloglist|process explorer|process hacker|psgetsid|psinfo|psservice|pspasswd|share ?enum|accesschk|autologon)\b/i.test(e.detail) && (e.who + " " + e.detail.split(".")[0]) },
+    // ---- what cloud services keep: Microsoft 365, Entra ID, AWS and Google
+    { id: "ev-cloud-signed-in", question: "remote", weight: 3, needs: "cloud", learn: "cloud", title: "A cloud account was signed in to in a way that points at somebody else",
+      shows: "A sign-in that worked and that an owner seldom makes: by a program and not a browser, by a device code from an address with nothing else ordinary, marked as a high risk, or with keys tried out by an attacker's tool.",
+      cannot: "Who was at the keyboard. Some programs a company writes itself sign in like this.",
+      next: "Ask the owner about that time and address. If it was not them, end their sessions, change the password, check the ways of passing the second check, then read all this account did from that address.",
+      sum: fromPlaces, pick: (e) => CLOUD(e, "program device-code risky aws-probe", "h") },
+    { id: "ev-cloud-signin-odd", question: "remote", weight: 2, needs: "cloud", learn: "cloud", title: "A sign-in worth asking about",
+      shows: "A sign-in by an old mail protocol that asks for no second check, one Microsoft or Google marked as risky, or the AWS root account or a console without a second check.",
+      cannot: "Whether it was the owner. Old printers, mail programs and travel cause these too.",
+      next: "Ask the owner. Look for changes to mail rules and sign-in methods on the same account afterwards.",
+      sum: fromPlaces, pick: (e) => CLOUD(e, "program legacy device-code risky aws-signin aws-root", "m") },
+    { id: "ev-cloud-password-in", question: "creds", weight: 3, needs: "cloud", learn: "cloud", title: "Passwords were tried, and one got in",
+      shows: "Many wrong passwords, or a second check refused again and again, and then a sign-in that worked.",
+      cannot: "Where the password came from. A device with an old password can look like guessing.",
+      next: "Reset that password, end the account's sessions and check its sign-in methods and mail rules.",
+      pick: (e) => CLOUD(e, "spray guessed mfa-push", "h") },
+    { id: "ev-cloud-password-tried", question: "creds", weight: 2, needs: "cloud", learn: "cloud", title: "Passwords were tried on cloud accounts",
+      shows: "One password tried on many accounts, or a second check asked for many times. No sign-in that worked is in this log.",
+      cannot: "Whether a password was right where the log does not say so.",
+      next: "Block the address if it is not yours, and make sure every account named has a second check.",
+      pick: (e) => CLOUD(e, "spray mfa-push", "m") },
+    { id: "ev-cloud-mail-rule", question: "persist", weight: 3, needs: "cloud", learn: "cloud", title: "A mailbox rule hides or takes mail",
+      shows: "A rule that deletes mail, puts it where nobody looks, sends it on, or has hardly a name. Payment fraud from a taken-over mailbox usually starts with one, so the owner does not see the replies.",
+      cannot: "Which messages the rule caught. A list of rules has no time for when each was made.",
+      next: "Export the rule before removing it. Search the folder it moves to. Warn anybody the account wrote to about money.",
+      pick: (e) => CLOUD(e, "mail-rule", "hm") },
+    { id: "ev-cloud-forwarding", question: "left", weight: 3, needs: "cloud", learn: "cloud", title: "Mail was set to be sent on",
+      shows: "A mailbox, a rule for all mail or a tenant setting now sends mail on without anybody doing it by hand.",
+      cannot: "How much was sent. A message trace shows that.",
+      next: "Turn it off once it is noted, then run a message trace for the address mail was sent to.",
+      pick: (e) => CLOUD(e, "forwarding", "hm") },
+    { id: "ev-cloud-secrets", question: "creds", weight: 3, needs: "cloud", learn: "cloud", title: "Very many secrets or passwords were read or asked for",
+      shows: "Within an hour one account read far more secrets of a cloud, a cluster or a password vault than it does at other times, read them from an address behind a sign-in Trawl warns about, or asked for the passwords of many machines.",
+      cannot: "Whether it was meant. A backup, a move to another vault or a new program can read them all as well.",
+      next: "Ask the owner of the account. If nobody can explain it, change every secret that was read, not only the account's own password.",
+      pick: (e) => CLOUD(e, "secrets", "hm") },
+    { id: "ev-cloud-refused", question: "creds", weight: 2, needs: "cloud", learn: "cloud", title: "Many requests were refused, and then one was let through",
+      shows: "One address was refused again and again by a service's programming interface, and within an hour a request of its was allowed.",
+      cannot: "Why. A program with an old key, or an administrator who puts its rights right, looks the same.",
+      next: "Look at what the account named was allowed to do, and at everything it did after that.",
+      pick: (e) => CLOUD(e, "refused", "hm") },
+    { id: "ev-cloud-probed", question: "creds", weight: 2, needs: "cloud", learn: "cloud", title: "Keys were tried out on many services of a cloud",
+      shows: "One address asked for twenty or more different things within an hour and was refused them. Somebody who holds a stolen key and does not know what it is good for does this, mostly with a tool.",
+      cannot: "What the key was good for. Requests that were let through are not in this count.",
+      next: "Find whose key it is and make it invalid. Then read what the same account was let do, from any address.",
+      sum: fromPlaces, pick: (e) => CLOUD(e, "probed", "hm") },
+    { id: "ev-cloud-machines", question: "ran", weight: 3, needs: "cloud", learn: "cloud", title: "Very many cloud machines were started, or tried",
+      shows: "One account asked for machine after machine within an hour, in several regions or with most requests refused. This is what stolen keys are used for first: mining cryptocurrency at the owner's cost.",
+      cannot: "What ran on the machines. A large test or a system that grows by itself can ask for many as well, mostly in one region.",
+      next: "Look at every region for machines nobody knows and stop them. Make the key invalid, and look at the bill.",
+      sum: fromPlaces, pick: (e) => CLOUD(e, "machines", "hm") },
+    { id: "ev-cloud-mail-taken", question: "left", weight: 3, needs: "cloud", learn: "cloud", title: "Mail or files were reached from a suspicious address",
+      shows: "Mail was read, files were downloaded or mail was sent from an address that is behind a sign-in Trawl warns about.",
+      cannot: "What the reader did with it. MailItemsAccessed says what was fetched, not what was read with the eyes.",
+      next: "Treat what was reached as taken. Where whole folders were copied down, that is the whole mailbox.",
+      pick: (e) => CLOUD(e, "mail-read downloads mail-sent", "h") },
+    { id: "ev-cloud-bulk", question: "left", weight: 2, needs: "cloud", learn: "cloud", title: "Far more was downloaded, sent or exported than usual",
+      shows: "Many more files downloaded or messages sent than this account's other days have, or results of a search over everybody's mail exported.",
+      cannot: "Whether it was meant. A mailing, a new computer or a legal request looks the same.",
+      next: "Ask the owner. Read one of the messages or look at which files they were.",
+      pick: (e) => CLOUD(e, "downloads mail-sent search", "m") },
+    { id: "ev-cloud-kept-access", question: "persist", weight: 2, needs: "cloud", learn: "cloud", title: "A way to keep getting in was added",
+      shows: "An app password, a change to the second check, an application let in with rights to mail or files, a new administrator, full rights in AWS, a role others can take, or data, a port or a program opened to others.",
+      cannot: "Whether the owner or an administrator meant to do it.",
+      next: "Ask who did it. Remove what nobody can explain: a password reset alone does not remove an application or an app password.",
+      pick: (e) => CLOUD(e, "mfa consent app app-credential role account mailbox-access device aws-key aws-admin aws-exposed", "hm") },
+    { id: "ev-cloud-logging-off", question: "traces", weight: 3, needs: "cloud", learn: "cloud", title: "Audit logging was switched off or changed",
+      shows: "The record of what people do was switched off, or an account or trail was taken out of it.",
+      cannot: "What happened while it was off.",
+      next: "Switch it on again and note the gap. Other records of that time are all there is.",
+      pick: (e) => CLOUD(e, "audit-off", "hm") },
+    { id: "ev-cloud-policy", question: "traces", weight: 2, needs: "cloud", learn: "cloud", title: "A sign-in protection was switched off or removed",
+      shows: "A Conditional Access policy or the security defaults were deleted or switched off.",
+      cannot: "Whether it was a planned change.",
+      next: "Ask the administrator named. Put it back if nobody planned it.",
+      pick: (e) => CLOUD(e, "policy", "hm") },
+    { id: "ev-cloud-deleted", question: "traces", weight: 2, needs: "cloud", learn: "cloud", title: "Many files or messages were deleted",
+      shows: "Far more was deleted in a day than usual for the account.",
+      cannot: "Why. Tidying up does this too.",
+      next: "Check the recycle bin and Recoverable Items while they still hold it.",
+      pick: (e) => CLOUD(e, "deletions", "hm") },
+    { id: "ev-cloud-alert", question: "traces", weight: 3, needs: "cloud", learn: "cloud", title: "A security service raised an alert",
+      shows: "Microsoft Defender, AWS GuardDuty, Duo, Okta, Slack, Box or another service marked something itself, or somebody reported a sign-in as not theirs.",
+      cannot: "Whether the service is right. Its mark is its own guess, apart from a report by the person.",
+      next: "Open the alert in that service, then read what the same account and address did around that time.",
+      pick: (e) => CLOUD(e, "alert", "hm") },
+    { id: "ev-cloud-command", question: "ran", weight: 2, needs: "cloud", learn: "cloud", title: "Something was run or wiped on a machine or in a container from outside it",
+      shows: "A command was run on a virtual machine, a managed device or a running container from a console, a container was started that can reach the machine under it, or a device was told to erase itself.",
+      cannot: "What the command did. Read that on the machine.",
+      next: "Ask the account named. Look at the machine's own records for that time.",
+      pick: (e) => CLOUD(e, "command", "hm") },
+    { id: "ev-cloud-changes", question: "persist", weight: 1, needs: "cloud", learn: "cloud", title: "Changes to accounts, rules and protections",
+      shows: "Ordinary looking changes: mailbox rules, new accounts and guests, roles, sign-in methods, applications and policies. Most of these are daily work.",
+      cannot: "Which of them nobody meant to make.",
+      next: "Read them beside the time of anything Trawl warns about.",
+      pick: (e) => CLOUD(e, "mail-rule forwarding mfa consent app app-credential role account mailbox-access device policy search aws-key aws-exposed audit-off command link alert refused probed", "l") },
+    // ---- firewalls and routers
+    { id: "ev-fw-in", question: "remote", weight: 3, needs: "firewall", learn: "firewall", title: "The firewall let the internet in to remote control or a database",
+      shows: "An address on the internet was let through to Remote Desktop, file sharing, VNC, telnet, Windows remote management or a database. These are not meant to be open to everybody.",
+      cannot: "That anybody signed in. The firewall passed the connection and saw no more of it.",
+      next: "Read the sign-ins on the machine it reached, at those times. Then find the rule that lets it in and ask who needs it.",
+      pick: (e) => e.kind === "fw-in" && e.level === "high" && (e.sign + " from " + e.host) },
+    { id: "ev-fw-in-ssh", question: "remote", weight: 2, needs: "firewall", learn: "firewall", title: "The firewall let the internet in to SSH or a management page",
+      shows: "An address on the internet was let through to SSH or to a page used to manage a machine.",
+      cannot: "That anybody signed in, or that it was not the company's own supplier.",
+      next: "Ask whose address it is. Read the sign-ins on the machine it reached, at those times.",
+      pick: (e) => e.kind === "fw-in" && e.level !== "high" && (e.sign + " from " + e.host) },
+    { id: "ev-fw-out", question: "remote", weight: 2, needs: "firewall", learn: "firewall", title: "An inside machine went out on a port that attack tools and remote control use",
+      shows: "A machine inside the network went to an internet address on a port such as Remote Desktop, file sharing, 4444, IRC or Tor.",
+      cannot: "What program did it, or what was said. A port number is a custom and not a rule.",
+      next: "Find the machine that had that inside address then, and what was running on it at those times.",
+      pick: (e) => e.kind === "fw-out" && e.level !== "low" && (e.sign + " " + e.host) },
+    { id: "ev-fw-out-ssh", question: "remote", weight: 1, needs: "firewall", learn: "firewall", title: "An inside machine went out to the internet over SSH",
+      shows: "A machine inside the network opened SSH to an internet address.",
+      cannot: "Why. Developers and backup jobs do this every day.",
+      next: "Ask whose address it is. An address nobody knows, or a great deal sent, is worth following.",
+      pick: (e) => e.kind === "fw-out" && e.level === "low" && ("ssh " + e.host) },
+    { id: "ev-fw-scan", question: "remote", weight: 2, needs: "firewall", learn: "firewall", title: "An inside machine tried very many ports or machines and was refused",
+      shows: "One inside address was refused on very many ports or machines. A program looking for other machines to move to does this.",
+      cannot: "Who ran it. The company's own scanner and monitoring do the same.",
+      next: "Ask whether it is a scanner the company runs. If not, look at that machine from just before the first refusal.",
+      pick: (e) => e.kind === "fw-scan" && ("from " + e.host) },
+    { id: "ev-fw-big", question: "left", weight: 2, needs: "firewall", learn: "firewall", title: "Far more data went to one internet address than to the others",
+      shows: "The firewall counted much more data for one outside address than is usual in this log.",
+      cannot: "What the data was. A backup or an update can be this large. Some logs give only one total for both ways.",
+      next: "Ask whose address it is. Find which inside machine sent it and what was opened or packed up on it before.",
+      pick: (e) => e.kind === "fw-big" && ("to " + e.host) },
+    { id: "ev-fw-regular", question: "remote", weight: 1, needs: "firewall", learn: "firewall", title: "An inside machine called one internet address at very even intervals",
+      shows: "The same inside machine reached the same outside address again and again, evenly spaced, for hours.",
+      cannot: "That it is malware. Updates, licence checks and monitoring also call home on a timer.",
+      next: "Look the address up, and find the program on the machine that makes the calls.",
+      pick: (e) => e.kind === "fw-regular" && ("beat " + e.host) },
+    { id: "ev-fw-login-far", question: "remote", weight: 3, needs: "firewall", learn: "firewall", title: "Somebody signed in to the firewall from the internet, or after many wrong tries",
+      shows: "A sign-in to the firewall itself worked, from an internet address or after a run of wrong passwords. Whoever can sign in can let anything in.",
+      cannot: "Who typed the password. A supplier may manage it from outside.",
+      next: "Ask whether anybody was meant to. If not, treat the password as known, and check the rules, accounts and VPN users from that time on.",
+      pick: (e) => e.kind === "fw-login" && e.level === "high" && ("from " + e.host + " " + e.who) },
+    { id: "ev-fw-login", question: "remote", weight: 1, needs: "firewall", learn: "firewall", title: "Sign-ins to the firewall from inside",
+      shows: "Sign-ins to the firewall from inside the network, or many wrong passwords from one inside address.",
+      cannot: "Whether it was the person the account belongs to.",
+      next: "Check the addresses are the administrators' own machines.",
+      pick: (e) => e.kind === "fw-login" && e.level !== "high" && "inside" },
+    { id: "ev-fw-vpn-guessed", question: "remote", weight: 3, needs: "firewall", learn: "firewall", title: "A VPN sign-in worked after many wrong tries",
+      shows: "One address got passwords wrong again and again at the VPN, and then signed in.",
+      cannot: "That the person at the address is not the account's owner with a forgotten password.",
+      next: "Ask the owner. Change the password, end the session and read what the address they were given did inside.",
+      pick: (e) => e.kind === "fw-vpn" && e.level === "high" && ("from " + e.host + " " + e.who) },
+    { id: "ev-fw-vpn", question: "remote", weight: 1, needs: "firewall", learn: "firewall", title: "VPN sign-ins from the internet",
+      shows: "The VPN sign-ins in this log, with the account and the address each came from.",
+      cannot: "Whether each was the owner of the account.",
+      next: "Look for an account or a country nobody expects, and sign-ins at odd hours.",
+      pick: (e) => e.kind === "fw-vpn" && e.level !== "high" && "vpn" },
+    { id: "ev-fw-account", question: "persist", weight: 2, needs: "firewall", learn: "firewall", title: "An account was made or changed on the firewall",
+      shows: "An account on the firewall was added or altered. An intruder adds one to come back with.",
+      cannot: "Whether it was planned work.",
+      next: "Ask who made it. Remove what nobody can explain, and look for its sign-ins.",
+      pick: (e) => e.kind === "fw-changed" && /^account-/.test(e.sign) && e.level !== "low" && (e.sign + " " + e.who + " " + e.host) },
+    { id: "ev-fw-logs", question: "traces", weight: 3, needs: "firewall", learn: "firewall", title: "The firewall's logging was switched off or a log was cleared",
+      shows: "Somebody stopped the firewall writing things down, or removed what it had written.",
+      cannot: "What happened while nothing was written.",
+      next: "Note the account, the address and the minute. Look for copies of the log sent to another machine.",
+      pick: (e) => e.kind === "fw-changed" && (e.sign === "logging-off" || e.sign === "log-cleared") && (e.sign + " " + e.who + " " + e.host) },
+    { id: "ev-fw-backup", question: "creds", weight: 2, needs: "firewall", learn: "firewall", title: "A copy of the firewall's settings was taken",
+      shows: "The settings were downloaded or exported. They hold password hashes, VPN keys and the layout of the network.",
+      cannot: "Where the copy went. Regular backups do this too.",
+      next: "Ask whether it was planned. If not, change the passwords and keys the file holds.",
+      pick: (e) => e.kind === "fw-changed" && e.sign === "backup" && (e.sign + " " + e.who + " " + e.host) },
+    { id: "ev-fw-changed-far", question: "persist", weight: 3, needs: "firewall", learn: "firewall", title: "The firewall was changed from an internet address",
+      shows: "Rules or settings were changed by somebody who was on the internet side.",
+      cannot: "Whether it was a supplier who is meant to.",
+      next: "Compare the rules now with the last copy known to be good.",
+      pick: (e) => e.kind === "fw-changed" && (e.sign === "rules" || e.sign === "settings") && e.level === "high" && (e.sign + " " + e.who + " " + e.host) },
+    { id: "ev-fw-changed", question: "persist", weight: 1, needs: "firewall", learn: "firewall", title: "The firewall's rules or settings were changed",
+      shows: "Changes to the firewall in this log, with the account that made them.",
+      cannot: "What a rule was before, in most logs.",
+      next: "Hold each change against the company's own record of changes.",
+      pick: (e) => e.kind === "fw-changed" && e.level === "low" && "changes" },
+    { id: "ev-fw-threat", question: "ran", weight: 3, needs: "firewall", learn: "firewall", title: "The firewall named a threat and did not stop it",
+      shows: "The firewall's own virus or intrusion check recognised something and let it through.",
+      cannot: "That it did any harm. These checks are sometimes wrong.",
+      next: "Look up the name, then look at the inside machine at that time.",
+      pick: (e) => e.kind === "fw-threat" && e.sign === "allowed" && e.level === "high" && (e.host + " " + e.detail.split(":")[0]) },
+    { id: "ev-fw-threat-stopped", question: "ran", weight: 1, needs: "firewall", learn: "firewall", title: "Threats the firewall stopped, or only noted",
+      shows: "What the firewall's own checks stopped, and the mildest things they only noted.",
+      cannot: "What got past without being recognised.",
+      next: "A stopped connection that came from inside means that machine still has something on it.",
+      pick: (e) => e.kind === "fw-threat" && e.level === "low" && "stopped" },
+    // ---- virus protection other than Defender
+    { id: "ev-av-left", question: "ran", weight: 3, needs: "antivirus", learn: "antivirus", across: true, title: "Virus protection found something and left it there",
+      shows: "The program that looks for viruses gave something a name and says that it did not remove or stop it, or that it failed to.",
+      cannot: "That it ran. The log also cannot say what else came with it.",
+      next: "Look whether the file is still there, and at what was made in the same folder in the minutes around it.",
+      files: true, sum: onMachines, pick: (e) => e.kind === "av-found" && e.done === "left" && e.level !== "low" && avKey(e) },
+    { id: "ev-av-serious", question: "ran", weight: 3, needs: "antivirus", learn: "antivirus", across: true, title: "Virus protection found an attack tool, ransomware or a way in",
+      shows: "The name it gave is one for tools that intruders bring, for ransomware, for stealing passwords or for controlling a machine from elsewhere.",
+      cannot: "That it was the only one. A tool that was caught is often followed by one that was not.",
+      next: "Find out how the file got there and who was signed in. Look at the minutes before and after it on this machine and on every other it was found on.",
+      files: true, sum: onMachines, pick: (e) => e.kind === "av-found" && e.done !== "left" && e.level === "high" && avKey(e) },
+    { id: "ev-av-found", question: "ran", weight: 2, needs: "antivirus", learn: "antivirus", across: true, title: "Virus protection found something",
+      shows: "The program that looks for viruses gave a file a name, and stopped or removed it unless the line says otherwise.",
+      cannot: "Whether it is part of a break-in. Much of what is found came by mail or a web page and never ran.",
+      next: "Read the name and the path. A file in a download or mail folder says less than one in Windows' own folders or beside other finds.",
+      files: true, sum: onMachines, pick: (e) => e.kind === "av-found" && e.done !== "left" && e.level !== "high" && e.level !== "low" && avKey(e) },
+    { id: "ev-av-unwanted", question: "ran", weight: 1, needs: "antivirus", learn: "antivirus", across: true, title: "Unwanted programs, adware and test files",
+      shows: "What virus protection calls unwanted and not harmful: adware, toolbars, cookies and the harmless file made for testing.",
+      cannot: "That all of it is harmless. Remote control programs are sometimes listed as unwanted.",
+      next: "Read the names once. Look closer at any that is a remote control program or a tool for passwords.",
+      files: true, sum: onMachines, pick: (e) => e.kind === "av-found" && e.level === "low" && e.done !== "left" && avKey(e) },
+    { id: "ev-av-unwanted-left", question: "ran", weight: 1, needs: "antivirus", learn: "antivirus", across: true, title: "Unwanted programs that were left in place",
+      shows: "Virus protection named something unwanted and did not remove it.",
+      cannot: "That it did any harm.",
+      next: "See whether it is a remote control program or a tool for passwords. If not, it can wait.",
+      files: true, sum: onMachines, pick: (e) => e.kind === "av-found" && e.level === "low" && e.done === "left" && avKey(e) },
+    { id: "ev-av-off", question: "traces", weight: 3, needs: "antivirus", learn: "antivirus", title: "A part of the virus protection was switched off, or told to skip something",
+      shows: "The protection's own log says that it was stopped, removed, or told to leave a folder, file or program alone.",
+      cannot: "Who wanted it. Updates and installers stop it for a moment too, and administrators add exceptions for slow programs.",
+      next: "See what is in the place it was told to skip, and what ran in the minutes after.",
+      pick: (e) => e.kind === "av-off" && (e.what + " " + e.detail.slice(0, 120)) },
+    { id: "ev-av-console", question: "remote", weight: 2, needs: "antivirus", learn: "antivirus", title: "Something was done to a machine from the protection's console",
+      shows: "The console that looks after all machines cut one off the network, ran a command or script on it or opened a shell.",
+      cannot: "Whether it was your own people. Whoever gets into such a console can do this to every machine.",
+      next: "Ask whoever looks after the console whether they did this, and look at who signed in to it before.",
+      pick: (e) => e.kind === "av-action" && (e.what + " " + e.who) },
+    { id: "ev-av-signin", question: "remote", weight: 1, needs: "antivirus", learn: "antivirus", title: "Sign-ins to the protection's console, and changes to who may use it",
+      shows: "Somebody signed in to the console that looks after the virus protection of all machines, or an administrator of it was made or changed.",
+      cannot: "That it was anybody but its owner.",
+      next: "Look for an account or an address nobody knows.",
+      pick: (e) => e.kind === "av-signin" && (e.what + " " + e.who + " " + e.host) },
+    // ---- network sensors, proxies and name servers
+    { id: "ev-sensor-broke-in", question: "ran", weight: 3, needs: "sensor", learn: "sensor", title: "A network sensor saw an answer that only a break-in that worked gives",
+      shows: "The sensor's alert is for what a machine says after somebody has got in, such as the answer to a command asking who they are.",
+      cannot: "That it is certain. A rule matches bytes, and a web page or a mail that quotes them matches too.",
+      next: "Take the machine off the network if it is still in use. Read what it did from just before the first alert.",
+      pick: (e) => e.kind === "sensor-alert" && e.level === "high" && e.sign === "success" && (e.host + " " + ALERT(e)) },
+    { id: "ev-sensor-callback", question: "remote", weight: 3, needs: "sensor", learn: "sensor", title: "A machine inside called out the way known malware does",
+      shows: "The sensor matched traffic between an inside machine and an internet address to a rule for malware taking orders.",
+      cannot: "Which program sent it. Some rules are wide and match ordinary software.",
+      next: "Find the machine that had that inside address at the time and what was running on it. Look up the rule and the address.",
+      pick: (e) => e.kind === "sensor-alert" && e.level === "high" && e.sign !== "success" && (e.host + " " + ALERT(e)) },
+    { id: "ev-sensor-alert", question: "remote", weight: 2, needs: "sensor", learn: "sensor", title: "Sensor alerts for attacks, malware or known bad addresses",
+      shows: "Alerts for attempts to break in, password guessing, malware or an address on a list of known bad.",
+      cannot: "That any of it worked. Most attempts from the internet fail.",
+      sum: (g) => {
+        if (/^visit /.test(g.e.ref)) { const names = [...new Set(g.all.filter((e) => e !== (g.head || g.e)).map((e) => e.detail.split(/ \[rule |: [\d,]+ times?\b/)[0]))]; return ` The same address set off ${g.all.length - 1} more rules on that day: ${names.slice(0, 5).join("; ")}${names.length > 5 ? " and others" : ""}.`; }
+        const more = new Set(g.all.map((e) => e.host).filter(Boolean)); more.delete((g.head || g.e).host); return more.size ? ` The same alert was given for ${more.size.toLocaleString("en-GB")} more ${more.size === 1 ? "address" : "addresses"}: ${[...more].slice(0, 6).join(", ")}${more.size > 6 ? " and others" : ""}.` : ""; },
+      next: "See whether the machine it was aimed at runs what the rule is about, and what it did after.",
+      pick: (e) => e.kind === "sensor-alert" && e.level === "medium" && ALERT(e) },
+    { id: "ev-sensor-alert-low", question: "remote", weight: 1, needs: "sensor", learn: "sensor", title: "Scanning, policy and other sensor alerts",
+      shows: "The ordinary noise of a network sensor: scans from the internet, what programs are in use, and what it stopped.",
+      cannot: "That nothing in it matters. It is not ranked because there is so much of it.",
+      next: "Search it for the addresses and the times that other findings give.",
+      pick: (e) => e.kind === "sensor-alert" && e.level === "low" && "noise" },
+    { id: "ev-sensor-signin-guessed", question: "remote", weight: 3, needs: "sensor", learn: "sensor", title: "A sign-in from the internet worked after many failed tries",
+      shows: "One internet address was refused again and again, and then a try worked.",
+      cannot: "Who it was. The owner of the account can have forgotten the password. Zeek cannot see inside SSH and works a sign-in out from the sizes of the packets.",
+      next: "Ask the owner of the account. Read the sign-ins on that machine at that time, and change the password.",
+      pick: (e) => e.kind === "sensor-signin" && e.level === "high" && (e.sign + " " + e.host) },
+    { id: "ev-sensor-signin", question: "remote", weight: 2, needs: "sensor", learn: "sensor", title: "A sign-in from the internet",
+      shows: "The log has a sign-in from the internet to a machine inside, or one that worked only after very many refused tries.",
+      cannot: "Who it was, or whether they were meant to.",
+      next: "Ask whose address it is. Read the sign-ins on the machine at that time.",
+      pick: (e) => e.kind === "sensor-signin" && e.level !== "high" && e.sign !== "radius" && (e.sign + " " + e.host) },
+    { id: "ev-sensor-vpn", question: "remote", weight: 1, needs: "sensor", learn: "sensor", title: "Sign-ins to a VPN or Wi-Fi from the internet",
+      shows: "A RADIUS server let these accounts in, and the log has the address each came from.",
+      cannot: "Whether each was the owner of the account.",
+      next: "Look for an account or a country nobody expects, and sign-ins at odd hours.",
+      pick: (e) => e.kind === "sensor-signin" && e.level !== "high" && e.sign === "radius" && "vpn" },
+    { id: "ev-sensor-mail", question: "ran", weight: 2, needs: "sensor", learn: "sensor", title: "A mail with malware reached a mailbox",
+      shows: "The mail gateway knew the attachment as malware, at the time or later, and its log says the mail was delivered.",
+      cannot: "Whether anybody opened it, or that the gateway was right.",
+      next: "Take the mail out of every mailbox it went to. Look for the attachment's name and hash on the computers of the people who got it.",
+      pick: (e) => e.kind === "sensor-mail" && e.level !== "low" && e.sign !== "phish" && ("mail " + e.ref) },
+    { id: "ev-sensor-mail-phish", question: "creds", weight: 2, needs: "sensor", learn: "sensor", title: "A mail with a phishing address reached a mailbox",
+      shows: "The mail gateway knew the address in the mail as phishing, at the time or later, and its log says the mail was delivered.",
+      cannot: "Whether anybody followed the address or typed a password there.",
+      next: "Take the mail out of every mailbox it went to. Look for the address in the proxy's log and the browser history, and change the password of whoever opened it.",
+      pick: (e) => e.kind === "sensor-mail" && e.level !== "low" && e.sign === "phish" && ("mail " + e.ref) },
+    { id: "ev-sensor-mail-stopped", question: "ran", weight: 1, needs: "sensor", learn: "sensor", title: "Mail with malware or phishing at the gateway",
+      shows: "The mail gateway found malware or a phishing address in these mails. It stopped them, or its log does not say what became of them.",
+      cannot: "That every one was caught. A mail it did not know as bad is not here.",
+      next: "Where the log does not say, look for the mail in the mailbox. Look for the same sender in mail that was delivered.",
+      calm: (g) => ((g.all || [g.e]).every((e) => / was stopped$/.test(e.what)) ? "The gateway says it stopped every one of them. Every mail server gets such mail each day." : ""),
+      pick: (e) => e.kind === "sensor-mail" && e.level === "low" && "mail" },
+    { id: "ev-sensor-download", question: "ran", weight: 2, needs: "sensor", learn: "sensor", title: "A program or script was fetched from a bare internet address",
+      shows: "A machine fetched a program over plain HTTP from an address with no name. Ordinary software seldom does this.",
+      cannot: "That it was run.",
+      next: "Look for the file on the machine and in its records of what ran.",
+      pick: (e) => e.kind === "sensor-download" && ("from " + e.host) },
+    { id: "ev-sensor-inside", question: "remote", weight: 2, needs: "sensor", learn: "sensor", title: "One inside machine reached very many others",
+      shows: "One machine connected to many inside machines on file sharing, Remote Desktop, remote management or SSH.",
+      cannot: "Who did it. Management, backup and inventory tools do the same.",
+      next: "Ask whether the machine is meant to. If not, look at it from just before the first connection.",
+      pick: (e) => e.kind === "sensor-inside" && ("from " + e.host) },
+    { id: "ev-sensor-dns", question: "left", weight: 2, needs: "sensor", learn: "sensor", title: "Very many long names were asked for under one domain",
+      shows: "Hundreds of different long names under one domain. Data can be carried out, and orders in, this way.",
+      cannot: "That data left. Some security products and content networks make names like these.",
+      next: "Look up the domain, and find the program on the machine that asked.",
+      pick: (e) => e.kind === "sensor-dns" && ("under " + e.host) },
+    { id: "ev-sensor-big", question: "left", weight: 2, needs: "sensor", learn: "sensor", title: "Far more data went to one internet address than to the others",
+      shows: "Much more was sent to one outside address than is usual in this log.",
+      cannot: "What the data was. A backup can be this large.",
+      next: "Ask whose address it is. Find which inside machine sent it and what was packed up on it before.",
+      pick: (e) => e.kind === "sensor-big" && ("to " + e.host) },
+    { id: "ev-sensor-beacon", question: "remote", weight: 1, needs: "sensor", learn: "sensor", title: "An inside machine called one internet address at very even intervals",
+      shows: "The same inside machine reached the same outside address again and again, evenly spaced, for hours.",
+      cannot: "That it is malware. Updates and monitoring also call home on a timer.",
+      next: "Look the address up, and find the program on the machine that makes the calls.",
+      pick: (e) => e.kind === "sensor-beacon" && ("beat " + e.host) },
+    // ---- what a firewall's settings and support file say
+    { id: "ev-device-exploit", question: "remote", weight: 3, needs: "device", learn: "device", title: "A network device's own log has a sign of a known attack",
+      shows: "A firewall or router wrote down something that a vendor's advisory or a researcher's report gives as a mark of a known attack on it.",
+      cannot: "That the attack worked. Some of these lines are written by a try that failed.",
+      next: "Keep a copy of the whole tech support file before the device is restarted or updated. Open the advisory named beside the line and follow its checks. Ask the maker's support to look.",
+      pick: (e) => (e.kind === "device-exploit" || e.kind === "device-bypass") && e.what },
+    { id: "ev-device-named", question: "remote", weight: 3, needs: "device", learn: "device", title: "An account named in attacks signed in to or changed a network device",
+      shows: "The device wrote down an account whose name a vendor's advisory gives for intruders.",
+      cannot: "Who was behind it. An administrator could have made an account of the same name.",
+      next: "Ask whether anybody made this account. If not, treat the device as taken over: keep its files, then follow the maker's advisory.",
+      pick: (e) => e.sign === "advisory" && (e.kind === "device-signin" || e.kind === "device-config" || e.kind === "device-install") && e.who + " " + e.what },
+    { id: "ev-device-outside-signin", question: "remote", weight: 2, needs: "device", learn: "device", title: "Someone signed in to a network device from an internet address",
+      shows: "An administrator sign-in to the device itself came from an address on the internet.",
+      cannot: "Whether it was your own administrator or supplier working from outside.",
+      next: "Ask who uses that address. Look for changes to the settings in the minutes after it.",
+      pick: (e) => e.kind === "device-signin" && e.sign !== "advisory" && e.host && !/^(?:10|127|192\.168|169\.254|172\.(?:1[6-9]|2\d|3[01]))\.|^f[cde]|^::1$/i.test(e.host) && e.who + " from " + e.host },
+    { id: "ev-device-install", question: "persist", weight: 2, needs: "device", learn: "device", title: "Software was added to a network device through its web page",
+      shows: "The device's log says a file was added as software from its web page.",
+      cannot: "What the file does. Real updates are added this way too.",
+      next: "Match the name and the time with your own change records.",
+      pick: (e) => e.kind === "device-install" && e.sign !== "advisory" && e.who + " " + e.detail },
+    { id: "ev-device-account", question: "persist", weight: 1, needs: "device", learn: "device", title: "A local account was made or changed on a network device",
+      shows: "The settings say when a local user account on the firewall was made or last changed.",
+      cannot: "Who did it, or why.",
+      next: "Hold the date against the time you think the intruder arrived. Ask who the account is for.",
+      pick: (e) => (e.kind === "device-account" || e.kind === "device-account-change") && e.who + " " + e.what },
+    { id: "ev-device-changed", question: "traces", weight: 1, needs: "device", learn: "device", title: "When a network device's settings were changed",
+      shows: "The device's settings or log say when they were changed, and often by which account.",
+      cannot: "What was changed. Only the last change is kept in the settings.",
+      next: "Compare with an older copy of the settings, if there is one.",
+      pick: (e) => e.kind === "device-config" && e.sign !== "advisory" && e.who + " " + e.what },
+    { id: "ev-device-stopped", question: "traces", weight: 1, needs: "device", learn: "device", title: "A network device restarted or part of it crashed",
+      shows: "The device wrote down a restart or a crash.",
+      cannot: "The cause. Faults in the software and tries to break in can both end this way.",
+      next: "Look at what came from the internet just before. Give the crash lines to the maker's support.",
+      pick: (e) => (e.kind === "device-crash" || e.kind === "device-restart") && e.what + " " + e.detail },
+    // ---- storage boxes
+    { id: "ev-nas-ransom", question: "ran", weight: 3, needs: "nas", learn: "nas", title: "Files on the storage box look encrypted",
+      shows: "A great many files were given the same new ending in a short time, or a file named like a ransom note was written to a share.",
+      cannot: "Which computer's program did it. Over a share, the address is the computer that was connected, and it may itself be a victim.",
+      next: "Take the box off the network without switching it off. Note the address and account, and look at that computer. Check which snapshots and backups are left before changing anything.",
+      pick: (e) => e.kind === "nas-files" && (e.sign === "rename-wave" || e.sign === "ransom-note") && nasKey(e) },
+    { id: "ev-nas-destroyed", question: "traces", weight: 3, needs: "nas", learn: "nas", title: "Snapshots, backups or volumes were deleted",
+      shows: "The box's log says snapshots, a backup, a volume or a storage pool was deleted. Ransomware crews do this so that nothing can be put back. Deletions the box made itself by its own retention rules are left out.",
+      cannot: "Whether it was meant. An administrator tidying up does the same.",
+      next: "Ask who did it at that minute. If nobody did, stop writing to the box: deleted data can sometimes still be recovered. Look for a copy kept elsewhere.",
+      pick: (e) => e.kind === "nas-destroyed" && nasKey(e) },
+    { id: "ev-nas-logs", question: "traces", weight: 3, needs: "nas", learn: "nas", title: "The storage box's logs were cleared or switched off",
+      shows: "The box logged that its logs were cleared, or that auditing was changed.",
+      cannot: "What the logs held before.",
+      next: "Look for copies: a syslog server, an older support file, or the other logs in this one.",
+      pick: (e) => e.kind === "nas-logs-cleared" && nasKey(e) },
+    { id: "ev-nas-malware", question: "ran", weight: 3, needs: "nas", learn: "nas", title: "The storage box's own protection found something",
+      shows: "An antivirus, malware remover or ransomware protection on the box says it found or removed something.",
+      cannot: "That it removed everything, or how it got there.",
+      next: "Read the whole line in the log and look in the box's quarantine. Check what starts by itself, and update the box before it goes back on a network.",
+      pick: (e) => e.kind === "nas-malware" && nasKey(e) },
+    { id: "ev-nas-task", question: "persist", weight: 3, needs: "nas", learn: "nas", title: "The storage box runs something by itself that does not look right",
+      shows: "autorun.sh, a scheduled job or a task downloads from another machine or runs a file from a temporary or hidden folder.",
+      cannot: "What the program does, or whether it has run.",
+      next: "Keep a copy of the file it names before anything is removed. Then remove the line and restart the box.",
+      pick: (e) => e.kind === "nas-task" && e.sign !== "autorun-there" && nasKey(e) },
+    { id: "ev-nas-signin-guessed", question: "remote", weight: 3, needs: "nas", learn: "nas", title: "Someone signed in to the storage box after many wrong passwords",
+      shows: "An address failed to sign in several times within a day and then got in.",
+      cannot: "Whether it was a guess. A program or a person with an old password can look the same.",
+      next: "Ask the account's owner about that minute. Change the password, switch on 2-step sign-in and read what the account did next.",
+      pick: (e) => e.kind === "nas-signin" && e.sign === "after-failures" && ("from " + e.host + " " + e.who) },
+    { id: "ev-nas-signin-internet", question: "remote", weight: 2, needs: "nas", learn: "nas", title: "Someone signed in to the storage box from the internet",
+      shows: "A sign-in that worked came from an internet address.",
+      cannot: "Who it was. Staff away from the office look the same as somebody with their password.",
+      next: "Ask whether the address is one of yours. A storage box is safer behind a VPN than open to the internet.",
+      pick: (e) => e.kind === "nas-signin" && e.sign === "internet" && ("from " + e.host + " " + e.who) },
+    { id: "ev-nas-guessed", question: "remote", weight: 2, needs: "nas", learn: "nas", title: "Passwords were guessed on the storage box",
+      shows: "One address failed to sign in ten times or more within a day.",
+      cannot: "Whether any try worked. Look for a sign-in from the same address. A forgotten program with an old password can do this too.",
+      next: "Switch on automatic blocking and close the sign-in page to the internet.",
+      pick: (e) => e.kind === "nas-guess" && ("from " + e.host) },
+    { id: "ev-nas-files", question: "left", weight: 2, needs: "nas", learn: "nas", title: "Many files were deleted, renamed or written in a short time",
+      shows: "One account deleted, renamed or wrote a great many files on the box within an hour.",
+      cannot: "Whether it was a person tidying up, a backup program or an attack.",
+      next: "Ask the account's owner. Compare the folders with a snapshot from before that hour.",
+      pick: (e) => e.kind === "nas-files" && e.sign !== "rename-wave" && e.sign !== "ransom-note" && nasKey(e) },
+    { id: "ev-nas-admin", question: "persist", weight: 3, needs: "nas", learn: "nas", title: "An account was given administrator rights on the storage box",
+      shows: "The log says an account was put in the administrators group or given the same rights.",
+      cannot: "Whether somebody was allowed to ask for it.",
+      next: "Check the account is wanted. If nobody knows it, switch it off and read what it did.",
+      pick: (e) => e.kind === "nas-admin" && nasKey(e) },
+    { id: "ev-nas-account", question: "persist", weight: 2, needs: "nas", learn: "nas", title: "An account was made, changed or deleted on the storage box",
+      shows: "The log says an account was made, changed or deleted.",
+      cannot: "Who asked for it, where the log does not say.",
+      next: "Hold it against what your people remember doing on that day.",
+      pick: (e) => e.kind === "nas-account" && nasKey(e) },
+    { id: "ev-nas-guard-off", question: "traces", weight: 2, needs: "nas", learn: "nas", title: "Remote shell switched on, or a protection switched off",
+      shows: "SSH or Telnet was switched on, or a firewall, automatic blocking, antivirus or 2-step sign-in was switched off.",
+      cannot: "Why. Support staff and administrators do this too.",
+      next: "Ask who did it. Put it back unless it is needed.",
+      pick: (e) => e.kind === "nas-guard-off" && nasKey(e) },
+    { id: "ev-nas-guest", question: "left", weight: 2, needs: "nas", learn: "nas", title: "A share or service was opened to guests",
+      shows: "Guest or anonymous access was switched on.",
+      cannot: "Whether anybody used it.",
+      next: "Close it unless it is meant to be open, and read the transfer log for it.",
+      pick: (e) => e.kind === "nas-share" && e.sign === "guest" && nasKey(e) },
+    { id: "ev-nas-added", question: "persist", weight: 2, needs: "nas", learn: "nas", title: "Something was added to the storage box by hand",
+      shows: "A package was installed by hand or from an unknown source, the system software was put back to an older one or changed by hand, or the box has a start-up script.",
+      cannot: "That it is harmful. Many people add packages of their own.",
+      next: "Find out what it is and who put it there.",
+      pick: (e) => (e.sign === "by-hand" || e.sign === "downgraded" || e.sign === "autorun-there") && /^nas-(?:package|firmware|task)$/.test(e.kind) && nasKey(e) },
+    { id: "ev-nas-changes", question: "persist", weight: 1, needs: "nas", learn: "nas", title: "Ordinary changes to the storage box",
+      shows: "Packages installed, system software updated and shared folders made or deleted.",
+      cannot: "Whether each was wanted.",
+      next: "Nothing by itself. Read it beside the findings above.",
+      pick: (e) => ((e.kind === "nas-package" && e.sign === "installed") || (e.kind === "nas-firmware" && e.sign === "updated") || (e.kind === "nas-share" && e.sign !== "guest")) && "changes",
+      many: "changes", calm: () => "Every storage box is updated and changed like this in ordinary use." },
+    { id: "ev-any-gap", question: "traces", weight: 1, needs: "anylog", learn: "anylog", title: "A log is silent for far longer than it ever was",
+      shows: "This log has a line every so often, and then nothing for much longer than any other wait in it. The machine or the program was off, or somebody took lines out.",
+      cannot: "Which of those it was. A machine that was switched off for a weekend looks the same.",
+      next: "Look at what the other records have for that stretch of time.",
+      pick: (e) => e.kind === "log-gap" && e.from },
   ];
   // The lists a person can read whole: typed commands with something in them worth a look.
   const LIST_RULE = { id: "ev-typed", question: "ran", weight: 2, needs: "history", learn: "powershell", title: "PowerShell commands typed here are worth reading",
@@ -3152,82 +5061,226 @@ window.JEB_WORKER = function jebWorker() {
     shows: "A shell history with no times in it has commands that download and run something, hide what was done, switch a protection off, reach for passwords or stop virtual machines. Beside each is why it is marked.",
     cannot: "When each was typed. The file has only their order, and only its own last change is known. Administrators type some of these too.",
     next: "Read the whole list in the Toolkit, newest first. Then look in auth.log for who was signed in to that account, and when.",
-    of: (l) => (l.kind === "linux" ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
-  const LIST_RULES = [LIST_RULE, RUN_RULE, SHELL_RULE];
+    of: (l) => (l.kind === "linux" && l.title !== SET_TO_START && l.title !== RUNNING && l.title !== WEB_RAN && l.title !== LONG_NAMES && l.title !== STAND_OUT && l.title !== NET_NOW ? l.rows.filter((row) => row.note && !usualInstall({ command: row.text })) : []) };
+  // The same as ev-nix-set, for a file that came without its times.
+  const SET_TO_START = "Set to start by itself", RUNNING = "Running when it was collected", WEB_RAN = "Started by a web request, and still running", LONG_NAMES = "Long names asked for by the hundred", STAND_OUT = "Questions to the name server that stand out", NET_NOW = "Open ports and connections when it was collected", IN_VIM = "Opened or typed in vim", OLDER = /^Older /; // as the readers call their lists
+  const SET_RULE = { id: "ev-nix-set-undated", question: "persist", weight: 3, needs: "linux", learn: "nixlogs", title: "Something that does not look right is set to start by itself on Linux (no date)",
+    shows: SET_SHOWS, cannot: "When it was added, because the file came without the time of its last change.", next: SET_NEXT,
+    of: (l) => (l.kind === "linux" && l.title === SET_TO_START && !l.t ? l.rows.filter((row) => row.note) : []) };
+  // What a firewall's or router's settings have in them, by the title of the list the reader made.
+  const flaggedOf = (title) => (l) => (l.kind === "device" && l.title === title ? l.rows.filter((row) => row.note) : []);
+  const DEVICE_RULES = [
+    { id: "ev-device-admins", question: "persist", weight: 3, needs: "device", learn: "device", title: "A network device has an administrator that looks wrong",
+      shows: "An administrator account on the device has a name or a setup that vendor advisories describe after attacks.",
+      cannot: "Who made it, or when. Most settings files keep no date for an account.",
+      next: "Ask whether anybody made it. If not, keep a copy of the settings, then remove the account and change every password the device holds.",
+      of: flaggedOf("Administrators") },
+    { id: "ev-device-users", question: "remote", weight: 2, needs: "device", learn: "device", title: "A VPN account on a network device has a name used in attacks",
+      shows: "A local or VPN account has a name that a vendor's advisory gives for intruders.",
+      cannot: "Whether it has been used.",
+      next: "Look in the VPN log for sign-ins by this account.",
+      of: flaggedOf("VPN and local accounts and groups") },
+    { id: "ev-device-rules", question: "remote", weight: 3, needs: "device", learn: "device", title: "A firewall rule lets the internet in too far",
+      shows: "A rule lets anyone on the internet reach everything, or a service that intruders break in through, such as Remote Desktop.",
+      cannot: "Who added it, or whether another rule above it stops the traffic.",
+      next: "Ask why the rule is there. Look in the traffic log for what came through it.",
+      of: flaggedOf("Rules that let the internet in") },
+    { id: "ev-device-forwards", question: "remote", weight: 3, needs: "device", learn: "device", title: "A machine inside can be reached from the internet on a risky port",
+      shows: "The device passes a port such as Remote Desktop or file sharing from the internet to a machine inside.",
+      cannot: "Whether anyone got in through it.",
+      next: "Collect from that machine and read its sign-ins. Close the port unless there is a reason for it.",
+      of: flaggedOf("Port forwards") },
+    { id: "ev-device-pages", question: "remote", weight: 2, needs: "device", learn: "device", title: "A firewall's own sign-in is open to the internet",
+      shows: "The page or service for managing the device answers to the internet. Many attacks on firewalls came in this way.",
+      cannot: "That anyone came in by it.",
+      next: "Limit it to your own addresses or a VPN. Read the device's sign-in log.",
+      of: flaggedOf("Sign-in pages open to the internet") },
+    { id: "ev-device-vpn", question: "remote", weight: 3, needs: "device", learn: "device", title: "A router calls out through a tunnel that is a known mark",
+      shows: "The device opens a tunnel to another computer, with a name that reports of taken-over routers give.",
+      cannot: "What went through the tunnel.",
+      next: "Ask who set it up. Look for the other end's address in the other records.",
+      of: flaggedOf("VPN settings and tunnels") },
+    { id: "ev-device-scripts", question: "persist", weight: 3, needs: "device", learn: "device", title: "A network device runs a script by itself that does not look right",
+      shows: "A scheduled task, automation or embedded script on the device makes accounts, changes logging, copies settings away or fetches from the internet.",
+      cannot: "Whether it has run. Administrators write scripts of their own.",
+      next: "Read the whole script. Ask who wrote it.",
+      of: flaggedOf("Scripts and scheduled tasks") },
+    { id: "ev-device-logging", question: "traces", weight: 2, needs: "device", learn: "device", title: "Logging is switched off on a network device",
+      shows: "Part of the device's log is switched off, so what happened there was not written down.",
+      cannot: "When it was switched off, or by whom.",
+      next: "Switch it on again. Look for another copy of the log on a log server.",
+      of: flaggedOf("Logging that is switched off") },
+    { id: "ev-device-firmware", question: "remote", weight: 2, needs: "device", learn: "device", title: "A network device's software version is one a known attack works on",
+      shows: "The version is in the range that the maker's advisory lists as open to an attack that has been used.",
+      cannot: "That the device was attacked, or that no smaller fix was put in without changing the version number.",
+      next: "Read the advisory named beside it, run its checks, then update. Updating does not remove what an intruder already left.",
+      of: flaggedOf("Firmware version") },
+    { id: "ev-device-other", question: "persist", weight: 2, needs: "device", learn: "device", title: "Something else on a network device needs a look",
+      shows: "Such as a proxy that is switched on, or a file or log line that a report on attacks names.",
+      cannot: "That it is the work of an intruder.",
+      next: "Read the note beside it and ask whether it was set up on purpose.",
+      of: flaggedOf("Other things to check") },
+  ];
+  const LIST_RULES = [LIST_RULE, RUN_RULE, SHELL_RULE, SET_RULE, ...DEVICE_RULES];
 
   // The way from an event finding to its own records in the Toolkit.
   function wayTo(r, g, e, many) {
     const tool = r.tool || toolOf(e), stretch = { from: Math.max(1, Math.min(g.first, g.last) - 1), to: g.last + 1 };
     if (!tool) return null;
-    if (tool === "journal") return { tool, q: e.ending };
+    if (e.kind === "dns-out") return { tool: "lists", filters: { list: [LONG_NAMES] } };
+    if (e.kind === "dns-flood" || (e.kind === "dns-tunnel" && g.all && g.all.some((x) => /^Questions/.test(x.what)))) return { tool: "lists", filters: { list: [STAND_OUT] } };
+    if (e.kind === "connection") return { tool: "lists", filters: { list: [NET_NOW] } };
+    if (tool === "journal") return e.ending ? { tool, q: e.ending } : { tool, q: ".pf", ...stretch };
     if (tool === "network" || tool === "amcache") return { tool, q: many ? "" : e.name };
-    if (tool === "web") return { tool, filters: many ? { kind: [WEB_SIGNS[e.kind]] } : { kind: [WEB_SIGNS[e.kind]], host: [e.host] } };
+    if (tool === "web") return { tool, filters: many ? { kind: [WEB_SIGNS[e.kind]] } : { kind: [WEB_SIGNS[e.kind]], ...(e.host ? { host: [e.host] } : {}) } };
+    if (tool === "anylog") return { tool, q: e.from.split(/[,(]/)[0].trim() };
+    if (FROM_AFAR.has(e.src)) return many ? { tool, ...stretch } : { tool, ...stretch, filters: { what: [e.what], ...(e.host ? { host: [e.host] } : {}) } };
     if (tool === "starts") return many ? { tool, ...stretch } : { tool, q: e.name };
     return { tool, ...stretch, filters: { [tool === "browser" ? "kind" : "what"]: [e.what] } };
   }
 
   // Findings that are events: the same thing happening many times is one finding.
   function eventFindings(startId) {
-    const X = E.more, have = new Set([...X.files.map((f) => f.kind), ...(E.journal ? ["journal"] : [])]), found = [], totals = {}, rules = [];
+    // A browser's settings say which extensions it has, and nothing of the pages it was on.
+    const X = E.more, have = new Set([...X.files.map((f) => (/^(?:(?:secure )?preferences|extensions\.json)$/i.test(f.name) ? "extensions" : f.kind)), ...(E.journal ? ["journal"] : [])]), found = [], totals = {}, rules = [];
+    // Of the browsers' histories, only the one Windows keeps itself has the files that were opened.
+    if (X.files.some((f) => /^webcachev\d+\.dat$/i.test(f.name))) have.add("webcache");
+    if (X.files.some((f) => /^errorlog(?:\.\d+)?$/i.test(f.name))) have.add("sqllog");
+    if (X.files.some((f) => f.kind === "linux" && /^OpenVPN/.test(f.what))) have.add("vpnlog");
+    if (X.files.some((f) => f.kind === "linux" && /^(?:Name server log \(|System log, with)/.test(f.what))) have.add("dnslog");
+    // What UAC saw while the machine was running. Without its lists nothing was looked for, so the rules are not offered.
+    if (X.files.some((f) => f.kind === "linux" && /^Network connections/.test(f.what))) have.add("netlist");
+    if (E.strangers.size || E.saw.has("/etc/passwd")) have.add("nixfiles");
+    if (E.beneath || X.files.some((f) => f.kind === "linux" && /^Running programs \(\/proc/.test(f.what))) have.add("livelist");
+    wentFurther(X.events);
     // A rule that goes by hashes is only offered when there was a list, and something to hold against it.
-    const wanted = (r) => r.needs.split(" ").some((k) => have.has(k)) && (!r.byHash || (KNOWN.size > 0 && X.hashed > 0));
+    const wanted = (r) => r.needs.split(" ").some((k) => have.has(k)) && (!r.and || have.has(r.and)) && (!r.byHash || (KNOWN.size > 0 && X.hashed > 0));
     for (const r of EV_RULES) {
       if (!wanted(r) || isOff(r.id)) continue;
       rules.push(r);
-      createdIdx = r.id === "ev-account" || r.id === "ev-anon-computer-password" ? buildCreatedIndex(X.events) : null;
-      const nix = r.needs.split(" ").includes("linux"); // a rule about Windows never sees a Linux event
+      createdIdx = r.id === "ev-account" || r.id === "ev-anon-computer-password" || r.id === "ev-net-outside" || r.id === "ev-net-outside-many" ? buildCreatedIndex(X.events) : null;
+      if (r.id === "ev-net-outside" || r.id === "ev-net-outside-many") {
+        failedByIp = buildFailedByAddress(X.events);
+        netOutsideIdx = buildNetOutsideIndex(X.events, failedByIp);
+      } else {
+        failedByIp = null;
+        netOutsideIdx = null;
+      }
+      const nix = /\b(?:linux|vpnlog|dnslog|netlist|livelist|nixfiles)\b/.test(r.needs + " " + r.and); // a rule about Windows never sees a Linux event
       const groups = new Map();
       for (const e of r.byHash ? X.known : X.events) {
         if (e.src === "linux" && (!nix || e.again)) continue;
-        const key = r.pick(e.was ? { ...e, ...e.was } : e);
+        let key = r.pick(e.was ? { ...e, ...e.was, self: e } : e); // self: for a rule that asks which event this is
         if (!key) continue;
+        if (e.machine && !r.across) key += " | on " + e.machine; // of a log server, which has many machines
         let g = groups.get(key);
-        if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, e, head: null, who: new Set() });
-        g.n++; g.sent += e.sent; g.received += e.received;
-        if (r.calm && !r.many && !r.total) (g.all || (g.all = [])).push(e);
+        if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, apart: 0, e, head: null, who: new Set() });
+        g.n++; g.sent += e.sent; g.received += e.received; g.apart += e.apart === undefined ? e.sent : e.apart;
+        if (r.run || ((r.calm || r.sum) && !r.many && !r.total)) (g.all || (g.all = [])).push(e);
         // So many within one hour. Events come in time order.
         if (r.burst && !g.burst) { (g.times || (g.times = [])).push(e.t); if (g.times.length > r.burst) g.times.shift(); g.burst = g.times.length === r.burst && e.t - g.times[0] <= 3600; }
         if (r.files && e.name && (g.files || (g.files = new Set())).size < 50) g.files.add((e.folder ? e.folder + "\\" : "") + e.name);
         if (r.each) { (g.each || (g.each = [])).push(r.each(e)); if (g.each.length > 200) g.each.shift(); }
-        if (e.t >= g.last) { g.last = e.t; g.e = e; }
+        // Of two records from one second, the one that says how it ended.
+        if (e.t > g.last || (e.t === g.last && !(r.ends && r.ends(g.e) && !r.ends(e)))) { g.last = e.t; g.e = e; }
         // The event a finding is named after: the newest one the rule leads with, such as the sign-in and not the sign-out.
         if (r.lead && r.lead(e)) g.head = e;
         if (r.names && e.who && g.who.size < 200) g.who.add(e.who);
+        if (e.host && (X.seen.size || e.src === "weblog") && (!g.ips || g.ips.size < 20)) { const ip = addressOf(e.host).toLowerCase(); if (ip && (X.seen.has(ip) || (e.src === "weblog" && signedFrom(ip)))) (g.ips || (g.ips = new Set())).add(ip); }
         // In a count of many, the one that began last: the newest account or address to appear.
         if (r.many && (!g.fresh || (e.began || e.t) >= (g.fresh.began || g.fresh.t))) g.fresh = e;
-        if ((r.many || r.byHash) && e.began && e.began < g.first) g.first = e.began;
+        // A matter in another machine's log is one event from its first line to its last.
+        if ((r.many || r.byHash || FROM_AFAR.has(e.src)) && e.began && e.began < g.first) g.first = e.began;
       }
-      const kept = [...groups.values()].filter((g) => !r.keep || r.keep(g)).sort((a, b) => b.last - a.last);
+      const kept = [...groups.values()].filter((g) => !r.keep || r.keep(g));
+      kept.sort(r.sort && kept.length > R.artefacts.cap ? r.sort : (a, b) => b.last - a.last);
       if (!kept.length) continue;
       totals[r.id] = kept.length;
+      const over = r.capNote && kept.length > R.artefacts.cap ? r.capNote(kept.length - R.artefacts.cap, kept.length) : "";
       for (const g of kept.slice(0, R.artefacts.cap)) {
         const e = g.head || g.e, names = [...g.who].sort();
+        // A session that has a line for its beginning and one for its end happened once.
+        const counted = r.counts && g.all.filter(r.counts);
+        if (counted && counted.length) { g.n = counted.length; g.first = counted[0].t; }
         const many = r.many && g.n > 1 && g.fresh;
         const what = r.total ? `Sent ${sizeText(g.sent)}, received ${sizeText(g.received)}, over ${g.n.toLocaleString("en-GB")} ${g.n === 1 ? "hour" : "hours"}` : many ? `${g.n.toLocaleString("en-GB")} ${r.many}` : e.what;
         const who = r.names && names.length > 1 ? `${names.length >= 200 ? "200 or more" : names.length} account names, among them ${names.slice(0, 4).join(", ")}` : e.who;
-        const told = (!many && r.told && r.told(e)) || {}, kept = many ? g.fresh : e, newest = kept.name ? (r.names ? kept.who || "no account name" : kept.name) : kept.who || "no account name";
+        const told = (!many && r.told && r.told(e, g)) || {}, shownEvent = many ? g.fresh : e, newest = shownEvent.name ? (r.names ? shownEvent.who || "no account name" : shownEvent.name) : shownEvent.who || "no account name";
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
-        found.push({ id: startId + found.length, key: findingKey(r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
-          calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || (r.byHash && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
-          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what, who: told.who || who, detail: told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${kept.detail}` : e.detail + (inFiles ? (/[.]$/.test(e.detail) ? "" : ".") + inFiles : ""), from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose,
-            ...(e.src === "weblog" && !many ? { host: e.host, times: e.times } : {}) } });
+        const more = inFiles + (r.sum ? r.sum(g).replace(/^\.(?=\s)/, "") : ""); // the full stop before it is put there below
+        const as = r.before && r.before(e.was ? { ...e, ...e.was, self: e } : e); // the rule and the words it had before
+        const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (more ? (/[.]$/.test(e.detail) ? "" : ".") + more : "");
+        const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
+        found.push({ id: startId + found.length, key: as ? findingKey(as[0], as[1] + (e.machine ? " | on " + e.machine : "")) : findingKey(r.keyed || r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
+          calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || ((r.byHash || FROM_AFAR.has(e.src)) && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
+          event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what: told.what || what, who: told.who || who, detail, from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose, ...(e.machine ? { machine: e.machine } : {}),
+            ...((e.src === "weblog" || FROM_AFAR.has(e.src)) && !many ? { host: e.host, times: e.times } : {}) },
+          ...(g.ips ? crossed(g.ips, e) : {}) });
       }
     }
     createdIdx = null;
+    setupEnd = null;
+    failedByIp = null;
+    netOutsideIdx = null;
     for (const r of LIST_RULES) {
       if (!have.has(r.needs) || isOff(r.id)) continue;
       rules.push(r);
-      const lists = X.lists.map((l) => [l, r.of(l)]).filter(([, marked]) => marked.length);
-      if (lists.length) totals[r.id] = lists.length;
-      for (const [l, marked] of lists) {
-        found.push({ id: startId + found.length, key: findingKey(r.id, l.from, l.who), rule: r.id, calm: "", folder: "", name: "", size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
+      // A long history is two lists: its newest commands, and the older ones worth a look. They are one finding.
+      const lists = new Map();
+      for (const l of X.lists) {
+        const marked = r.of(l), key = marked.length && findingKey(r.id, l.from, l.who), one = lists.get(key);
+        if (one) { one.marked = one.marked.concat(marked); one.more += marked.length; } else if (key) lists.set(key, { l, key, marked, more: 0 });
+      }
+      if (lists.size) totals[r.id] = lists.size;
+      for (const { l, key, marked, more } of lists.values()) {
+        const n = marked.length - more, num = (x) => x.toLocaleString("en-GB"), things = l.title === IN_VIM ? "files and commands vim remembers" : l.kind === "device" ? "lines" : "commands", are = (x) => (x === 1 ? "is" : "are");
+        const what = OLDER.test(l.title) ? `${num(n)} older ${n === 1 ? "command" : "commands"} ${are(n)} marked, and none of the newest` : more ? `${num(n)} of the newest ${num(l.rows.length)} ${things} ${are(n)} marked, and ${num(more)} older` : `${num(n)} of ${num(l.rows.length)} ${things} ${are(n)} marked`;
+        found.push({ id: startId + found.length, key, rule: r.id, calm: "", folder: "", name: "", size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           when: stampOf(l.t), files: 1, first: "", source: "event",
-          event: { by: SAID_BY[l.kind], src: l.kind, open: { tool: "lists", filters: r !== RUN_RULE ? { worth: ["Marked"], who: l.who ? [l.who] : [] } : { list: [l.title], who: l.who ? [l.who] : [] } }, what: `${marked.length.toLocaleString("en-GB")} of ${l.rows.length.toLocaleString("en-GB")} commands ${marked.length === 1 ? "is" : "are"} marked`, who: l.who, detail: (marked[0].note ? marked[0].note + ": " : "") + marked[0].text.slice(0, 200),
+          event: { by: SAID_BY[l.kind], src: l.kind, ...(l.kind === "device" ? { saved: true } : {}), open: { tool: "lists", filters: r !== RUN_RULE && l.kind !== "device" ? { worth: ["Marked"], who: l.who ? [l.who] : [] } : { list: [l.title], who: l.who ? [l.who] : [] } }, what, who: l.who, detail: (marked[0].note ? marked[0].note.replace(/\.$/, "") + ": " : "") + marked[0].text.slice(0, 200),
             from: l.from, command: marked.slice(0, 8).map((row) => row.text).join("\n").slice(0, 1200), n: 1, sent: 0, received: 0 } });
       }
     }
     return { found, totals, rules };
   }
+
+  // What the logs of other machines have of an address in a finding: the firewall that let it through, the cloud account it used.
+  // And the other way round: who signed in, or tried to, from an address that a finding of such a log is about.
+  function signedFrom(ip) {
+    if (!E.signed) {
+      E.signed = new Map();
+      for (const e of E.more.events) {
+        if ((e.kind !== "logon" && e.kind !== "logon-failed" && e.kind !== "rdp-in") || !e.host || e.again || FROM_AFAR.has(e.src)) continue;
+        const from = addressOf(e.host).toLowerCase();
+        if (!from || PRIVATE.test(from) || (!E.signed.has(from) && E.signed.size >= MOST_ADDRESSES)) continue;
+        const list = E.signed.get(from) || [], name = e.from.split(", ")[0];
+        let a = list.find((x) => x.src === e.src && x.name === name);
+        if (!a) { if (list.length >= 6) continue; list.push(a = { src: e.src, name, worked: 0, failed: 0, first: e.t, last: e.t, who: new Set() }); E.signed.set(from, list); }
+        if (e.kind === "logon-failed") a.failed++; else { a.worked++; if (e.who && a.who.size < 4) a.who.add(e.who); }
+        a.first = Math.min(a.first, e.t); a.last = Math.max(a.last, e.t);
+      }
+    }
+    return E.signed.get(ip);
+  }
+  function crossed(ips, e) {
+    const file = E.byPath.get(e.path), own = (file && file.partOf) || e.path;
+    const out = [], count_ = (n, one, many) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
+    if (e.src === "weblog" || FROM_AFAR.has(e.src)) for (const ip of ips) for (const a of signedFrom(ip) || []) if (out.length < 4) {
+      out.push({ ip, by: SAID_BY[a.src], src: a.src, from: a.name, open: "", first: stampOf(a.first), last: stampOf(a.last),
+        said: [a.worked && `${count_(a.worked, "sign-in", "sign-ins")} that worked${a.who.size ? ` as ${[...a.who].slice(0, 3).join(", ")}${a.who.size > 3 ? " and others" : ""}` : ""}`, a.failed && `${count_(a.failed, "try", "tries")} that failed`].filter(Boolean).join(" and ") });
+    }
+    for (const ip of ips) for (const a of E.more.seen.get(ip) || []) {
+      if (a.path === own || out.length >= 6) continue;
+      const said = [a.allowed || a.refused ? [a.allowed && `let through ${a.allowed.toLocaleString("en-GB")} times`, a.refused && `refused ${a.refused.toLocaleString("en-GB")} times`].filter(Boolean).join(" and ") : `${a.n.toLocaleString("en-GB")} ${a.n === 1 ? "line" : "lines"}`,
+        a.sent && `${sizeText(a.sent)} sent to it`, a.received && `${sizeText(a.received)} received from it`, a.note].filter(Boolean).join(", ");
+      out.push({ ip, by: SAID_BY[a.src], src: a.src, from: a.name, open: a.path, first: stampOf(a.first), last: stampOf(a.last), said });
+    }
+    return out.length ? { crossed: out } : {};
+  }
+
+  const sayCrossed = (x) => `${x.by} (${x.from}): ${x.said}${x.first ? `, ${x.first}${x.last && x.last !== x.first ? " to " + x.last : ""}` : ""}`;
+  // The same in one line, for the report and the CSV.
+  const alsoIn = (f) => (f.crossed ? `${f.crossed[0].ip} is also in: ${f.crossed.map((x) => (x.ip === f.crossed[0].ip ? "" : x.ip + " in ") + sayCrossed(x)).join("; ")}` : "");
 
   // What the other records say of one finding's file, in plain rows.
   function saidRows(row) {
@@ -3252,13 +5305,49 @@ window.JEB_WORKER = function jebWorker() {
   const willRead = (s) => s.kind === "journal" || s.kind === "prefetch" || s.kind === "bin" ||
     (!!READERS[READER_OF[s.kind]] && (s.kind !== "logs" || LOGS_READ.test(logName(s.name))));
 
+  // UAC keeps the environment of every program that was running, one small file each, with its command beside it. They
+  // are read as one. An environment can hold passwords, so the reader takes a few names from it and nothing opens one.
+  const OF_PROGRAM = /(?:^|[\\/])live_response[\\/]process[\\/]proc[\\/](\d{1,10})[\\/]environ\.txt$/i, MOST_PROGRAMS = 5000;
+  async function programsOf(s, where) {
+    const base = s.path.slice(0, OF_PROGRAM.exec(s.path).index), mine = E.sources.filter((x) => x.kind === "linux" && x.size && x.size <= 1048576 && x.path.startsWith(base) && OF_PROGRAM.test(x.path)).slice(0, MOST_PROGRAMS);
+    const textOf = async (path, most) => { const x = E.byPath.get(path); if (!x || !x.size || x.size > most) return ""; try { return new TextDecoder().decode(await wholeOf(x, most, () => {})); } catch (e) { if (e instanceof RangeError) throw e; return ""; } };
+    where.programs = [];
+    for (const x of mine) {
+      const env = await textOf(x.path, 1048576), web = /(?:^|[\n\0])(?:REQUEST_URI|GATEWAY_INTERFACE)=/.test(env), beside = (name) => (web ? textOf(x.path.replace(/environ\.txt$/i, name), 1048576) : "");
+      where.programs.push({ pid: OF_PROGRAM.exec(x.path)[1], env: web ? env : "", cmd: await beside("cmdline.txt"), comm: await beside("comm.txt") });
+    }
+    // When each was started is in one of the two ps lists.
+    if (where.programs.some((p) => p.env)) for (const name of ["ps_-eo_user_pid_ppid_pcpu_pmem_tty_stat_lstart_args.txt", "ps_-eo_pid_user_lstart_args.txt"]) where.started = where.started || (await textOf(s.path.replace(/proc([\\/])\d{1,10}[\\/]environ\.txt$/i, name), 33554432));
+  }
+
+  // Every table of an SQLite database as plain rows, or null when it is none.
+  function sqlTables(bytes) {
+    const db = READERS.browser.tables(bytes);
+    return db && db.names.map((name) => { const columns = db.columns(name); return { name, columns, rows: db.rows(name, columns) }; });
+  }
   // What a reader is told about a file. A registry hive that was in use has its last changes in two logs beside it.
   async function whereOf(s, onRead = () => {}) {
     const user = /^users\\([^\\]+)\\/i.exec(s.folder + "\\") || (s.kind === "linux" ? /^(?:.*\\)?home\\([^\\]+)\\|^(?:.*\\)?(root)\\/i.exec(s.folder + "\\") : null), own = E.lnk.get((s.folder + "\\" + s.name).toLowerCase());
     s.user = user && !/^(?:public|default|default user|all users)$/i.test(user[1] || user[2]) ? user[1] || user[2] : "";
     const where = { path: s.path, folder: s.folder, name: s.name, size: s.size, user: s.user, created: own ? secondsOf(own[0]) || 0 : 0, modified: own ? secondsOf(own[1]) || 0 : 0 };
+    // Windows' own web history is the kind of database SRUM is, so the browser reader borrows what opens it.
+    if (s.kind === "browser" && READERS.srum && READERS.srum.database) where.ese = READERS.srum.database;
+    // An error log can hold the commands that were sent to a server's shell. What they do is what the Linux reader knows.
+    if (s.kind === "weblog" && READERS.linux && READERS.linux.judge) where.commands = { judge: READERS.linux.judge, safe: READERS.linux.safe };
     // Most lines of a Linux log leave the year out, so the archive's own time for the file will do.
-    if (s.kind === "linux" && !where.modified) where.modified = secondsOf(s.when) || 0;
+    if ((s.kind === "linux" || FROM_AFAR.has(s.kind)) && !where.modified) where.modified = secondsOf(s.when) || 0;
+    // Storage boxes keep some logs in the kind of database browsers use.
+    if (s.kind === "nas" && READERS.browser && READERS.browser.tables) where.sqlite = sqlTables;
+    // What such a database had not yet put in its place is in a file beside it.
+    const wal = s.kind === "nas" ? E.byPath.get(s.path + "-wal") : null;
+    if (wal && wal.size && wal.size <= KEEP_SMALL) { try { where.wal = await wholeOf(wal, KEEP_SMALL, onRead); } catch (e) { if (e instanceof RangeError) throw e; } }
+    if (s.as) where.as = s.as;
+    if (s.central) where.central = true;
+    if (s.kind === "linux" && OF_PROGRAM.test(s.path)) await programsOf(s, where);
+    if (s.kind === "linux" && READERS.linux.beside) for (const name of READERS.linux.beside(s.name)) {
+      const up = name.startsWith("..\\"), folder = up ? s.folder.slice(0, Math.max(0, s.folder.lastIndexOf("\\"))) : s.folder, low = (up ? name.slice(3) : name).toLowerCase(), it = E.byPlace.get(((folder ? folder + "\\" : "") + low).toLowerCase());
+      if (it && it.size && it.size <= KEEP_SMALL) { try { (where.beside || (where.beside = {}))[low.slice(low.lastIndexOf("\\") + 1)] = new TextDecoder().decode(await wholeOf(it, KEEP_SMALL, onRead)); } catch (e) { if (e instanceof RangeError) throw e; } }
+    }
     if (s.kind === "registry") {
       where.logs = [];
       for (const end of [".LOG1", ".LOG2"]) {
@@ -3273,8 +5362,18 @@ window.JEB_WORKER = function jebWorker() {
   const MOST_LOG = 4 * 1024 ** 3;
   async function unpacked(next) {
     let first = await next();
-    const all = async () => { const chunk = first || (await next()); first = null; return chunk; };
-    if (!first || first[0] !== 0x1f || first[1] !== 0x8b) return all;
+    const all = async () => { const chunk = first || (await next()); first = null; return chunk; }, how = first && first.length > 5 ? squeezed(first.subarray(0, 512)) : null;
+    if (!how) return all;
+    if (how.squeeze) {
+      const inner = how.squeeze === "xz" ? OPEN.unxz(all) : OPEN.bunzip(all);
+      let n = 0;
+      return async () => {
+        let got;
+        try { got = await inner(); } catch (e) { throw e instanceof ListingError || e instanceof RangeError ? e : new ListingError("The compressed file is damaged or cut short."); }
+        if (got && (n += got.length) > MOST_LOG) throw new ListingError("Not read: it is too large when unpacked.");
+        return got;
+      };
+    }
     const reader = new ReadableStream({ async pull(to) { const chunk = await all(); if (chunk) to.enqueue(chunk); else to.close(); } }).pipeThrough(new DecompressionStream("gzip")).getReader();
     let n = 0;
     return async () => {
@@ -3333,7 +5432,7 @@ window.JEB_WORKER = function jebWorker() {
   }
 
   async function readEvidence(sources, onRead, say, drive) {
-    const failed = (s, e) => { if (E.failed.length < 20) E.failed.push({ path: s.path, why: e instanceof ListingError ? e.message : "It could not be read." }); };
+    const failed = (s, e) => { if (E.failed.length < 5000) E.failed.push({ path: s.path, why: e instanceof ListingError ? e.message : "It could not be read." }); };
     const count = (kind) => (E.kinds.get(kind) || E.kinds.set(kind, { files: 0, read: 0, bytes: 0 }).get(kind));
     for (const s of sources) { const k = count(s.kind); k.files++; k.bytes += s.size; }
 
@@ -3348,15 +5447,17 @@ window.JEB_WORKER = function jebWorker() {
       for (const s of journals) {
         if (drive && s.drive && s.drive !== drive) { failed(s, new ListingError(`Not read: it is from drive ${s.drive.toUpperCase()}, and the file list is from drive ${drive.toUpperCase()}.`)); continue; }
         try {
+          nextJournal(E.journal);
           const had = await journalReader(E.journal)(await openSource(s, onRead, Infinity));
           if (!had.records) throw new ListingError(had.data ? "It has data in it, but no change records Trawl can read." : "It is empty: it holds nothing but zeros.");
           E.journal.files++;
+          s.read = true;
           count("journal").read++;
         }
         catch (e) { if (e instanceof RangeError) throw e; failed(s, e); }
       }
       if (!E.journal.seen) E.journal = null;
-      else if (A) sayEndings(E.journal);
+      else if (A) { sayEndings(E.journal); sayWipes(E.journal); }
     }
     // What Trawl's own collector says it looked for, and what it left where it was.
     const own = sources.find((s) => s.name.toLowerCase() === "collection.json" && s.size && s.size < 64 * 1024 ** 2);
@@ -3399,33 +5500,61 @@ window.JEB_WORKER = function jebWorker() {
           if (!rec) continue;
           E.bin.push(rec);
         }
+        s.read = true;
         count(s.kind).read++;
       } catch (e) { if (e instanceof RangeError) throw e; failed(s, e); }
     }
 
     // The files with a reader of their own, the registry first: it has the names of the accounts.
-    const given = { links: 0, tasks: 0, history: 0, browser: 0, tools: 0, linux: 0, weblog: 0 };
+    const given = Object.fromEntries(Object.keys(MOST_SMALL).map((k) => [k, 0]));
+    const sayOver = () => { for (const k of Object.keys(given)) if (given[k] > MOST_SMALL[k]) L.warnings.push(`${(given[k] - MOST_SMALL[k]).toLocaleString("en-GB")} files were not read (${KIND_NAMES[k] || k}): Trawl reads ${MOST_SMALL[k].toLocaleString("en-GB")} of that kind at once. The Toolkit lists them under Files that were not read. Open them by themselves to read them.`); };
     let saying = "";
+    const told = new Set(); // the collections whose programs were read
     // By the time in their names, the newest first. All but the first few are left.
     const aside = new Set(sources.filter((s) => s.kind === "logs" && s.size && PUT_ASIDE.test(s.name.toLowerCase()) && LOGS_READ.test(logName(s.name)))
       .map((s) => [s.name.slice(-28), s]).sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0)).slice(MOST_PUT_ASIDE).map(([, s]) => s));
+    // A log can hold more than one kind of thing: a Linux machine that is a firewall writes what it let through and refused among
+    // everything else, and a log server gets the lines of firewalls, sensors and Linux machines in one file. While a file is read
+    // by one reader, these words say which others have to read it as well.
+    const also = [], HOLDS = [["firewall", / PROTO=(?:TCP|UDP|ICMP|\d)/], ["sensor", /\b(?:snort|suricata)(?:\[\d+\])?: \[\d+:\d+:\d+\]/], ["linux", /\bsshd(?:\[\d+\])?: (?:Accepted|Failed) |\bsudo(?:\[\d+\])?: .{0,200}COMMAND=|\b(?:useradd|usermod)\[\d+\]: /]];
+    const RETOLD = new Set(["weblog", "linux", ...FROM_AFAR]), again = [], holds = (got) => !!got && (got.records > 0 || ["events", "lists", "machine", "accounts"].some((k) => (got[k] || []).length > 0) || !!got.zone);
+    const FILTERED = /^(?:messages|syslog|kern(?:el)?(?:\.log)?|ufw\.log|debug)(?:[.-][\w.-]{0,40})?$/i;
     for (const kind of READ_ORDER) {
-      const reader = READERS[READER_OF[kind]];
+      const reader = READERS[READER_OF[kind]], joined = new Set();
       if (!reader) continue;
+      for (const set of IN_PARTS.has(kind) && reader.open ? setsOf(sources.filter((s) => s.kind === kind && s.size && !s.chosen)) : []) {
+        say("Reading " + READING[kind]);
+        try {
+          const one = await readSet(set, kind, reader, onRead, failed);
+          if (!one || !holds(one.got)) continue; // then each is read by itself, as any other
+          take(one.as, one.got, one.where);
+          for (const s of set.parts) joined.add(s);
+          for (const s of one.read) { s.read = true; count(kind).read++; }
+        } catch (e) { failed(set.parts[0], e instanceof RangeError ? new ListingError("Not read: the browser ran out of memory for it.") : e); }
+      }
       for (const s of sources) {
-        if (s.kind !== kind || !s.size) continue;
+        if (s.kind !== kind || !s.size || joined.has(s)) continue;
         if (kind === "logs" && !LOGS_READ.test(logName(s.name))) continue;
         if (aside.has(s)) { failed(s, new ListingError(`Not read: Windows put this log aside when it was full, and only the ${MOST_PUT_ASIDE} newest of those are read.`)); continue; }
-        if (kind in given && ++given[kind] > MOST_SMALL[kind]) continue;
-        if (kind === "live") { if (opens(s)) count(kind).read++; continue; } // tables of the machine as it was: the Toolkit opens them, and nothing in them has a time of its own
+        const program = kind === "linux" && OF_PROGRAM.exec(s.path);
+        if (program) { const base = s.path.slice(0, program.index); count(kind).read++; s.read = true; if (told.has(base)) continue; told.add(base); count(kind).read--; }
+        if (kind in given && !s.chosen && ++given[kind] > MOST_SMALL[kind]) { s.over = MOST_SMALL[kind]; continue; }
+        if (kind === "live") { if (opens(s)) { count(kind).read++; s.read = true; } continue; } // tables of the machine as it was: the Toolkit opens them, and nothing in them has a time of its own
         if (saying !== kind) { saying = kind; say("Reading " + READING[kind]); }
         try {
           const where = await whereOf(s, onRead);
           let got;
-          if (kind === "linux") {
-            const next = await unpacked(await openSource(s, onRead, Infinity)), into = reader.open(where);
-            for (let chunk; (chunk = await next());) into.push(chunk);
+          if (kind === "linux" || (reader.open && MAY_BE_PACKED.has(kind) && (s.wrap || FROM_AFAR.has(kind) || /\.(?:gz|bz2|xz)$/i.test(s.name)))) {
+            const next = await streamOf(s, onRead), into = reader.open(where);
+            let held = (kind === "linux" ? s.central || FILTERED.test(s.name) : /^(?:firewall|sensor|anylog)$/.test(kind)) ? HOLDS.filter(([k]) => k !== kind && READERS[k] && (k !== "sensor" || s.central || kind !== "linux")) : [];
+            const words = held.length ? new TextDecoder("latin1") : null;
+            for (let chunk; (chunk = await next());) {
+              if (held.length) { const text = words.decode(chunk); held = held.filter(([k, rx]) => { if (!rx.test(text)) return true; also.push([s, k]); return false; }); }
+              into.push(chunk);
+            }
             got = into.end();
+          } else if (FROM_AFAR.has(kind) || s.wrap) {
+            got = reader.read(await allOf(s, onRead), where);
           } else if (reader.open && (s.size > 32 * 1024 ** 2 || !reader.read)) {
             const next = await openSource(s, onRead, Infinity), into = reader.open(where);
             for (let chunk; (chunk = await next());) into.push(chunk);
@@ -3434,14 +5563,56 @@ window.JEB_WORKER = function jebWorker() {
             if (s.size > MOST_WHOLE) throw new ListingError("Not read: it is too large to hold in the browser.");
             got = reader.read(await wholeOf(s, MOST_WHOLE, onRead), where);
           }
-          if (!got) continue;
+          // A name can be wrong about what is in the file. Before nothing is said of it, what is in it is asked.
+          if (RETOLD.has(kind) && !s.chosen && !program && (kind !== "linux" || !s.folder) && again.length < 200 && !holds(got)) { again.push([s, got, where]); continue; }
+          if (!got) { if (s.chosen) failed(s, new ListingError(`It is not ${READ_AS[kind]} that Trawl knows.`)); continue; }
           take(s, got, where);
+          s.read = true;
           count(kind).read++;
         } catch (e) {
           failed(s, e instanceof RangeError ? new ListingError("Not read: the browser ran out of memory for it.") : e instanceof ListingError ? e : new ListingError(String(e && e.message || "It could not be read.").slice(0, 200)));
         }
       }
     }
+    sayOver();
+    const readAs = async (s, kind, where) => {
+      const reader = READERS[READER_OF[kind]];
+      if (!reader.open) return reader.read(await allOf(s, () => {}), where);
+      const next = await streamOf(s, () => {}), into = reader.open(where);
+      for (let chunk; (chunk = await next());) into.push(chunk);
+      return into.end();
+    };
+    for (const [s, was, at] of again) {
+      const old = { kind: s.kind, wrap: s.wrap, central: s.central }, able = BY_CONTENT.filter((k) => READERS[k] && READERS[k].mine), any = READERS.anylog;
+      let got = null;
+      try {
+        s.wrap = null;
+        const head = await headOf(s), ways = able.filter((k) => k !== old.kind && READERS[k].mine(head)).map((k) => [k, null]), wrap = old.wrap ? null : wrapOf(head, able);
+        if (wrap) ways.push([wrap.kind, wrap]);
+        // Nobody's log is only opened when it was dropped by itself, or one of a few, as in tellApart.
+        if (s.file && !s.tar && !s.folder && sources.length <= MOST_LOOSE && any && any.mine && any.mine(head, true)) ways.push(["anylog", null]);
+        for (const [kind, how] of ways) {
+          Object.assign(s, { kind, wrap: how, central: kind === "linux" });
+          say("Reading " + READING[kind]);
+          const where = await whereOf(s);
+          got = await readAs(s, kind, where);
+          if (holds(got)) { count(old.kind).files--; count(old.kind).bytes -= s.size; count(kind).files++; count(kind).bytes += s.size; take(s, got, where); break; }
+          got = null;
+        }
+      } catch (e) { got = null; if (e instanceof RangeError) failed(s, new ListingError("Not read: the browser ran out of memory for it.")); }
+      if (!got) { Object.assign(s, old); if (was) take(s, was, at); }
+      if (got || was) { s.read = true; count(s.kind).read++; }
+    }
+    for (const [s, kind] of also) {
+      say("Reading " + READING[kind]);
+      try {
+        const twin = { ...s, kind, central: kind === "linux" }, where = await whereOf(twin), got = await readAs(twin, kind, where);
+        if (!got || (kind === "linux" && !(got.events || []).length)) continue;
+        take(twin, got, where);
+        count(kind).files++; count(kind).read++;
+      } catch (e) { failed(s, e instanceof RangeError ? new ListingError("Not read a second time: the browser ran out of memory for it.") : e); }
+    }
+    await strangers();
     orderMore();
   }
 
@@ -3479,7 +5650,7 @@ window.JEB_WORKER = function jebWorker() {
       const known = L.byPath.get(folder), f = known === undefined ? -1 : known;
       for (const i of rulesFor(f, folder, low) || []) {
         const r = A.rules[i];
-        if (r.many || r.check || skips(r, low, rec.size) || rec.size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
+        if (r.many || r.check || skips(r, low, rec.size, path) || rec.size < r.min_size || (r.outsideRx && r.outsideRx.test(path))) continue;
         L.spots.set(i + "|" + path + "\\" + low + "|b" + rec.file, { ...blank, rule: i, f, folder: copy(folder), name: copy(name), size: rec.size,
           gone: 1, at: stampOf(rec.at), source: "bin", binned: rec.file });
       }
@@ -3505,7 +5676,10 @@ window.JEB_WORKER = function jebWorker() {
       if (!hits) return;
       for (const i of hits) {
         const r = A.rules[i];
-        if (r.many || r.check || r.min_size || skips(r, low) || (r.outsideRx && r.outsideRx.test(path)) || (r.needs_folder && item.bare)) continue;
+        if (r.check || r.min_size || skips(r, low) || (r.outsideRx && r.outsideRx.test(path)) || (r.needs_folder && item.bare)) continue;
+        // One finding stands for every copy of a note, so an opening of one is an event of its own (ev-note-opened).
+        if (r.id === "ransom-note" && item.kind === "opened") item.ransom = true;
+        if (r.many) continue;
         const key = i + "|" + path + "\\" + low;
         let rows = [L.spots.get(key + "|0"), L.spots.get(key + "|1"), L.spots.get(key + "|j"), L.spots.get(key + "|x")].filter(Boolean);
         if (!rows.length && !folder) rows = sameName(i, low);
@@ -3523,7 +5697,7 @@ window.JEB_WORKER = function jebWorker() {
         }
       }
     };
-    for (const e of X.events) if (!e.again && e.kind !== "network-use") note(e); // ``again`` is a program's own record, said once below; so is an hour of SRUM
+    for (const e of X.events) if (!e.again && e.kind !== "network-use" && !(e.machine && FROM_AFAR.has(e.src))) note(e); // ``again`` is a program's own record, said once below; so is an hour of SRUM
     for (const g of X.programs) note(g);
     // A remote access program's line in the list of installed programs has no file name. It goes with the program's files.
     const quiet = new Map();
@@ -3569,7 +5743,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // For a kind of record that was not collected: how many of its files the drive's own file list has. So the page
   // can say "there are none on this drive" and not only "not here". Deleted files do not count.
-  const ON_DRIVE = { prefetch: ["prefetch"], bin: ["bin"], registry: ["registry"], srum: ["srum"], ual: ["ual"], logs: ["logs"], links: ["links"], tasks: ["tasks"], history: ["history"], browser: ["browser"], tools: ["tools"], linux: ["linux"], weblog: ["weblog"] };
+  const ON_DRIVE = { prefetch: ["prefetch"], bin: ["bin"], registry: ["registry"], srum: ["srum"], ual: ["ual"], logs: ["logs"], links: ["links"], tasks: ["tasks"], history: ["history"], browser: ["browser"], tools: ["tools"], linux: ["linux"], weblog: ["weblog"], defender: ["defender"], wmi: ["wmi"] };
   function onDrive() {
     if (E.drive || !FORMATS[E.index] || !L || !L.sorted) return E.drive;
     const missing = new Set(Object.keys(ON_DRIVE).filter((k) => !(E.kinds.get(k) || {}).files)), out = {};
@@ -3581,7 +5755,7 @@ window.JEB_WORKER = function jebWorker() {
       const name = L.names.get(i).toLowerCase();
       if (!/^\$i|\.(?:pf|evtx|lnk|mdb|dat|hve|txt|log|trace|conf|xml|ini|rdp|sqlite)$|^[^.]+$|-ms$/.test(name)) continue;
       const folder = L.paths[L.folder.a[i]].toLowerCase(), whole = (folder ? folder + "\\" : "") + name;
-      const kind = name.endsWith(".pf") ? (folder === "windows\\prefetch" ? "prefetch" : "") : /^\$i[a-z0-9]{6}(?:\..*)?$/.test(name) ? (folder.startsWith("$recycle.bin") ? "bin" : "") : (LATER.find(([, rx]) => rx.test(whole)) || [""])[0];
+      const kind = name.endsWith(".pf") ? (folder === "windows\\prefetch" ? "prefetch" : "") : /^\$i[a-z0-9]{6}(?:\..*)?$/.test(name) ? (folder.startsWith("$recycle.bin") ? "bin" : "") : laterOf(whole);
       if (!missing.has(kind)) continue;
       if (!out[kind].n++) out[kind].first = whole.length > 160 ? name : (folder ? L.paths[L.folder.a[i]] + "\\" : "") + L.names.get(i);
     }
@@ -3590,23 +5764,30 @@ window.JEB_WORKER = function jebWorker() {
   // Which Windows this is, from the registry.
   const windowsName = () => { const m = E.more.machine.find((x) => /^windows(?: version| edition)?$/i.test(x.label)); return m ? m.value.replace(/\s*\(.*$/, "") : ""; };
 
+  // Where a case that is nothing but logs opens: Triage would only list the logs. Investigate has what stands out in them, and logs
+  // nobody knows are tables.
+  function onlyLogs() {
+    if (!E || E.index || !E.sources.length || !E.sources.every((s) => FROM_AFAR.has(s.kind) || s.kind === "linux" || s.kind === "weblog")) return "";
+    return E.sources.every((s) => s.kind === "anylog") ? "toolkit:anylog" : E.more.events.length ? "investigate" : "toolkit:";
+  }
+
   // What the collection held, for the Evidence page.
   // Whether this is a Linux or ESXi machine: it has their logs, and none of the records only Windows keeps.
-  const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history"];
+  const WINDOWS_KEEPS = ["journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history", "defender", "wmi"];
   const onNix = () => !!E && !!E.kinds.get("linux") && E.kinds.get("linux").read > 0 && !WINDOWS_KEEPS.some((k) => E.kinds.has(k) && E.kinds.get(k).files);
   // The "?" cards about Windows' own records, and the one that says the same of Linux.
   const NIX_LEARN = { accounts: "nixlogs", logon: "nixlogs", mft: "bodyfile" };
   function evidence() {
     if (!E) return { ready: false };
     const kind = (k) => E.kinds.get(k) || { files: 0, read: 0, bytes: 0 }, j = E.journal;
-    return { ready: true, index: FORMATS[E.index] || "", files: [...E.kinds.values()].reduce((n, k) => n + k.files, 0), failed: E.failed,
-      kinds: Object.fromEntries(["index", "journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "live", "other"].map((k) => [k, kind(k)])),
+    return { ready: true, index: FORMATS[E.index] || "", files: [...E.kinds.values()].reduce((n, k) => n + k.files, 0), failed: E.failed.slice(0, 20), failedMore: Math.max(0, E.failed.length - 20),
+      kinds: Object.fromEntries(["index", "journal", "prefetch", "bin", "registry", "srum", "ual", "logs", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "defender", "wmi", "cloud", "firewall", "device", "nas", "antivirus", "sensor", "anylog", "live", "other"].map((k) => [k, kind(k)])),
       readers: Object.fromEntries(Object.entries(READER_OF).map(([k, id]) => [k, !!READERS[id]])),
       more: { files: E.more.files.map((f) => ({ ...f, from: stampOf(f.from), to: stampOf(f.to) })), machine: E.more.machine, dropped: E.more.dropped,
         lists: E.more.lists.map((l) => ({ ...l, t: stampOf(l.t) })), events: E.more.events.length, programs: E.more.programs.length },
       journal: j ? { seen: j.seen, kept: j.kept - j.dropped, dropped: j.dropped, first: stampOf(j.first || j.blocks.reduce((t, c) => Math.min(t, c.min), Infinity)), last: stampOf(j.last), paths: L.dirs.f.length > 6 || L.dirs.lost.size > 0, ...(j.cut ? { cut: true } : {}) } : null,
       prefetch: { programs: E.prefetch.length, runs: E.prefetch.reduce((n, pf) => n + pf.runs.length, 0) },
-      bin: { records: E.bin.length }, drive: onDrive(), windows: windowsName(), nix: onNix(), collector: E.collector, still: stillShort() };
+      bin: { records: E.bin.length }, drive: onDrive(), windows: windowsName(), nix: onNix(), collector: E.collector, still: stillShort(), unread: unreadRows().length };
   }
 
   // Everything the evidence says happened between two times (Unix seconds), oldest first: journal changes,
@@ -3686,7 +5867,7 @@ window.JEB_WORKER = function jebWorker() {
     return { from, step, n, before };
   }
   function tableView(t, ask) {
-    const q = (ask.q || "").toLowerCase(), from = ask.from || 0, to = ask.to || Infinity, offset = Math.max(0, ask.offset || 0), limit = Math.min(2000, Math.max(1, ask.limit || 200));
+    const q = withoutDrive(ask.q || "").toLowerCase(), from = ask.from || 0, to = ask.to || Infinity, offset = Math.max(0, ask.offset || 0), limit = Math.min(2000, Math.max(1, ask.limit || 200));
     const facets = (t.facets || []).map(([id, label, of, words]) => ({ id, label, of, words, want: new Set((ask.filters && ask.filters[id]) || []), counts: new Map() }));
     const found = [], times = [];
     for (const row of t.rows) {
@@ -3721,7 +5902,9 @@ window.JEB_WORKER = function jebWorker() {
     host: ["host", "Other end", "text", (e) => e.host || addressOf(e.detail)],
   };
   const eventFacets = { what: ["what", "What happened", (e) => e.what], who: ["who", "Account", (e) => e.who], from: ["from", "Read from", (e) => e.from.split(/,| \(/)[0]] };
-  const eventTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.events.filter(wanted), cols, facets, time: (e) => e.t, sort: "t", text: (e) => [e.what, e.folder, e.name, e.who, e.detail, e.command, e.decoded, e.host].join("\n"),
+  const pathAnd = (folder, name) => (folder && name ? folder + "\\" + name : folder || name);
+  const eventText = (e) => [e.what, pathAnd(e.folder, e.name), e.who, e.detail, e.command, e.decoded, e.host].join("\n");
+  const eventTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.events.filter(wanted), cols, facets, time: (e) => e.t, sort: "t", text: eventText,
     more: (e) => [{ label: "Command", value: e.command, type: "code" }, { label: "Decoded", value: e.decoded, type: "code" }, { label: "Other end", value: e.host }, { label: "Sent", value: e.sent, type: "size" }, { label: "Received", value: e.received, type: "size" },
       { label: "First", value: e.began, type: "time" }, { label: "Read in", value: e.from }],
     way: (e) => ({ folder: e.folder, name: e.name, t: e.t, ...(e.path && E.byPath.has(e.path) ? { open: e.path } : {}) }), ...more });
@@ -3729,13 +5912,14 @@ window.JEB_WORKER = function jebWorker() {
     last: ["last", "Last time", "time", (g) => g.last], first: ["first", "First time", "time", (g) => g.first], name: ["name", "Program", "text", (g) => g.name], count: ["count", "Times", "number", (g) => g.count || ""],
     who: ["who", "Account", "text", (g) => g.who], folder: ["folder", "Folder", "path", (g) => g.folder], by: ["by", "Record", "text", (g) => byName(g)],
   };
-  const programTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.programs.filter(wanted), cols, facets, time: (g) => g.last || g.first, sort: cols[0][0], text: (g) => [g.name, g.folder, g.who, ...g.facts.map((f) => f.value)].join("\n"),
+  const programTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.programs.filter(wanted), cols, facets, time: (g) => g.last || g.first, sort: cols[0][0], text: (g) => [pathAnd(g.folder, g.name), g.who, ...g.facts.map((f) => f.value)].join("\n"),
     more: (g) => [...g.facts, { label: "Sent", value: g.sent, type: "size" }, { label: "Received", value: g.received, type: "size" }, { label: "Read in", value: g.from }], way: (g) => ({ folder: g.folder, name: g.name, t: g.last || g.first }), ...more });
   // The tool that shows an event best.
-  const toolOf = (e) => (e.kind === "known-driver" ? (e.src === "registry" ? "amcache" : "logs") : isCommand(e) ? "commands" : SIGNED.has(e.kind) ? "signins" : DRIVES.has(e.kind) ? "drives" : e.src === "tasks" || e.kind === "service" || e.kind === "autostart" ? "starts" : isOpened(e) ? "opened" : e.kind === "network-use" ? "network" : e.src === "browser" ? "browser" : e.src === "tools" ? "remote" : e.src === "weblog" ? "web" : e.src === "journal" ? "journal" : e.src === "logs" ? "logs" : "");
+  const toolOf = (e) => (FROM_AFAR.has(e.src) ? e.src : e.kind === "known-driver" ? (e.src === "registry" ? "amcache" : "logs") : isCommand(e) ? "commands" : SIGNED.has(e.kind) ? "signins" : isGuard(e) ? "caught" : e.src === "wmi" ? "starts" : DRIVES.has(e.kind) ? "drives" : e.src === "tasks" || e.kind === "service" || e.kind === "autostart" ? "starts" : isOpened(e) ? "opened" : e.kind === "network-use" ? "network" : e.src === "browser" ? "browser" : e.src === "tools" ? "remote" : e.src === "weblog" ? "web" : e.src === "journal" ? "journal" : e.src === "logs" ? "logs" : /^(?:dns-out|dns-flood|connection)$/.test(e.kind) || (e.kind === "dns-tunnel" && /^Questions/.test(e.what)) ? "lists" : "");
   const factOf = (g, label) => { const f = g.facts.find((x) => x.label === label); return f ? f.value : ""; };
 
-  const SIGNED = new Set(["logon", "logon-failed", "logoff", "rdp-in", "rdp-out", "server-access", "account", "group", "explicit-logon", "lockout", "computer-account", "ticket", "gateway", "remote-shell", "service-account"]);
+  const isGuard = (e) => /^defender-/.test(e.kind);
+  const SIGNED = new Set(["logon", "logon-failed", "logoff", "rdp-in", "rdp-out", "server-access", "account", "group", "explicit-logon", "lockout", "computer-account", "ticket", "gateway", "remote-shell", "service-account", "vpn-in", "vpn-failed"]);
   const DRIVES = new Set(["usb", "share", "share-file", "device", "volume", "mounted"]);
   // The tools, in the order they are shown. ``rows`` counts without building the table; ``made`` is what a collection
   // needs for it; ``kinds`` are the collected files behind it, which can each be opened.
@@ -3746,7 +5930,7 @@ window.JEB_WORKER = function jebWorker() {
     "a-4624": "signins", "a-win-4625": "signins", "a-win-4648": "signins", "a-win-rdp-lsm": "signins", "a-win-1149": "signins", "a-4778": "signins", "a-win-lnk": "opened", "a-win-jumplists": "opened", "a-win-shellbags": "opened", "a-win-office-trust": "opened",
     "a-win-usb-devices": "drives", "a-win-mountpoints2": "drives", "a-setupapi": "drives", "a-win-shares": "drives", "a-win-browser-history": "browser", "a-iis": "web", "a-win-run-keys": "starts", "a-win-startup-folder": "starts", "a-win-services-key": "starts",
     "a-win-task-files": "starts", "a-sysmon": "logs", "a-win-task-events": "logs", "a-win-service-install": "logs", "a-win-log-cleared": "logs", "a-win-defender-config": "logs",
-    "a-linux-bash-history": "commands", "a-linux-auth-log": "signins", "a-linux-sudo-log": "commands", "a-linux-auditd": "commands", "a-esxi-shell-log": "commands", "a-esxi-auth-log": "signins", "a-esxi-hostd-log": "signins", "a-esxi-vobd-log": "commands" };
+    "a-linux-bash-history": "commands", "a-linux-auth-log": "signins", "a-linux-wtmp-btmp": "signins", "a-linux-journal": "signins", "a-linux-cron": "lists", "a-linux-systemd-units": "lists", "a-linux-sudo-log": "commands", "a-linux-auditd": "commands", "a-esxi-shell-log": "commands", "a-esxi-auth-log": "signins", "a-esxi-hostd-log": "signins", "a-esxi-vobd-log": "commands" };
   // Those Linux and ESXi notes share a tool with Windows, so they are counted by their own files.
   const HELD_FILES = { "a-linux-bash-history": /history$/i, "a-linux-auth-log": /^Sign-in log/, "a-linux-sudo-log": /^Sign-in log/, "a-linux-auditd": /^Linux audit log/, "a-esxi-shell-log": /^ESXi shell/, "a-esxi-auth-log": /^ESXi sign-in/, "a-esxi-hostd-log": /^ESXi host log/, "a-esxi-vobd-log": /^ESXi events/ };
   const topicOf = (at) => NOTES.topics[at] || at, platformOf = (at) => NOTES.platforms[at.split("/")[0]] || at.split("/")[0];
@@ -3760,6 +5944,45 @@ window.JEB_WORKER = function jebWorker() {
     }
     return E.eventCounts.get(r[4].toLowerCase().replace("/", "%4") + "|" + r[1]) || 0;
   };
+  const WEIGHT_OF = { high: "Look at first", medium: "Worth a look" };
+  // Any log that was read, with what is known of each. Opening one shows its lines.
+  const logTable = () => { const of = new Map(E.more.files.filter((f) => f.kind === "anylog").map((f) => [f.path, f])), get = (s) => of.get(s.path) || { what: "Not read", records: 0, from: 0, to: 0, notes: [] };
+    return { rows: E.sources.filter((s) => s.kind === "anylog"), sort: "to", time: (s) => get(s).to, text: (s) => s.path + "\n" + get(s).what, cols: [["name", "Log", "text", (s) => s.name], ["what", "What it is", "text", (s) => get(s).what], ["records", "Lines", "number", (s) => get(s).records], ["from", "From", "time", (s) => get(s).from], ["to", "To", "time", (s) => get(s).to], ["size", "Size", "size", (s) => s.size]],
+      facets: [["what", "What it is", (s) => get(s).what]], more: (s) => [{ label: "In the case", value: s.path }, { label: "Notes", value: get(s).notes.join("\n") }], way: (s) => ({ folder: s.folder, name: s.name, t: get(s).to, ...(opens(s) ? { open: s.path } : {}) }) }; };
+  // Every internet address: from the logs that count them, and from every event that has one.
+  function addressRows() {
+    if (E.addresses) return E.addresses;
+    const by = new Map(), row = (ip) => { let a = by.get(ip); if (!a) { if (by.size >= MOST_ADDRESSES) return null; by.set(ip, a = { ip, of: new Map(), n: 0, first: 0, last: 0, refused: 0, sent: 0, notes: [] }); } return a; };
+    const put = (a, src, n, first, last) => {
+      let x = a.of.get(src);
+      if (!x) a.of.set(src, x = { n: 0, first: 0, last: 0 });
+      x.n += n; a.n += n;
+      for (const o of [x, a]) { if (first && (!o.first || first < o.first)) o.first = first; if (last > o.last) o.last = last; }
+    };
+    for (const [ip, list] of E.more.seen) { const a = PRIVATE.test(ip) ? null : row(ip); if (a) for (const x of list) { put(a, x.src, x.n, x.first, x.last); a.refused += x.refused; a.sent += x.sent; if (x.note && a.notes.length < 12 && !a.notes.includes(x.note)) a.notes.push(x.note); } }
+    for (const e of E.more.events) { if (!e.host || e.again) continue; const ip = addressOf(e.host).toLowerCase(), list = ip && E.more.seen.get(ip); if (!ip || PRIVATE.test(ip) || (list && list.some((x) => x.src === e.src))) continue; const a = row(ip); if (a) put(a, chipOf(e), e.times || 1, e.began || e.t, e.t); }
+    const out = [...by.values()], short = (x) => `${x.n.toLocaleString("en-GB")} ${x.n === 1 ? "time" : "times"}${x.first ? `, from ${stampOf(x.first)} to ${stampOf(x.last)}` : ""}`;
+    for (const a of out) { a.by = [...a.of].map(([src, x]) => ({ name: src === "amcache" ? "Amcache" : SAID_BY[src] || src, say: short(x) })).sort((p, q) => (p.name < q.name ? -1 : 1)); delete a.of; }
+    return (E.addresses = out);
+  }
+  // Files nothing was read from, and what can be done about each. Those that look like a log come first.
+  const PACKED_UP = /\.(?:zip|7z|tgz|tbz2?|txz|tar|gz|bz2|xz)$/i;
+  function unreadRows() {
+    if (E.unread) return E.unread;
+    const failed = new Map(E.failed.map((f) => [f.path, f.why])), out = [];
+    for (const s of E.sources) {
+      if (s.read || !s.size || s === E.list || s.kind === "index" || s.still || (!E.index && s.listing) || SECRET.test(s.name) || OF_PROGRAM.test(s.path) || (s.kind === "other" && /^(?:collection\.json|hashes\.\w+)$/i.test(s.name))) continue;
+      const archive = s.kind === "other" && PACKED_UP.test(s.name), like = archive ? "An archive" : s.guess ? "A log" : s.kind !== "other" ? KIND_NAMES[s.kind] : MAY_BE_LOG.test(s.name) && !/^[^.]+$/.test(s.name) ? "Text, perhaps" : "Something else";
+      const why = failed.get(s.path) || (s.over ? `Trawl reads ${s.over.toLocaleString("en-GB")} files of this kind at once, and this one came after them. Nobody looked into it.` : !s.zip && !s.file ? "It was too large to keep from the archive. Unpack the archive first, then add this file." : archive ? "Trawl does not look into it by itself." : s.guess ? "Trawl does not know which program wrote it." : s.kind === "logs" ? "Trawl looks for nothing in this log. It can be opened." : s.kind !== "other" ? "Nothing in it was what its name says." : "Trawl does not know this kind of file.");
+      const mark = markOf(s.path), can = !!(s.zip || s.file), acts = !can ? [] : archive ? [{ words: "Look inside", open: mark }] : s.kind === "other" || s.chosen || FROM_AFAR.has(s.kind) || s.kind === "linux" || s.kind === "weblog" ? [{ words: "Read it as a log", as: "anylog", mark }, ...["firewall", "sensor", "antivirus", "nas", "cloud", "device", "linux", "weblog"].filter((k) => READERS[k]).map((as) => ({ words: READ_AS[as][0].toUpperCase() + READ_AS[as].slice(1), as, mark, more: true }))] : [];
+      out.push({ s, like, why, acts, order: s.guess ? 0 : archive ? 1 : failed.has(s.path) ? 2 : s.kind !== "other" && s.kind !== "logs" ? 3 : like === "Text, perhaps" ? 4 : 5 });
+    }
+    return (E.unread = out.sort((a, b) => a.order - b.order || b.s.size - a.s.size));
+  }
+  // Lists: what a machine keeps of what somebody typed or opened, and what the logs of other machines have most of.
+  const farList = (l) => FROM_AFAR.has(l.kind), typedList = (l) => !farList(l), linesOf = (want) => E.more.lists.filter(want).reduce((n, l) => n + l.rows.length, 0);
+  const listTable = (want) => ({ rows: E.more.lists.filter(want).flatMap((l) => l.rows.map((r, i) => ({ l, r, i }))), sort: "t", time: (x) => x.l.t, text: (x) => x.l.title + "\n" + x.r.text + "\n" + x.l.who, cols: [["t", "List last changed", "time", (x) => x.l.t], ["list", "List", "text", (x) => x.l.title], ["text", "Entry", "code", (x) => x.r.text], ["who", "Account", "text", (x) => x.l.who], ["note", "Why it is marked", "text", (x) => x.r.note]],
+        facets: [["list", "List", (x) => x.l.title], ["who", "Account", (x) => x.l.who], ["worth", "Worth reading", (x) => (x.r.note ? "Marked" : "Not marked")]], more: (x) => [{ label: "Place in the list, newest first", value: x.i + 1 }, { label: "Read in", value: x.l.from }], way: (x) => ({ mark: x.r.note || "" }) });
   const TOOLKIT = [
     { id: "prefetch", group: "What ran", name: "Prefetch", what: "Every program with a Prefetch file: how often it ran, its last eight runs, and what it loaded.", unit: "programs", learn: "prefetch", made: "Prefetch folder", kinds: ["prefetch"],
       n: () => E.prefetch.length, table: () => ({ rows: E.prefetch, sort: "t", time: (p) => p.runs[0] || 0, text: (p) => p.exe + "\n" + p.path,
@@ -3787,11 +6010,11 @@ window.JEB_WORKER = function jebWorker() {
       n: () => count(E.more.events, (e) => e.src === "logs" || isNoted(e)), table: () => eventTable((e) => e.src === "logs" || isNoted(e), [eventCells.t, eventCells.what, eventCells.file, eventCells.who, eventCells.detail], [["log", "Log", (e) => e.from.split(", ")[0].replace(/\.evtx$/i, "").replace(/%4/g, "/")], eventFacets.what, eventFacets.who]) },
     { id: "remote", group: "Who was here", name: "Remote control tools", what: "Sessions, tunnels and file transfers from the logs of AnyDesk, TeamViewer and some 20 other tools, and where copying tools were set up to send to.", unit: "records", learn: "remote-tools", made: "log from a remote control or copying tool", kinds: ["tools"],
       n: () => count(E.more.events, isRemote), table: () => eventTable(isRemote, [eventCells.t, eventCells.what, eventCells.host, eventCells.who, eventCells.detail], [eventFacets.what, eventFacets.from]) },
-    { id: "browser", group: "In and out", name: "Browser history", what: "Pages visited, files downloaded and words searched for, in every browser that was collected.", unit: "records", learn: "browser", made: "browser history file", kinds: ["browser"],
+    { id: "browser", group: "In and out", name: "Browser history", what: "Pages visited, files downloaded, words searched for and extensions added, in every browser that was collected, and the files Windows' own web history has.", unit: "records", learn: "browser", made: "browser history file", kinds: ["browser"],
       n: () => count(E.more.events, (e) => e.src === "browser"), table: () => eventTable((e) => e.src === "browser", [eventCells.t, eventCells.what, ["page", "Page, file or search", "text", (e) => (e.name ? e.name + ". " : "") + e.detail], ["host", "Site", "text", (e) => e.host], eventCells.who, ["browser", "Browser", "text", (e) => e.browser]],
         [["kind", "Kind", (e) => e.what], ["browser", "Browser", (e) => e.browser], ["who", "Account", (e) => e.who], ["profile", "Profile", (e) => e.profile], ["host", "Site", (e) => e.host]]) },
     { id: "network", group: "In and out", name: "Data sent by each program", what: "How much each program sent and received over the last month or two, from SRUM.", unit: "programs", learn: "srum", made: "SRUDB.dat", kinds: ["srum"],
-      n: () => sentBy().length, table: () => ({ rows: sentBy(), sort: "sent", time: (g) => g.last, text: (g) => g.name + "\n" + g.folder + "\n" + g.who, cols: [["sent", "Sent", "size", (g) => g.sent], ["received", "Received", "size", (g) => g.received], ["name", "Program", "text", (g) => g.name], ["who", "Account", "text", (g) => g.who], ["hours", "Hours", "number", (g) => g.n], ["last", "Last time", "time", (g) => g.last], ["folder", "Folder", "path", (g) => g.folder]],
+      n: () => sentBy().length, table: () => ({ rows: sentBy(), sort: "sent", time: (g) => g.last, text: (g) => pathAnd(g.folder, g.name) + "\n" + g.who, cols: [["sent", "Sent", "size", (g) => g.sent], ["received", "Received", "size", (g) => g.received], ["name", "Program", "text", (g) => g.name], ["who", "Account", "text", (g) => g.who], ["hours", "Hours", "number", (g) => g.n], ["last", "Last time", "time", (g) => g.last], ["folder", "Folder", "path", (g) => g.folder]],
         facets: [["who", "Account", (g) => g.who], ["place", "Folder", (g) => placeName(g.folder + "\\")]], more: (g) => [{ label: "First time", value: g.first, type: "time" }, { label: "Most in one record", value: `${sizeText(g.most)} sent, ${stampOf(g.mostAt)} UTC` }], way: (g) => ({ folder: g.folder, name: g.name, t: g.mostAt }) }) },
     { id: "drives", group: "In and out", name: "USB drives and shares", what: "Drives that were plugged in and shared folders that were used.", unit: "records", learn: "usb", made: "registry hives",
       n: () => count(E.more.events, (e) => DRIVES.has(e.kind)), table: () => eventTable((e) => DRIVES.has(e.kind), [eventCells.t, eventCells.what, eventCells.detail, eventCells.who, ["src", "Record", "text", (e) => SAID_BY[e.src]]], [eventFacets.what, ["src", "Record", (e) => SAID_BY[e.src]]]) },
@@ -3800,7 +6023,28 @@ window.JEB_WORKER = function jebWorker() {
     { id: "web", group: "In and out", name: "Web server logs", what: "Requests worth reading from the logs of IIS, Apache, nginx or Tomcat. Each log can be opened whole.", unit: "records", learn: "weblog", made: "web server log", kinds: ["weblog"],
       n: () => count(E.more.events, (e) => e.src === "weblog"), table: () => eventTable((e) => e.src === "weblog", [eventCells.t, eventCells.what, ["page", "Page", "path", (e) => e.page], ["host", "From", "text", (e) => e.host], ["times", "Requests", "number", (e) => e.times], eventCells.detail], [["kind", "Kind", (e) => WEB_SIGNS[e.kind] || e.what], ["host", "From", (e) => e.host], ["level", "Weight", (e) => ({ high: "Look at first", medium: "Worth a look" })[e.level] || "Usual on the internet"]],
         { text: (e) => [e.what, e.page, e.host, e.who, e.detail].join("\n"), way: (e) => ({ t: e.t, mark: e.level === "high" ? "Look at this first" : e.level === "medium" ? "Worth a look" : "", ...(E.byPath.has(e.path) && opens(E.byPath.get(e.path)) ? { open: e.path } : {}) }) }) },
-    { id: "starts", group: "Set to start", name: "Starts by itself", what: "Services, sign-in programs, start-up shortcuts and scheduled tasks, in one list.", unit: "entries", learn: "autostart", made: "registry hives or scheduled tasks", kinds: ["tasks"],
+    ...[["cloud", "Cloud logs", "Sign-ins, mailbox rules and changes worth reading, from Microsoft 365, Entra ID, AWS, Google, Okta, Kubernetes, password vaults and other services.", "export of a cloud service's audit or sign-in log"],
+      ["firewall", "Firewall logs", "What a firewall let in and out, refused, or had changed on it. Each log can be opened whole.", "firewall log"],
+      ["sensor", "Sensor, proxy, mail and sign-in logs", "What Snort, Suricata or Zeek warned of, what a web proxy passed, what a mail gateway found, who a RADIUS server let in, and the names computers asked for. Each log can be opened whole.", "log of a network sensor, a proxy, a name server, a mail gateway or a RADIUS server"],
+      ["antivirus", "Virus protection logs", "What Symantec, Sophos, ESET, Trend Micro and other protection programs found, on this machine or in an export from their console.", "log of a virus protection program"],
+      ["nas", "Storage box logs", "Sign-ins, deleted files and changed settings on a Synology, QNAP or other storage box.", "support file or log of a storage box"],
+      ["device", "Network device settings", "Changes and sign-ins in the settings and support files of a firewall, router or switch.", "settings backup or support file of a firewall, router or switch"]].map(([id, name, what, made]) => (
+      { id, group: "In and out", name, what, unit: "records", learn: id, made, kinds: [id], n: () => count(E.more.events, (e) => e.src === id),
+        table: () => eventTable((e) => e.src === id, [eventCells.t, eventCells.what, eventCells.who, ["host", "Address", "text", (e) => e.host], ["times", "Times", "number", (e) => e.times], eventCells.detail],
+          [eventFacets.what, ["who", "Account", (e) => e.who], ["host", "Address", (e) => e.host], ["level", "Weight", (e) => WEIGHT_OF[e.level] || "Usual"]],
+          { text: (e) => [e.what, e.host, e.who, e.detail, e.command].join("\n"), way: (e) => ({ t: e.t, mark: e.level === "high" ? "Look at this first" : e.level === "medium" ? "Worth a look" : "", ...(E.byPath.has(e.path) && opens(E.byPath.get(e.path)) ? { open: e.path } : {}) }) }) })),
+    { id: "anylog", group: "In and out", name: "Other logs", what: "Logs Trawl knows no more of than that they have times in them. Each opens as a table to search and sort.", unit: "logs", learn: "anylog", made: "log of any program", kinds: ["anylog"],
+      n: () => count(E.sources, (s) => s.kind === "anylog"), table: () => logTable() },
+    { id: "addresses", group: "In and out", name: "Internet addresses", what: "Every internet address in the case, and which records have it. One that several records have is worth following.", unit: "addresses", learn: "addresses", made: "log with addresses in it",
+      n: () => addressRows().length, table: () => ({ rows: addressRows(), sort: "in", text: (a) => [a.ip, ...a.by.map((x) => x.name), ...a.notes].join("\n"), time: (a) => a.last,
+        cols: [["ip", "Address", "text", (a) => a.ip], ["in", "Records", "number", (a) => a.by.length], ["by", "Which", "text", (a) => a.by.map((x) => x.name).join(", ")], ["n", "Times", "number", (a) => a.n], ["first", "First", "time", (a) => a.first], ["last", "Last", "time", (a) => a.last], ["refused", "Refused", "number", (a) => a.refused], ["sent", "Sent to it", "size", (a) => a.sent]],
+        facets: [["by", "In", (a) => a.by.map((x) => x.name)], ["in", "How many records", (a) => (a.by.length > 2 ? "Three or more" : a.by.length === 2 ? "Two" : "One")]],
+        more: (a) => [...a.by.map((x) => ({ label: x.name, value: x.say })), { label: "What the logs say of it", value: a.notes.join("\n") }],
+        way: (a) => ({ name: a.ip, t: a.last, mark: a.by.length > 1 ? `In ${a.by.length} kinds of record` : "", asName: false }),
+        notes: ["Private addresses, such as 10.0.0.4, are left out. Times from a log that does not name its time zone are that log's own."] }) },
+    { id: "caught", group: "What ran", name: "What Defender found", what: "Every threat Defender named, what it did about it, and each time it was switched off or told to skip something.", unit: "records", learn: "defender", made: "Defender's event log or its detection records", kinds: ["defender"],
+      n: () => count(E.more.events, isGuard), table: () => eventTable(isGuard, [eventCells.t, eventCells.what, ["file", "File", "path", (e) => pathAnd(e.folder, e.name)], eventCells.detail, eventCells.who], [["what", "What happened", (e) => e.what], ["who", "Account", (e) => e.who], ["from", "Read from", (e) => SAID_BY[e.src] || e.src]]) },
+    { id: "starts", group: "Set to start", name: "Starts by itself", what: "Services, sign-in programs, start-up shortcuts, scheduled tasks and WMI subscriptions, in one list.", unit: "entries", learn: "autostart", made: "registry hives or scheduled tasks", kinds: ["tasks"],
       n: () => startRows().length, table: () => ({ rows: startRows(), sort: "t", time: (r) => r.t, text: (r) => [r.kind, r.name, r.command, r.path, r.who, r.detail].join("\n"), cols: [["t", "Set up or changed", "time", (r) => r.t], ["kind", "Kind", "text", (r) => r.kind], ["name", "Name", "text", (r) => r.name], ["command", "Runs", "code", (r) => r.command || r.path], ["who", "As", "text", (r) => r.who]],
         facets: [["kind", "Kind", (r) => r.kind], ["place", "Runs from", (r) => placeName(r.path)], ["odd", "Worth a look", (r) => (r.odd ? "A script, or an unusual folder" : "Usual")]], more: (r) => [{ label: "Program", value: r.path }, { label: "More", value: r.detail }, { label: "Read in", value: r.from }],
         way: (r) => { const cut = r.path.lastIndexOf("\\"); return { t: r.t, folder: r.path.slice(0, Math.max(0, cut)), name: r.path.slice(cut + 1), mark: r.odd ? "It runs a script, or a program from an unusual folder" : "", ...(E.byPath.has(r.open) ? { open: r.open } : {}) }; } }) },
@@ -3812,15 +6056,18 @@ window.JEB_WORKER = function jebWorker() {
         way: (r) => ({ t: r.at, mark: r.rank === "first" ? "Look at this first" : r.rank === "look" ? "Worth a look" : "" }),
         notes: E.still && E.still.total > E.still.rows.length ? [`Only the first ${E.still.rows.length.toLocaleString("en-GB")} of ${E.still.total.toLocaleString("en-GB")} entries are held.`] : [] }) },
     { id: "lists", group: "What people did", name: "Typed, searched and recent", what: "Lists the machine keeps for each account: the Run box, typed paths, recent files and typed commands. A Linux shell history with no times is here too.", unit: "lines", learn: "mru", made: "registry hives, or PowerShell or shell history", kinds: ["history", "linux"],
-      n: () => E.more.lists.reduce((n, l) => n + l.rows.length, 0), table: () => ({ rows: E.more.lists.flatMap((l) => l.rows.map((r, i) => ({ l, r, i }))), sort: "t", time: (x) => x.l.t, text: (x) => x.l.title + "\n" + x.r.text + "\n" + x.l.who, cols: [["t", "List last changed", "time", (x) => x.l.t], ["list", "List", "text", (x) => x.l.title], ["text", "Entry", "code", (x) => x.r.text], ["who", "Account", "text", (x) => x.l.who], ["note", "Why it is marked", "text", (x) => x.r.note]],
-        facets: [["list", "List", (x) => x.l.title], ["who", "Account", (x) => x.l.who], ["worth", "Worth reading", (x) => (x.r.note ? "Marked" : "Not marked")]], more: (x) => [{ label: "Place in the list, newest first", value: x.i + 1 }, { label: "Read in", value: x.l.from }], way: (x) => ({ mark: x.r.note || "" }) }) },
-    { id: "machine", group: "The machine", name: "About this machine", what: "Name, Windows version, time zone, networks and accounts, from the registry. For Linux, the name in its logs.", unit: "facts", learn: "registry", made: "registry hives", kinds: ["registry"],
+      n: () => linesOf(typedList), table: () => listTable(typedList) },
+    { id: "summaries", group: "In and out", name: "What the logs have most of", what: "The addresses, accounts, ports and messages that come up most in the logs of firewalls, storage boxes, sensors, cloud accounts and others, counted by Trawl.", unit: "lines", learn: "firewall", made: "log of a firewall, a storage box, a sensor or a cloud account", kinds: [...FROM_AFAR],
+      n: () => linesOf(farList), table: () => listTable(farList) },
+    { id: "machine", group: "The machine", name: "About this machine", what: "Name, Windows version, time zone, networks and accounts, from the registry. For Linux, the name in its logs and its time zone.", unit: "facts", learn: "registry", made: "registry hives", kinds: ["registry"],
       n: () => E.more.machine.length, table: () => ({ rows: E.more.machine.map((m, i) => ({ ...m, i })), sort: "i", desc: false, text: (m) => m.label + "\n" + m.value, cols: [["i", "", "number", (m) => m.i + 1], ["label", "What", "text", (m) => m.label], ["value", "Value", "text", (m) => m.value], ["from", "Read in", "text", (m) => m.from]], facets: [["label", "What", (m) => m.label]] }) },
     { id: "live", group: "The machine", name: "Running when collected", what: "Programs, connections, services and more as they were at the moment of collection. Open a table to read it.", unit: "tables", learn: "collection", made: "Live folder, which Trawl's own collector writes", kinds: ["live"],
       n: () => E.sources.filter((s) => s.kind === "live").length, table: () => fileTable((s) => s.kind === "live") },
     { id: "collected", group: "The machine", name: "Every file collected", what: "All the files in the collection. Most open here: registry hives, logs, databases, settings and text.", unit: "files", learn: "collection", made: "collection",
       n: () => E.sources.length, table: () => fileTable(() => true) },
     // Two to look things up in, there with or without a collection. The words are from https://jwdfir.com, by Joseph Williams.
+    { id: "unread", group: "The machine", name: "Files that were not read", what: "What is in the case that Trawl took nothing from. A log can be read as one of another kind, and an archive opened.", unit: "files", learn: "collection", made: "file Trawl does not know",
+      n: () => unreadRows().length, table: () => unreadTable() },
     { id: "notes", group: "To look things up", name: "Field notes", what: "Every record in the JWDFIR field notes, for Windows, Linux, Mac, phones and the cloud: what it answers, where it is kept, and the page to read.", unit: "records", ref: true,
       n: () => NOTES.rows.length, table: () => ({ rows: NOTES.rows, sort: "", desc: false, text: (r) => [r.name, r.ask, r.where, ...r.in.map(topicOf)].join("\n"),
         cols: [["name", "Record", "text", (r) => r.name], ["ask", "What it answers", "text", (r) => r.ask], ["platform", "System", "text", (r) => platformOf(r.in[0])], ["proves", "Evidence of", "text", (r) => r.proves || ""], ["here", "In this collection", "number", heldOf]],
@@ -3835,11 +6082,11 @@ window.JEB_WORKER = function jebWorker() {
         more: (r) => [{ label: "Log", value: r[4] }], way: (r) => ({ site: { href: NOTES.codesAt + (r[0] === EVENT_CODE ? "?id=" + r[1] : ""), label: "Open the event reference" } }),
         notes: ["From the Windows event reference by Joseph Williams, jwdfir.com, used with permission.", ...(E ? ["Counts are of the 40 most common events in each log, so a rare one can be there and not be counted."] : [])] }) },
   ];
-  const WEB_SIGNS = { "web-shell": "Web shell", "web-attack": "Attack", "web-scan": "Scan", "web-login": "Password guessing", "web-big": "Large amount sent", "web-new-page": "New script page" };
+  const WEB_SIGNS = { "web-shell": "Web shell", "web-attack": "Attack", "web-ran": "Attack", "web-sent": "Command sent", "web-scan": "Scan", "web-login": "Password guessing", "web-big": "Large amount sent", "web-new-page": "New script page" };
   const count = (list, test) => { let n = 0; for (const x of list) if (test(x)) n++; return n; };
   const isRemembered = (g) => (g.src === "registry" && g.by !== "amcache") || g.src === "tools";
   // What the text logs say of the machine itself, not of a remote tool.
-  const isNoted = (e) => e.src === "tools" && (e.kind === "crash" || e.kind.startsWith("defender")), isRemote = (e) => e.src === "tools" && !isNoted(e) && e.kind !== "usb" && e.kind !== "powershell";
+  const isNoted = (e) => e.src === "tools" && (e.kind === "crash" || e.kind.startsWith("defender") || isSqlLog(e)), isRemote = (e) => e.src === "tools" && !isNoted(e) && e.kind !== "usb" && e.kind !== "powershell";
   const isCommand = (e) => e.kind === "powershell" || e.kind === "process" || (e.src === "linux" && e.kind === "setting");
   const isOpened = (e) => (e.src === "links" && e.kind !== "task") || e.kind === "browsed" || e.kind === "opened";
   const typeOf = (name) => { const m = /\.([a-z0-9]{1,8})$/i.exec(name || ""); return m ? "." + m[1].toLowerCase() : "No ending"; };
@@ -3867,16 +6114,20 @@ window.JEB_WORKER = function jebWorker() {
     if (E.starts) return E.starts;
     const out = [];
     for (const e of E.more.events) {
-      const kind = e.kind === "autostart" ? "Starts at sign-in" : e.kind === "service" ? (/driver/i.test(e.what) ? "Driver" : "Service") : e.kind === "shortcut" && /\\startup(?:$|,|\\)/i.test(e.from) ? "Startup folder" : "";
-      if (kind) out.push({ t: e.t, kind, name: (/^Named "([^"]*)"/.exec(e.detail) || /^([^:.;]{1,80}):/.exec(e.detail) || ["", e.name])[1], command: e.command, path: whole(e.folder, e.name), who: e.who, detail: e.detail, from: e.from, odd: kind === "Service" || kind === "Driver" ? oddService(e) : odd(e), open: "" });
+      const kind = e.kind === "autostart" ? "Starts at sign-in" : e.kind === "service" ? (/driver/i.test(e.what) ? "Driver" : "Service") : e.kind === "shortcut" && /\\startup(?:$|,|\\)/i.test(e.from) ? "Startup folder" : e.kind === "wmi" && !e.twin ? "WMI subscription" : "";
+      if (kind) out.push({ t: e.t, kind, name: (/^Named "([^"]*)"/.exec(e.detail) || /^([^:.;]{1,80}):/.exec(e.detail) || ["", e.name])[1], command: e.command, path: whole(e.folder, e.name), who: e.who, detail: e.detail, from: e.from, odd: kind === "Service" || kind === "Driver" ? oddService(e) : kind === "WMI subscription" || odd(e), open: "" });
     }
     for (const x of E.tasks.values()) out.push({ t: x.t, kind: "Scheduled task", name: x.task, command: x.command, path: whole(x.folder, x.name), who: x.runsAs || x.who, detail: x.detail, from: x.from, odd: !x.handler && odd(x), open: x.path });
     return (E.starts = out);
   }
   // The files of the collection, each of which can be opened.
-  const KIND_NAMES = { index: "File list", journal: "Change journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcut or jump list", tasks: "Scheduled task", history: "PowerShell history", browser: "Browser history", tools: "Tool log or settings", linux: "Linux or ESXi log", weblog: "Web server log", live: "Running when collected", other: "Other" };
+  const KIND_NAMES = { index: "File list", journal: "Change journal", prefetch: "Prefetch", bin: "Recycle Bin", registry: "Registry", srum: "SRUM", ual: "User Access Logging", logs: "Event log", links: "Shortcut or jump list", tasks: "Scheduled task", history: "PowerShell history", browser: "Browser history", tools: "Tool log or settings", linux: "Linux or ESXi log", weblog: "Web server log", defender: "Defender's record", wmi: "WMI store", live: "Running when collected", cloud: "Cloud log", firewall: "Firewall log", device: "Network device settings or support file", nas: "Storage box log", antivirus: "Virus protection log", sensor: "Sensor, proxy or mail log", anylog: "Other log", other: "Other" };
   const fileTable = (wanted) => ({ rows: E.sources.filter(wanted), sort: "path", desc: false, text: (s) => s.path, cols: [["name", "File", "text", (s) => s.name], ["kind", "Kind", "text", (s) => KIND_NAMES[s.kind] || s.kind], ["size", "Size", "size", (s) => s.size], ["path", "Where it was", "path", (s) => whole(s.folder, s.name)]],
     facets: [["kind", "Kind", (s) => s.kind, (k) => KIND_NAMES[k] || k], ["type", "Type", (s) => typeOf(s.name)]], more: (s) => [{ label: "In the collection", value: s.path }], way: (s) => ({ folder: s.folder, name: s.name, ...(opens(s) ? { open: s.path } : {}) }) });
+
+  const unreadTable = () => ({ rows: unreadRows(), sort: "", desc: false, text: (r) => r.s.path + "\n" + r.like + "\n" + r.why, cols: [["name", "File", "text", (r) => r.s.name], ["like", "Looks like", "text", (r) => r.like], ["why", "Why it was not read", "text", (r) => r.why], ["size", "Size", "size", (r) => r.s.size], ["path", "Where it was", "path", (r) => whole(r.s.folder, r.s.name)]],
+    facets: [["like", "Looks like", (r) => r.like], ["type", "Type", (r) => typeOf(r.s.name)]], more: (r) => [{ label: "In the collection", value: r.s.path }, { label: "Changed", value: r.s.when || "" }], way: (r) => ({ folder: r.s.folder, name: r.s.name, acts: r.acts, ...(opens(r.s) && (r.s.zip || r.s.file) ? { open: r.s.path } : {}) }),
+    notes: ["Reading one, or looking into an archive, reads the whole case again with it. Your marks and notes stay."] });
 
   // The journal, newest first. It can hold millions of records, so only the page asked for becomes rows.
   function journalView(ask) {
@@ -3939,7 +6190,7 @@ window.JEB_WORKER = function jebWorker() {
     const TOOLS = TOOLKIT.filter((t) => !t.ref || !OFF.has("notes"));
     const shown = ({ id, group, name, what, unit, learn, made, ref }) => ({ id, group, name, what, unit, learn, made, ...(ref ? { ref } : {}) });
     // The kinds of file each tool draws on. When some were read, an empty tool means there were none, not that they are missing.
-    const FROM = { signins: "logs linux", remembered: "registry", commands: "logs linux", amcache: "registry", logs: "logs", remote: "tools", browser: "browser", network: "srum", drives: "registry tools logs", opened: "links registry", web: "weblog", starts: "registry tasks", lists: "registry history linux", machine: "registry linux", bin: "bin" };
+    const FROM = { signins: "logs linux", remembered: "registry", commands: "logs linux", amcache: "registry", logs: "logs", remote: "tools", browser: "browser", network: "srum", drives: "registry tools logs", opened: "links registry", web: "weblog", cloud: "cloud", firewall: "firewall", nas: "nas", antivirus: "antivirus", sensor: "sensor", device: "device", starts: "registry tasks wmi", lists: "registry history linux", machine: "registry linux", bin: "bin" };
     const why = (t) => (t.id === "bin" && drive.bin && !drive.bin.n && !(E.kinds.get("linux") || {}).read ? "The Recycle Bin was empty." : t.id === "web" && drive.weblog && !drive.weblog.n ? "There are none on this drive." : (FROM[t.id] || "").split(" ").some((k) => k && (E.kinds.get(k) || {}).read) && (t.id !== "amcache" || E.sources.some((s) => t.from.test(s.name))) ? "Looked, and there were none." : "");
     if (!E) return { ready: false, tools: TOOLS.map((t) => ({ ...shown(t), n: t.ref ? t.n() : 0, files: [] })) };
     const used = new Set(E.more.files.filter((f) => f.events || f.records).map((f) => f.path)), drive = onDrive() || {}; // the files with something in them first
@@ -3956,10 +6207,55 @@ window.JEB_WORKER = function jebWorker() {
     return { ...(t.view ? (t.n() ? t.view(ask) : { columns: [], rows: [], total: 0, filters: [] }) : tableView(t.table(), ask)), title: t.name };
   }
 
+  // ---- searching the whole case
+  // What was typed, in the findings, in every Toolkit list and in what was running when the collection was made. Each list
+  // is counted as it is when it is opened with the same words, so a number here is the number of rows there. The names in
+  // the file list are searched beside it, by ``files``.
+  const SHOWN = 3, FOUND = 500, MOST_LIVE = 8 * 1024 ** 2, LIVE_FILES = 60;
+  async function searchCase({ q: typed = "" }) {
+    const q = withoutDrive(typed), low = q.toLowerCase();
+    if (!E || low.length < 2) return { ready: false };
+    const has = (words) => words.toLowerCase().includes(low);
+    // The part of a long text that has the words in it.
+    const near = (words) => { const at = words.toLowerCase().indexOf(low), from = Math.max(0, at - 60); return (from ? "\u2026" : "") + words.slice(from, at + q.length + 120).replace(/\s+/g, " ") + (words.length > at + q.length + 120 ? "\u2026" : ""); };
+    const shown = (view) => view.rows.slice(0, SHOWN).map((r) => {
+      const cells = r.cells.filter((c, i) => typeof c === "string" && c && c !== "Not known" && view.columns[i].type !== "time"), title = [...new Set(cells)].join(" \u00b7 ");
+      const where = has(title) ? "" : [...(r.more || []).map((m) => m.value), pathAnd(r.folder || "", r.name || "")].find((v) => typeof v === "string" && has(v)) || "";
+      return { t: r.t || 0, title: title.length > 220 ? (has(title.slice(0, 220)) || !has(title) ? title.slice(0, 219) + "\u2026" : near(title)) : title, near: where ? near(where) : "" };
+    });
+    const whole = findings(), rules = new Map(whole.ready ? whole.catalogue.rules.map((r) => [r.id, r]) : []);
+    const textOf = (f) => { const e = f.event || {}; return [titled(rules.get(f.rule)), pathAnd(f.folder, f.name), ...(f.names || []), e.what, e.who, e.detail, e.command, e.decoded, e.host, ...(f.said || []).flatMap((x) => [x.who, x.detail, x.command])].filter((x) => typeof x === "string" && x).join("\n"); };
+    const found = whole.ready ? whole.findings.filter((f) => has(textOf(f))) : [], rank = (f) => (whole.aside[f.key] ? 20 : f.calm ? 10 : 0) - rules.get(f.rule).weight;
+    found.sort((a, b) => rank(a) - rank(b) || (a.when < b.when ? 1 : a.when > b.when ? -1 : 0));
+    // Many lists are made of the same events, so whether one has the words is only worked out once.
+    const events = new Set(E.more.events.filter((e) => has(eventText(e)))), lists = [];
+    for (const t of TOOLKIT) {
+      if (t.ref || t.id === "live" || t.id === "collected" || !t.n()) continue; // those two list files by name
+      let view;
+      if (t.view) view = t.view({ q, limit: SHOWN });
+      else { const table = t.table(); view = tableView({ ...table, facets: [], rows: table.rows.filter(table.text === eventText ? (e) => events.has(e) : (r) => has(table.text(r))) }, { limit: SHOWN, uncut: true }); }
+      if (view.total) lists.push({ go: { tool: t.id, q }, group: t.group, name: t.name, unit: t.unit, total: view.total, rows: shown(view) });
+    }
+    // What was running is in tables of its own, which are small.
+    const live = E.sources.filter((s) => s.kind === "live" && opens(s) && s.size <= MOST_LIVE), held = E.open;
+    let missed = E.sources.filter((s) => s.kind === "live" && s.size > 0).length - Math.min(live.length, LIVE_FILES);
+    E.open = [];
+    try {
+      for (const s of live.slice(0, LIVE_FILES)) {
+        try {
+          const view = await look({ path: s.path, q, limit: SHOWN }), text = view.text ? view.text.split(/\r?\n/).filter(has) : [];
+          if (view.text ? text.length : view.columns.length && view.total) lists.push({ go: { tool: "live", path: s.path, q }, group: "The machine", name: "Running when collected: " + s.name, unit: view.text ? "lines" : "rows", total: view.text ? text.length : view.total, rows: view.text ? text.slice(0, SHOWN).map((x) => ({ t: 0, title: near(x), near: "" })) : shown(view) });
+        } catch { missed++; }
+      }
+    } finally { if (E) E.open = held; }
+    return { ready: true, q, missed, findings: { total: found.length, rows: found.slice(0, FOUND).map((f) => ({ key: f.key, title: titled(rules.get(f.rule)), weight: rules.get(f.rule).weight, calm: !!f.calm, aside: !!whole.aside[f.key], when: f.when,
+      what: ((e) => [e ? e.what : "", pathAnd(f.folder, f.name), e ? e.who : ""].filter(Boolean).join(" \u00b7 ").slice(0, 300))(f.event) })) }, lists };
+  }
+
   // ---- opening one file
   // Files that hold passwords or keys are never opened, whichever collector brought them.
   const SECRET = /^(?:g?shadow-?|master\.passwd|[._]netrc|\.pgpass|pgpass\.conf|\.?htpasswd|rsyncd\.secrets|chap-secrets|pap-secrets|wp-config[^\\]*\.php|\.my\.cnf|security|ntds\.dit|login data(?: for account)?|cookies(?:\.sqlite)?|web data|key[34]\.db|logins\.json|local state|cert9\.db|id_(?:rsa|dsa|ecdsa|ed25519)|credentials|credhist)$|\.(?:ppk|pfx|p12|kdbx|psafe3|keytab|vcrd|vpol)$/i;
-  const opens = (s) => !SECRET.test(s.name) && !/(?:^|\\)microsoft\\(?:protect|credentials|vault|crypto)(?:\\|$)/i.test(s.folder) && s.kind !== "index" && s.kind !== "journal" && s.size > 0 && s.size <= MOST_WHOLE;
+  const opens = (s) => !SECRET.test(s.name) && !OF_PROGRAM.test(s.path) && !/(?:^|\\)microsoft\\(?:protect|credentials|vault|crypto)(?:\\|$)/i.test(s.folder) && s.kind !== "index" && s.kind !== "journal" && s.size > 0 && s.size <= MOST_WHOLE;
   // A Prefetch file by itself: everything the program loaded in its first seconds.
   function lookPrefetch(bytes, name) {
     const pf = readPrefetch(bytes, name, true);
@@ -3980,20 +6276,22 @@ window.JEB_WORKER = function jebWorker() {
     if (SECRET.test(s.name) || !opens(s)) return said(s.kind === "index" ? "The file list is what Triage shows." : s.kind === "journal" ? "The change journal has a tool of its own." : !s.size ? "This file is empty." : s.size > MOST_WHOLE ? "This file is too large to open in the browser." : "Trawl does not open this file: it is one that holds passwords or keys.");
     let open = E.open.find((x) => x.path === path);
     if (!open) {
-      let bytes = await wholeOf(s, MOST_WHOLE, () => {});
+      let bytes = s.wrap ? await allOf(s, () => {}) : await wholeOf(s, MOST_WHOLE, () => {});
       const where = await whereOf(s);
-      if (s.kind === "linux" && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      if (!s.wrap && bytes.length > 5 && squeezed(bytes.subarray(0, 512)) && (MAY_BE_PACKED.has(s.kind) || s.guess)) {
         const packed = bytes, parts = [];
         let given = false, have = 0;
         const next = await unpacked(async () => (given ? null : ((given = true), packed)));
         for (let chunk; (chunk = await next());) { parts.push(chunk); have += chunk.length; if (have > MOST_WHOLE) return said("This file is too large to open in the browser."); }
         bytes = join(parts, have);
       }
+      if (!s.wrap && wideOf(bytes) && (MAY_BE_PACKED.has(s.kind) || s.guess)) bytes = new TextEncoder().encode(new TextDecoder(wideOf(bytes)).decode(bytes));
       let session = s.kind === "prefetch" ? lookPrefetch(bytes, s.name) : s.kind === "bin" ? lookBin(bytes, s.name) : null;
-      const order = [READER_OF[s.kind], ...(/\.evtx$/i.test(s.name) ? ["evtx"] : bytes.length > 4 && u32(bytes, 0) === 0x66676572 ? ["registry"] : []), "text"];
+      const order = [s.kind === "other" && s.guess ? "anylog" : READER_OF[s.kind], ...(/\.evtx$/i.test(s.name) ? ["evtx"] : bytes.length > 4 && u32(bytes, 0) === 0x66676572 ? ["registry"] : []), "text", "anylog"];
       for (const id of new Set(order)) {
         const reader = READERS[id];
         if (session || !reader || !reader.look) continue;
+        if (id === "anylog" && s.kind !== "anylog" && !s.guess && !reader.mine(bytes.subarray(0, HEAD), true)) continue;
         session = await reader.look(bytes, where);
       }
       if (!session) return said("Trawl cannot show what is inside this kind of file.");
@@ -4072,10 +6370,11 @@ window.JEB_WORKER = function jebWorker() {
   // ``given`` is what was dropped: one listing, or the files of a collection, loose or in a zip.
   // kit]
   // pii: // ``given`` is what was dropped: one listing, or a zip or folder with one in it.
-  async function load(given, includeDeleted) {
+  async function load(given, includeDeleted/*[kit*/, choices/*kit]*/) {
     L = newListing();
     // [kit
     E = null;
+    askFor(choices);
     // kit]
     keptBytes = 0;
     // Unpacking what is inside an archive comes before the reading, whose size is not known until it is done.
@@ -4090,27 +6389,34 @@ window.JEB_WORKER = function jebWorker() {
         self.postMessage({ type: "progress", fraction: soFar = Math.max(soFar, Math.min(1, opened / before) * 0.6), files: 0, what });
       };
     };
-    const sources = await sourcesOf(given, opening);
+    const sources = /*[kit*/await openAsked(/*kit]*/await sourcesOf(given, opening)/*[kit*/, opening)/*kit]*/;
     if (!sources.length) throw new ListingError("That zip has no files in it.");
     for (const s of sources) {
       Object.assign(s, placeOf(s.inside || s.path));
-      if (s.tar && s.file && BODYFILE.test(s.path)) s.kind = "index";
+      if (BODYFILE.test(s.path) && (s.file || !s.tar)) s.kind = "index";
       // [kit
       if ((s.kind === "other" || s.kind === "live") && (s.still = await isStill(s))) s.kind = "live";
       // kit]
     }
     // [kit
+    placeLogs(sources);
+    await tellApart(sources, (what) => { if (performance.now() - told > 150) { told = performance.now(); self.postMessage({ type: "progress", fraction: soFar, files: 0, what }); } });
+    // kit]
+    // [kit
     // One file that is not evidence is a listing, as before. Anything more is a collection.
     // kit]
     // pii: // One file is the listing. In a zip or a folder it has to be found.
     const plain = sources.length === 1 /*[kit*/&& !willRead(sources[0])/*kit]*/;
-    let index = plain ? sources[0] : null;
+    let index = plain ? sources[0] : null/*[kit*/, several = false/*kit]*/;
     if (!plain) {
       // [kit
       await oneDrive(sources);
       E = newEvidence();
       E.sources = sources;
-      for (const s of sources) { E.byPath.set(s.path, s); E.byPlace.set((s.folder + "\\" + s.name).toLowerCase(), s); }
+      for (const s of sources) {
+        if (s.nth && (FROM_AFAR.has(s.kind) || s.kind === "weblog" || s.kind === "other")) s.name = s.name.replace(/(\.[a-z0-9]{1,6})?$/i, ` (${s.nth})$1`);
+        E.byPath.set(s.path, s); E.byPlace.set((s.folder + "\\" + s.name).toLowerCase(), s);
+      }
       L.dirs = { f: new Numbers(Int32Array, -1), seq: new Numbers(Uint16Array), lost: new Map() };
       // kit]
       // [kit
@@ -4121,7 +6427,13 @@ window.JEB_WORKER = function jebWorker() {
       const lists = sources.filter((s) => s.kind === "other" && !s.tar && /\.(?:csv|tsv|txt|gz)$/i.test(s.name));
       // Trawl's own collector script has no $MFT: its file list is Live\files.csv, beside other tables.
       const own = lists.find((s) => /^live$/i.test(s.folder) && s.name.toLowerCase() === "files.csv");
-      if (!index) index = own || (lists.length === 1 ? lists[0] : null);
+      if (!index) index = own || (lists.length === 1 /*[kit*/&& (lists[0].listing || !lists[0].guess)/*kit]*/ ? lists[0] : null);
+      // [kit
+      // With other tables around it, the list is the one somebody dropped by itself, or the only one of the whole $MFT.
+      const only = (some) => (some.length === 1 ? some[0] : null), byHand = lists.filter((s) => s.listing && s.file && !s.box && !s.path.includes("/"));
+      if (!index) index = only(byHand) || only(lists.filter((s) => s.listing === "mft"));
+      if (!index && (several = byHand.length > 1)) L.warnings.push(`More than one list of files was given (${byHand.slice(0, 5).map((s) => s.name).join(", ")}${byHand.length > 5 ? " and more" : ""}), so none was used as the list of the drive. Open the case with only the right one.`);
+      // kit]
     }
     const reading = sources.filter((s) => s === index /*[kit*/|| (!plain && s.kind !== "index" && willRead(s))/*kit]*/);
     const total = reading.reduce((n, s) => n + s.packed, 0);
@@ -4147,24 +6459,41 @@ window.JEB_WORKER = function jebWorker() {
     };
     // [kit
     // Several listings together are not a collection: there is nothing to read beside them.
-    if (!index && sources.every((s) => s.kind === "other" && !s.tar)) throw new ListingError(`These ${sources.length.toLocaleString("en-GB")} files have no $MFT, change journal, Prefetch files or Recycle Bin records among them. Open one listing at a time, or a collection.`);
+    if (!index && sources.every((s) => s.kind === "other" && !s.tar)) throw nothingIn(sources);
     // kit]
     // pii: if (!index && sources.every((s) => s.kind === "other" && !s.tar)) throw new ListingError(`None of these ${sources.length.toLocaleString("en-GB")} files is the only listing, so it is not clear which to read. Drop one listing at a time.`);
     let format = "collection";
+    // [kit
+    // The one loose table among evidence is only taken to be the file list. When it is a note or something else, the rest still opens.
+    const guessed = index, spare = !plain && !!index && index.kind === "other" && sources.some((s) => s !== index && s.kind !== "index" && willRead(s));
+    if (spare) {
+      try { format = await readListing(index, includeDeleted, onRead); checked = extra; }
+      catch (e) {
+        if (!(e instanceof ListingError) || L.names.length) throw e;
+        index = null; format = "collection";
+        E.failed.push({ path: guessed.path, why: "Not read: Trawl does not know this kind of file." });
+      }
+    } else
+    // kit]
     if (index) {
       format = await readListing(index, includeDeleted, onRead);
       checked = extra;
-    } else {
+    }
+    if (!index) {
       for (const s of sources) addFile(s.folder, s.name, s.size, s.when, "", null);
       // [kit
-      if (!sources.every((s) => s.still)) L.warnings.push("There is no $MFT or other list of the whole drive in this collection, so the file list is only the files that were collected.");
+      if (sources.every((s) => FROM_AFAR.has(s.kind))) L.warnings.push("These are logs by themselves, so Triage lists only the logs. Investigate has what they show, and the Toolkit opens each one.");
+      else if (!several && !sources.every((s) => s.still)) L.warnings.push("There is no $MFT or other list of the whole drive in this collection, so the file list is only the files that were collected.");
       // kit]
       // pii: L.warnings.push("There is no list of files in this archive, so these are the files in the archive itself.");
     }
     // [kit
     if (E) {
       E.index = index ? format : "";
+      E.list = index;
       await readEvidence(sources.filter((s) => s !== index), onRead, (text) => { what = text; posted = 0; onRead(0); }, index && index.kind === "index" ? index.drive : "");
+      // Known by their names alone, and nothing in them was what the name said: an empty page would read as "nothing happened".
+      if (!index && E.failed.every((f) => guessed && f.path === guessed.path) && sources.every((s) => (s.as || !s.folder || s.kind === "other") && !s.tar) && [...E.kinds.values()].every((k) => !k.read)) throw nothingIn(sources);
     }
     // kit]
     self.postMessage({ type: "progress", fraction: 1, files: L.names.length, sorting: true });
@@ -4220,7 +6549,7 @@ window.JEB_WORKER = function jebWorker() {
         row.seq = f === undefined ? -1 : seqOf[f];
       }
     }
-    L.hereOf = null;
+    L.hereOf = L.hereBy = null;
     if (L.dirs) for (let i = 0; i < L.dirs.f.length; i++) if (L.dirs.f.a[i] >= 0) L.dirs.f.a[i] = seqOf[L.dirs.f.a[i]];
     // kit]
 
@@ -4256,7 +6585,7 @@ window.JEB_WORKER = function jebWorker() {
 
     const from = L.pack ? { name: L.pack.name, made: L.pack.made, source: L.pack.source, countries: L.pack.countries,
       reviews: [...L.pack.reviews].map(([path, r]) => ({ path, decision: r.decision, note: r.note || "", reviewer: r.reviewer || "", reviewed_at: r.reviewed_at || "" })) } : null;
-    self.postMessage({ type: "done", summary: { format: FORMATS[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from/*[kit*/, evidence: !!E, still: !!(E && E.still && !E.index && E.sources.every((s) => s.still))/*kit]*/ } });
+    self.postMessage({ type: "done", summary: { format: FORMATS[format], folders: n - 1, files: total, high: L.all[0], hasStatus: L.hasStatus, warnings: L.warnings, pack: from/*[kit*/, evidence: !!E, still: !!(E && E.still && !E.index && E.sources.every((s) => s.still)), logs: onlyLogs()/*kit]*/ } });
   }
 
   // ---------------------------------------------------------------- the confidence bar
@@ -4613,13 +6942,18 @@ window.JEB_WORKER = function jebWorker() {
     }) };
   }
 
+  // What was typed, without the drive in front of a path: most records and many lists have the path and not the drive.
+  const withoutDrive = (q) => q.trim().replace(/^[a-z]:\\(?=.)/i, "");
+
   // Positions in L.sorted that pass the filters. Kept for paging.
   function matches(f) {
     const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc, f.opened, f.level]);
     if (L.cache && L.cache.key === key) return L.cache.found;
     const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
-    const q = f.q.toLowerCase();
+    const q = withoutDrive(f.q).toLowerCase();
     const inPath = q ? L.paths.map((p) => p.toLowerCase().includes(q)) : null;
+    // A whole path: the end of it is in the name, and the start in the folder. As listings._file_filter.
+    const cut = q.lastIndexOf("\\"), tail = q.slice(cut + 1), ends = cut >= 0 ? L.paths.map((p) => p.toLowerCase().endsWith(q.slice(0, cut))) : null;
     const found = new Int32Array(to - from), last = new Date().getUTCFullYear() + 1;
     // Last opened between two days, as "2024-03-13..2024-03-14".
     let openFrom = 0, openTo = 0;
@@ -4645,7 +6979,7 @@ window.JEB_WORKER = function jebWorker() {
       if (f.evidence === "name" && L.evidence.a[i] !== 1 && L.evidence.a[i] !== 3) continue;
       if (f.evidence === "folder" && L.evidence.a[i] !== 2) continue;
       if (f.filetype && (kindOf.get(splitExt(L.names.get(i))[1]) || "other") !== f.filetype) continue;
-      if (q && !inPath[L.folder.a[i]] && !L.names.get(i).toLowerCase().includes(q)) continue;
+      if (q && !inPath[L.folder.a[i]] && !L.names.get(i).toLowerCase().includes(q) && !(ends && ends[L.folder.a[i]] && L.names.get(i).toLowerCase().startsWith(tail))) continue;
       found[n++] = i;
     }
     L.cache = { key, found: inOrder(found.subarray(0, n), f.sort, f.desc) };
@@ -4690,7 +7024,7 @@ window.JEB_WORKER = function jebWorker() {
 
   // Why a finding from the file list looks ordinary, or nothing. As artefacts.calm.
   function calmOf(rule, folder, files, flags) {
-    const low = folder.toLowerCase(), why = A.calm.find((c) => c.rules.includes(rule) && files >= c.files && (!c.copy || flags.includes("c")) && c.rx.test(low));
+    const low = folder.toLowerCase(), why = A.calm.find((c) => c.rules.includes(rule) && files >= c.files && (!c.copy || flags.includes("c")) && (!c.template || flags.includes("t")) && (!c.empty || flags.includes("e")) && c.rx.test(low));
     return why ? why.why : "";
   }
   // The programs a finding of a rule from backend/remote.py is about. As artefacts.tools.
@@ -4985,6 +7319,16 @@ window.JEB_WORKER = function jebWorker() {
         if (!byRule.has(row.rule)) byRule.set(row.rule, []);
         byRule.get(row.rule).push(row);
       }
+      // Ransomware adds its ending to a whole name. When no file has one in front of ".lynx", it is the browser Lynx's own.
+      const coded = A.rules.findIndex((r) => r.id === "encrypted-files");
+      if ((byRule.get(coded) || []).every((x) => /^[^.]+\.lynx$/.test(x.name.toLowerCase()))) byRule.delete(coded);
+      const NTDS_SYS32 = /^(?:[a-z]:\\)?windows\\system32$/i;
+      const NTDS_WINSXS = /^(?:[a-z]:\\)?windows\\winsxs\\(?:amd64|x86|wow64|arm64)_microsoft-windows-(?:d\.\.rvices|directoryservices)-domain-files_31bf3856ad364e35_\d+\.\d+\.\d+\.\d+_none_[0-9a-f]{16}$/i;
+      const ntdsIdx = A.rules.findIndex((r) => r.id === "ntds-copy");
+      if (L.ntdsLive && ntdsIdx >= 0 && byRule.has(ntdsIdx)) {
+        const rows = byRule.get(ntdsIdx), winsxsSizes = new Set(rows.filter((x) => !x.gone && x.size > 0 && NTDS_WINSXS.test(x.folder.toLowerCase())).map((x) => x.size));
+        if (winsxsSizes.size) byRule.set(ntdsIdx, rows.map((x) => (!x.gone && winsxsSizes.has(x.size) && NTDS_SYS32.test(x.folder.toLowerCase()) && secondsOf(x.at) > 0 && secondsOf(x.at) <= L.ntdsLive ? { ...x, flags: x.flags + "t" } : x)));
+      }
       const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
       const found = [];
       for (const i of [...byRule.keys()].sort((a, b) => a - b)) {
@@ -5006,6 +7350,7 @@ window.JEB_WORKER = function jebWorker() {
             }
             attach(row, r);
           }
+          if (r.web) row.said = [sayMark(r), ...(row.said || [])];
           row.key = findingKey(row.rule, row.folder, row.name, row.source ? "" : row.when, row.gone);
           found.push(row);
         }
@@ -5030,7 +7375,7 @@ window.JEB_WORKER = function jebWorker() {
       // What was read besides the file list, and the journal's changes on each day.
       const read = (kind) => E.more.files.some((f) => f.kind === kind);
       const has = E ? { journal: !!E.journal, prefetch: E.prefetch.length > 0, bin: E.bin.length > 0, paths: L.dirs.f.length > 6 || L.dirs.lost.size > 0,
-        ...(mine.found.length ? { sigma: true } : {}), registry: read("registry"), logs: read("logs"), srum: read("srum"), amcache: E.more.programs.some((g) => g.by === "amcache"), links: read("links"), tasks: read("tasks"), weblog: read("weblog"), live: read("live"), history: read("history"), browser: read("browser"), tools: read("tools"), linux: read("linux"), ual: read("ual") } : null;
+        ...(mine.found.length ? { sigma: true } : {}), registry: read("registry"), logs: read("logs"), srum: read("srum"), amcache: E.more.programs.some((g) => g.by === "amcache"), links: read("links"), tasks: read("tasks"), weblog: read("weblog"), defender: read("defender"), wmi: read("wmi"), live: read("live"), history: read("history"), browser: read("browser"), tools: read("tools"), linux: read("linux"), ual: read("ual"), ...Object.fromEntries([...FROM_AFAR].filter(read).map((k) => [k, true])) } : null;
       const changes = E && E.journal ? [...E.journal.days].sort((a, b) => a[0] - b[0]).map(([day, n]) => [stampOf(day * 86400).slice(0, 10), n]) : [];
       const nix = onNix();
       L.mine = mine;
@@ -5040,7 +7385,7 @@ window.JEB_WORKER = function jebWorker() {
         catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules.filter((r) => !isOff(r.id)), ...extra.rules].map((r) => ({ ...Object.fromEntries(shown.map((k) => [k, r[k]])), ...(nix && NIX_LEARN[r.learn] ? { learn: NIX_LEARN[r.learn] } : {}), attack: attackOf(r.id) })).concat(mine.rules) } };
     }
     return { ready: true, format: FORMATS[L.format], utc: ["raw", "mft", "chainsaw", "body"].includes(L.format), partial: L.format === "chainsaw",
-      examined: L.examined, gone: L.goneSeen, ...L.found, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside),
+      examined: L.examined, gone: L.goneSeen, installed: E ? installedAt() : "", ...L.found, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside),
       unread: E && !E.journal && E.kinds.get("journal") ? ["journal"] : [], off: silent() };
   }
   // kit]
@@ -5115,7 +7460,7 @@ window.JEB_WORKER = function jebWorker() {
           write([questions.get(r.question), titled(r), strength[r.weight], got.checked[r.id] ? "Yes" : "", kept ? "Relevant" : away ? "Not relevant" : "", (kept || away || ["", ""])[1], scope ? (scope.at[f.id] === undefined ? "No" : "Yes") : "", f.folder, f.name, f.tool || "", f.source === "journal" ? "" : f.size, f.when, f.created, f.modified, f.accessed,
             f.source === "bin" ? "In the Recycle Bin" : f.source === "record" ? "Not in the file list" : f.gone ? "Deleted" : "", where(f) + (f.log && !f.source ? ", change journal" : "") + (f.ran ? ", Prefetch" : ""),
             f.ran ? f.ran.count : "", f.ran ? f.ran.runs.join("; ") : "", f.log ? f.log.events.map(([t, what, other]) => t + " " + what + (other ? " (" + other + ")" : "")).join("; ") : "",
-            f.event ? [f.event.what, f.event.who ? "(" + f.event.who + ")" : "", f.event.detail, f.event.n > 1 ? `${f.event.n} times, first ${f.first}` : ""].filter(Boolean).join(" ") : f.said ? f.said.map(told).join("; ") : "",
+            f.event ? [f.event.what, f.event.who ? "(" + f.event.who + ")" : "", f.event.detail, f.event.n > 1 ? `${f.event.n} times, first ${f.first}` : "", alsoIn(f)].filter(Boolean).join(" ") : f.said ? f.said.map(told).join("; ") : "",
             f.event ? f.event.from : f.said ? [...new Set(f.said.map((x) => x.from).filter(Boolean))].slice(0, 6).join("; ") : "",
             r.shows, r.cannot, r.next, f.calm || "", (r.mine ? r.attack : attackOf(r.id)).map((x) => x.join(" ")).join("; ")]);
         }
@@ -5190,7 +7535,7 @@ window.JEB_WORKER = function jebWorker() {
   // time, and ``key`` says which is which: it is for the person, and is never in the text.
   const AI_SIZES = { short: 60000, long: 240000, all: Infinity }; // characters
   // Accounts and folders every Windows has. They name nobody, and saying which one it was matters.
-  const NOBODY = /^(?:system|local ?system|local ?service|network ?service|administrators?|admin|guest|public|all users|default(?: user|user0|apppool|account)?|wdagutilityaccount|anonymous(?: logon)?|everyone|users?|root|nobody|www-data|daemon|nt authority|nt service|builtin|window manager|font driver host|iis apppool|workgroup|localhost|umfd-\d+|dwm-\d+|defaultuser\d*|-)$/i;
+  const NOBODY = /^(?:system|local ?system|local ?service|network ?service|administrators?|admin|guest|public|all users|default(?: user|user0|apppool|account)?|wdagutilityaccount|anonymous(?: logon)?|everyone|users?|root|nobody|www-data|daemon|domain (?:admins|users|guests|computers|controllers)|enterprise admins|schema admins|authenticated users|interactive|nt authority|nt service|builtin|window manager|font driver host|iis apppool|workgroup|localhost|umfd-\d+|dwm-\d+|defaultuser\d*|-)$/i;
   const V4 = /(?:(?<![\d.])|(?<=%[0-9a-f]{2}))(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)/gi, V6 = /(?:(?<![0-9a-z:])|(?<=%[0-9a-f]{2}))(?=[0-9a-f:]*:[0-9a-f:]*:)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-z:])/gi, SID = /S-1-(?:5-21|12-1)(?:-\d+){3,5}/gi, MAIL = /(?:(?<=%[0-9a-f]{2})|(?<!%[0-9a-f]?))[\w.+-]{1,64}(?:@|%40)[\w-]{1,63}(?:\.[\w-]{1,63})+/gi;
   const CODED = /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/=])/g, SHORT = /([^\s\\/:"'~]{1,6})~\d{1,3}(\.[^\s\\/:"'~.]{1,3})?(?![\p{L}\p{N}])/gu;
   // What Base64 stands for, when that is something a person could read: UTF-16 as PowerShell takes it, or UTF-8.
@@ -5280,8 +7625,8 @@ window.JEB_WORKER = function jebWorker() {
       let out = String(v).replace(CODED, (x) => { const plain = decoded64(x); return plain && clean(plain) !== plain ? "(encoded)" : x; });
       if (shorts.size) out = out.replace(SHORT, (x, base, end = "") => shorts.get((base + "~" + end).toLowerCase()) || x);
       out = out.replace(MAIL, (x) => give("EMAIL", x.replace(/%40/, "@"))).replace(SID, (x) => give("SID", x));
-      out = out.replace(V4, (x) => (x.split(".").some((n) => +n > 255) || /^(?:127\.|0\.0\.0\.0|255\.)/.test(x) ? x : give("ADDRESS", x, PRIVATE.test(x) ? "(inside)" : "(internet)")));
-      out = out.replace(V6, (x) => (x.length < 6 || !/[0-9a-f]/i.test(x) || /^\d\d?:\d\d:\d\d$/.test(x) ? x : give("ADDRESS", x, PRIVATE.test(x) ? "(inside)" : "(internet)")));
+      out = out.replace(V4, (x) => (x.split(".").some((n) => +n > 255) || /^(?:127\.|0\.0\.0\.0|255\.)/.test(x) ? x : give("ADDRESS", x, MESH.test(x) ? "(Tailscale)" : PRIVATE.test(x) ? "(inside)" : "(internet)")));
+      out = out.replace(V6, (x) => (x.length < 6 || !/[0-9a-f]/i.test(x) || /^\d\d?:\d\d:\d\d$/.test(x) ? x : give("ADDRESS", x, MESH.test(x) ? "(Tailscale)" : PRIVATE.test(x) ? "(inside)" : "(internet)")));
       for (const rx of tests) out = out.replace(rx, (x) => of.get(x.toLowerCase()) || x);
       return out;
     };
@@ -5301,7 +7646,7 @@ window.JEB_WORKER = function jebWorker() {
       for (const [kind, g] of by) out.push(`- ${SAID_BY[kind]}: ${many(g.n, "file")}, ${many(g.r, "record")}${g.from && g.to ? `, ${g.from} to ${g.to}` : ""}.`);
       const missing = Object.keys(ON_DRIVE).filter((k) => !by.has(k) && !(k === "prefetch" && ev.prefetch.programs) && !(k === "bin" && ev.bin.records)).map((k) => KIND_NAMES[k] || k);
       if (missing.length) out.push(`- Not read, because the collection had none: ${missing.join(", ")}.`);
-      if (ev.failed.length) out.push(`- Could not be read: ${ev.failed.slice(0, 20).map((x) => say(x.path, 120)).join(", ")}.`);
+      if (ev.failed.length) out.push(`- Could not be read: ${ev.failed.slice(0, 20).map((x) => say(x.path, 120)).join(", ")}${ev.failedMore ? ` and ${ev.failedMore.toLocaleString("en-GB")} more` : ""}.`);
     } else out.push("- Nothing else. There are no event logs, registry or other records here, so what ran and who signed in cannot be seen.");
     return out;
   }
@@ -5397,7 +7742,7 @@ window.JEB_WORKER = function jebWorker() {
         for (const r of mine) {
           const some = byRule.get(r.id);
           rows.push(`- ${named_(r)} (${n(some.length)})`, `  Shows: ${r.shows}`, ...(r.mine && r.mine.description ? [`  The rule writer's description, quoted: ${quoted(r.mine.description, 400)}`] : []), `  Cannot show: ${r.cannot}`, ...(r.attack.length ? [`  ATT&CK, if an intruder did it: ${r.attack.map((x) => x.join(" ")).join("; ")}`] : []));
-          for (const f of some.slice(0, each)) rows.push(`  * ${f.when || "no date"} | ${say(f.event ? [f.event.what, pathOf(f), f.event.who, f.event.detail].filter(Boolean).join(", ") : named(f))}`);
+          for (const f of some.slice(0, each)) rows.push(`  * ${f.when || "no date"} | ${say(f.event ? [f.event.what, pathOf(f), f.event.who, f.event.detail, alsoIn(f)].filter(Boolean).join(", ") : named(f))}`);
           if (some.length > each) rows.push(`  * and ${n(some.length - each)} more`);
         }
         rows.push("");
@@ -5505,7 +7850,7 @@ window.JEB_WORKER = function jebWorker() {
   // last. Every record shown has a short reference, and a claim may only name one that was given out. The tools only
   // read: nothing here changes a finding, a mark, a tick or a file.
   const AI_MOST = 16000, AI_FIRST = 60000, AI_EVENTS = 150, AI_ROWS = 60;
-  const AI_KINDS = ["journal", "prefetch", "bin", "registry", "amcache", "logs", "srum", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "ual", "live"];
+  const AI_KINDS = ["journal", "prefetch", "bin", "registry", "amcache", "logs", "srum", "links", "tasks", "history", "browser", "tools", "linux", "weblog", "defender", "wmi", "ual", "live"];
   const AI_STRENGTH = ["", "collect", "worth a look", "look at first"];
   // What each tool is given. "?" may be null; s a string, n a whole number, b true or false, a a list of strings.
   const AI_ARGS = { findings: { question: "s?", strength: "s", contains: "s?", from: "s?", to: "s?", skip: "n" }, finding: { ref: "s" }, events: { from: "s", to: "s", contains: "s?", kinds: "a?", skip: "n" },
@@ -5651,7 +7996,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const x of (f.said || []).slice(0, 80)) add(x.t, x.by, say(x.what, 160), x.who ? "account " + say(x.who, 80) : "", say(x.detail, 300), x.command ? "command: " + say(x.command, 700) : "");
     if (f.event) {
       const e = f.event;
-      if (f.first && f.first !== f.when) add(f.first, e.by, "the first of " + aiNum(e.n), say(e.what, 160));
+      if (f.first && f.first !== f.when) add(f.first, e.by, "the first of " + aiNum(e.n > 1 ? e.n : e.times || 1), say(e.what, 160));
       add(f.when, e.by, say(e.what, 200), e.who ? "account " + say(e.who, 80) : "", say(e.detail, 600), e.command ? "command: " + say(e.command, 1200) : "", e.decoded ? "decoded: " + say(e.decoded, 1200) : "",
         e.host ? "other end " + say(e.host, 100) : "", e.sent ? "sent " + sizeText(e.sent) : "", e.received ? "received " + sizeText(e.received) : "", e.from ? "read in " + say(e.from, 200) : "");
     }
@@ -5874,6 +8219,7 @@ window.JEB_WORKER = function jebWorker() {
       seen.add(same);
       lines.push({ t: t || "", most: command ? 0 : who ? 1 : 2, text: `- ${t ? (t.slice(0, 10) === day ? t.slice(11) : t) : "no time"} ${words} (${by})` });
     };
+    for (const x of f.crossed || []) add(x.first, x.by, "Has the same address, " + say(x.ip, 60), "", say(x.said, 220) + ", in " + say(x.from, 80));
     if (f.event) add(f.when, f.event.by, say(f.event.what, 100), say(f.event.who, 60), say(f.event.detail, 220), say(f.event.command, 400) + (f.event.decoded ? " | decoded: " + say(f.event.decoded, 400) : ""));
     else if (!f.source) add(f.created, "file list", "file created");
     // Of many events told as one: how it began and how it went on, newest first in ``names``. The finding itself has the last.
@@ -5943,6 +8289,7 @@ window.JEB_WORKER = function jebWorker() {
   // thing they did is ordinary by itself. So the model is also shown what was new on this machine around the latest
   // sessions: programs, downloads, pages and names looked up that are there on no more than one other day.
   const AROUND = { before: 1200, after: 5400, most: 14, steps: 2, sent: 50e6, kinds: ["process", "download", "installed", "powershell", "service", "task", "autostart", "visit", "dns", "ran", "seen", "network-use"] };
+  const ASSIST_HOST = "remoteassistance.support.services.microsoft.com"; // the pages Quick Assist itself is made of
   function aroundRemote(live, rules, whole, most) {
     if (!E || most < 1) return [];
     const ev = E.more.events, days = new Map(), out = [], name = (e) => (e.name || "").toLowerCase();
@@ -5963,7 +8310,7 @@ window.JEB_WORKER = function jebWorker() {
         const e = ev[i];
         if (!AROUND.kinds.includes(e.kind) || !inScope({ when: stampOf(e.t) }, whole)) continue;
         if (e.kind === "network-use") { if (e.sent >= AROUND.sent) put("sent " + name(e), 0, e.t, () => eventLine(e, true)); continue; }
-        if (!subject(e) || (e.name && itself(pathed(e.folder, e.name).toLowerCase())) || days.get(subject(e)).size > 2) continue;
+        if (!subject(e) || (e.name && itself(pathed(e.folder, e.name).toLowerCase())) || (e.kind === "visit" && e.host === ASSIST_HOST) || days.get(subject(e)).size > 2) continue;
         // One line for each program that ran, the one with its command if there is one, and one for each page or file.
         const ran = ["process", "ran", "seen"].includes(e.kind);
         put(ran ? "ran " + name(e) : e.kind + " " + (e.kind === "dns" ? name(e) : (e.host || "") + (e.detail || "") + e.name), ran && !e.command ? 1 : 0, e.t, () => eventLine(e, true));
@@ -6359,15 +8706,17 @@ window.JEB_WORKER = function jebWorker() {
   // findings, and listed at the end.
   // ``ai`` is what an AI review claimed, where there was one and somebody left it in (inReport in analyst.js). It has a
   // part of its own and is counted with nothing: it is never a finding.
-  function report({ name, learn = {}, scope = null, ai = null }) {
+  function report({ name, learn = {}, scope = null, first = [], ai = null }) {
     const whole = findings();
     if (!whole.ready) throw new ListingError(whole.why);
     const kept = whole.findings.filter((f) => whole.relevant[f.key]), away = whole.findings.filter((f) => whole.aside[f.key]), dated_ = whole.findings.filter((f) => !scope || scope.at[f.id] !== undefined);
     // What looks ordinary is told apart, with its reason, as Investigate does: only a mark by hand puts it with the others.
     const standing = dated_.filter((f) => !whole.aside[f.key]), plain = standing.filter((f) => f.calm && !whole.relevant[f.key]);
     const got = { ...whole, findings: standing.filter((f) => !f.calm || whole.relevant[f.key]) }, part = got.findings.length < whole.findings.length;
-    const atOf = (f) => (scope && scope.at[f.id]) || f.when;
-    const esc = (v) => String(v === undefined || v === null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    // What settings show is dated by the day the file was saved, on which nothing has to have happened.
+    const isSaved = (f) => !!(f.event && f.event.saved), atOf = (f) => (isSaved(f) ? "" : (scope && scope.at[f.id]) || f.when);
+    // A hidden character that turns a name round shows as an arrow, as it does on the page.
+    const esc = (v) => String(v === undefined || v === null ? "" : v).replace(/[\u202a-\u202e\u2066-\u2069]/g, "\u2190").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const n = (v) => Number(v || 0).toLocaleString("en-GB"), many = (count, word) => `${n(count)} ${word}${count === 1 ? "" : "s"}`;
     const bytes = sizeText;
     const rules = new Map(got.catalogue.rules.map((r) => [r.id, r])), strength = ["", "Collect", "Worth a look", "Look at first"], zone = (got.utc || E) && !got.loose ? " UTC" : "";
@@ -6376,7 +8725,7 @@ window.JEB_WORKER = function jebWorker() {
     const path = (f) => (f.folder ? f.folder + "\\" : "") + f.name;
     const state = (f) => (f.event ? f.event.by : f.source === "record" ? "Not in the file list" : f.source === "journal" ? "Only in the change journal" : f.source === "bin" ? "Recycle Bin record" : f.gone ? "Deleted record" : "");
     const technique = ([number, name]) => "<a href=\"https://attack.mitre.org/techniques/" + number.replace(".", "/") + "/\" rel=\"noopener noreferrer\">" + number + "</a> " + esc(name);
-    const what = (f) => (f.name ? path(f) : "") + (f.tool ? " (" + f.tool + ")" : "") + (f.event ? (f.name ? ". " : "") + f.event.what + (f.event.who ? ", " + f.event.who : "") + (f.event.detail ? ", " + f.event.detail : "") : "");
+    const what = (f) => (f.name ? path(f) : "") + (f.tool ? " (" + f.tool + ")" : "") + (f.event ? (f.name ? ". " : "") + f.event.what + (f.event.who ? ", " + f.event.who : "") + (f.event.detail ? ", " + f.event.detail : "") + (f.crossed ? ". " + alsoIn(f) : "") : "");
 
     put("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n",
       "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Trawl case report: ", esc(name), "</title>\n<style>\n",
@@ -6413,7 +8762,7 @@ window.JEB_WORKER = function jebWorker() {
       byHand([...kept].sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)), whole.relevant, "No note", "Marked"), "</table>\n");
 
     // In short: what the strongest findings are about, in sentences made from the findings themselves.
-    const strong = got.findings.filter((f) => rules.get(f.rule).weight === 3), spans = strong.map(atOf).filter(Boolean).sort();
+    const strong = got.findings.filter((f) => rules.get(f.rule).weight === 3), spans = strong.flatMap((f) => [!scope && f.event ? f.first : "", atOf(f)]).filter(Boolean).sort();
     put("<h2>In short</h2>\n");
     if (!strong.length) put("<p>Nothing here is marked \"Look at first\". ", got.findings.length ? many(got.findings.length, "finding") + " of less weight " + (got.findings.length === 1 ? "is" : "are") + " listed below." : part ? "No finding is left to list." : "Trawl found nothing to list.", "</p>\n");
     else {
@@ -6425,6 +8774,13 @@ window.JEB_WORKER = function jebWorker() {
       put("</ul>\n");
       const sender = got.findings.filter((f) => f.event && f.event.sent > 0 && f.name).sort((a, b) => b.event.sent - a.event.sent)[0];
       if (sender) put("<p>The program that sent the most data was <span class=\"p\">", esc(sender.name), "</span>: ", bytes(sender.event.sent), ", counted by SRUM.</p>\n");
+    }
+    // The times Investigate says to look at first. It works them out, so that both say the same.
+    if (first.length) {
+      put("<p>", first.length > 1 ? "The times" : "The time", " with the strongest and most different findings close together. ", first.length > 1 ? "They are" : "It is", " a place to start and no verdict:</p>\n<ul>\n");
+      for (const g of first.slice(0, 3).map((x) => ({ ...x, titles: x.rules.filter((id) => rules.has(id)).map((id) => titled(rules.get(id))) }))) put("<li><b>", esc(g.from), g.to === g.from ? "" : " to " + esc(g.to.slice(0, 10) === g.from.slice(0, 10) ? g.to.slice(11) : g.to), g.own ? ", the machine's own time" : zone, ".</b> ", many(g.n, "finding"), ": ", esc(g.titles.slice(0, 4).join("; ")),
+        g.titles.length > 4 ? "; and " + n(g.titles.length - 4) + " more kinds" : "", ".</li>\n");
+      put("</ul>\n");
     }
     const ticked = Object.keys(got.checked || {}).filter((id) => got.checked[id]).length, kindsFound = new Set(got.findings.map((f) => f.rule)).size;
     put("<p class=\"sub\">", n(ticked), " of ", many(kindsFound, "kind"), " of finding ", ticked === 1 ? "is" : "are", " ticked as checked. A name or a record is a lead, not proof: each finding below says what it cannot show.</p>\n");
@@ -6439,6 +8795,7 @@ window.JEB_WORKER = function jebWorker() {
         f.from && f.to ? ", from " + esc(f.from) + " to " + esc(f.to) : "", ".", f.notes.map((note) => "<br><small>" + esc(note) + "</small>").join(""), "</td></tr>\n");
       if (ev.more.dropped) put("<tr><td>Left out</td><td>", many(ev.more.dropped, "event"), ", the oldest and most ordinary first, because there were more than Trawl can keep. A finding can be missing.</td></tr>\n");
       for (const x of ev.failed) put("<tr><td>Could not be read</td><td><span class=\"p\">", esc(x.path), "</span>: ", esc(x.why), "</td></tr>\n");
+      if (ev.failedMore) put("<tr><td>Could not be read</td><td>", ev.failedMore.toLocaleString("en-GB"), " more files. The Toolkit lists them under Files that were not read.</td></tr>\n");
     }
     put("</table>\n");
     const run = sigmaSummary();
@@ -6475,7 +8832,7 @@ window.JEB_WORKER = function jebWorker() {
         const r = rules.get(f.rule), at = atOf(f), mine = at.slice(0, 10);
         if (mine !== day) { put(day ? "</ol>\n" : "", "<h3 class=\"day\">", esc(dayOf(at)), "</h3>\n<ol class=\"tl\">\n"); day = mine; }
         put("<li class=\"w", r.weight, "\"><time>", esc(at.slice(11, 19) || "no time"), "</time><div><b>", esc(titled(r)), "</b><span class=\"tag w", r.weight, "\">", strength[r.weight], "</span>", whole.relevant[f.key] ? "<span class=\"tag kept\">Marked relevant</span>" : "",
-          state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", "<span class=\"p\">", esc(what(f)), "</span>", at !== f.when && f.when ? "<small>" + (f.event ? "It first happened " + esc(f.first) + " and last " + esc(f.when) : "Put here by a record of it in the chosen dates. Its own date is " + esc(f.when)) + ".</small>" : "", "</div></li>\n");
+          state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", "<span class=\"p\">", esc(what(f)), "</span>", at !== f.when && f.when ? "<small>" + (f.event ? "It first happened " + esc(f.first) + " and last " + esc(f.when) : "Put here by a record of it in the chosen dates. Its own date is " + esc(f.when)) + ".</small>" : f.event && f.first && f.first !== f.when ? "<small>It first happened " + esc(f.first) + ".</small>" : "", "</div></li>\n");
       }
       put("</ol>\n");
     }
@@ -6503,15 +8860,16 @@ window.JEB_WORKER = function jebWorker() {
           const more = [];
           if (f.files > 1) more.push("the newest of " + many(f.files, "file"));
           if (f.event && f.event.n > 1) more.push("happened " + n(f.event.n) + " times, first " + f.first);
+          else if (f.event && f.first && f.first !== f.when) more.push("first " + f.first);
           if (f.event && (f.event.sent || f.event.received)) more.push("sent " + bytes(f.event.sent) + ", received " + bytes(f.event.received));
           if (f.ran) more.push("Prefetch: ran " + many(f.ran.count, "time") + (f.ran.runs.length ? ", last " + f.ran.runs[0] : ""));
           if (f.log) more.push("change journal: " + f.log.events.slice(0, 4).map(([t, w]) => w.toLowerCase() + " " + t).join(", "));
           for (const x of (f.said || []).slice(0, 6)) more.push(x.by + ": " + x.what.toLowerCase() + (x.who ? " (" + x.who + ")" : "") + (x.t ? " " + x.t : "") + (x.detail ? ", " + x.detail : ""));
-          put("<li>", f.when ? "<b>" + esc(f.when) + "</b> " : "", "<span class=\"p\">", esc(what(f)), "</span>", !f.event && !f.source && f.size ? " <small>" + bytes(f.size) + "</small>" : "",
+          put("<li>", f.when ? "<b>" + (isSaved(f) ? "Settings saved " : "") + esc(f.when) + "</b> " : "", "<span class=\"p\">", esc(what(f)), "</span>", !f.event && !f.source && f.size ? " <small>" + bytes(f.size) + "</small>" : "",
             whole.relevant[f.key] ? "<span class=\"tag kept\">Marked relevant</span>" : "", state(f) ? "<span class=\"tag\">" + esc(state(f)) + "</span>" : "", more.length ? "<br><small>" + esc(more.join(". ")) + ".</small>" : "",
             f.event && f.event.from ? "<br><small>Read in <span class=\"p\">" + esc(f.event.from) + "</span></small>" : "", "</li>\n");
         }
-        put("</ul>\n", total > Math.min(rows.length, 25) && !r.many ? "<p><small>" + n(total - Math.min(rows.length, 25)) + " more are in the findings download.</small></p>\n" : "", "</div>\n");
+        put("</ul>\n", total > Math.min(rows.length, 25) && !r.many ? "<p><small>" + (total > rows.length ? n(rows.length - Math.min(rows.length, 25)) + " more are in the findings download; " + n(total - rows.length) + (total - rows.length === 1 ? " is" : " are") + " not shown." : n(total - Math.min(rows.length, 25)) + " more are in the findings download.") + "</small></p>\n" : "", "</div>\n");
       }
     }
     if (ai) {
@@ -6553,9 +8911,9 @@ window.JEB_WORKER = function jebWorker() {
       put("</table>\n");
     }
     const lists = ev ? ev.more.lists.filter((l) => l.rows.some((row) => row.note)) : [];
-    if (lists.length) {
-      put("<h2>Typed commands worth reading</h2>\n");
-      for (const l of lists.slice(0, 20)) put("<h3>", esc(l.title), l.who ? ", " + esc(l.who) : "", "</h3>\n<ul>", l.rows.filter((row) => row.note).slice(0, 40).map((row) => "<li><code>" + esc(row.text) + "</code> <small>" + esc(row.note) + "</small></li>").join(""), "</ul>\n");
+    for (const [title, some] of [["Typed commands worth reading", lists.filter((l) => !FROM_AFAR.has(l.kind))], ["What stands out in other logs and settings", lists.filter((l) => FROM_AFAR.has(l.kind))]]) {
+      if (some.length) put("<h2>", title, "</h2>\n");
+      for (const l of some.slice(0, 20)) put("<h3>", esc(l.title), l.who ? ", " + esc(l.who) : "", "</h3>\n<ul>", l.rows.filter((row) => row.note).slice(0, 40).map((row) => "<li><code>" + esc(row.text) + "</code> <small>" + esc(row.note) + "</small></li>").join(""), "</ul>\n");
     }
     // How to check each kind of record by hand, with the tools that open it: the words of the "?" cards.
     const kinds = [got.nix ? NIX_LEARN.mft : "mft"];
@@ -6582,7 +8940,7 @@ window.JEB_WORKER = function jebWorker() {
   // kit]
 
   // [kit
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiAgain, aiClaims, aiPassed, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, searchCase, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiAgain, aiClaims, aiPassed, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
   // kit]
   // pii: const operations = { folders, map, cells, hot, files, csv, tick, pack, review, restore, bar, choices };
 
@@ -6590,7 +8948,7 @@ window.JEB_WORKER = function jebWorker() {
     try {
       if (data.type === "load") {
         setRules(data.rules);
-        await load(data.files || [{ file: data.file, path: data.file.name }], data.includeDeleted);
+        await load(data.files || [{ file: data.file, path: data.file.name }], data.includeDeleted/*[kit*/, data.choices/*kit]*/);
       } else {
         self.postMessage({ type: "reply", id: data.id, result: await operations[data.type](data) });
       }

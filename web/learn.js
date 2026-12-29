@@ -252,7 +252,7 @@
       what: "Microsoft Defender, the antivirus built into Windows, logs what it detects and changes to its settings.",
       why: "It shows threats found, protection being turned off and folders excluded from scanning.",
       cannot: "A detection does not mean the threat was stopped, and silence does not mean the machine is clean. Other antivirus products keep their own records.",
-      where: "The Microsoft-Windows-Windows Defender Operational log",
+      where: "The Microsoft-Windows-Windows Defender Operational log, and one file for each detection in C:\\ProgramData\\Microsoft\\Windows Defender\\Scans\\History\\Service\\DetectionHistory",
       look: "Open the log in Event Viewer. First check 1116 (detected), 1117 (action taken), 5001 (real-time protection off) and 5007 (setting changed).",
       more: [["Defender event numbers, by Microsoft", "https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-microsoft-defender-antivirus"]]
     },
@@ -294,19 +294,95 @@
     },
     browser: {
       name: "Browser history",
-      what: "Chrome, Edge, Firefox and the browsers built on them (Brave, Opera, Vivaldi, Tor and others) each keep a small database of the pages a person visited and the files they downloaded.",
-      why: "It shows where a tool came from: the download, the site it was on and the minute it arrived. It also shows visits to file sharing and paste sites.",
+      what: "Chrome, Edge, Firefox and the browsers built on them (Brave, Opera, Vivaldi, Tor and others) each keep a small database of the pages a person visited and the files they downloaded. Windows keeps one too, WebCacheV01.dat: the history of Internet Explorer and the first Edge, and every file opened in File Explorer. The browser's settings file, Secure Preferences, says which extensions it has and where each came from.",
+      why: "It shows where a tool came from: the download, the site it was on and the minute it arrived. It also shows visits to file sharing and paste sites. Windows' own one can name a document that was opened from a drive that is long gone.",
       cannot: "A private window leaves nothing here, and history can be cleared. A visit does not show what was typed or uploaded on the page.",
-      where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\History (Edge is alike; Firefox keeps places.sqlite)",
-      look: "Copy the History file and open it with Eric Zimmerman's SQLECmd, or any SQLite viewer. First read the downloads table, then the visits just before each download.",
-      more: [["SQLECmd", "https://github.com/EricZimmerman/SQLECmd"]]
+      where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\History (Edge is alike; Firefox keeps places.sqlite), and C:\\Users\\<name>\\AppData\\Local\\Microsoft\\Windows\\WebCache\\WebCacheV01.dat",
+      look: "Copy the History file and open it with Eric Zimmerman's SQLECmd, or any SQLite viewer. First read the downloads table, then the visits just before each download. NirSoft's BrowsingHistoryView and ESEDatabaseView open WebCacheV01.dat.",
+      more: [["SQLECmd", "https://github.com/EricZimmerman/SQLECmd"], ["ESEDatabaseView", "https://www.nirsoft.net/utils/ese_database_view.html"]]
+    },
+    extensions: {
+      name: "Browser extensions",
+      what: "A browser keeps a list of its extensions in its settings file: when each was added, where it came from and what it is allowed to do.",
+      why: "An extension starts with the browser and can read the pages, passwords and cookies of whoever is signed in. One that did not come from the browser's store was put there by hand, by a program or by a policy.",
+      cannot: "What it has done, or what is in its code. That is in the extension's own folder.",
+      where: "C:\\Users\\<name>\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Secure Preferences (Edge and Brave are alike; Firefox keeps extensions.json in its profile)",
+      look: "Open a copy of Secure Preferences in a text editor and look for the extension's ID under extensions, settings. On the running machine, chrome://extensions or edge://extensions shows the same list, and Load unpacked beside the ones loaded from a folder."
+    },
+    cloud: {
+      name: "Cloud audit and sign-in logs",
+      what: "Microsoft 365, Entra ID, AWS and Google Workspace each keep a record of who signed in, from where, and what was changed, read or downloaded. So do sign-in services (Okta, Auth0, Keycloak), password vaults (1Password, Bitwarden, HashiCorp Vault, CyberArk) and Kubernetes. An administrator exports it as CSV or JSON.",
+      why: "A mail break-in leaves nothing on any computer. The sign-in, the mailbox rule, the mail that was read and the forwarding are only here.",
+      cannot: "Who was at the keyboard. Only what was switched on is recorded, it is kept for a limited time (often 30 to 180 days), and some kinds need a paid licence.",
+      where: "Microsoft Purview, Audit, Export; the Entra admin centre, Sign-in logs and Audit logs, Download; Get-InboxRule and a message trace in Exchange; the S3 bucket of a CloudTrail trail; the Google admin console, Audit and investigation; the file named by --audit-log-path on a Kubernetes control plane, or the cloud's own log of the cluster",
+      look: "Sort by time, pick one account and one address, and read everything from the first sign-in that does not fit.",
+      more: [["Export audit log records", "https://learn.microsoft.com/en-us/purview/audit-log-export-records"], ["Investigate with MailItemsAccessed", "https://learn.microsoft.com/en-us/purview/audit-log-investigate-accounts"]]
+    },
+    firewall: {
+      name: "Firewall logs",
+      what: "A firewall can write a line for each connection it lets through or refuses: the time, both addresses, the port and sometimes how much was sent. It also notes sign-ins to itself and changes to its settings. In the cloud, a flow log is the same thing: one line for each direction of a connection.",
+      why: "It sees the network from outside each machine. It can show who came in, where data went and which machine tried to reach the others, even when the machine's own records are gone.",
+      cannot: "What was inside a connection, which program or person made it, or anything its rules do not log. Many only log what they refuse.",
+      where: "On the firewall, or on the log server it sends to. pfSense: /var/log/filter.log and system.log. Windows: C:\\Windows\\System32\\LogFiles\\Firewall\\pfirewall.log. Linux: kern.log or the journal. AWS: the S3 bucket or CloudWatch group of the flow log. Azure: the storage account of Network Watcher. Google: Logs Explorer",
+      look: "Pick one address and read everything it did in time order. Then look for the same address in the web server, VPN and sign-in records.",
+      more: [["pfSense log format", "https://docs.netgate.com/pfsense/en/latest/monitoring/logs/raw-filter-format.html"], ["Windows Firewall logging", "https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/configure-logging"]],
+    },
+    device: {
+      name: "Settings of firewalls, routers and switches",
+      what: "The settings backup or tech support file of a firewall, router or switch: its administrators, VPN accounts, rules, tunnels, scripts and version, and in some a part of its log.",
+      why: "Many intruders now come in through the firewall itself. What they leave is often a new administrator, a new VPN account or a rule that lets them back in.",
+      cannot: "It is how the device was set when the file was made. It seldom says who changed what or when, and code that hides in the device's memory does not show in it.",
+      where: "Made from the device's own web page or command line: FortiGate, Configuration Backup or execute tac report; Cisco, show tech-support; SonicWall, Export Settings or Tech Support Report; Sophos, Import export or CTR; Palo Alto, tech support file; pfSense, Diagnostics, Backup and Restore; MikroTik, /export.",
+      look: "Read the administrators and VPN accounts first and ask somebody who knows the network about each one. Then the rules from the internet. Compare with an older backup if there is one.",
+      more: []
+    },
+    sensor: {
+      name: "Sensor, proxy, mail and sign-in logs",
+      what: "An intrusion sensor (Snort, Suricata, Zeek) watches the network and notes what matches its rules or every connection it sees. A web proxy notes each request, a name server each name asked for, and a mail gateway each mail it passed or stopped. A RADIUS server is what a VPN or Wi-Fi asks whether to let somebody in.",
+      why: "They see the traffic from outside each machine. They can show what called out, what was fetched and where data went, even when the machine's own records are gone.",
+      cannot: "Anything that did not pass the sensor, or what was inside encrypted traffic. An alert is a match to a rule and not proof of a break-in.",
+      where: "On the sensor, proxy or server itself, or on the log server they send to. Suricata: /var/log/suricata/eve.json. Zeek: /opt/zeek/logs. Squid: /var/log/squid/access.log. Windows DNS: the debug log, when it is switched on. Windows NPS: C:\\Windows\\System32\\LogFiles\\IN*.log. Mail in the cloud: an export from the gateway's console",
+      look: "Start with the alerts marked high. Then pick one inside machine and read everything it did around that time.",
+      more: [["Suricata's eve.json", "https://docs.suricata.io/en/latest/output/eve/eve-json-format.html"], ["Zeek's logs", "https://docs.zeek.org/en/master/logs/index.html"]],
+    },
+    antivirus: {
+      name: "Logs of virus protection",
+      what: "A program that looks for viruses writes down what it found: the name it gives it, the file, the account, and what it did about it. In a company its console collects this from every machine and can be saved as a table.",
+      why: "It often saw the intruder first. A tool that was caught on one machine says which machines to look at next, and when.",
+      cannot: "What it did not know. No line about a file is no proof that the file is harmless. The times are often the machine's own local time, and old lines are dropped after some weeks.",
+      where: "Symantec: C:\\ProgramData\\Symantec\\Symantec Endpoint Protection\\CurrentVersion\\Data\\Logs. Sophos: C:\\ProgramData\\Sophos. ESET: export from Tools, Log files. Malwarebytes: C:\\ProgramData\\Malwarebytes\\MBAMService. From a console: the page with threats or detections, saved as CSV or JSON.",
+      look: "Sort by time and read the names. Look for the first find and for the same name on other machines. Then look for lines that say the protection was stopped or told to skip a folder.",
+    },
+    nas: {
+      name: "Logs of a storage box (NAS or SAN)",
+      what: "A storage box keeps its own logs of who signed in, what was changed in its settings and, when switched on, which files were read, written, renamed and deleted. Synology and QNAP keep them in small databases and can export them. Netgear, TrueNAS and NetApp write lines of text. A support file (Synology's debug.dat, QNAP's diagnostic file, ReadyNAS's Download Logs) packs many of them together.",
+      why: "Ransomware crews and miners go after these boxes, and delete the backups and snapshots on them. The box's logs may be the only record of it.",
+      cannot: "File transfer logging is often off, so no record of a file is no proof it was left alone. The logs are small and old lines are dropped. Whoever is an administrator can clear them. Times can be the box's own local time. Trawl knows the words of these logs only in part, so read the log itself too.",
+      where: "Synology: Support Center, Support Services, log generation (debug.dat), or Log Center, Logs, Export. The databases are in /var/log/synolog. QNAP: System Logs or QuLog Center, export; the databases are /etc/logs/event.log and conn.log. ReadyNAS: System, Logs, Download Logs. NetApp: the audit and EMS logs in /mroot/etc/log. TrueNAS: System, Audit, export.",
+      look: "Open the databases with sqlite3 or DB Browser for SQLite, on a copy. Search text logs for the account and the address.",
+    },
+    anylog: {
+      name: "Any other log",
+      what: "A text file with a time on most of its lines, written by a program Trawl has no words for. Trawl finds the times, the names, the internet addresses and the columns in it, and shows it as a table.",
+      why: "The log of one odd program can be the only place that has the address or the minute that matters.",
+      cannot: "What its lines mean. Trawl marks nothing in it but a long silence, so read it yourself around the times the other findings give.",
+      where: "Anywhere. Ask whoever looks after the program where it writes its log",
+      look: "Open it in the Toolkit, filter to the minutes around a finding, and search for the address or account you already have."
+    },
+    addresses: {
+      name: "Internet addresses across the case",
+      what: "Every internet address in the records, put together: which logs have it, how often, from when to when, and what a firewall let through or refused.",
+      why: "An address that signs in to a server, shows in the web log and was let through the firewall ties three records to one visitor.",
+      cannot: "Who used it. One address can be shared by a whole company, a mobile network or a VPN, and one person can use many. Logs in local time can be hours apart from those in UTC.",
+      where: "Made by Trawl from the web server, firewall, cloud, storage box and other logs in the case, and the sign-ins",
+      look: "Look up who the address belongs to with a whois service, on a computer that is not part of the case. Then read everything it did, in time order."
     },
     weblog: {
       name: "Web server logs",
-      what: "A web server writes a line for every request: the time, the page, the address it came from and whether it worked. IIS, Apache, nginx and Tomcat each do this.",
+      what: "A web server writes a line for every request: the time, the page, the address it came from and whether it worked. IIS, Apache, nginx and Tomcat each do this, and so do the services in front of a website: load balancers, Cloudflare, CloudFront and firewalls for web pages.",
       why: "When a break-in comes through a website, it starts here: the search for a way in, the page that was attacked, and each visit to a web shell left behind.",
       cannot: "What was sent to a page, in most cases, or who sat at the other address. A proxy or load balancer in front can put its own address on every line.",
-      where: "C:\\inetpub\\logs\\LogFiles\\W3SVC1 for IIS, in UTC; the logs folder of Apache, nginx or Tomcat, often in local time",
+      where: "C:\\inetpub\\logs\\LogFiles\\W3SVC1 for IIS, in UTC; the logs folder of Apache, nginx or Tomcat, often in local time. In the cloud: the storage the service writes its logs to, once somebody has switched them on",
       look: "Open the log in Notepad++ or load it into Excel. Pick out one address and read everything it did in order, then look for pages only that address ever asked for.",
       more: [["IIS log fields", "https://learn.microsoft.com/en-us/windows/win32/http/w3c-logging"], ["Web shells (NSA and ASD)", "https://github.com/nsacyber/Mitigating-Web-Shells"]]
     },
@@ -400,7 +476,7 @@
       what: "WMI can be told to run something each time a set thing happens, such as at start-up. Such an order is called a subscription.",
       why: "It starts again after a restart and is in none of the usual start-up lists, so intruders use it to stay.",
       cannot: "That it is harmful: some makers' management tools use one too.",
-      where: "Microsoft-Windows-WMI-Activity/Operational event 5861, Sysmon 19 to 21, and System32\\wbem\\Repository",
+      where: "Microsoft-Windows-WMI-Activity/Operational event 5861, Sysmon 19 to 21, and System32\\wbem\\Repository\\OBJECTS.DATA",
       look: "Read the command or script in it. SCM Event Log Consumer is Windows' own."
     },
     "load-points": {
@@ -478,6 +554,14 @@
       where: "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall.evtx",
       look: "Check the program and the account behind each rule, and take out any that nobody can explain."
     },
+    hosts: {
+      name: "The hosts file",
+      what: "A short list that says which computer a web address leads to. Windows reads it before it asks anybody else.",
+      why: "One line can send a well-known address to an intruder's server, or keep a virus scanner from its updates.",
+      cannot: "Who wrote a line. The only time is when the file last changed.",
+      where: "C:\\Windows\\System32\\drivers\\etc\\hosts",
+      look: "Open it in Notepad. Lines that start with # do nothing. Check every other line, and whether the address belongs to whoever owns the name."
+    },
     clickfix: {
       name: "Commands pasted by a trick",
       what: "A web page says there is a problem and tells the person to paste a command into the Run box or a terminal to fix it. The page has already put the command on the clipboard.",
@@ -528,11 +612,11 @@
     },
     nixlogs: {
       name: "Linux sign-in and audit logs",
-      what: "Linux writes each sign-in, each use of sudo and each new account to auth.log (secure on Red Hat and its relatives). Where the audit log is on, it also has the programs that were started.",
+      what: "Linux writes each sign-in, each use of sudo and each new account to auth.log (secure on Red Hat and its relatives). wtmp has the sign-ins that worked and btmp the ones that failed, in a form only a program can read. Newer systems may have no auth.log at all and keep the same lines in systemd's journal. Where the audit log is on, it also has the programs that were started. What runs by itself is in small files beside them: crontab for jobs, .service files for services. An OpenVPN server writes down who signed in, and a name server (dnsmasq, Pi-hole, BIND) can write down every name it was asked for. A collection made with UAC also has what was running and which connections were open. It asks for some of that in two ways, and when the answers differ, something on the machine hides it.",
       why: "They show who came in over SSH, from which address, how many tries it took, and what was then run as root.",
-      cannot: "Whoever is root can edit or delete them. Older lines leave out the year and use the machine's own clock, so they can be hours away from other records. What the audit log has depends on its rules.",
-      where: "/var/log/auth.log or /var/log/secure, /var/log/audit/audit.log, and older copies ending in .1 or .gz",
-      look: "Look for the words Accepted, Failed and COMMAND= in auth.log with grep. For the audit log, ausearch -i turns the coded parts into words.",
+      cannot: "Whoever is root can edit or delete them. Older lines leave out the year and use the machine's own clock. With /etc/localtime or /etc/timezone in the collection Trawl turns them into UTC; without, they can be hours away from other records. What the audit log has depends on its rules. What UAC saw is only that one moment, and a rootkit can keep things from it.",
+      where: "/var/log/auth.log or /var/log/secure, /var/log/wtmp and btmp, /var/log/journal, /var/log/audit/audit.log, and older copies ending in .1 or .gz. Jobs are in /etc/crontab, /etc/cron.d and /var/spool/cron, services in /etc/systemd/system. The VPN and the name server write to /var/log/openvpn.log, /var/log/dnsmasq.log and /var/log/pihole, and BIND also to /var/named/data/named.run. What UAC saw is in live_response/process and live_response/network",
+      look: "Look for the words Accepted, Failed and COMMAND= in auth.log with grep. last -f and lastb -f show what is in wtmp and btmp, and journalctl --file what is in a journal. For the audit log, ausearch -i turns the coded parts into words. For a hidden program, compare running_processes_full_paths.txt with ps_auxwww.txt in live_response/process.",
       more: [["ausearch", "https://man7.org/linux/man-pages/man8/ausearch.8.html"]]
     },
     shellhistory: {

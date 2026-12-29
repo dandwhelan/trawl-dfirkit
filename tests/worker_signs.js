@@ -4,7 +4,7 @@
 const path = require("path"), root = process.argv[2];
 global.window = {}; global.self = global;
 for (const n of ["patterns.js", "worker.js"]) require(path.join(root, "docs", n));
-for (const kind of ["evtx", "registry"]) for (const n of [kind + ".js", kind + ".make.js"]) require(path.join(root, "docs", "evidence", n));
+for (const kind of ["evtx", "registry", "text"]) for (const n of [kind + ".js", kind + ".make.js"]) require(path.join(root, "docs", "evidence", n));
 global.TRAWL_READ = {};
 for (const [k, r] of Object.entries(window.TRAWL_READERS)) global.TRAWL_READ[k] = new Function("return (" + r.toString() + ")()")();
 const make = (kind) => new Function("return (" + window.TRAWL_MAKERS[kind].toString() + ")()")(), evtx = make("evtx"), reg = make("registry");
@@ -100,6 +100,9 @@ const SERVED = [
   [true, BASE, SYS + "cmd.exe", "\"cmd.exe\" /c dir c:\\inetpub", SQL], [true, BASE, SYS + "WindowsPowerShell\\v1.0\\powershell.exe", "powershell -c get-process", by], [false, BASE, "C:\\Program Files\\Microsoft SQL Server\\fdlauncher.exe", "fdlauncher.exe -s MSSQL16", SQL],
   [true, TOMCAT, SYS + "cmd.exe", "cmd /c net user support /add", machine], [true, TOMCAT, SYS + "cmd.exe", "cmd /c curl -o a.txt https://files.example/a", machine], [false, TOMCAT, SYS + "cmd.exe", "cmd /c wkhtmltopdf report.html report.pdf", machine],
   [false, PG, SYS + "cmd.exe", "cmd.exe /c copy \"pg_wal\\0001\" \"E:\\archive\\0001\"", machine], [false, "C:\\Tools\\not-w3wp.exe", SYS + "cmd.exe", "cmd /c echo not the server", by],
+  // File transfer and sharing servers.
+  [true, "C:\\CrushFTP\\crushftpservice.exe", SYS + "cmd.exe", "cmd /c dir c:\\crushftp", machine], [true, "C:\\Program Files (x86)\\Gladinet Cloud Enterprise\\GladinetCloudMonitor.exe", SYS + "cmd.exe", "cmd /c ver > c:\\a.txt", machine],
+  [true, "C:\\Harmony\\jre\\bin\\javaw.exe", SYS + "WindowsPowerShell\\v1.0\\powershell.exe", "powershell -NonInteractive -c get-date", machine], [false, "C:\\Program Files\\Reports\\jre\\bin\\javaw.exe", SYS + "cmd.exe", "cmd /c nightly-report.bat", machine],
 ];
 const says = {}, bytesOf = (cases, commands = []) => evtx.log({ channel: cases[0][1], computer: "DC01.example.test", events: cases.map(([, , id, provider, data, who], i) => ({ id, t: T + CASES.indexOf(cases[i]) * 60, provider: provider || cases[0][1].split("/")[0], sid: who || "S-1-5-18", data }))
   .concat(commands.map(([, name, line], i) => ({ id: 4688, t: T + (i + 10) * 86400, provider: "Security", sid: "S-1-5-18", data: ran(SYS + name, line) }))) }); // a day apart, so that nothing else is near
@@ -113,6 +116,11 @@ for (const channel of new Set(CASES.map((c) => c[1]))) files.push([LOGS + channe
 files.push([LOGS + "Archive-Security-2026-08-01-02-10-33-512.evtx", evtx.log({ channel: "Security", computer: "DC01.example.test", events: SERVED.map(([, ParentProcessName, name, line, who], i) =>
   ({ id: 4688, t: T + (i + 100) * 86400, provider: "Security", sid: "S-1-5-18", data: { ...ran(name, line), ...who, ParentProcessName } })) })]);
 
+// SQL Server's own log has two lines the Application log has too, and 25 tries from one address that only it has.
+const when = (name) => T + CASES.findIndex(([n]) => n === name) * 60;
+files.push(["C/Program Files/Microsoft SQL Server/MSSQL16.MSSQLSERVER/MSSQL/Log/ERRORLOG", make("text").sqlServer([{ t: when("sql shell"), option: "xp_cmdshell", from: 0, to: 1 }, { t: when("sql refused"), failed: "sa", ip: "203.0.113.7" },
+  ...Array.from({ length: 25 }, (_, i) => ({ t: T + 40000 + i * 3, failed: "sa", ip: "203.0.113.99" }))], 0)]);
+
 // ---- the registry's part
 const S = "ControlSet001\\", U = "Software\\", at = (n) => T + 86400 + n * 60;
 const trust = (last) => { const d = new Uint8Array(24), v = new DataView(d.buffer); v.setBigUint64(0, (BigInt(at(0)) + 11644473600n) * 10000000n, true); d.set(last, 20); return d; };
@@ -120,8 +128,8 @@ const hives = {
   "C/Windows/System32/config/SYSTEM": ["SYSTEM", { Select: { values: { Current: 1 } }, [S + "Control\\ComputerName\\ComputerName"]: { values: { ComputerName: "DC01" } }, [S + "Services\\Tcpip"]: { values: {} },
     [S + "Services\\PortProxy\\v4tov4\\tcp"]: { t: at(1), values: { "0.0.0.0/8443": "10.0.0.31/3389" } }, [S + "Services\\CertSvc\\Configuration\\EXAMPLE-CA\\PolicyModules\\CertificateAuthority_MicrosoftDefault.Policy"]: { t: at(2), values: { EditFlags: 0x15014e | 0x40000 } },
     // Each list has Windows' own entries, and one that is not.
-    [S + "Control\\Lsa"]: { t: at(8), values: { "Security Packages": ['""', "kerberos", "msv1_0", "mimilib"], "Notification Packages": ["scecli", "C:\\ProgramData\\filter"], "Authentication Packages": ["msv1_0"], DisableRestrictedAdmin: 0, LimitBlankPasswordUse: 1 } },
-    [S + "Control\\SecurityProviders\\WDigest"]: { t: at(9), values: { UseLogonCredential: 1 } }, [S + "Control\\MiniNt"]: { t: at(10), values: {} },
+    [S + "Control\\Lsa"]: { t: at(8), values: { "Security Packages": ['""', "kerberos", "msv1_0", "mimilib"], "Notification Packages": ["scecli", "C:\\ProgramData\\filter"], "Authentication Packages": ["msv1_0"], DisableRestrictedAdmin: 0, EveryoneIncludesAnonymous: 1, LimitBlankPasswordUse: 1 } },
+    [S + "Control\\SafeBoot\\Network\\AnyDesk"]: { t: at(8), values: { "": "Service" } }, [S + "Services\\LanmanServer\\Parameters"]: { t: at(8), values: { NullSessionShares: ["COMCFG", "Everything"] } }, [S + "Control\\SecurityProviders\\WDigest"]: { t: at(9), values: { UseLogonCredential: 1 } }, [S + "Control\\MiniNt"]: { t: at(10), values: {} },
     [S + "Control\\Session Manager"]: { t: at(8), values: { BootExecute: ["autocheck autochk *"] } }, [S + "Control\\Session Manager\\AppCertDlls"]: { t: at(8), values: { a: "C:\\ProgramData\\cert.dll" } },
     [S + "Control\\Print\\Monitors\\Local Port"]: { values: { Driver: "localspl.dll" } }, [S + "Control\\Print\\Monitors\\Example Printer"]: { t: at(8), values: { Driver: "exmon.dll" } }, [S + "Control\\Print\\Monitors\\Other"]: { t: at(8), values: { Driver: "C:\\ProgramData\\mon.dll" } },
     [S + "Services\\W32Time\\TimeProviders\\NtpClient"]: { values: { DllName: "%systemroot%\\system32\\w32time.dll", Enabled: 1 } }, [S + "Services\\W32Time\\TimeProviders\\Clock"]: { t: at(8), values: { DllName: "C:\\Windows\\System32\\clock.dll", Enabled: 1 } },
@@ -131,27 +139,35 @@ const hives = {
     "Microsoft\\Windows NT\\CurrentVersion\\SilentProcessExit\\notepad.exe": { t: at(3), values: { MonitorProcess: "C:\\ProgramData\\a.exe", ReportingMode: 1 } },
     "Microsoft\\Windows NT\\CurrentVersion\\Windows": { t: at(8), values: { AppInit_DLLs: "C:\\ProgramData\\init.dll", LoadAppInit_DLLs: 1 } }, "Wow6432Node\\Microsoft\\Windows NT\\CurrentVersion\\Windows": { values: { AppInit_DLLs: "", LoadAppInit_DLLs: 0 } },
     "Microsoft\\Active Setup\\Installed Components\\{a0000001}": { t: at(8), values: { StubPath: "C:\\Users\\Public\\setup.exe" } }, "Microsoft\\Active Setup\\Installed Components\\{a0000002}": { values: { StubPath: "C:\\Windows\\System32\\Rundll32.exe C:\\Windows\\System32\\mscories.dll,Install" } }, "Microsoft\\Active Setup\\Installed Components\\{a0000003}": { values: { StubPath: "\"C:\\Program Files\\Google\\Chrome\\Application\\1.2.3\\Installer\\chrmstp.exe\" --configure-user-settings" } },
+    "Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\guard.exe": { t: at(3), values: { MinimumStackCommitInBytes: 0x88888888 } }, "Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\svchost.exe": { t: at(3), values: { MinimumStackCommitInBytes: 0x8000 } },
+    "Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\backup.exe": { t: at(3), values: { Debugger: "systray.exe" } },
+    "Microsoft\\Windows\\CurrentVersion\\Uninstall\\One": { t: at(3), values: { DisplayName: "AnyDesk", SystemComponent: 1 } }, "Microsoft\\Windows\\CurrentVersion\\Uninstall\\Two": { t: at(3), values: { DisplayName: "TeamViewer Host" } }, "Microsoft\\Windows\\CurrentVersion\\Uninstall\\Three": { t: at(3), values: { DisplayName: "Example Runtime", SystemComponent: 1 } },
+    "Microsoft\\Windows\\CurrentVersion\\Uninstall\\Four": { t: at(3), values: { DisplayName: "ZeroTier One", SystemComponent: 1 } },
+    "Microsoft\\Windows\\CurrentVersion\\Policies\\Google": { values: {} }, "Policies\\Google\\Chrome\\ExtensionInstallForcelist": { t: at(3), values: { 1: "aaaabbbbccccddddeeeeffffgggghhhh;https://updates.example.net/x.xml", 2: "bbbbbbbbccccddddeeeeffffgggghhhh;https://clients2.google.com/service/update2/crx" } },
     "Microsoft\\NetSh": { t: at(8), values: { 2: "ifmon.dll", 4: "newhelper.dll", a: "C:\\ProgramData\\netsh.dll" } },
     "Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList": { t: at(8), values: { support: 0, "b.example": 1 } },
-    "Microsoft\\Windows\\CurrentVersion\\Policies\\System": { t: at(8), values: { EnableLUA: 1, LocalAccountTokenFilterPolicy: 1 } }, "Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging": { values: { EnableScriptBlockLogging: 1 } } }],
+    "Microsoft\\Windows\\CurrentVersion\\Policies\\System": { t: at(8), values: { EnableLUA: 1, LocalAccountTokenFilterPolicy: 1, legalnoticecaption: "Read this", legalnoticetext: "All of your files have been encrypted." } }, "Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging": { values: { EnableScriptBlockLogging: 1 } } }],
   "C/Users/j.example/NTUSER.DAT": ["NTUSER.DAT", { [U + "Microsoft\\Windows\\CurrentVersion\\Explorer"]: { values: {} }, Environment: { t: at(8), values: { TEMP: "%USERPROFILE%\\AppData\\Local\\Temp", UserInitMprLogonScript: "C:\\ProgramData\\logon.bat" } }, "Control Panel\\Desktop": { values: { "SCRNSAVE.EXE": "C:\\Windows\\system32\\scrnsave.scr" } }, [U + "Microsoft\\Windows Script\\Settings"]: { t: at(8), values: { AmsiEnable: 0 } },
     [U + "Sysinternals\\PsExec"]: { t: at(4), values: { EulaAccepted: 1 } }, [U + "Sysinternals\\ZoomIt"]: { t: at(4), values: { EulaAccepted: 1 } }, [U + "Sysinternals\\ProcDump"]: { t: at(4), values: { EulaAccepted: 0 } },
     [U + "Microsoft\\Windows\\CurrentVersion\\Lxss\\{a0000001-0000-4000-8000-000000000001}"]: { t: at(5), values: { DistributionName: "Ubuntu", BasePath: "\\\\?\\C:\\Users\\j.example\\AppData\\Local\\wsl\\{a0000001}" } },
     [U + "Microsoft\\Office\\16.0\\Word\\Security\\Trusted Documents\\TrustRecords"]: { t: at(6), values: { "file:///C:/Users/j.example/Downloads/invoice.docm": trust([255, 255, 255, 127]), "%USERPROFILE%/Documents/notes.docx": trust([1, 0, 0, 0]) } } }],
   "C/Users/j.example/AppData/Local/Microsoft/Windows/UsrClass.dat": ["UsrClass.dat", { "Local Settings\\Software": { values: {} },
-    "CLSID\\{a0000001-0000-4000-8000-000000000002}\\InprocServer32": { t: at(7), values: { "": "C:\\Users\\j.example\\AppData\\Roaming\\a.dll" } }, "CLSID\\{a0000001-0000-4000-8000-000000000003}\\InprocServer32": { t: at(7), values: { "": "C:\\Windows\\System32\\shell32.dll" } } }],
+    "CLSID\\{a0000001-0000-4000-8000-000000000002}\\InprocServer32": { t: at(7), values: { "": "C:\\Users\\j.example\\AppData\\Roaming\\a.dll" } }, "CLSID\\{a0000001-0000-4000-8000-000000000003}\\InprocServer32": { t: at(7), values: { "": "C:\\Windows\\System32\\shell32.dll" } },
+    // One trusted part of Windows sent to a script; an account's own choice for what Windows has itself; and another file manager.
+    "ms-settings\\shell\\open\\command": { t: at(9), values: { "": "%TEMP%\\r.bat", DelegateExecute: "" } }, "exefile\\shell\\open\\command": { t: at(9), values: { "": '"%1" %*' } },
+    "Folder\\shell\\open\\command": { t: at(9), values: { "": '"C:\\Program Files\\Example Files\\files.exe" "%1"' } }, "ms-settings-example\\shell\\open\\command": { t: at(9), values: { "": "C:\\Example\\a.exe" } } }],
 };
 // What an ordinary Windows has in the same places. It must give nothing, whatever the values are called.
 const stock = {
   SYSTEM: { Select: { values: { Current: 1 } }, [S + "Services\\Tcpip"]: { values: {} }, [S + "Control\\MiniNtx"]: { values: {} },
-    [S + "Control\\Lsa"]: { values: { "Security Packages": ['""'], "Notification Packages": ["rassfm", "scecli"], "Authentication Packages": ["msv1_0"], LimitBlankPasswordUse: 1 } }, [S + "Control\\Lsa\\OSConfig"]: { values: { "Security Packages": ["kerberos", "msv1_0", "schannel", "wdigest", "tspkg", "pku2u", "cloudap"] } },
+    [S + "Control\\Lsa"]: { values: { "Security Packages": ['""'], "Notification Packages": ["rassfm", "scecli"], "Authentication Packages": ["msv1_0"], LimitBlankPasswordUse: 1, EveryoneIncludesAnonymous: 0 } }, [S + "Control\\SafeBoot\\Network\\Dhcp"]: { values: { "": "Service" } }, [S + "Control\\SafeBoot\\Minimal\\MsMpSvc"]: { values: { "": "Service" } }, [S + "Services\\LanmanServer\\Parameters"]: { values: { NullSessionShares: ["COMCFG", "DFS$"] } }, [S + "Control\\Lsa\\OSConfig"]: { values: { "Security Packages": ["kerberos", "msv1_0", "schannel", "wdigest", "tspkg", "pku2u", "cloudap"] } },
     [S + "Control\\SecurityProviders\\WDigest"]: { values: { UseLogonCredential: 0 } }, [S + "Control\\Session Manager"]: { values: { BootExecute: ["autocheck autochk /q /v *"] } },
     ...Object.fromEntries(Object.entries({ Appmon: "AppMon.dll", "Local Port": "localspl.dll", "Microsoft Shared Fax Monitor": "FXSMON.DLL", "Standard TCP/IP Port": "tcpmon.dll", "USB Monitor": "usbmon.dll", "WSD Port": "APMon.dll" }).map(([name, Driver]) => [S + "Control\\Print\\Monitors\\" + name, { values: { Driver } }])),
     [S + "Services\\W32Time\\TimeProviders\\NtpServer"]: { values: { DllName: "%systemroot%\\system32\\w32time.dll" } }, [S + "Services\\W32Time\\TimeProviders\\VMICTimeProvider"]: { values: { DllName: "%SystemRoot%\\System32\\vmictimeprovider.dll" } },
     [S + "Control\\Terminal Server"]: { values: { fDenyTSConnections: 1 } }, [S + "Control\\Terminal Server\\WinStations\\RDP-Tcp"]: { values: { UserAuthentication: 0 } } },
   SOFTWARE: { "Microsoft\\Windows NT\\CurrentVersion": { values: { ProductName: "Windows 11 Pro" } }, "Microsoft\\Windows\\CurrentVersion\\Run": { values: {} }, "Microsoft\\Windows NT\\CurrentVersion\\Windows": { values: { AppInit_DLLs: "", LoadAppInit_DLLs: 0 } },
     ...Object.fromEntries(["U", "/UserInstall", "%SystemRoot%\\system32\\unregmp2.exe /FirstLogon", "C:\\Windows\\System32\\ie4uinit.exe -UserConfig", '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\1.2.3\\Installer\\setup.exe" --configure-user-settings --verbose-logging --system-level --msedge'].map((StubPath, i) => ["Microsoft\\Active Setup\\Installed Components\\{b000000" + i + "}", { values: { StubPath } }])),
-    "Microsoft\\NetSh": { values: { 2: "ifmon.dll", 4: "rasmontr.dll" } }, "Microsoft\\Windows\\CurrentVersion\\Policies\\System": { values: { EnableLUA: 1, ConsentPromptBehaviorAdmin: 5 } } },
+    "Microsoft\\NetSh": { values: { 2: "ifmon.dll", 4: "rasmontr.dll" } }, "Microsoft\\Windows\\CurrentVersion\\Policies\\System": { values: { EnableLUA: 1, ConsentPromptBehaviorAdmin: 5, legalnoticecaption: "Authorised use only", legalnoticetext: "This network is monitored. The data on this computer is encrypted. Do not try to decrypt or copy files you were not given." } } },
 };
 const quiet = Object.entries(stock).flatMap(([name, keys]) => (TRAWL_READ.registry.read(reg.hive({ keys }), { name, path: "C/Windows/System32/config/" + name }).events || []).map((e) => [e.kind, e.detail]));
 if (!Object.entries(stock).every(([name, keys]) => TRAWL_READ.registry.read(reg.hive({ keys }), { name, path: "C/Windows/System32/config/" + name }).records)) throw new Error("the ordinary hives were not read");
@@ -169,10 +185,11 @@ global.postMessage = (d) => {
   if (!d.id) return;
   if (d.error) stop(d.error);
   const found = d.result.findings.filter((f) => !f.event || !COMMANDS.some(([, , line]) => line === f.event.command)).map((f) => [f.rule, f.name || "", f.calm || "", f.count || 1]);
-  const told = d.result.findings.filter((f) => f.rule === "ev-server-command").map((f) => [f.event.what, f.names.map((n) => n.split("  ").slice(2).join("  "))]);
+  const base = d.result.findings.filter((f) => /^ev-(?:sql-|logon-failed)/.test(f.rule)).map((f) => [f.rule, f.event.n, f.event.src]);
+  const told = d.result.findings.filter((f) => f.rule === "ev-server-command").map((f) => [f.event.what, f.names.length ? f.names.map((n) => n.split("  ").slice(2).join("  ")) : [f.event.command]]);
   const served = { told, want: SERVED.filter(([yes]) => yes).map(([, , , line]) => line), not: SERVED.filter(([yes]) => !yes).map(([, , , line]) => line) };
   const commands = COMMANDS.map(([want, , line]) => [want, line, d.result.findings.filter((f) => f.event && f.event.command === line).map((f) => f.rule)]);
-  process.stdout.write(JSON.stringify({ says, registry, quiet, found, commands, served }), () => process.exit(0));
+  process.stdout.write(JSON.stringify({ says, registry, quiet, found, commands, served, base }), () => process.exit(0));
 };
 window.JEB_WORKER();
 global.onmessage({ data: { type: "load", rules: window.JEB_RULES, includeDeleted: false, files: files.map(([p, b]) => ({ path: p, file: new File([b], p.split("/").pop()) })) } });

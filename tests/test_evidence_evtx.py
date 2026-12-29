@@ -108,7 +108,7 @@ EXPECTED = {
         (5, 600, "powershell", "PowerShell started", "", "C:\\Windows\\system32\\wsmprovhost.exe", "C:\\Windows\\system32\\wsmprovhost.exe -Embedding", "ServerRemoteHost, version 1.0.0.0"),
     ],
     "Microsoft-Windows-Windows Defender%4Operational.evtx": [
-        (0, 1116, "defender-found", "Defender found a threat", "FS01\\j.example", "C:\\Users\\Public\\mimikatz.exe", None, "HackTool:Win32/Mimikatz.D, High, Tool, action: Not Applicable"),
+        (0, 1116, "defender-found", "Defender found a threat", "FS01\\j.example", "C:\\Users\\Public\\mimikatz.exe", None, "HackTool:Win32/Mimikatz.D, High, Tool, action: Not Applicable, by C:\\Windows\\explorer.exe"),
         (1, 1117, "defender-found", "Defender acted on a threat", "FS01\\j.example", "C:\\Users\\Public\\tools.zip", None, "HackTool:Win32/Mimikatz.D, High, Tool, action: Quarantine, inside it: mimikatz.exe"),
         (2, 5001, "defender-off", "Defender real-time protection turned off", "", "", None, ""),
         (3, 5010, "defender-off", "Defender spyware scanning turned off", "", "", None, ""),
@@ -480,10 +480,12 @@ class EvtxTests(unittest.TestCase):
 
     def test_both_readers_hide_the_same(self):
         blocks = []
-        for name in ("evtx.js", "links.js"):
+        for name in ("evtx.js", "links.js", "defender.js"):
             text = (ROOT / "docs" / "evidence" / name).read_text(encoding="utf-8")
             blocks.append(text[text.index("    // ---- what must not be shown"):text.index("    // ---- to here")])
-        self.assertEqual(*blocks)
+        self.assertEqual(blocks[1:], blocks[:1] * 2)
+        wmi = (ROOT / "docs" / "evidence" / "wmi.js").read_text(encoding="utf-8")  # has commands and no Base64 of its own, so only the first part
+        self.assertIn(wmi[wmi.index("    const HID ="):wmi.index("    // ---- the classes")].strip(), blocks[0])
 
     # ---- opening one log
 

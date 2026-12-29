@@ -17,6 +17,7 @@ names of its roles.
     python tools/evidence/make_srum.py SystemIdentity.mdb --identity the names of its roles
     python tools/evidence/make_srum.py --read some.dat               print its rows as Windows reads them
     python tools/evidence/make_srum.py --skeleton                    what docs/evidence/srum.make.js writes over
+    python tools/evidence/make_srum.py --skeleton --just WEBCACHE    only that one of them
 
 --page   4096, 8192, 16384 or 32768 bytes to a page.
 --wide   also adds a table that is not in a real SRUDB.dat, "MadeUpTypes", with a column of every type,
@@ -41,8 +42,8 @@ names of its roles.
          looks through the whole file for this computer's name and this account's name, as ASCII and
          as UTF-16. It stops if either is there. Check the result with
          esentutl /mh out.dat  and  esentutl /g out.dat
---skeleton  A browser cannot run esent.dll, so srum.make.js carries three small databases made here
-         (SRUDB.dat, Current.mdb, SystemIdentity.mdb): every table, with rows of nothing in them. It
+--skeleton  A browser cannot run esent.dll, so srum.make.js carries four small databases made here
+         (SRUDB.dat, Current.mdb, SystemIdentity.mdb, WebCacheV01.dat): every table, with rows of nothing in them. It
          writes its rows over those. This makes the databases, takes out what the page can work out
          again (each page's checksum, and for SRUM each row's number), packs each as an LZ4 block and
          puts them in srum.make.js between the two "skeleton" lines.
@@ -130,6 +131,21 @@ IDENTITY_TABLES = {
                _NAME("SystemSMBIOSUUID", 128), _NAME("SystemSerialNumber", 128), _NAME("SystemDNSHostName", 128),
                _NAME("SystemDomainName", 128), _NAME("OSSerialNumber", 128), _NAME("OSCountryCode", 128), _NAME("OSLastBootUpTime", 128)],
     CHAINED: [("Year", LONG, 0), _NAME("FileName")],
+}
+# WebCacheV01.dat, where Windows keeps the history of Internet Explorer, of the first Edge and of files opened in File
+# Explorer. The names and types of the columns are the real ones. A real file has a table for each list, Container_<number>,
+# and many more of them.
+_ENTRY = [("EntryId", LONGLONG, 0), ("ContainerId", LONGLONG, 0), ("CacheId", LONGLONG, 0), ("UrlHash", LONGLONG, 0), ("SecureDirectory", ULONG, 0),
+          ("FileSize", LONGLONG, 0), ("Type", ULONG, 0), ("Flags", ULONG, 0), ("AccessCount", ULONG, 0), ("SyncTime", LONGLONG, 0),
+          ("CreationTime", LONGLONG, 0), ("ExpiryTime", LONGLONG, 0), ("ModifiedTime", LONGLONG, 0), ("AccessedTime", LONGLONG, 0),
+          ("PostCheckTime", LONGLONG, 0), ("SyncCount", ULONG, 0), ("ExemptionDelta", ULONG, 0),
+          ("Url", LONGTEXT, 0, 0, UNICODE, None), ("Filename", LONGTEXT, 0, 0, UNICODE, None), ("FileExtension", LONGTEXT, 0, 0, UNICODE, None),
+          ("RequestHeaders", LONGBINARY, 0), ("ResponseHeaders", LONGBINARY, 0), ("RedirectUrl", LONGTEXT, 0, 0, UNICODE, None)]
+WEBCACHE_TABLES = {
+    "Containers": [("ContainerId", LONGLONG, 0), ("SetId", ULONG, 0), ("Flags", ULONG, 0), ("Size", LONGLONG, 0), ("Limit", LONGLONG, 0),
+                   ("LastScavengeTime", LONGLONG, 0), ("EntryMaxAge", ULONG, 0), ("LastAccessTime", LONGLONG, 0), _NAME("Name", 64),
+                   ("PartitionId", LONGTEXT, 0, 0, UNICODE, None), ("Directory", LONGTEXT, 0, 0, UNICODE, None), ("SecureDirectories", LONGTEXT, 0, 0, UNICODE, None)],
+    **{f"Container_{n}": _ENTRY for n in range(1, 7)},
 }
 # The roles a server can have, as the public tools list them (KStrike, and CrowdStrike's write-up).
 ROLES = {
@@ -595,7 +611,7 @@ def read(path: str, work: str) -> dict:
     engine = Engine(page, work)
     db = engine.open(path)
     tables = {}
-    for name, columns in list(TABLES.items()) + [(TYPES, MADE_UP)] + list(UAL_TABLES.items()) + list(IDENTITY_TABLES.items()):
+    for name, columns in list(TABLES.items()) + [(TYPES, MADE_UP)] + list(UAL_TABLES.items()) + list(IDENTITY_TABLES.items()) + list(WEBCACHE_TABLES.items()):
         rows = engine.rows(db, name, columns)
         if rows is not None:
             tables[name] = {"columns": [[c[0], c[1]] for c in columns], "rows": rows}
@@ -905,6 +921,8 @@ def stripped(data: bytes) -> tuple[bytes, dict[str, int]]:
 # nothing as long as a row may be.
 UAL_ROOM = {CLIENTS: 400, DNS: 120, ROLE_ACCESS: 24}
 IDENTITY_ROOM = {ROLE_IDS: 40, IDENTITY: 4, CHAINED: 8}
+WEBCACHE_ROOM = {"Containers": 8, "Container_1": 100, "Container_2": 40, "Container_3": 8, "Container_4": 8, "Container_5": 40, "Container_6": 2}
+_NO_ENTRY = {c[0]: 0 for c in _ENTRY if c[1] in (LONGLONG, ULONG)}
 _SIZES = {BIT: 1, UBYTE: 1, SHORT: 2, LONG: 4, CURRENCY: 8, SINGLE: 4, DOUBLE: 8, DATETIME: 8, ULONG: 4, LONGLONG: 8, GUID: 16, USHORT: 2}
 NOTHING = {
     CLIENTS: {"RoleGuid": bytes(16), "TenantId": bytes(16), "TotalAccesses": 0, "InsertDate": bytes(8), "LastAccess": bytes(8),
@@ -914,6 +932,9 @@ NOTHING = {
     ROLE_IDS: {"RoleGuid": bytes(16), "ProductName": bytes(128), "RoleName": bytes(128)},
     IDENTITY: {c[0]: bytes(128 if c[1] == TEXT else _SIZES[c[1]]) for c in IDENTITY_TABLES[IDENTITY]},
     CHAINED: {"Year": 0, "FileName": bytes(100)},
+    "Containers": {**{c[0]: 0 for c in WEBCACHE_TABLES["Containers"] if c[1] in (LONGLONG, ULONG)}, "Name": bytes(100), "Directory": bytes(320), "SecureDirectories": bytes(80)},
+    **{f"Container_{n}": {**_NO_ENTRY, "Url": bytes(480), "Filename": bytes(100)} for n in (1, 2, 4, 5, 6)},
+    "Container_3": {**_NO_ENTRY, "Url": bytes(120), "ResponseHeaders": bytes(990)},           # what was downloaded
 }
 
 
@@ -970,26 +991,38 @@ def plain_stripped(data: bytes, room: dict) -> tuple[bytes, dict]:
     return bytes(data), layout
 
 
-def write_skeleton(work: str, keep: str | None):
+PLAIN = {"UAL": (UAL_TABLES, UAL_ROOM), "IDENTITY": (IDENTITY_TABLES, IDENTITY_ROOM), "WEBCACHE": (WEBCACHE_TABLES, WEBCACHE_ROOM)}
+
+
+def write_skeleton(work: str, keep: str | None, just: str | None = None):
     def letters(data: bytes) -> list[str]:
         small = lz4_block(data)
         text = base64.b64encode(small + bytes(-len(small) % 3)).decode()
         print(f"  {len(data):,} bytes, {len(small):,} packed, {len(text):,} letters")
         return [f'      "{text[i:i + 160]}",' for i in range(0, len(text), 160)]
 
-    data, first = stripped(skeleton(work))
-    if keep:
-        Path(keep).write_bytes(data)
-    said = lambda d: "{ " + ", ".join(f"{k}: {v}" for k, v in d.items()) + " }"
-    block = [MARKS[0], f"    const SKELETON = {{ size: {len(data)}, blob: {BLOB}, room: {said(ROOM)}, first: {said(first)}, packed: ["] + letters(data) + ["    ] };"]
-    for const, tables, room in (("UAL", UAL_TABLES, UAL_ROOM), ("IDENTITY", IDENTITY_TABLES, IDENTITY_ROOM)):
+    js = MAKER.read_text(encoding="utf-8")
+    if just:                                                    # the others stay as they are, letter for letter
+        old = js[js.index(MARKS[0]):js.index(MARKS[1])]
+        start = old.find(f"    const {just} = ")
+        block = [old[:start if start >= 0 else len(old)].rstrip("\n")]
+        after = old[old.index("    ] };", start) + 8:].strip("\n") if start >= 0 else ""
+    else:
+        data, first = stripped(skeleton(work))
+        if keep:
+            Path(keep).write_bytes(data)
+        said = lambda d: "{ " + ", ".join(f"{k}: {v}" for k, v in d.items()) + " }"
+        block, after = [MARKS[0], f"    const SKELETON = {{ size: {len(data)}, blob: {BLOB}, room: {said(ROOM)}, first: {said(first)}, packed: ["] + letters(data) + ["    ] };"], ""
+    for const, (tables, room) in PLAIN.items():
+        if just and const != just:
+            continue
         data, layout = plain_stripped(plain_skeleton(work, tables, room), room)
         if keep:
             Path(keep + "." + const.lower()).write_bytes(data)
         block += [f"    const {const} = {{ size: {len(data)}, tables: {{"]
         block += [f"      {name}: {json.dumps(table)}," for name, table in layout.items()]
         block += ["    }, packed: ["] + letters(data) + ["    ] };"]
-    js = MAKER.read_text(encoding="utf-8")
+    block += [after] if after else []
     MAKER.write_text(js[:js.index(MARKS[0])] + "\n".join(block + [""]) + js[js.index(MARKS[1]):], encoding="utf-8", newline="\n")
     print(f"{MAKER.name} is {MAKER.stat().st_size:,} bytes.")
 
@@ -1007,6 +1040,7 @@ def main():
     parser.add_argument("--blank", action="store_true")
     parser.add_argument("--read")
     parser.add_argument("--skeleton", action="store_true")
+    parser.add_argument("--just", choices=list(PLAIN))
     parser.add_argument("--only-wide", action="store_true")
     parser.add_argument("--ual", type=int, default=None)
     parser.add_argument("--identity", action="store_true")
@@ -1018,7 +1052,7 @@ def main():
             json.dump(read(os.path.abspath(args.read), work), sys.stdout)
             return
         if args.skeleton:
-            write_skeleton(work, args.out)
+            write_skeleton(work, args.out, args.just)
             return
         if not args.out:
             parser.error("say where to write the database")
