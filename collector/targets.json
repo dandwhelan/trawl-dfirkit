@@ -575,7 +575,7 @@
           "C:\\Users\\*\\AppData\\Roaming\\Opera Software\\*\\Secure Preferences",
           "C:\\Users\\*\\AppData\\Roaming\\Opera Software\\*\\Preferences"
         ],
-        "why": "Says what each browser add-on is and what it is allowed to do, because a bad one can read every page.",
+        "why": "Says what each browser add-on is and may do, because a bad one can read every page; the settings files of Chrome and its kind also name the signed-in account.",
         "kind": "browser", "tools": "both", "switch": "", "server": false
       }
     ]

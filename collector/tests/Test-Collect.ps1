@@ -182,7 +182,21 @@ $wanted = @(
     'ProgramData\Veeam\Backup\Audit\audit.csv',
     'Program Files\Microsoft\Exchange Server\V15\Logging\CmdletInfra\LocalPowerShell\Cmdlet\cmdlet_1.log',
     'Users\alice\AppData\Local\Ollama\server.log',
-    'Users\alice\AppData\Local\Ollama\server-1.log'
+    'Users\alice\AppData\Local\Ollama\server-1.log',
+    'Users\alice\AppData\Local\Google\Chrome\User Data\Default\Secure Preferences',
+    'Users\alice\AppData\Local\Google\Chrome\User Data\Default\Preferences',
+    'Users\alice\AppData\Local\Microsoft\Edge\User Data\Profile 1\Secure Preferences',
+    'Users\alice\AppData\Roaming\Opera Software\Opera Stable\Preferences',
+    'Users\alice\AppData\Roaming\Mozilla\Firefox\Profiles\ab12cd34.default-release\extensions.json',
+    'ProgramData\Symantec\Symantec Endpoint Protection\14.3.0.1\Data\Logs\AV\01022026.Log',
+    'ProgramData\Sophos\Sophos Anti-Virus\logs\SAV.txt',
+    'ProgramData\ESET\ESET Security\Logs\virlog.dat',
+    'ProgramData\McAfee\DesktopProtection\OnAccessScanLog.txt',
+    'ProgramData\McAfee\Endpoint Security\Logs\OnAccessScan_Activity.log',
+    'ProgramData\Malwarebytes\MBAMService\RtpDetections\one.json',
+    'Program Files (x86)\Trend Micro\OfficeScan Client\Misc\pccnt35.log',
+    'Windows\Debug\mrt.log',
+    'Windows\Debug\msert.log'
 )
 # Only with -IncludeToolSettings: these can hold saved passwords.
 $settings = @(
@@ -198,7 +212,8 @@ $settings = @(
     'Users\alice\.claude.json',
     'Users\alice\.claude\settings.json',
     'Users\alice\.gemini\settings.json',
-    'Users\alice\.copilot\mcp-config.json'
+    'Users\alice\.copilot\mcp-config.json',
+    'Users\alice\AppData\Local\Microsoft\Windows\WebCache\WebCacheV01.dat'
 )
 # Only with -IncludeContent: what people wrote and looked at.
 $content = @(
@@ -241,7 +256,12 @@ $never = @(
     'Users\alice\AppData\Local\Ollama\db.sqlite',
     'ProgramData\Veeam\Backup\Job One\Job.One.log',
     'Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\DATA\master.mdf',
-    'Windows\SYSVOL\domain\Policies\{31B2F340-016D-11D2-945F-00C04FB984F9}\Machine\Preferences\Groups\Groups.xml'
+    'Windows\SYSVOL\domain\Policies\{31B2F340-016D-11D2-945F-00C04FB984F9}\Machine\Preferences\Groups\Groups.xml',
+    'Users\alice\AppData\Local\Google\Chrome\User Data\Default\Web Data',
+    'Users\alice\AppData\Local\Microsoft\Windows\WebCache\V01.log',
+    'ProgramData\Symantec\Symantec Endpoint Protection\14.3.0.1\Data\Quarantine\1A2B3C4D.VBN',
+    'ProgramData\Malwarebytes\MBAMService\Quarantine\ab12.data',
+    'ProgramData\ESET\ESET Security\Quarantine\AB12.NQF'
 )
 $n = 0
 foreach ($rel in ($wanted + $secret + $settings + $content + $never)) { $n++; New-TestFile $rel ('made-up file {0}: {1}' -f $n, $rel) }
