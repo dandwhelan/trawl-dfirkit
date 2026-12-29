@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "b55f356a0fbefc404e23591575ebbc14afde8510f36ab268c95eea7c3aa04f23";
+const VERSION = "7c358ddec11ad4896b2ceba1a4010741c3fadf439009aaee89ecc2ecc63ec6f0";
 const FILES = [
   ["index.html", "a6ee1bae908a9229bd356124aeda58bdf8c9a30c33f3724e51819e0bd193f318"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -28,7 +28,7 @@ const FILES = [
   ["sigma.js", "3b9243bf05c06b72cea90fbb4b3fe5f1da7be49a41294447f6af8b700ac44a4f"],
   ["packs.js", "1c54a8aea2afd6f14a518d0f7066a5a9297bb8bc70460d9aa7282e0097808283"],
   ["unpack.js", "8a0d6a0baa3278a8279e67e160c1f1b1b4bd59d2f11f20515f2f41218c7eca20"],
-  ["targets.js", "3d7de2f53112b1ce0625763b5f984014967308b02f16d3f0f8b87ad66e69415b"],
+  ["targets.js", "74927314662b782f83b4cc54dab9a4644329ee0daa8a9aa99c70ce8a1f1a6742"],
   ["toolkit.js", "2e8600f39c89bb097b0fc66f91c2751b8d983b2156abd5b29a7d9e1053162855"],
   ["explorer.js", "df87bfa878ee6e287dfe6c1fe0a4776d0aa1b42b6b9776948141ced3b288efaa"],
   ["learn.js", "7daa25711b1e584d7291eb331bc3ff01bde0c8564d2a8769e78c60b6931b9908"],
@@ -69,7 +69,7 @@ const FILES = [
   ["visuals.js", "f26dc056884b29109b8e2a557d9ac174446116d2dd87740e44ec87dacd76c1f7"],
   ["remember.js", "b4e34f29f2ac71d5c8db51e979589c883d7bf75e90399f8df8cfba72e7a8f7a0"],
   ["install.js", "497eca09220ad5a8ee77dc4a8ea363956b43ee309963636286eda431f2130487"],
-  ["news.js", "ea6efabf252e52dfb000f13ae90ab7c88bc368c12e41b5ac025d59eae4102979"],
+  ["news.js", "489444a555ad5c1e88052e3ac5dc1aec4239e3adffd72b526ac7ae240e35e3b4"],
   ["app.js", "f6bf1db1ee8a46dfb6c8b32212f930fe5faf44e2bb364e14222f859988446e8e"],
   ["privacy.html", "30eea7cfd29c54e7545ad03cf1300b712d20afdcd64dba06ef3b65f5109a548f"],
   ["offline.js", "be474e7df335a2f3b7eaa8896f79d786a0cd2422b3d12dcc1bae37bd6a2991b0"],

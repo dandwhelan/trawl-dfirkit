@@ -6,7 +6,8 @@
 "use strict";
 
 window.TRAWL_NEWS = [
-  { date: "2026-12-29", items: [
+  { date: "2026-12-29", collector: "0.9.0", items: [
+    { kind: "new", name: "Collector 0.9.0", words: "It now also picks up the browsers' lists of extensions, the logs of other virus protection and, if you ask for settings too, the history of Internet Explorer and File Explorer." },
     { kind: "better", name: "Large collections open faster", words: "Trawl now checks each file's name in about half the time. A collection with two million files opens in two thirds of the time it took." },
     { kind: "fixed", name: "Sign-ins over Tailscale", words: "An address that Tailscale gives out was called an internet address. A sign-in from one is now a finding of its own, which says that the other machine can be anywhere." },
     { kind: "better", name: "Built-in groups by name", words: "Windows often writes only the number of a group that was given rights. Trawl now shows Domain Admins, Authenticated Users and the others by name." },

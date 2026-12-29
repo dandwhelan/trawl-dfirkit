@@ -129,7 +129,7 @@ $script:Stopped = $false
 $ErrorActionPreference = 'Stop'
 
 $script:ToolName = 'Collect-Trawl.ps1'
-$script:ToolVersion = '0.8.0'
+$script:ToolVersion = '0.9.0'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:Utf8 = New-Object System.Text.UTF8Encoding($false)      # UTF-8 without a byte order mark
 $script:TimeFormat = 'yyyy-MM-ddTHH:mm:ss.fffffffZ'
@@ -766,7 +766,7 @@ $script:CatalogueJson = @'
           "C:\\Users\\*\\AppData\\Roaming\\Opera Software\\*\\Secure Preferences",
           "C:\\Users\\*\\AppData\\Roaming\\Opera Software\\*\\Preferences"
         ],
-        "why": "Says what each browser add-on is and what it is allowed to do, because a bad one can read every page.",
+        "why": "Says what each browser add-on is and may do, because a bad one can read every page; the settings files of Chrome and its kind also name the signed-in account.",
         "kind": "browser", "tools": "both", "switch": "", "server": false
       }
     ]

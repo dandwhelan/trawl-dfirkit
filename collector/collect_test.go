@@ -225,7 +225,8 @@ func TestToolSettings(t *testing.T) {
 	}
 }
 
-// TestFieldNotePlaces: servers' own logs, what AI assistants leave and what people wrote. Each is
+// TestFieldNotePlaces: servers' own logs, what AI assistants leave, what people wrote, the browsers'
+// settings and the logs of other virus protection. Each is
 // taken, or only named, as its switch says, and what lies beside it is left alone.
 func TestFieldNotePlaces(t *testing.T) {
 	always := []string{
@@ -244,6 +245,20 @@ func TestFieldNotePlaces(t *testing.T) {
 		`Program Files/Microsoft/Exchange Server/V15/Logging/CmdletInfra/LocalPowerShell/Cmdlet/cmdlet_1.log`,
 		`Users/alice/AppData/Local/Ollama/server.log`,
 		`Users/alice/AppData/Local/Ollama/server-1.log`,
+		`Users/alice/AppData/Local/Google/Chrome/User Data/Default/Secure Preferences`,
+		`Users/alice/AppData/Local/Google/Chrome/User Data/Default/Preferences`,
+		`Users/alice/AppData/Local/Microsoft/Edge/User Data/Profile 1/Secure Preferences`,
+		`Users/alice/AppData/Roaming/Opera Software/Opera Stable/Preferences`,
+		`Users/alice/AppData/Roaming/Mozilla/Firefox/Profiles/ab12cd34.default-release/extensions.json`,
+		`ProgramData/Symantec/Symantec Endpoint Protection/14.3.0.1/Data/Logs/AV/01022026.Log`,
+		`ProgramData/Sophos/Sophos Anti-Virus/logs/SAV.txt`,
+		`ProgramData/ESET/ESET Security/Logs/virlog.dat`,
+		`ProgramData/McAfee/DesktopProtection/OnAccessScanLog.txt`,
+		`ProgramData/McAfee/Endpoint Security/Logs/OnAccessScan_Activity.log`,
+		`ProgramData/Malwarebytes/MBAMService/RtpDetections/one.json`,
+		`Program Files (x86)/Trend Micro/OfficeScan Client/Misc/pccnt35.log`,
+		`Windows/Debug/mrt.log`,
+		`Windows/Debug/msert.log`,
 	}
 	settings := []string{
 		`Windows/SYSVOL/domain/Policies/{31B2F340-016D-11D2-945F-00C04FB984F9}/Machine/Preferences/ScheduledTasks/ScheduledTasks.xml`,
@@ -252,6 +267,7 @@ func TestFieldNotePlaces(t *testing.T) {
 		`Users/alice/.claude/settings.json`,
 		`Users/alice/.gemini/settings.json`,
 		`Users/alice/.copilot/mcp-config.json`,
+		`Users/alice/AppData/Local/Microsoft/Windows/WebCache/WebCacheV01.dat`,
 	}
 	content := []string{
 		`Users/alice/AppData/Local/Packages/Microsoft.WindowsNotepad_8wekyb3d8bbwe/LocalState/TabState/1a2b.bin`,
@@ -275,6 +291,14 @@ func TestFieldNotePlaces(t *testing.T) {
 		`ProgramData/Veeam/Backup/Job One/Job.One.log`,
 		`Program Files/Microsoft SQL Server/MSSQL16.MSSQLSERVER/MSSQL/DATA/master.mdf`,
 		`Windows/SYSVOL/domain/Policies/{31B2F340-016D-11D2-945F-00C04FB984F9}/Machine/Preferences/Groups/Groups.xml`,
+		`Users/alice/AppData/Local/Google/Chrome/User Data/Local State`,
+		`Users/alice/AppData/Local/Google/Chrome/User Data/Default/Login Data`,
+		`Users/alice/AppData/Local/Google/Chrome/User Data/Default/Web Data`,
+		`Users/alice/AppData/Local/Google/Chrome/User Data/Default/Network/Cookies`,
+		`Users/alice/AppData/Local/Microsoft/Windows/WebCache/V01.log`,
+		`ProgramData/Symantec/Symantec Endpoint Protection/14.3.0.1/Data/Quarantine/1A2B3C4D.VBN`,
+		`ProgramData/Malwarebytes/MBAMService/Quarantine/ab12.data`,
+		`ProgramData/ESET/ESET Security/Quarantine/AB12.NQF`,
 	}
 	program := "Windows/SYSVOL/domain/scripts/helper.exe"
 	root := t.TempDir()
@@ -290,7 +314,8 @@ func TestFieldNotePlaces(t *testing.T) {
 	}
 	makeTree(t, root, tree)
 	ids := map[string]bool{"ollama": true, "dhcp-log": true, "dns-log": true, "gateway-log": true, "sql-log": true, "notepad-tabs": true, "ai-sessions": true, "small-pictures": true,
-		"search-index": true, "ai-settings": true, "domain-scripts": true, "domain-tasks": true, "veeam-logs": true, "exchange-commands": true}
+		"search-index": true, "ai-settings": true, "domain-scripts": true, "domain-tasks": true, "veeam-logs": true, "exchange-commands": true,
+		"extensions": true, "web-cache": true, "antivirus-logs": true}
 	for _, on := range []bool{false, true} {
 		o := defaultOptions()
 		o.Settings, o.Content = on, on
