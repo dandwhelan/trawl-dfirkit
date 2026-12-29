@@ -9,6 +9,7 @@ window.TRAWL_NEWS = [
   { date: "2026-12-29", collector: "0.9.0", items: [
     { kind: "new", name: "Collector 0.9.0", words: "It now also picks up the browsers' lists of extensions, the logs of other virus protection and, if you ask for settings too, the history of Internet Explorer and File Explorer." },
     { kind: "better", name: "Large collections open faster", words: "Trawl now checks each file's name in about half the time. A collection with two million files opens in two thirds of the time it took." },
+    { kind: "fixed", name: "Firewall logs made to be slow", words: "Lines written to slow down whoever reads a firewall log could hold Trawl up for over a minute in a log of 50 MB. They are now read as fast as any others." },
     { kind: "fixed", name: "Sign-ins over Tailscale", words: "An address that Tailscale gives out was called an internet address. A sign-in from one is now a finding of its own, which says that the other machine can be anywhere." },
     { kind: "better", name: "Built-in groups by name", words: "Windows often writes only the number of a group that was given rights. Trawl now shows Domain Admins, Authenticated Users and the others by name." },
     { kind: "fixed", name: "One finding for a long history", words: "A PowerShell or shell history of more than 200 commands could give two findings, and marking one marked both. It is now one finding, which says how many of the marked commands are older." },

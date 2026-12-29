@@ -72,6 +72,7 @@ const LAYOUTS = [
 const MORE = ["netgear", "draytek", "stormshield", "barracuda", "sophosutm"];
 // One line of each layout of the later makes: [name, line].
 const R5 = "10.0.0.5";
+const CUDA = `2026 03 07 03:10:00 +01:00 Info     cgf1 Block: FWD|TCP|p1|${O}|4444|00:00:5e:00:53:01|${R5}|3389|rdp|p2|BLOCKALL|0|||0|1|0|0|0|0||||||`;
 const FIELDS = [
   ["netgear-let-in", `[LAN access from remote] from ${O}:4444 to ${R5}:3389, Saturday, Mar 07,2026 02:10:00`],
   ["netgear-long-date", `[LAN access from remote] from ${O}:4444 to ${R5}:3389, Saturday, March 7, 2026 02:10:00`],
@@ -96,6 +97,10 @@ const FIELDS = [
   ["stormshield-server", `id=firewall time="2026-03-07 02:10:00" fw="SN000EXAMPLE" tz=+0000 startime="2026-03-07 02:10:00" error=0 user="admin" address=${O} sessionid=5 msg="CONFIG FILTER ACTIVATE" logtype="server"`],
   ["cloudgen-names", `<14>2026-03-07T02:10:00+00:00 cgf1 cgf1/box_Firewall_Activity: Info cgf1 Allow: type=IFWD|proto=TCP|srcIF=p1|srcIP=${O}|srcPort=4444|srcMAC=00:00:5e:00:53:01|dstIP=${R5}|dstPort=3389|dstService=rdp|dstIF=p2|rule=RDP|info=|srcNAT=|dstNAT=|duration=0|count=1|receivedBytes=0|sentBytes=0`],
   ["cloudgen-values", `2026 03 07 03:10:00 +01:00 Info     cgf1 Block: FWD|TCP|p1|${O}|4444|00:00:5e:00:53:01|${R5}|3389|rdp|p2|BLOCKALL|0|||0|1|0|0|0|0||||||`],
+  // The values may be 4,000 characters long. When they are longer than that, a later place where they can begin counts.
+  ["cloudgen-longest", CUDA + "x".repeat(4000 - CUDA.length + CUDA.indexOf("FWD|") + 4)],
+  ["cloudgen-later-start", CUDA.replace("Block: ", "Allow: LIN|" + "x".repeat(4500) + " Block: ")],
+  ["cloudgen-two-in-one", JSON.stringify({ message: CUDA.replace("Block: ", "Allow: ").replace(O, "192.0.2.77") + "\n" + CUDA })],
   ["cloudgen-no-action", `<14>2026-03-07T02:10:00+00:00 cgf1 cgf1/FW_Activity: Info cgf1 type=FWD|proto=TCP|srcIF=p7|srcIP=${O}|srcPort=4444|srcMAC=00:00:5e:00:53:01|dstIP=${R5}|dstPort=3389|dstService=rdp|dstIF=p1|rule=x`],
   ["cloudgen-login", `<14>2026-03-07T02:10:00+00:00 cgf1 cgf1/box_Auth: Info cgf1 boxconfig[100]: Login backup from ${O} : Allowed.`],
   ["cloudgen-denied", `<14>2026-03-07T02:10:00+00:00 cgf1 cgf1/box_Auth: Security cgf1 LOGIN ATTEMPT: Login from ${O}: Denied: Firewall Rule MGMT`],
