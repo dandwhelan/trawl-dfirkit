@@ -277,6 +277,8 @@ FIELDS = {
     "stormshield-auth": (SS, "Signed in", A, "", 0, 0, "backup"), "stormshield-xvpn": (SS, "Signed in", A, "", 0, 0, "backup"),
     "stormshield-server": (SS, "Changed", A, "", 0, 0, "admin"),
     "cloudgen-names": (CG, "Let through", A, IN, 3389, 4444, ""), "cloudgen-values": (CG, "Refused", A, IN, 3389, 4444, ""),
+    "cloudgen-longest": (CG, "Refused", A, IN, 3389, 4444, ""), "cloudgen-later-start": (CG, "Refused", A, IN, 3389, 4444, ""),
+    "cloudgen-two-in-one": (CG, "Refused", A, IN, 3389, 4444, ""),
     "cloudgen-no-action": (CG, "Not said", A, IN, 3389, 4444, ""), "cloudgen-login": (CG, "Signed in", A, "", 0, 0, "backup"),
     "cloudgen-denied": (CG, "Wrong password", A, "", 0, 0, ""),
     "utm-filter": (UTM, "Refused", A, IN, 3389, 4444, ""), "utm-aua-ok": (UTM, "Signed in", A, "", 0, 0, "backup"),
@@ -400,7 +402,8 @@ class FirewallDamaged(unittest.TestCase):
         o = node("damaged")
         self.assertEqual([], o["failed"])
         self.assertEqual([], o["uneven"])
-        self.assertLess(o["slowest"], 5000)
+        # A line made to be slow took 3.5 seconds here before, and the slowest now takes a fifth of one.
+        self.assertLess(o["slowest"], 2000)
         self.assertGreater(o["runs"], 200)
 
 

@@ -717,12 +717,20 @@
       }
 
       // ---- Barracuda CloudGen Firewall: the activity log, as name=value or as values alone, between upright lines.
-      const CG = /(?:\b(Local)?(Allow|Block|Drop|Detect|Fail|Remove): +|(?=type=))((?:type=)?(?:LIN|LOUT|LB|FWD|IFWD|PXY|IPXY|TAP|LRD|<cumulative>)\|[^\n]{0,4000})$/;
+      const CG = /(?:\b(Local)?(Allow|Block|Drop|Detect|Fail|Remove): +|(?=type=))((?:type=)?(?:LIN|LOUT|LB|FWD|IFWD|PXY|IPXY|TAP|LRD|<cumulative>)\|)/g;
       const CG_NAMES = ["type", "proto", "srcIF", "srcIP", "srcPort", "srcMAC", "dstIP", "dstPort", "dstService", "dstIF", "rule", "info", "srcNAT", "dstNAT", "duration", "count", "receivedBytes", "sentBytes", "receivedPackets", "sentPackets", "user"];
       const CG_LOGIN = new RegExp("\\bboxconfig\\[\\d{1,10}\\]: Login (\\S{1,100}) from (" + IPANY + ") : (Allowed|Denied)|\\bLOGIN ATTEMPT: Login from (" + IPANY + "): Denied");
       function cloudgenTime(line, r) {
         const m = /(?:^|[\s>])(\d{4}) (\d\d) (\d\d) (\d\d:\d\d:\d\d) ([+-]\d\d:\d\d) /.exec(line.slice(0, 80));
         if (m) stamp(r, `${m[1]}-${m[2]}-${m[3]}`, m[4], m[5]); else head(line, r);
+      }
+      // The values go on to the end of the line. That is counted and not asked of the expression, which read them again from
+      // every place where they could begin. A record out of an export can hold a line break, and they do not go over one.
+      function cgOf(line) {
+        let m; CG.lastIndex = line.lastIndexOf("\n") + 1;
+        while ((m = CG.exec(line)) && line.length - CG.lastIndex > 4000) CG.lastIndex = m.index + 1;
+        if (m) m[3] += line.slice(CG.lastIndex);
+        return m;
       }
       function cloudgen(line, m, r) {
         cloudgenTime(line, r);
@@ -804,7 +812,7 @@
         if (line.indexOf("PulseSecure: ") >= 0 || line.indexOf(" PulseSecure ") >= 0) return pulse(line, r);
         if (line.indexOf("-PPE-") > 0 && (m = CITRIX.exec(line))) return citrix(line, m, r);
         if (line.indexOf(" fw=\"") > 0 && line.indexOf(" tz=") > 0 && (line.indexOf("id=firewall ") >= 0 || line.indexOf(" logtype=\"") > 0 && line.indexOf(" startime=\"") > 0)) return stormshield(line, r);
-        if (line.indexOf("|") > 0 && (m = CG.exec(line))) return cloudgen(line, m, r);
+        if (line.indexOf("|") > 0 && (m = cgOf(line))) return cloudgen(line, m, r);
         if ((line.indexOf("boxconfig[") >= 0 || line.indexOf("LOGIN ATTEMPT: ") >= 0) && (m = CG_LOGIN.exec(line))) return cloudgenLogin(line, m, r);
         if (line.indexOf("logon_user=") >= 0 && line.indexOf("traff_direct=") >= 0) return forticlient(line, r);
         if ((m = MERAKI.exec(line))) return meraki(line, m, r);
