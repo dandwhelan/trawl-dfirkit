@@ -63,6 +63,7 @@ func run() int {
 	quiet := flag.Bool("quiet", false, "no picture at the start, and no waiting for a key at the end")
 	live := flag.Bool("live", true, "also collect live data (processes, connections ...) by running the built-in PowerShell script")
 	liveOnly := flag.Bool("live-only", false, "only the live data and the check of what is still set to run: no $MFT and no files")
+	thorFlag := flag.Bool("thor", false, "when everything is saved, run your own copy of the THOR scanner, which lies in a folder beside this program, and add what it finds to the zip; it can take hours")
 	menuFlag := flag.Bool("menu", false, "ask what to collect, as it does when it is started without any switches")
 	maxEvtxMB := flag.Int64("max-evtx-mb", 0, "skip any single event log larger than this many MB (0 = no limit)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
@@ -110,6 +111,13 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "-web-days: not a sensible number of days")
 		return 2
 	}
+	var thor *scanner
+	if *thorFlag {
+		if thor, err = readyThor(); err != nil {
+			fmt.Fprintf(os.Stderr, "-thor: %v.\n", err)
+			return 2
+		}
+	}
 	if !*quiet && isConsole(os.Stdout) {
 		fmt.Print("\n", strings.ReplaceAll(banner, "\r", ""))
 		logf("  %s %s   reads only, changes nothing on purpose", toolName, toolVersion)
@@ -140,7 +148,9 @@ func run() int {
 	ask := *menuFlag || flag.NFlag() == 0 && isConsole(os.Stdin) && isConsole(os.Stdout) && someoneThere()
 	command := ""
 	if ask {
-		a := askPerson(host, system, drives, elevated, safe)
+		var noThor error
+		thor, noThor = readyThor()
+		a := askPerson(host, system, drives, elevated, safe, thor, noThor)
 		switch a.Do {
 		case askStop:
 			wait = false
@@ -152,6 +162,10 @@ func run() int {
 		*outDir, *liveOnly = a.Out, a.Opt.LiveOnly
 		*secrets, *settings, *screens, *content = a.Opt.Secrets, a.Opt.Settings, a.Opt.Screens, a.Opt.Content
 		*webDays, *webMaxMB = int(a.Opt.WebDays), a.Opt.WebMaxMB
+		if thor != nil && !a.Opt.Thor {
+			thor.held.Close()
+			thor = nil
+		}
 		if letters, err = chooseDrives(a.Drives, system, drives); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
@@ -219,6 +233,10 @@ func run() int {
 		if ask {
 			man.Parameters["menu"], man.Parameters["commandLine"] = true, command
 		}
+		if thor != nil && i == 0 {
+			man.Parameters["thor"] = true
+			man.Notes = append(man.Notes, thorLater)
+		}
 		if (several || ask) && i == 0 {
 			man.NotCollected = append(man.NotCollected, drivesLeft(marked)...)
 		}
@@ -276,47 +294,64 @@ func run() int {
 			csvBeside, besideErr = "", errors.Join(besideErr, err)
 		}
 	}
-	// Last, so that it is what is still on the screen.
-	show(heading("Saved", width)...)
 	files := 0
 	for _, d := range done {
 		files += len(d.man.Files)
-		in := ""
-		if several {
-			in = d.drive + ": "
+	}
+	saved := func(more ...Line) {
+		show(heading("Saved", width)...)
+		for _, d := range done {
+			in := ""
+			if several {
+				in = d.drive + ": "
+			}
+			logf("%s%s, %s of evidence, %s noted in collection.json", in, plural(len(d.man.Files), "file"), humanBytes(d.bytes), plural(len(d.man.Errors), "problem"))
 		}
-		logf("%s%s, %s of evidence, %s noted in collection.json", in, plural(len(d.man.Files), "file"), humanBytes(d.bytes), plural(len(d.man.Errors), "problem"))
+		if n := len(man.NotCollected); n > 0 {
+			logf("%s left out on purpose: see notCollected in collection.json", plural(n, "thing"))
+		}
+		show(Line{"Collection       " + done[0].path, tonePlace})
+		for _, d := range done[1:] {
+			show(Line{"Drive " + d.drive + ":         " + d.path, tonePlace})
+		}
+		show(more...)
+		if besideErr != nil {
+			logf("The list of what is still set to run could not be written to a file: %v", besideErr)
+		} else if beside != "" {
+			show(Line{"Still set to run " + beside, tonePlace})
+		}
+		if csvBeside != "" {
+			show(Line{"The same as CSV  " + csvBeside, tonePlace})
+			logf("Drop the zip, or that CSV by itself, on the Trawl website to read it there.")
+		}
+		if len(done) > 1 {
+			logf("Each drive has a zip of its own. Open them on the website one at a time.")
+		}
+		if !elevated {
+			logf("Run this from an administrator prompt to collect $MFT, $J and locked files.")
+		}
+		logf("The zip holds sensitive data. Handle it as evidence.")
 	}
-	if n := len(man.NotCollected); n > 0 {
-		logf("%s left out on purpose: see notCollected in collection.json", plural(n, "thing"))
-	}
-	show(Line{"Collection       " + zipPath, tonePlace})
-	for _, d := range done[1:] {
-		show(Line{"Drive " + d.drive + ":         " + d.path, tonePlace})
-	}
-	if besideErr != nil {
-		logf("The list of what is still set to run could not be written to a file: %v", besideErr)
-	} else if beside != "" {
-		show(Line{"Still set to run " + beside, tonePlace})
-	}
-	if csvBeside != "" {
-		show(Line{"The same as CSV  " + csvBeside, tonePlace})
-		logf("Drop the zip, or that CSV by itself, on the Trawl website to read it there.")
-	}
-	if len(done) > 1 {
-		logf("Each drive has a zip of its own. Open them on the website one at a time.")
-	}
-	if !elevated {
-		logf("Run this from an administrator prompt to collect $MFT, $J and locked files.")
-	}
-	logf("The zip holds sensitive data. Handle it as evidence.")
+	// Last, so that it is what is still on the screen.
+	saved()
 	if failed != nil {
 		show(Line{failed.Error(), toneFirst})
+		if thor != nil {
+			logf("THOR was not started, because the collection is not whole.")
+		}
 		return 1
 	}
 	if files == 0 {
 		logf("Nothing could be collected.")
 		return 2
+	}
+	if thor != nil {
+		got, lines, well := thor.scan(done[0], isConsole(os.Stdout), width)
+		done[0] = got
+		saved(lines...)
+		if !well {
+			return 1
+		}
 	}
 	return 0
 }
@@ -358,8 +393,9 @@ func collectInto(zipPath string, man *Manifest, drive, fs, safe, outDir string, 
 	return outcome{drive: drive, path: zipPath, man: man, bytes: arch.Bytes, still: still}, nil
 }
 
-// askPerson puts the questions to whoever started the program.
-func askPerson(host, system string, drives []Drive, elevated bool, safe string) Asked {
+// askPerson puts the questions to whoever started the program. thor is the copy of
+// THOR that can run, or nil, and noThor why the one that is there cannot.
+func askPerson(host, system string, drives []Drive, elevated bool, safe string, thor *scanner, noThor error) Asked {
 	m := menu{in: bufio.NewReader(os.Stdin), out: os.Stdout, menuFor: menuFor{Host: host, Admin: elevated, System: system, Drives: drives,
 		NoAdmin: []string{
 			"Missing: $MFT, the change journal, the registry hives and most event logs.",
@@ -368,6 +404,11 @@ func askPerson(host, system string, drives []Drive, elevated bool, safe string) 
 		Folder: usualFolder(), Look: lookAt, Command: thisCommand, NoIndex: noIndex}}
 	if safe != "" {
 		m.Safe = safeModeNote(safe)
+	}
+	if thor != nil {
+		m.Thor = thor.is.Path
+	} else if noThor != nil && !errors.Is(noThor, errNoThor) {
+		m.NoThor = noThor.Error()
 	}
 	return m.run()
 }
@@ -882,22 +923,4 @@ func checkStill(arch *Archive, drive, safe string, live map[string][]byte) (answ
 		a.Screen, a.File = append(a.Screen, Line{safeModeNote(safe), toneLook}), append(a.File, safeModeNote(safe))
 	}
 	return a, nil
-}
-
-// lastLines returns the last n non-empty lines of s on one line.
-func lastLines(s string, n int) string {
-	var keep []string
-	for _, line := range strings.Split(strings.ReplaceAll(s, "\r", ""), "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			keep = append(keep, line)
-		}
-	}
-	if len(keep) > n {
-		keep = keep[len(keep)-n:]
-	}
-	out := strings.Join(keep, " | ")
-	if len(out) > 600 {
-		out = out[len(out)-600:]
-	}
-	return out
 }

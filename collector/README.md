@@ -139,6 +139,7 @@ click, the window waits for Enter at the end so that the list can be read.
 | `-tool-settings` | `-IncludeToolSettings` | also settings that can hold saved passwords; see "Left out unless you ask" |
 | `-screens` | `-IncludeScreens` | also the Remote Desktop picture cache |
 | `-content` | `-IncludeContent` | also what people wrote and looked at; see "Left out unless you ask". Can be several GB |
+| `-thor` | `-Thor` | when everything is saved, run your own copy of THOR and add what it finds to the zip; see "With THOR". Not in 0.9.0 or older |
 | `-strange=false` | `-NoStrange` | no small files from unusual folders |
 | `-web-days 60` | `-WebDays 60` | web server logs written in the last 60 days; 0 for all |
 | `-web-max-mb 2048` | `-WebMaxMB 2048` | at most this much of them, the newest first; 0 for no limit |
@@ -160,6 +161,8 @@ PowerShell 2.0 runs it on 64-bit Windows, and 1 when the output folder could not
 or a zip could not be written.
 In that last case it removes the unfinished zip and leaves the collection as a
 folder.
+With `-thor` both also exit with 2 when there is no THOR they can run, before anything
+is collected, and with 1 when THOR did not finish well. The collection is whole then too.
 
 The script works in a folder next to the zip and removes it once the
 zip is written, so allow about twice the size of the collection in free space.
@@ -197,6 +200,60 @@ website says so and stops.
 - A ReFS or FAT drive has no `$MFT`. The program notes that and goes on; the script can
   list its files.
 - Web server logs on D: that the settings on C: point to are in both zips.
+
+## With THOR
+
+[THOR](https://www.nextron-systems.com/thor/) is a scanner made by Nextron Systems. It
+looks inside files and logs with thousands of rules for what attackers use, which these
+tools do not. With `-thor` the collector runs **your own copy** of it when everything
+else is finished and puts what it wrote into the same zip, where Trawl shows it beside
+its own findings. It is off unless you ask.
+
+1. Get THOR, or the free THOR Lite, and a licence from
+   [its maker](https://www.nextron-systems.com/thor-lite/). It is not part of this
+   project, and the collector never downloads it.
+2. Unpack it into a folder of its own beside the collector, with the licence file (`.lic`)
+   in it: `thor\thor64-lite.exe` beside `trawl-collect.exe`. The folder can have any name.
+3. Start the collector as an administrator. When it finds THOR it asks whether to run it
+   too, or use the switch:
+
+```
+trawl-collect.exe -thor -out E:\case\host1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Collect-Trawl.ps1 -Thor -Out E:\case\host1
+```
+
+- **Check that its licence covers you.** Its maker lets you use THOR Lite free of charge
+  inside your own organisation, for teaching and research, and as a public authority. On
+  somebody else's network, or in paid work, you need the full THOR. THOR Lite may not be
+  passed on to anybody.
+- **It comes last, and can take from 20 minutes to several hours.** The collection is
+  finished and saved by then, and the path of the zip is on the screen. If THOR fails, is
+  blocked or is stopped, you still have it. What THOR changes by reading the disk comes
+  after the evidence was copied. THOR is not started when a zip could not be written, and
+  the script does not take `-Thor` together with `-NoZip`.
+- **Stopping it.** In a window THOR has the window: Ctrl+C asks whether to stop, and what it has
+  found until then goes into the zip. A click in the window makes it wait until you press Enter.
+- **It looks at the machine it runs on**, by default at the drive Windows is on, whatever
+  `-drive` says. What it wrote is always in the first zip.
+- **Only a THOR that Windows says is signed by Nextron Systems is run**, because it gets the
+  same rights as the collector. The other files in its folder are not checked, so keep it
+  where only you can write. A machine without internet access may not be able to tell who
+  signed it. Run THOR yourself then, and drop its log on the website together with the zip.
+- **What it is told**: where to write, to write its times in UTC, and to leave no database of
+  its own on the machine (`-e`, and `--utc --rfc3339 --nothordb`, or for version 11
+  `--timestamp-utc --no-thordb`). Anything else you want goes into `config\thor.yml` in its folder.
+- **What becomes of its files**: it writes into `<zip name>-thor` beside the zip. Its logs (text,
+  JSON, CSV and HTML) go into the folder `THOR` of the zip and are then removed from there.
+  Anything else, such as a copy of a program's memory, stays there and is named under
+  `notCollected`. `notes` in `collection.json` says which THOR ran, its SHA-256, when, and how it
+  ended. The zip is written once more for this, so allow room for a second copy of it.
+- **Antivirus may object to THOR**: its rules look like what they look for. The collector never
+  turns antivirus off and never makes an exception. THOR's own manual advises one for its folder,
+  which is for whoever looks after the machine to decide.
+- **THOR may report the collector's own files**, such as the zip or the lists beside it, because
+  they name what was found on the machine. Look at the path.
+- THOR 10 needs Windows 7 or Server 2008 R2, THOR 11 needs Windows 10 or Server 2016. On 64-bit
+  Windows only the 64-bit one is run (`thor64.exe`, `thor64-lite.exe`).
 
 ## What is still set to run
 
@@ -583,6 +640,7 @@ Only the program collects:
   C/$Extend/$J
   C/Windows/Prefetch/...
   C/Users/<name>/NTUSER.DAT ...
+  THOR/<HOST>_thor_<date>.txt ...      only with -thor
 ```
 
 `collection.json` lists the tool and version, the host, start and end in UTC,
@@ -673,7 +731,7 @@ File times inside the zip are UTC. The zip format cannot hold a date before
   denied", which cannot be told from an ordinary one, and the program does read
   the raw volume after an ordinary one. So it can end up reading a file that a
   security product meant to block. Ask whoever runs the product before you use
-  the program.
+  the program. With `-thor` there is one more program for it to object to: see "With THOR".
 - **The zip is sensitive.** It holds user names, command lines, network
   details, file names, web history and registry hives. Handle it as evidence: keep it
   encrypted, record who has had it, and never commit one to a repository.
@@ -793,6 +851,10 @@ Tested with made-up files:
   every kind of drive (`testdata\menu.json`). Both tools have to print the same, line for
   line (`testdata\menu.txt`), in 79 columns and without colour.
 - Several drives: which are taken, which are left and why, and what goes into each zip.
+- `-thor`: with a made-up THOR (`testdata\thor`) that takes the same switches and writes the
+  same kinds of file. Which copy is run and which is refused, the ways it can end, Ctrl+C in a
+  window and without one, a zip that something else has open, and a zip of over 4 GB, which
+  Python read back whole. Both tools find, tell and say the same (`testdata\thor-cases.json`).
 
 On one Windows 11 machine, without administrator rights: the questions of both tools in a
 real console window of 80 columns, a quick look from start to end after answering them,
@@ -817,6 +879,8 @@ problems, all about reading Defender's state.
 
 Not tested:
 
+- **`-thor` with a real THOR.** Its switches and the names of its files are from its manual, for
+  THOR 10.7 and 11. Whether antivirus stops it was not tried either.
 - **On a real Server 2008, 2008 R2, 2012, 2012 R2, 2016 or 2019.** The parts were
   tested as said above, never the whole on one of these.
 - **On a machine that was really in Safe Mode**, or in Directory Services Restore Mode.

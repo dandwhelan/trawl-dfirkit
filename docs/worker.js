@@ -5536,7 +5536,8 @@ window.JEB_WORKER = function jebWorker() {
     if (own) {
       try {
         const m = JSON.parse(new TextDecoder().decode(await wholeOf(own, 64 * 1024 ** 2, () => {}))), list = (x) => (Array.isArray(x) ? x : []), words = (x, most) => String(x === undefined || x === null ? "" : x).slice(0, most), number = (x) => (x > 0 ? Math.floor(x) : 0);
-        if (/^trawl-collect/i.test(words(m.tool, 40))) E.collector = { tool: words(m.tool, 40), version: words(m.version, 20), started: words(m.startedUtc, 30), ended: words(m.endedUtc, 30), elevated: !!m.elevated, notes: list(m.notes).slice(0, 40).map((x) => words(x, 400)), files: list(m.files).length,
+        // The program and the script write the same record, each under its own name.
+        if (/^(?:trawl-collect|collect-trawl)/i.test(words(m.tool, 40))) E.collector = { tool: words(m.tool, 40), version: words(m.version, 20), started: words(m.startedUtc, 30), ended: words(m.endedUtc, 30), elevated: !!m.elevated, notes: list(m.notes).slice(0, 40).map((x) => words(x, 400)), files: list(m.files).length,
           looked: list(m.looked).slice(0, 400).map((x) => ({ id: words(x && x.id, 40), found: number(x && x.found), copied: number(x && x.copied), bytes: number(x && x.bytes), unreadable: number(x && x.unreadable), skipped: words(x && x.skipped, 200) })),
           left: list(m.notCollected).slice(0, 500).map((x) => ({ source: words(x && x.source, 300), reason: words(x && x.reason, 300) })),
           errors: list(m.errors).slice(0, 200).map((x) => ({ step: words(x && x.step, 80), target: words(x && x.target, 300), message: words(x && x.message, 300) })) };

@@ -20,15 +20,16 @@
 .EXAMPLE
     powershell.exe -Version 2 -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-Collect.ps1 -Work C:\Temp\trawl-test
 #>
-param([Parameter(Mandatory = $true)][string]$Work, [switch]$Old)
+param([Parameter(Mandatory = $true)][string]$Work, [switch]$Old, [string]$CtrlC = '')
 
-$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$script:TestFile = $MyInvocation.MyCommand.Path
+$here = Split-Path -Parent $script:TestFile
 . ([System.IO.Path]::Combine((Split-Path -Parent $here), 'Collect-Trawl.ps1'))   # defines the functions, collects nothing
 
 $script:Failed = 0
 $script:Passed = 0
 function Check([string]$What, [bool]$Ok) {
-    if ($Ok) { $script:Passed++ } else { $script:Failed++; Write-Host ('FAIL  ' + $What) }
+    if ($Ok) { $script:Passed++ } else { $script:Failed++; [System.Console]::WriteLine('FAIL  ' + $What) }      # not Write-Host, which some tests replace
 }
 if ($Old) {
     foreach ($k in @($script:Has.Keys)) { $script:Has[$k] = $false }
@@ -102,6 +103,32 @@ function Start-TestCollection([string]$Name, [bool]$Secrets, [bool]$ToolSettings
     $script:SystemRootDrive = $false
     $script:TranscriptFolder = ''
     Invoke-FileCollection
+}
+
+# The test of Ctrl+C starts this file once more like this, in a hidden window of its own:
+# Ctrl+C is for every program in a window, and it ends this one too, all but its finally blocks.
+if ($CtrlC -ne '') {
+    # What started the tests can have switched Ctrl+C off, and that is handed down.
+    Add-Type -Namespace TrawlTest -Name Keys -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(System.IntPtr handler, bool add);'
+    [void][TrawlTest.Keys]::SetConsoleCtrlHandler([System.IntPtr]::Zero, $false)
+    $script:Said = $Work + '\' + $CtrlC + '.txt'
+    function Write-Host($Object, $ForegroundColor, [switch]$NoNewline) { [System.IO.File]::AppendAllText($script:Said, [string]$Object + "`n") }
+    function Invoke-LiveCollection { Save-Text 'made-up.txt' 'made up' 'made up' }
+    function Get-ThorFolder { return $Work + '\made up' }
+    function Get-Signature([string]$Path) {
+        $who = New-Object PSObject
+        $who | Add-Member -MemberType ScriptMethod -Name GetNameInfo -Value { param($a, $b) return 'Nextron Systems GmbH' }
+        return New-Object PSObject -Property @{ Status = 'Valid'; SignerCertificate = $who }
+    }
+    if ($CtrlC -eq 'no window') { function Test-Redirected { return $true } }
+    $Out = $Work + '\' + $CtrlC
+    $LiveOnly = $true
+    $NoPersist = $true
+    $Quiet = $true
+    $Thor = $true
+    [void](Invoke-Main)
+    Write-Host 'it went on'
+    exit 0
 }
 
 $Work = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Work)
@@ -926,6 +953,7 @@ foreach ($c in $asks.cases) {
             return @{ Path = $p; Drive = ''; Free = [long]-1; Problem = 'not in menu.json: ' + $p }
         }
         Command = { '(the switches)' }
+        Thor = [string]$c.thor; NoThor = [string]$c.noThor
         Read = { if ($left.Count -gt 0) { $x = $left.Dequeue(); [void]$shown.Append($x + "`n"); $x } }
         Write = { param($t) [void]$shown.Append($t) }
     }
@@ -1060,6 +1088,274 @@ function Get-Answers([string]$System, $Drives) { throw 'it asked' }
 $script:Out = $script:Base + '\run7'
 $code = @(Invoke-Main)
 Check 'questions: none when nobody could answer' ($code[$code.Count - 1] -eq 0 -and [System.IO.Directory]::GetFiles($script:Out, '*.zip').Length -eq 1)
+$script:LiveOnly = $true
+
+# --- THOR ---------------------------------------------------------------------------
+# What both collectors have to do and say alike.
+$cases = Read-Json ([System.IO.File]::ReadAllText([System.IO.Path]::Combine($testdata, 'thor-cases.json')))
+$n = 0
+foreach ($c in $cases.find) {
+    $n++
+    $dir = '{0}\find{1}' -f $script:Base, $n
+    foreach ($f in $c.files) {
+        $p = $dir + '\' + $f.Replace('/', '\')
+        [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($p))
+        [System.IO.File]::WriteAllText($p, 'made up')
+    }
+    $r = Find-Thor $dir (-not $c.narrow)
+    $got = $r.Path.Replace($dir + '\', '').Replace('\', '/')
+    $why = $r.Why.Replace($dir, '{here}').Replace('\', '/')
+    Check ('THOR: found or not, {0} ({1}{2})' -f $c.name, $got, $why) ($got -ceq [string]$c.want -and $why -ceq [string]$c.why -and $r.None -eq $why.StartsWith('there is no THOR'))
+}
+Check 'THOR: none in a folder that is not there' ((Find-Thor ($script:Base + '\gone') $true).None)
+foreach ($c in $cases.versions) { Check ('THOR: version {0} ({1})' -f $c.is, (Get-ThorVersion $c.said)) ((Get-ThorVersion $c.said) -ceq $c.is) }
+foreach ($c in $cases.told) { Check ('THOR: what version "{0}" is told' -f $c.version) ((@(Get-ThorArguments $c.version 'C:\out dir') -join '|') -ceq $c.args) }
+$ran = $cases.run
+foreach ($c in $cases.ends) {
+    $r = @{ Path = $ran.path; Version = $c.version; Sha256 = $ran.sha256; Signer = $ran.signer; Args = @(Get-ThorArguments $c.version 'E:\x-thor'); Code = [int]$c.code; Stopped = [bool]$c.stopped
+        Said = [string]$c.said; Err = [string]$c.error; Malware = $false; Elsewhere = [string]$c.elsewhere; Began = ([datetime]$ran.began).ToUniversalTime(); Ended = ([datetime]$ran.ended).ToUniversalTime() }
+    $noted = @(Get-ThorNotes $r $c.logs)
+    $trouble = Get-ThorTrouble $r $c.logs
+    Check ('THOR: what is said of it, {0} ({1})' -f $c.name, $trouble) ($trouble -ceq $c.trouble -and ($noted -join "`n") -ceq (@($c.notes) -join "`n"))
+}
+foreach ($c in @(0, '0s'), @(59.6, '1m0s'), @(3723, '1h2m3s'), @(90000, '25h0m0s')) { Check ('THOR: it took ' + $c[1]) ((Format-Took ([timespan]::FromSeconds($c[0]))) -ceq $c[1]) }
+
+# Adding to a finished zip, whichever way it was written.
+$realHas = $script:Has.Zip
+$script:ZipWait = 10
+$box = $script:Base + '\box'
+$noise = New-Object byte[] 5000
+(New-Object System.Random(7)).NextBytes($noise)
+[void][System.IO.Directory]::CreateDirectory($box + '\in\C\x')
+[System.IO.File]::WriteAllText($box + '\in\collection.json', '{"old": true}')
+[System.IO.File]::WriteAllBytes($box + '\in\C\x\noise.bin', $noise)
+[System.IO.File]::WriteAllText($box + '\in\C\x\' + $accent + '.txt', 'made up')
+[System.IO.File]::WriteAllText($box + '\in\C\x\empty', '')
+[System.IO.File]::WriteAllText($box + '\in\last.txt', ('and so on ' * 500))
+[System.IO.File]::WriteAllText($box + '\log.txt', ('a line of a log' + "`r`n") * 300)
+[System.IO.File]::WriteAllText($box + '\nothing.csv', '')
+[System.IO.File]::WriteAllText($box + '\new.json', '{"new": true}')
+$more = @(@{ Path = $box + '\log.txt'; Name = 'THOR/log.txt'; When = $stamp }, @{ Path = $box + '\nothing.csv'; Name = 'THOR/nothing.csv'; When = $stamp }, @{ Path = $box + '\new.json'; Name = 'collection.json'; When = $stamp })
+function Get-Bytes($Entry) { return $Entry.FullName + ' ' + (Get-Sha256Text $Entry.Bytes) }
+$n = 0
+foreach ($c in @($realHas, 4294967295, 4294967295), @($false, 4294967295, 4294967295), @($false, 2000, 2000), @($false, 2000, 4294967295), @($realHas, 4294967295, 2000)) {
+    $n++
+    $zip = '{0}\{1}.zip' -f $box, $n
+    $script:Has.Zip = $c[0]; $script:ZipBig = [long]$c[1]
+    [void](Write-Zip ($box + '\in') $zip)
+    $was = @(Get-TestZip $zip)
+    $script:ZipBig = [long]$c[2]
+    $at = Add-ToZip $zip $more
+    $script:ZipBig = [long]4294967295
+    $is = @(Get-TestZip $zip)
+    $want = @(@($was | Where-Object { $_.FullName -cne 'collection.json' }) + @(foreach ($m in $more) { @{ FullName = $m.Name; Bytes = [System.IO.File]::ReadAllBytes($m.Path) } }) | ForEach-Object { Get-Bytes $_ })
+    $got = @($is | ForEach-Object { Get-Bytes $_ })
+    Check ('zip: adding to a finished one, {0}' -f ($c -join ' ')) ($at -ceq $zip -and $was[0].FullName -ceq 'collection.json' -and $got.Length -eq 7 -and ($got -join "`n") -ceq ($want -join "`n"))
+    Check 'zip: and nothing else is left beside it' (@([System.IO.Directory]::GetFiles($box, '*.zip*')).Length -eq $n)
+    if ($null -ne ('System.IO.Compression.ZipFile' -as [type])) {
+        $net = [System.IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+            $got = @(foreach ($e in $net.Entries) {
+                    $s = $e.Open(); $ms = New-Object System.IO.MemoryStream
+                    try { $s.CopyTo($ms) } finally { $s.Dispose() }
+                    Get-Bytes @{ FullName = $e.FullName; Bytes = $ms.ToArray() }
+                })
+            Check 'zip: .NET reads the same from it' (($got -join "`n") -ceq ($want -join "`n"))
+        } finally { $net.Dispose() }
+    }
+}
+$script:Has.Zip = $realHas
+$before = Get-Sha256Text ([System.IO.File]::ReadAllBytes($zip))
+$hold = New-Object System.IO.FileStream($zip, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+try { $at = Add-ToZip $zip $more } finally { $hold.Dispose() }
+Check 'zip: when something has it open the new one gets a name of its own' ($at -ceq $zip.Replace('.zip', '-with-thor.zip') -and @(Get-TestZip $at).Length -eq 9 -and (Get-Sha256Text ([System.IO.File]::ReadAllBytes($zip))) -ceq $before)
+$count = @([System.IO.Directory]::GetFiles($box, '*.zip*')).Length
+$threw = ''
+try { [void](Add-ToZip $zip @($more[0], @{ Path = $box + '\gone.txt'; Name = 'THOR/gone.txt'; When = $stamp })) } catch { $threw = Get-ErrText $_ }
+Check 'zip: when adding fails it is as it was' ($threw -ne '' -and @([System.IO.Directory]::GetFiles($box, '*.zip*')).Length -eq $count -and (Get-Sha256Text ([System.IO.File]::ReadAllBytes($zip))) -ceq $before)
+$bytes = [System.IO.File]::ReadAllBytes($zip)
+foreach ($c in @('with something behind it', [byte[]]($bytes + [byte]0)), @('cut off', [byte[]]$bytes[0..($bytes.Length - 40)]), @('of a few bytes', [byte[]](80, 75))) {
+    [System.IO.File]::WriteAllBytes($box + '\odd.zip', $c[1])
+    $threw = ''
+    try { [void](Add-ToZip ($box + '\odd.zip') $more) } catch { $threw = Get-ErrText $_ }
+    Check ('zip: nothing is added to one ' + $c[0]) ($threw -ceq 'the zip is not as it was written' -and [System.IO.File]::ReadAllBytes($box + '\odd.zip').Length -eq $c[1].Length -and -not [System.IO.File]::Exists($box + '\odd.zip.part'))
+}
+
+# Which one is run, and whole runs with a made-up one.
+$realSignature = ${function:Get-Signature}
+$script:ThorDir = $script:Base + '\find2'
+function Get-ThorFolder { return $script:ThorDir }
+$r = Open-Thor
+Check ('THOR: one that nobody signed is not run ({0})' -f $r.Why) ($r.Path -ceq '' -and -not $r.None -and $r.Why.StartsWith('Windows does not confirm that ' + $script:ThorDir + '\thor\thor64-lite.exe is signed by Nextron Systems'))
+$script:Signed = @('Valid', 'Nextron Systems GmbH')
+function Get-Signature([string]$Path) {
+    $who = New-Object PSObject
+    $who | Add-Member -MemberType ScriptMethod -Name GetNameInfo -Value { param($a, $b) return $script:Signed[1] }
+    return New-Object PSObject -Property @{ Status = $script:Signed[0]; SignerCertificate = $who }
+}
+foreach ($c in @('HashMismatch', 'Nextron Systems GmbH'), @('Valid', 'Somebody Else'), @('Valid', 'Not Nextron Systems'), @('NotSigned', '')) {
+    $script:Signed = $c
+    Check ('THOR: nor is one that is ' + ($c -join ', ')) ((Open-Thor).Path -ceq '')
+}
+$script:Signed = @('Valid', 'Nextron Systems GmbH')
+$r = Open-Thor
+$threw = $false
+try { [System.IO.File]::WriteAllText($r.Path, 'another') } catch { $threw = $true }
+Check 'THOR: the one that will run is known by its hash, and nobody can change it' ($r.Path -ceq ($script:ThorDir + '\thor\thor64-lite.exe') -and $r.Signer -ceq 'Nextron Systems GmbH' -and $r.Sha256 -ceq (Get-Sha256Text $script:Utf8.GetBytes('made up')) -and $threw)
+$r.Held.Dispose()
+$hold = New-Object System.IO.FileStream($r.Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
+try { $r = Open-Thor } finally { $hold.Dispose() }
+Check ('THOR: one that cannot be opened ({0})' -f $r.Why) ($r.Path -ceq '' -and $r.Why -like '*\thor64-lite.exe could not be opened: *' -and -not $r.Why.EndsWith('.'))
+
+$realRedirected = ${function:Test-Redirected}
+$script:NoWindow = $true
+function Test-Redirected { return $script:NoWindow }
+$script:Printed = New-Object System.Text.StringBuilder
+function Write-Host($Object, $ForegroundColor, [switch]$NoNewline) { [void]$script:Printed.Append([string]$Object + "`n") }
+# Runs the script with -Thor on the parts above: @{ Code; Said; Zips; Names; Is; Out }, and Is is collection.json.
+function Start-ThorRun([string]$Name, [string]$How = '', [string]$Version = '') {
+    $script:Out = $script:Base + '\' + $Name
+    $env:MADE_UP_THOR = $How
+    $env:MADE_UP_THOR_VERSION = $Version
+    $script:Printed.Length = 0
+    $code = @(Invoke-Main)
+    $r = @{ Code = $code[$code.Count - 1]; Said = $script:Printed.ToString(); Zips = @(); Names = ''; Is = $null; Out = $script:Out }
+    if ([System.IO.Directory]::Exists($script:Out)) { $r.Zips = @([System.IO.Directory]::GetFiles($script:Out, '*.zip') | Sort-Object { $_.Length }) }
+    if ($r.Zips.Length -gt 0) {
+        $all = @(Get-TestZip $r.Zips[0])
+        $r.Names = @($all | ForEach-Object { $_.FullName }) -join ' '
+        foreach ($e in $all) { if ($e.FullName -ceq 'collection.json') { $r.Is = Read-Json $script:Utf8.GetString($e.Bytes).TrimStart([char]0xFEFF) } }
+        $r.Wrong = @($r.Is.files | Where-Object { $f = $_; @($all | Where-Object { $_.FullName -ceq $f.path -and (Get-Sha256Text $_.Bytes) -ceq $f.sha256 }).Length -ne 1 }).Length + [math]::Abs($r.Is.files.Length + 1 - $all.Length)
+    }
+    return $r
+}
+$script:Menu = $false
+$script:Given = 1
+$script:NoPersist = $true
+$script:Thor = $true
+$script:Drive = @('C')
+$script:ThorDir = $script:Base + '\find1'
+$r = Start-ThorRun 'thor-none'
+Check 'THOR: without one -Thor returns 2, before anything is collected' ($r.Code -eq 2 -and $r.Said.StartsWith('-Thor: there is no THOR here. Unpack your own copy into a folder in ' + $script:ThorDir) -and -not [System.IO.Directory]::Exists($r.Out))
+$script:NoZip = $true
+$r = Start-ThorRun 'thor-nozip'
+Check 'THOR: -Thor does not go with -NoZip' ($r.Code -eq 2 -and $r.Said.StartsWith('-Thor does not go with -NoZip') -and -not [System.IO.Directory]::Exists($r.Out))
+$script:NoZip = $false
+
+$script:ThorDir = $script:Base + '\made up'
+$go = @(Get-Command go -CommandType Application -ErrorAction SilentlyContinue)
+if ($go.Length -gt 0) {
+    Push-Location (Split-Path -Parent $here)
+    try { & $go[0].Definition build -o ($script:ThorDir + '\thor\thor64-lite.exe') ./testdata/thor } finally { Pop-Location }
+}
+if (-not [System.IO.File]::Exists($script:ThorDir + '\thor\thor64-lite.exe')) { [System.Console]::WriteLine('Not tested: running THOR. There is no Go here to build a made-up one with.') }
+else {
+    $txt = 'THOR/WKS-7_files_md5s.csv THOR/WKS-7_thor_2026-03-07_0800.html THOR/WKS-7_thor_2026-03-07_0800.txt collection.json'
+    foreach ($c in @(
+            @('', '', 0, $txt, 'THOR             3 files, in the folder THOR of that zip', 'with --utc --rfc3339 --nothordb and ended with code 0. What'),
+            @('', '11.0.1', 0, $txt.Replace('.txt', '.jsonl'), 'THOR             3 files, in the folder THOR of that zip', 'with --timestamp-utc --no-thordb and ended with code 0. What'),
+            @('odd', '', 0, $txt, 'THOR also wrote what is not a log. It was left in ', 'and ended with code 0. What'),
+            @('knows little', '', 0, $txt, 'THOR ended at once. It may not know what it was told, so once more with less:', 'Z and ended with code 0. What'),
+            @('no licence', '', 1, '', 'THOR ended with code 1 and wrote nothing. That is what it does without a valid licence in its folder.', 'Z and ended with code 1.'),
+            @('nothing', '', 1, '', 'THOR wrote nothing into the folder it was given.', 'and ended with code 0.'),
+            @('cut off', '', 1, 'THOR/WKS-7_thor_2026-03-07_0800.txt collection.json', 'THOR ended with code 3, so its scan may not be whole.', 'and ended with code 3. What'))) {
+        foreach ($no in $true, $false) {
+            $script:NoWindow = $no
+            $r = Start-ThorRun ('thor-{0}-{1}-{2}' -f $c[0], $c[1], $script:NoWindow) $c[0] $c[1]
+            $noted = @($r.Is.notes) -join ' '
+            $ok = $r.Code -eq $c[2] -and $r.Zips.Length -eq 1 -and $r.Wrong -eq 0 -and $r.Names -ceq ('Live/made-up.txt ' + $c[3] + $(if ($c[3] -ceq '') { 'collection.json' })) -and $r.Said.Contains($c[4]) -and
+                @($r.Said -split "`nSAVED`n").Length -eq 3 -and $noted.Contains('After the collection THOR ran: ' + $script:ThorDir + '\thor\thor64-lite.exe') -and $noted.Contains($c[5]) -and -not $noted.Contains($script:ThorLater) -and
+                $r.Is.parameters.thor -eq $true -and @($r.Is.errors | Where-Object { $_.step -ceq 'thor' }).Length -eq $c[2] -and $r.Said.Contains(' SCANID: ') -eq $false
+            $left = @([System.IO.Directory]::GetDirectories($r.Out))
+            if ($c[0] -ceq 'odd') { $ok = $ok -and $left.Length -eq 1 -and [System.IO.Directory]::GetFiles($left[0]).Length -eq 1 -and @($r.Is.notCollected | Where-Object { $_.source -like '*-thor\powershell.exe-4711.dmp' }).Length -eq 1 }
+            else { $ok = $ok -and $left.Length -eq 0 }
+            Check ('THOR: a run that is "{0}" {1}, no window {2} (ended with {3}, {4})' -f $c[0], $c[1], $script:NoWindow, $r.Code, $r.Names) $ok
+            if (-not $ok) { [System.Console]::WriteLine($r.Said); [System.Console]::WriteLine($noted) }
+        }
+    }
+    $script:NoWindow = $true
+    $r = Start-ThorRun 'thor-said' 'no licence'
+    Check 'THOR: without a window its own last words are shown' ($r.Said.Contains('It said: MADE-UP THOR, which looks at nothing | Error: no valid license file found'))
+
+    # With several drives the first zip gets it, whatever drive that is of.
+    $script:LiveOnly = $false
+    $script:Drive = @('All')
+    $r = Start-ThorRun 'thor-two'
+    $two = @(Get-TestZip $r.Zips[1] | ForEach-Object { $_.FullName }) -join ' '
+    $second = Get-Entry $r.Zips[1] 'collection.json'
+    Check 'THOR: of two drives the first zip gets it' ($r.Code -eq 0 -and $r.Zips.Length -eq 2 -and $r.Wrong -eq 0 -and $r.Names.EndsWith($txt) -and $r.Names.Contains('Live/files.csv') -and -not $two.Contains('THOR/') -and $r.Is.parameters.drive -ceq $system -and $r.Is.listing.files -eq 1 -and -not $second.Contains('THOR'))
+    $script:Drive = @($other)
+    $r = Start-ThorRun 'thor-other'
+    Check 'THOR: of another drive alone it is said that THOR looked elsewhere' ($r.Code -eq 0 -and $r.Names.EndsWith($txt) -and (@($r.Is.notes) -join ' ').Contains('It looked at the machine this ran on, not at drive ' + $other + ':.'))
+    $script:Drive = @('C')
+    $script:LiveOnly = $true
+
+    function Write-Zip([string]$Folder, [string]$ZipPath) { throw 'made-up failure' }
+    $WarningPreference = 'SilentlyContinue'
+    $r = Start-ThorRun 'thor-nozipmade'
+    $WarningPreference = 'Continue'
+    ${function:Write-Zip} = $realZip
+    Check 'THOR: it is not started when the collection is not whole' ($r.Code -eq 1 -and $r.Said.Contains('THOR was not started, because the collection is not whole.') -and -not $r.Said.Contains('THOR runs now'))
+    $realAdd = ${function:Add-ToZip}
+    function Add-ToZip([string]$ZipPath, $Entries) { throw 'The disk is full.' }
+    $r = Start-ThorRun 'thor-full'
+    ${function:Add-ToZip} = $realAdd
+    $left = @([System.IO.Directory]::GetDirectories($r.Out))
+    Check 'THOR: when the zip cannot take it, zip and log are both there' ($r.Code -eq 1 -and $r.Said.Contains("What THOR wrote could not be added to the zip: The disk is full.`nDrop it on the website too: " + $left[0]) -and [System.IO.Directory]::GetFiles($left[0]).Length -eq 3 -and
+        $r.Names -ceq 'collection.json Live/made-up.txt' -and (@($r.Is.notes) -join ' ').Contains($script:ThorLater) -and @([System.IO.Directory]::GetFiles($r.Out)).Length -eq 1)
+
+    $script:Thor = $false
+    $script:Menu = $true
+    foreach ($yes in $true, $false) {
+        $script:Asked = $yes
+        function Get-Answers([string]$System, $Drives, $Scanner) {
+            $script:Shown = $Scanner.Path
+            return @{ Do = 'collect'; What = 'everything'; Drives = $system; Out = $script:Out; LiveOnly = $false; Secrets = $false; Settings = $false; Screens = $false; Content = $false; WebDays = 60; WebMaxMB = 2048; Thor = $script:Asked }
+        }
+        $r = Start-ThorRun ('thor-asked-' + $yes)
+        Check ('THOR: the questions offer it, and it runs only after a yes ({0})' -f $yes) ($r.Code -eq 0 -and $script:Shown -ceq ($script:ThorDir + '\thor\thor64-lite.exe') -and $r.Names.Contains('THOR/') -eq $yes -and $r.Is.parameters.commandLine.Contains(' -Thor') -eq $yes -and ($r.Is.parameters.thor -eq $true) -eq $yes)
+        $free = $true
+        try { [System.IO.File]::Open($script:Shown, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None).Dispose() } catch { $free = $false }
+        Check 'THOR: and it is let go of' $free
+    }
+    $script:Menu = $false
+
+    # Ctrl+C, in hidden windows of their own.
+    foreach ($c in @('window', 'ctrl+c', $txt, 'THOR             3 files, in the folder THOR of that zip', 'and ended with code 0. What it wrote is in the folder THOR. Somebody pressed Ctrl+C while it ran.'),
+        @('no window', 'ctrl+c there', 'THOR/WKS-7_thor_2026-03-07_0800.txt collection.json', 'THOR was stopped with Ctrl+C, so its scan is not whole.', 'Somebody pressed Ctrl+C while it ran.')) {
+        $env:MADE_UP_THOR = $c[1]
+        $env:MADE_UP_THOR_VERSION = ''
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = (Get-Process -Id $PID).Path
+        $psi.Arguments = '{0}-NoProfile -ExecutionPolicy Bypass -File "{1}" -Work "{2}" -CtrlC "{3}"{4}' -f $(if ($PSVersionTable.PSVersion.Major -eq 2) { '-Version 2 ' }), $script:TestFile, $script:Base, $c[0], $(if ($Old) { ' -Old' })
+        $psi.UseShellExecute = $true
+        $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $over = $p.WaitForExit(90000)
+        if (-not $over) { $p.Kill() }
+        $dir = $script:Base + '\' + $c[0]
+        $zips = @()
+        if ([System.IO.Directory]::Exists($dir)) { $zips = @([System.IO.Directory]::GetFiles($dir, '*.zip*')) }
+        $names = ''; $noted = ''; $said = ''
+        if ($zips.Length -gt 0) {
+            $names = @(Get-TestZip $zips[0] | ForEach-Object { $_.FullName }) -join ' '
+            $noted = @((Read-Json (Get-Entry $zips[0] 'collection.json').TrimStart([char]0xFEFF)).notes) -join ' '
+        }
+        if ([System.IO.File]::Exists($dir + '.txt')) { $said = [System.IO.File]::ReadAllText($dir + '.txt') }
+        $ok = $over -and $zips.Length -eq 1 -and $names -ceq ('Live/made-up.txt ' + $c[2]) -and $noted.Contains($c[4]) -and $said.Contains($c[3]) -and @($said -split "`nSAVED`n").Length -eq 3 -and [System.IO.Directory]::GetDirectories($dir).Length -eq 0 -and -not $said.Contains('it went on')
+        Check ('THOR: Ctrl+C, {0} (ended {1}, {2})' -f $c[0], $over, $names) $ok
+        if (-not $ok) { [System.Console]::WriteLine($said); [System.Console]::WriteLine($noted) }
+    }
+}
+Remove-Item function:Write-Host
+$env:MADE_UP_THOR = ''
+$env:MADE_UP_THOR_VERSION = ''
+$script:Thor = $false
+$script:NoPersist = $false
+$script:LiveOnly = $false
+${function:Test-Redirected} = $realRedirected
+${function:Get-Signature} = $realSignature
+
 $script:Given = 1
 ${function:Get-Answers} = $realAnswers
 ${function:Write-FileListing} = $realListing

@@ -197,7 +197,7 @@ var (
 	secretName = regexp.MustCompile(`(?i)passw|passphrase|pwd|credential|creds|secret|logins?\.|id_(?:rsa|dsa|ecdsa|ed25519)|\.(?:kdbx?|pem|ppk|pfx|p12|key|rdg)$|(?:private|api|access|recovery|licen[cs]e)[ _.-]?key|token|wallet|seed[ _.-]?phrase|mnemonic|cookies|unattend|sysprep`)
 
 	// Folders this tool, or the script, made for an earlier collection.
-	ownFolder = regexp.MustCompile(`_\d{8}-\d{6}Z(?:-\d+)?\\`)
+	ownFolder = regexp.MustCompile(`_\d{8}-\d{6}Z(?:-\d+)?(?:-thor)?\\`)
 )
 
 func endings(s string) map[string]bool {

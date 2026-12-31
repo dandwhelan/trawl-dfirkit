@@ -6,6 +6,7 @@ package main
 import (
 	"archive/zip"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -214,6 +215,49 @@ func (a *Archive) AddFile(name, source, method, note string, mod time.Time, skip
 	}
 	a.Man.Files = append(a.Man.Files, entry)
 	return len(a.Man.Files) - 1, nil
+}
+
+// keep copies the entries of a finished zip as they are, all but its collection.json.
+func (a *Archive) keep(files []*zip.File) error {
+	piece := make([]byte, 1<<20)
+	for _, f := range files {
+		if f.Name == "collection.json" {
+			continue
+		}
+		r, err := f.OpenRaw()
+		if err != nil {
+			return fmt.Errorf("reading the finished zip failed: %w", err)
+		}
+		head := f.FileHeader
+		head.Extra = withoutZip64(head.Extra)
+		w, err := a.zw.CreateRaw(&head)
+		if err == nil {
+			_, err = io.CopyBuffer(w, r, piece)
+		}
+		if err != nil {
+			return fmt.Errorf("%w: %v", errOutput, err)
+		}
+		a.names[strings.ToLower(f.Name)] = true
+	}
+	return nil
+}
+
+// withoutZip64 leaves out the field that says how large an entry of 4 GiB or more
+// is and where it starts. Those are for the zip it was in. The new zip gets a field
+// of its own, and with two of them most programs believe the first.
+func withoutZip64(extra []byte) []byte {
+	var out []byte
+	for len(extra) >= 4 {
+		n := 4 + int(binary.LittleEndian.Uint16(extra[2:]))
+		if n > len(extra) {
+			break
+		}
+		if binary.LittleEndian.Uint16(extra) != 1 {
+			out = append(out, extra[:n]...)
+		}
+		extra = extra[n:]
+	}
+	return out
 }
 
 // Close writes collection.json as the last entry and finishes the zip.

@@ -871,6 +871,15 @@ Frontend (`frontend/src/`):
   A new Windows file rule needs a place in `targets.json` too, or a line in `LEFT` in
   `tests/test_collector_places.py` and the reason in the collector's README. What can
   hold a password goes behind `-tool-settings`, what people wrote behind `-content`.
+- `-thor` in the collector runs somebody's own copy of THOR once the first zip is finished, and adds its logs to that zip:
+  `thor.go` and `thor_windows.go` in the program, "THOR" in the script. THOR is never in the repository, never downloaded and
+  never run by a test: `testdata/thor` is a made-up one that the tests build. Which copy is run, what it is told and what is
+  said of it are the same in both (`testdata/thor-cases.json`). Only one that Windows says Nextron Systems signed is run. No
+  security product is ever switched off or given an exception. The longer zip is written beside the finished one and takes its
+  place only when it is whole (`addToZip`, `Add-ToZip`), so there is always a finished one. In the script all that comes after
+  THOR stands in `finally`: Ctrl+C in THOR's window stops PowerShell too, and only a command notices that it was pressed.
+  The Evidence page goes by the step `thor` and the start of the note `thorLater` in `collection.json` (`E.collector`), which both
+  tools write alike, each under its own name.
 - The case report is `report` in `docs/worker.js`: one HTML page, every name
   escaped, with a policy that lets nothing run. The worker goes into the
   offline page, so it must not hold `</style` as text.

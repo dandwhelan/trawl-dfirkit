@@ -217,6 +217,24 @@ func writeHeld(path string, content []byte) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	f, err := hold(path)
+	if err != nil {
+		return nil, err
+	}
+	back, err := io.ReadAll(io.LimitReader(f, int64(len(content))+1))
+	if err == nil && !bytes.Equal(back, content) {
+		err = errors.New("the file was changed by something else right after it was written")
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// hold opens a file for reading and lets nobody write, rename or delete it until
+// it is closed. It can still be read, and run.
+func hold(path string) (*os.File, error) {
 	p := path
 	if len(p) >= 240 && filepath.IsAbs(p) && !strings.HasPrefix(p, `\\`) {
 		p = `\\?\` + p
@@ -229,16 +247,7 @@ func writeHeld(path string, content []byte) (*os.File, error) {
 	if err != nil {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
 	}
-	f := os.NewFile(uintptr(h), path)
-	back, err := io.ReadAll(io.LimitReader(f, int64(len(content))+1))
-	if err == nil && !bytes.Equal(back, content) {
-		err = errors.New("the file was changed by something else right after it was written")
-	}
-	if err != nil {
-		f.Close()
-		return nil, err
-	}
-	return f, nil
+	return os.NewFile(uintptr(h), path), nil
 }
 
 // entryIsReparse reports whether a directory entry is a reparse point

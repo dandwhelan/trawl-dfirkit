@@ -98,7 +98,7 @@ shows what its rules matched beside its own findings.
 | ---- | ------------ | ------------ |
 | [Hayabusa](https://github.com/Yamato-Security/hayabusa) | Its timeline as CSV, JSON or JSONL, with any profile: `dfir-timeline`, or `csv-timeline` and `json-timeline` before version 4 | Only the `super-verbose` profile says who wrote a rule |
 | [Chainsaw](https://github.com/WithSecureLabs/chainsaw) | What `hunt` saved with `--json`, `--jsonl` or `--csv` | Give the JSON if you have it. The CSV says neither how serious a rule is nor who wrote it. Its `mft.csv` is a list of files and is read as one |
-| [THOR](https://www.nextron-systems.com/thor/) and THOR Lite | The log, as text, JSON or CSV, or the list of flagged files (`_files_md5s.csv`) | Only the JSON of version 11 says which time zone its times are in |
+| [THOR](https://www.nextron-systems.com/thor/) and THOR Lite | The log, as text, JSON or CSV, or the list of flagged files (`_files_md5s.csv`) | Only the JSON of version 11, and a text log written with `--rfc3339`, say which time zone their times are in |
 
 - Each rule that matched is one finding, with the tool's name and level, the rule's title and author, how often it
   matched and when. What the tool calls low, informational or a notice is counted and not listed one by one.
@@ -109,8 +109,9 @@ shows what its rules matched beside its own findings.
 - Times without a time zone are marked as local and never called UTC. Passwords and keys are hidden.
 - The report, the CSV files and the AI export have these findings too, and say whose rule each is.
 
-Trawl comes with none of these tools and none of their rules, runs none of them, and has not checked what they say. The
-layouts are those of Hayabusa 4.7, Chainsaw 2.18 and THOR 10.7 and 11.
+Trawl comes with none of these tools and none of their rules, and has not checked what they say. The website runs none of
+them. The collector can run your own copy of THOR when you ask it to, and puts the result in its zip; see
+[With THOR](collector/README.md#with-thor). The layouts are those of Hayabusa 4.7, Chainsaw 2.18 and THOR 10.7 and 11.
 
 ### What Trawl does not show
 
@@ -140,6 +141,8 @@ what has not been tested.
 Settings files that can hold a saved password or token
 (`rclone.conf`, WinSCP and FileZilla settings, saved `.rdp` files) are left
 behind unless asked for, and listed by path so you know to go back for them.
+With `-thor` it also runs your own copy of the [THOR](collector/README.md#with-thor)
+scanner when everything is saved, and adds what it finds to the zip.
 
 **Still set to run.** At the end the collector lists what is set to start by
 itself on the machine and looks out of place: new services, hidden tasks,

@@ -1,0 +1,68 @@
+{
+  "find": [
+    { "name": "none", "files": ["trawl-collect.exe", "notes/thor.txt"], "why": "there is no THOR here. Unpack your own copy into a folder in {here}, so that thor64.exe or thor64-lite.exe is in it" },
+    { "name": "in a folder", "files": ["trawl-collect.exe", "thor/thor64-lite.exe", "thor/thor-lite.exe", "thor/config/thor.yml"], "want": "thor/thor64-lite.exe" },
+    { "name": "any name for the folder, and capitals", "files": ["scanner 1/THOR64.EXE", "scanner 1/thor.exe"], "want": "scanner 1/THOR64.EXE" },
+    { "name": "beside the collector itself", "files": ["thor64.exe", "thor.exe", "signatures/a.yas"], "want": "thor64.exe" },
+    { "name": "a zip unpacked into a folder of its name", "files": ["thor10.7lite-win-pack/thor10.7lite-win-pack/thor64-lite.exe"], "want": "thor10.7lite-win-pack/thor10.7lite-win-pack/thor64-lite.exe" },
+    { "name": "too deep to be it", "files": ["work/old/thor64.exe", "work/readme.txt"], "why": "there is no THOR here. Unpack your own copy into a folder in {here}, so that thor64.exe or thor64-lite.exe is in it" },
+    { "name": "two of them", "files": ["a/thor64.exe", "b/thor64-lite.exe"], "why": "there are several here and it is not clear which to run, so leave only one: {here}/a/thor64.exe, {here}/b/thor64-lite.exe" },
+    { "name": "only the wrong one", "files": ["thor/thor-lite.exe"], "why": "only the 32-bit one is here, {here}/thor/thor-lite.exe, and this Windows is 64-bit: that needs thor64.exe or thor64-lite.exe" },
+    { "name": "32-bit Windows", "narrow": true, "files": ["thor/thor-lite.exe", "thor/thor64-lite.exe"], "want": "thor/thor-lite.exe" },
+    { "name": "32-bit Windows, and only the other one", "narrow": true, "files": ["thor/thor64.exe"], "why": "there is no THOR here. Unpack your own copy into a folder in {here}, so that thor.exe or thor-lite.exe is in it" },
+    { "name": "a folder with the name of the program", "files": ["thor/thor64.exe/x.txt", "thor/y.txt"], "why": "there is no THOR here. Unpack your own copy into a folder in {here}, so that thor64.exe or thor64-lite.exe is in it" }
+  ],
+  "versions": [
+    { "said": "THOR 10.7.20\nBuild 6b3f (2025-01-02 03:04:05) (windows, amd64)\nYARA 4.5.2", "is": "10.7.20" },
+    { "said": "\u001b[32mTHOR\u001b[0m 11.0.3\r\nBuild made-up", "is": "11.0.3" },
+    { "said": "Thor Version: 10.6.4", "is": "10.6.4" },
+    { "said": "Build 1.2.3\nYARA 4.5.2\nTHOR Lite v11.1", "is": "11.1" },
+    { "said": "YARA 4.5.2", "is": "" },
+    { "said": "Error: no license", "is": "" },
+    { "said": "THOR 9", "is": "" },
+    { "said": "", "is": "" }
+  ],
+  "told": [
+    { "version": "10.7.20", "args": "-e|C:\\out dir|--utc|--rfc3339|--nothordb" },
+    { "version": "11.0", "args": "-e|C:\\out dir|--timestamp-utc|--no-thordb" },
+    { "version": "12.1", "args": "-e|C:\\out dir" },
+    { "version": "1.0", "args": "-e|C:\\out dir" },
+    { "version": "", "args": "-e|C:\\out dir" }
+  ],
+  "run": {
+    "path": "D:\\thor\\thor64.exe", "sha256": "abababababababababababababababababababababababababababababababab", "signer": "Nextron Systems GmbH",
+    "began": "2026-03-07T07:00:00Z", "ended": "2026-03-07T08:30:00Z"
+  },
+  "ends": [
+    { "name": "as it should be", "version": "10.7.32", "logs": 3, "trouble": "",
+      "notes": ["After the collection THOR ran: D:\\thor\\thor64.exe (10.7.32), signed by Nextron Systems GmbH, SHA-256 abababababababababababababababababababababababababababababababab.",
+                "THOR ran from 2026-03-07T07:00:00Z to 2026-03-07T08:30:00Z with --utc --rfc3339 --nothordb and ended with code 0. What it wrote is in the folder THOR."] },
+    { "name": "another drive, and a version nobody knows", "version": "", "elsewhere": "D", "logs": 1, "trouble": "",
+      "notes": ["After the collection THOR ran: D:\\thor\\thor64.exe (version not known), signed by Nextron Systems GmbH, SHA-256 abababababababababababababababababababababababababababababababab.",
+                "THOR ran from 2026-03-07T07:00:00Z to 2026-03-07T08:30:00Z and ended with code 0. What it wrote is in the folder THOR. It looked at the machine this ran on, not at drive D:."] },
+    { "name": "no licence", "version": "11.0", "code": 1, "said": "THOR\r\n\r\n\u001b[31mError:\u001b[0m no valid license\u0007 file found\r\n", "logs": 0,
+      "trouble": "THOR ended with code 1 and wrote nothing. That is what it does without a valid licence in its folder. It said: THOR | Error: no valid license file found",
+      "notes": ["After the collection THOR ran: D:\\thor\\thor64.exe (11.0), signed by Nextron Systems GmbH, SHA-256 abababababababababababababababababababababababababababababababab.",
+                "THOR ran from 2026-03-07T07:00:00Z to 2026-03-07T08:30:00Z with --timestamp-utc --no-thordb and ended with code 1."] },
+    { "name": "nothing written", "version": "", "logs": 0,
+      "trouble": "THOR wrote nothing into the folder it was given. The settings in its own config\\thor.yml can send it elsewhere.",
+      "notes": ["After the collection THOR ran: D:\\thor\\thor64.exe (version not known), signed by Nextron Systems GmbH, SHA-256 abababababababababababababababababababababababababababababababab.",
+                "THOR ran from 2026-03-07T07:00:00Z to 2026-03-07T08:30:00Z and ended with code 0."] },
+    { "name": "cut off", "version": "", "code": 3, "said": "one\ntwo\nthree\nfour", "logs": 1,
+      "trouble": "THOR ended with code 3, so its scan may not be whole. It said: two | three | four",
+      "notes": ["After the collection THOR ran: D:\\thor\\thor64.exe (version not known), signed by Nextron Systems GmbH, SHA-256 abababababababababababababababababababababababababababababababab.",
+                "THOR ran from 2026-03-07T07:00:00Z to 2026-03-07T08:30:00Z and ended with code 3. What it wrote is in the folder THOR."] },
+    { "name": "Ctrl+C, and it stopped", "version": "", "code": 1, "stopped": true, "logs": 1,
+      "trouble": "THOR was stopped with Ctrl+C, so its scan is not whole.",
+      "notes": ["After the collection THOR ran: D:\\thor\\thor64.exe (version not known), signed by Nextron Systems GmbH, SHA-256 abababababababababababababababababababababababababababababababab.",
+                "THOR ran from 2026-03-07T07:00:00Z to 2026-03-07T08:30:00Z and ended with code 1. What it wrote is in the folder THOR. Somebody pressed Ctrl+C while it ran."] },
+    { "name": "Ctrl+C, and it went on", "version": "", "stopped": true, "logs": 1, "trouble": "",
+      "notes": ["After the collection THOR ran: D:\\thor\\thor64.exe (version not known), signed by Nextron Systems GmbH, SHA-256 abababababababababababababababababababababababababababababababab.",
+                "THOR ran from 2026-03-07T07:00:00Z to 2026-03-07T08:30:00Z and ended with code 0. What it wrote is in the folder THOR. Somebody pressed Ctrl+C while it ran."] },
+    { "name": "Ctrl+C before it wrote", "version": "", "code": 1, "stopped": true, "logs": 0,
+      "trouble": "THOR was stopped with Ctrl+C before it wrote anything.",
+      "notes": ["After the collection THOR ran: D:\\thor\\thor64.exe (version not known), signed by Nextron Systems GmbH, SHA-256 abababababababababababababababababababababababababababababababab.",
+                "THOR ran from 2026-03-07T07:00:00Z to 2026-03-07T08:30:00Z and ended with code 1. Somebody pressed Ctrl+C while it ran."] },
+    { "name": "it did not start", "version": "", "error": "Access is denied.", "logs": 0, "trouble": "THOR did not start: Access is denied.", "notes": [] }
+  ]
+}
