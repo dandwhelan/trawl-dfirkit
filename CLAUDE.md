@@ -579,7 +579,8 @@ Frontend (`frontend/src/`):
   rule that matched, `hunt-<number>`, after all of Trawl's own, whose numbers and keys must not move; a rule its tool calls low is only counted. A result about
   an event that one of Trawl's findings rests on (`tellOf`: by the event's number and `record`, else its second) has that finding in `again`. It is no second
   sign, so it counts for nothing where findings are added up (`toldTwice`), and it is `calm` only when Trawl's own is as strong. A file is held against the file
-  findings by its path, and only when the result's computer is this one or is not said (`others`, on both). A new count or page has to look at `again`.
+  findings by its path, and only when the result's computer is this one or is not said (`others`, on both). When another computer's log is in the case too, a
+  result about that one is only held against what is that one's (`E.brought.other`), and `hunt.on` has the names. A new count or page has to look at `again`.
   THOR's times mostly have no zone: they are `loose`, and never turned into UTC with the machine's zone, because THOR may have been told to use UTC. All of it is a stranger's
   text: `el()` or `esc()`, titles with `titled(r)`, names through `standIns`. No rule and no real result of these tools goes in the repository. A new tool goes in
   the same reader. `tests/test_evidence_hunt.py` has the reader (`evidence_hunt.js`) and whole cases (`evidence_hunt_case.js`).

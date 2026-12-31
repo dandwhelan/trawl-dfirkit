@@ -109,7 +109,8 @@ shows what its rules matched beside its own findings.
 - Each rule that matched is one finding, with the tool's name and level, the rule's title and author, how often it
   matched and when. What the tool calls low, informational or a notice is counted and not listed one by one.
 - When Trawl has the same event, the finding says so and is no second sign. It is folded away as **Told already** when
-  Trawl's own is as strong. A file that both point at says so on both.
+  Trawl's own is as strong. A file that both point at says so on both. A result that names another computer is only held
+  against that computer's events, when its log is in the case.
 - Trawl's own findings do not change. **What other tools found** in the Toolkit lists every result.
 - A THOR log or a CSV in which nothing matched is said as well. It does not show that nothing happened.
 - Times without a time zone are marked as local and never called UTC. Passwords and keys are hidden.
