@@ -181,7 +181,7 @@
           if (ip && !PRIVATE_IP.test(ip)) {
             const ev = { what: "Signed in over the network", who: account(d.TargetDomainName, name), detail: line(...from(d), d.ElevatedToken === "%%1842" && "with administrator rights") };
             if (memory.createdUsers.has(name.toLowerCase())) return ev;
-            if (memory.dollarLogons.length < MOST_DOLLAR) memory.dollarLogons.push([e.t, name.toLowerCase(), ev, e.id]);
+            if (memory.dollarLogons.length < MOST_DOLLAR) memory.dollarLogons.push([e.t, name.toLowerCase(), ev, e.id, e.record]);
             else memory.dollarDropped = (memory.dollarDropped || 0) + 1;
           }
         }
@@ -268,10 +268,11 @@
       let b = m.blocks.get(d.ScriptBlockId);
       if (!b) {
         if (m.blocks.size >= 2000) { const first = m.blocks.keys().next().value; m.late.push(m.blocks.get(first).done()); m.blocks.delete(first); }
-        b = { t: e.t, who: owner(e.sid), path, parts: [], got: 0, kept: 0, done() { return [this.t, "powershell", scriptRan({ path: this.path, text: this.parts.sort((x, y) => x[0] - y[0]).map((x) => x[1]).join("") }, this.who), 4104]; } };
+        b = { t: e.t, who: owner(e.sid), path, parts: [], records: [], got: 0, kept: 0, done() { return [this.t, "powershell", { ...scriptRan({ path: this.path, text: this.parts.sort((x, y) => x[0] - y[0]).map((x) => x[1]).join("") }, this.who), records: this.records }, 4104, this.records[0]]; } };
         m.blocks.set(d.ScriptBlockId, b);
       }
       b.got++;
+      if (e.record && b.records.length < 64) b.records.push(e.record);
       if (b.kept < 4000) { b.parts.push([+d.MessageNumber || b.got, text.slice(0, 4000)]); b.kept += text.length; }
       if (b.got < total) return null;
       m.blocks.delete(d.ScriptBlockId);
@@ -297,7 +298,7 @@
       if (e.id === 400) { m.hosts.delete(id); if (m.ready.size > 20000) m.ready.clear(); m.ready.add(id); return made; }
       if (m.ready.has(id) || m.hosts.has(id)) return null;
       if (m.hosts.size >= 2000) { const first = m.hosts.keys().next().value; m.late.push(m.hosts.get(first)); m.hosts.delete(first); }
-      m.hosts.set(id, [e.t, "powershell", made, 600]);
+      m.hosts.set(id, [e.t, "powershell", made, 600, e.record]);
       return null;
     }
 
@@ -1023,9 +1024,11 @@
       }
 
       const origin = (id) => origins.get(id) || origins.set(id, fileName + ", event " + id).get(id);
-      function add(t, kind, made, id) {
+      // ``nth`` is the number Windows gave the event in its log, by which another tool names it too.
+      function add(t, kind, made, id, nth) {
         const e = { t, kind, what: made.what, who: String(made.who || "").slice(0, 300), path: String(made.path || "").slice(0, 2000), detail: flat(hide(made.detail)).slice(0, 300), from: origin(id) };
         if (made.ref) e.ref = String(made.ref).slice(0, 60);
+        if (made.records && made.records.length > 1) e.record = made.records; else if (nth) e.record = nth;
         if (made.command) {
           const said = plainly(made.command);
           e.command = said.text.slice(0, 4000);
@@ -1065,15 +1068,15 @@
         if (note) { note({ at: blockAt + p, size: len, id: rId, t: rT, frac: rFrac, level: rLevel, provider: rProvider, channel: rChannel, computer: rComputer, record: number(p), values: pairs }); return; }
         const list = rows(rChannel, rId);
         if (!list && !each) return;
-        const e = { provider: rProvider, id: rId, t: rT, channel: rChannel, computer: rComputer, sid: rSid, data: named(pairs || []) };
+        const e = { provider: rProvider, id: rId, t: rT, channel: rChannel, computer: rComputer, sid: rSid, record: number(p), data: named(pairs || []) };
         if (rChannel === "Security" && NAMED.has(rId)) meet(rId === 4624 ? e.data.TargetUserSid : e.data.TargetSid, e.data.TargetUserName);
         if (rChannel === "Security" && rId === 4720 && has(e.data.TargetUserName) && /\$$/.test(e.data.TargetUserName)) memory.createdUsers.add(e.data.TargetUserName.toLowerCase());
-        if (each) each(Object.assign({ record: number(p), level: rLevel, frac: rFrac, values: pairs || [] }, e));
+        if (each) each(Object.assign({ level: rLevel, frac: rFrac, values: pairs || [] }, e));
         if (!list || !rT) return;
         for (const row of list) {
           if (row.provider && row.provider !== rProvider.toLowerCase()) continue;
           const made = row.make(e.data, e, memory);
-          if (made) add(rT, made.as || row.kind, made, rId);
+          if (made) add(rT, made.as || row.kind, made, rId, e.record);
         }
         while (memory.late.length) add(...memory.late.pop()); // what a row was holding back and has let go of
       }
@@ -1148,7 +1151,7 @@
         }
         for (const block of memory.blocks.values()) memory.late.push(block.done());
         for (const host of memory.hosts.values()) memory.late.push(host);
-        for (const [t, low, ev, id] of memory.dollarLogons) if (memory.createdUsers.has(low)) memory.late.push([t, "logon", ev, id]);
+        for (const [t, low, ev, id, nth] of memory.dollarLogons) if (memory.createdUsers.has(low)) memory.late.push([t, "logon", ev, id, nth]);
         memory.dollarLogons.length = 0; memory.createdUsers.clear();
         while (memory.late.length) add(...memory.late.pop());
         memory.blocks.clear(); memory.hosts.clear();

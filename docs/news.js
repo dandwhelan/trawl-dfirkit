@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-31", items: [
+    { kind: "new", name: "Results of Hayabusa, Chainsaw and THOR", words: "Drop what one of these tools found with the collection, and its matches stand beside Trawl's own findings. When Trawl has the same event, it says so and does not count it twice." },
     { kind: "new", name: "Respond", words: "A new step says how far a break-in got and what to do about it, in order. Each step names the findings it is there for, and what you tick stays with the case." },
     { kind: "new", name: "Share what to look for", words: "Copy or save the addresses, sites and file hashes that findings name, for other machines: as text, a spreadsheet, STIX, a MISP event or a hunting query." },
     { kind: "new", name: "Your threat lists", words: "Add lists of bad addresses, sites or file hashes on Investigate, and Trawl holds them against everything a case's records name. Nothing is sent anywhere." },

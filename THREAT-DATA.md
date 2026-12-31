@@ -33,7 +33,8 @@ People can also bring their own Sigma rules to the website (**Your rules**; see 
 README). Those are not part of this list: Trawl ships none of them, and each finding from
 one names the rule's author, as DRL 1.1 asks. The same goes for lists of addresses, sites and file
 hashes (**Your threat lists**): `docs/lists.js` says where to get one and what its licence is,
-and none is in this repository.
+and none is in this repository. The website also reads what Hayabusa, Chainsaw and THOR found. Their results name the rules
+of those tools and often who wrote them, and Trawl shows both. No rule of theirs is in this repository.
 
 Reports read for what is new in 2026: CISA's advisories on
 [Medusa](https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-071a),

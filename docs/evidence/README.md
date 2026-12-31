@@ -74,6 +74,22 @@ sentence")` only when nothing can be read. Use `DataView`, typed arrays and
 `TextDecoder`; do not build an object per byte. A 200 MB file should read in
 seconds.
 
+## Results of other tools
+
+`hunt.js` reads what Hayabusa, Chainsaw and THOR found. That is no record of the machine, so it gives no `events`, and never
+`seen`. It gives `hunt` instead, and the worker makes findings of it (`huntFindings`), after all of Trawl's own:
+
+```js
+hunt: { tool: "Hayabusa", form: "hayabusa-csv",
+  rules: [{ title, level, weight, author, id, file, tags, refs, n, first, last, loose }],   // one for each rule that matched, however low
+  results: [{ rules: [0], t, loose, computer, log, event, record, path, who, command, detail, hash, n, at }] }  // one for each match worth a finding
+```
+
+`level` is the tool's own word. `weight` is 3, 2, or 0 for a rule that is only counted. `rules` in a result are places in
+the list of rules. `log`, `event` and `record` are what Windows calls the event, and the worker goes by them to tell whether
+Trawl has the same one. The top of `hunt.js` has the whole shape and which version of each tool it was written for. A new
+tool goes in that file, with a form of its own, when it matches rules to a machine's files or events.
+
 ## Result
 
 Every part but `what` may be left out.
@@ -85,6 +101,7 @@ Every part but `what` may be left out.
   notes: ["..."],                 // plain sentences for the Evidence page: what could not be read, what is missing
   machine: [fact], events: [event], programs: [program], lists: [list],
   computers: ["FS01.example.test"],    // names of machines the records were written on, so that they can be hidden
+  hunt: { ... },                       // what another tool found, only from hunt.js: see above
   portable: ["EXAMPLE USB", "E:\\"],   // labels or drive letters of USB devices in Windows Portable Devices
   accounts: [{ sid, name, folder, t }] }   // whose number an account's number is. With t, the time of an event that
                                        // said so, it is only asked when the registry does not know the number
@@ -102,6 +119,8 @@ Every part but `what` may be left out.
   command in `command` as well. `detail` is one short line of the rest.
   An `installed` event also has `product`, `version` and `maker` as Windows shows them, for the list of
   programs with known holes.
+  `record` is the number an event log gave the event (`EventRecordID`), or a list of
+  them for one event made of several. The results of other tools are held against it.
   `ref` is a number the record itself gives several events of one matter, such as
   Defender's number for one detection, so that they can be told as one.
 - **program**, what a record says about one program:

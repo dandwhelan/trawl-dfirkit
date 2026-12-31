@@ -940,9 +940,10 @@ window.Explorer = (() => {
     // Where the words turned up besides the file list: the findings first, then each list of the Toolkit that has them.
     function caseFound(got) {
       const { findings: hits, lists, q, missed } = got, marked = (words) => window.Toolkit.marked(words, q);
-      const row = (r) => el("li", {}, r.t ? el("time", {}, V.sayTime(r.t * 1000)) : "", el("span", {}, ...marked(r.title), r.near ? el("small", {}, ...marked(r.near)) : ""));
-      const found = hits.rows.map((h, i) => el("li", { hidden: i >= 8 }, h.when ? el("time", {}, V.sayTime(V.timeOf(h.when))) : "", el("span", {}, el("button", { type: "button", className: "link", onclick: () => openFound(h.key) }, ...marked(h.title)),
-        h.aside ? el("span", { className: "weight" }, "Not relevant") : h.calm ? el("span", { className: "weight" }, "Looks ordinary") : h.weight === 3 ? el("span", { className: "weight w3" }, "Look at first") : "", h.what ? el("small", {}, ...marked(h.what)) : ""))), hidden = found.slice(8);
+      const local = (r) => (r.loose ? el("small", {}, "local time") : "");
+      const row = (r) => el("li", {}, r.t ? el("time", {}, V.sayTime(r.t * 1000), local(r)) : "", el("span", {}, ...marked(r.title), r.near ? el("small", {}, ...marked(r.near)) : ""));
+      const found = hits.rows.map((h, i) => el("li", { hidden: i >= 8 }, h.when ? el("time", {}, V.sayTime(V.timeOf(h.when)), local(h)) : "", el("span", {}, el("button", { type: "button", className: "link", onclick: () => openFound(h.key) }, ...marked(h.title)),
+        h.aside ? el("span", { className: "weight" }, "Not relevant") : h.calm ? el("span", { className: "weight" }, h.again ? "Told already" : "Looks ordinary") : h.weight === 3 ? el("span", { className: "weight w3" }, "Look at first") : "", h.what ? el("small", {}, ...marked(h.what)) : ""))), hidden = found.slice(8);
       const more = el("button", { type: "button", className: "link", onclick: () => { for (const li of hidden) li.hidden = false; hidden[0].querySelector("button").focus(); more.remove(); } }, `Show all ${num(hits.rows.length)}`);
       const says = [hits.total ? plural(hits.total, "finding") : "", lists.length ? plural(lists.length, "list") + " of records" : ""].filter(Boolean).join(" and ");
       return el("section", { className: "case-found", ariaLabel: "In the findings and records" },
@@ -1046,9 +1047,9 @@ window.Explorer = (() => {
     // it cannot say, where it lives and how to look at it yourself. One beside each kind, not one on every row,
     // and nothing a person needs is only in the card.
     const LEARN = source.learn || {};
-    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", linux: "nixlogs", weblog: "weblog", defender: "defender", wmi: "wmi", live: "collection", cloud: "cloud", firewall: "firewall", device: "device", nas: "nas", antivirus: "antivirus", sensor: "sensor", anylog: "anylog", lists: "threatlists" };
+    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", linux: "nixlogs", weblog: "weblog", defender: "defender", wmi: "wmi", live: "collection", cloud: "cloud", firewall: "firewall", device: "device", nas: "nas", antivirus: "antivirus", sensor: "sensor", hunt: "hunt", anylog: "anylog", lists: "threatlists" };
     // What each kind of record is called on the filters of Investigate, in the order they are shown.
-    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", bin: "Recycle Bin", ual: "Server access", sigma: "Your rules", lists: "Your threat lists", cloud: "Cloud logs", firewall: "Firewall logs", device: "Network device settings", nas: "Storage box logs", antivirus: "Virus protection", sensor: "Sensor and proxy logs", anylog: "Other logs" };
+    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", bin: "Recycle Bin", ual: "Server access", sigma: "Your rules", lists: "Your threat lists", hunt: "Other tools", cloud: "Cloud logs", firewall: "Firewall logs", device: "Network device settings", nas: "Storage box logs", antivirus: "Virus protection", sensor: "Sensor and proxy logs", anylog: "Other logs" };
     const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^remote-other$/, "remote-tools"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
       [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^hosts-file$/, "hosts"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"], [/^ticket-file$/, "kerberos"], [/^domain-map$/, "directory"],
@@ -1103,6 +1104,9 @@ window.Explorer = (() => {
     // What the artefact rules found, read once. ``items`` are the findings in time order.
     let found = null, signs = null;
     const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0, from: new Set(), calm: false, relevant: false, aside: false, dates: null, stage: "", near: "all" };
+    // Another tool's word for something that a finding rests on already is no second sign (``again``). Where Trawl's own finding
+    // is at least as strong it is folded away too, as those that look ordinary are, and ``calm`` says who has it.
+    const twiceTold = (f) => !!(f.calm && f.again), plainOf = (f) => !!(f.calm && !f.again);
     // The kinds of record a finding was seen in.
     function seenBy(f) {
       if (f.event) return new Set(f.mine ? [f.event.src, "sigma"] : f.theirs ? [f.event.src, "lists"] : [f.event.src]);
@@ -1149,7 +1153,7 @@ window.Explorer = (() => {
     function timesFrom(data, shown = () => true) {
       const marks = [];
       data.items.forEach((it, i) => {
-        if (it.run || !shown(it) || !(data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !data.aside[it.f.key]))) return;
+        if (it.run || !shown(it) || !(data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !it.f.again && !data.aside[it.f.key]))) return;
         const e = it.f.event;
         if (e && e.saved) return; // the day a settings file was saved is no day anything happened on
         marks.push({ t: it.t, loose: !!(e && e.loose), log: e ? `${e.src}|${e.machine || ""}` : "", first: it.f.event && it.f.first ? V.timeOf(it.f.first) : null, times: it.f.event ? it.f.event.n : 1, weight: Math.max(2, it.rule.weight), rule: it.rule.id, question: it.rule.question, title: it.rule.title, i });
@@ -1160,7 +1164,7 @@ window.Explorer = (() => {
     }
     // Triage marks the files a stronger rule points at, or a person marked relevant, without what was set aside.
     function tally(data) {
-      const strong = data.items.filter((it) => !it.run && (data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !data.aside[it.f.key])));
+      const strong = data.items.filter((it) => !it.run && (data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !it.f.again && !data.aside[it.f.key])));
       flagged.clear();
       for (const it of strong) if (!it.f.gone && it.f.name && !it.f.event) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it);
       signs = strong.length;
@@ -1208,7 +1212,7 @@ window.Explorer = (() => {
       // With Prefetch read, a mark on the time line is a finding or one run of a program.
       const marks = items.some((it) => it.run) ? "marks" : "findings";
       // What is on show: findings from the chosen records, without the ones that look ordinary unless asked for.
-      const ordinary = data.findings.filter((f) => f.calm).length, known = new Set(data.findings.map((f) => f.rule)), within = spanOf(inv.dates);
+      const ordinary = data.findings.filter(plainOf).length, twice = data.findings.filter(twiceTold).length, known = new Set(data.findings.map((f) => f.rule)), within = spanOf(inv.dates);
       const isRelevant = (f) => !!data.relevant[f.key], isAside = (f) => !!data.aside[f.key];
       // One marked relevant is there whatever it looks like, and one set aside is not, unless it is asked for.
       const wanted = (it) => (isRelevant(it.f) || (!inv.relevant && (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f))));
@@ -1256,7 +1260,8 @@ window.Explorer = (() => {
           ...[...records.filter((k) => n.get(k)), ...records.filter((k) => !n.get(k))].map((k) => pill(RECORDS[k], inv.from.has(k), () => { if (inv.from.has(k)) inv.from.delete(k); else inv.from.add(k); refilter(); }, n.get(k) || 0))] : []),
           el("span", { className: "calm" },
             data.findings.some(isRelevant) || inv.relevant ? pill("Relevant", inv.relevant, () => { inv.relevant = !inv.relevant; refilter(); }, files(items.filter((it) => isRelevant(it.f))), "Show only the findings you marked relevant.") : "",
-            ordinary ? pill("Looks ordinary", inv.calm, () => { inv.calm = !inv.calm; refilter(); }, files(items.filter((it) => it.f.calm)), "Findings with an everyday explanation. They are left out until you ask for them, and each says why.") : "",
+            ordinary || twice ? pill(!twice ? "Looks ordinary" : ordinary ? "Ordinary or told already" : "Told already", inv.calm, () => { inv.calm = !inv.calm; refilter(); }, files(items.filter((it) => it.f.calm)),
+              (ordinary ? "Findings with an everyday explanation" : "") + (twice ? `${ordinary ? ", and those" : "Findings"} of other tools about an event that Trawl has too` : "") + ". They are left out until you ask for them, and each says why.") : "",
             data.findings.some(isAside) || inv.aside ? pill("Not relevant", inv.aside, () => { inv.aside = !inv.aside; refilter(); }, files(items.filter((it) => isAside(it.f))), "Findings you set aside. They are left out until you ask for them, and each can be put back.") : ""));
       }
       // How far it got, as Respond has it: one stage at a time. Those with nothing in them are left out here.
@@ -1337,7 +1342,7 @@ window.Explorer = (() => {
       const near = el("section", { className: "inv-near", ariaLabel: "Findings in view, in time order", hidden: true });
       let inView = null, nearTimer = 0, drawn = false;
       // Up close: the findings in view and, from a collection, everything else its evidence saw, in the order it happened.
-      const kinds = source.events ? records.filter((k) => k !== "mft" && k !== "sigma" && k !== "lists") : [];
+      const kinds = source.events ? records.filter((k) => !["mft", "sigma", "lists", "hunt"].includes(k)) : [];
       inv.q = inv.q || "";
       // SRUM counts every program every hour, which buries the rest, so it is only listed when it is asked for.
       const wantedKinds = () => (inv.near === "findings" ? [] : inv.from.size ? kinds.filter((k) => inv.from.has(k)) : kinds.filter((k) => k !== "srum"));
@@ -1369,8 +1374,10 @@ window.Explorer = (() => {
         // What the rules somebody added could and could not do, so that no finding from them is not read as nothing there.
         data.mine ? el("p", { className: "notice mine-said" }, `Your rules: ${data.mine.said}${data.mine.stopped ? " They were stopped part-way, so this is not finished." : ""}${data.mine.unread ? " A log could not be read for them." : ""} `, el("button", { type: "button", onclick: () => source.rules.open() }, "Your rules")) : "",
         data.theirs ? el("p", { className: "notice mine-said" }, `Your threat lists: ${data.theirs.said}${data.theirs.stopped ? " They were stopped part-way, so this is not finished." : ""} `, el("button", { type: "button", onclick: () => source.threats.open() }, "Your threat lists")) : "",
+        // What other tools found, so that the ones that are only counted are not missed.
+        data.hunts ? el("p", { className: "notice mine-said" }, data.hunts.brief + " ", hasKit && depth !== "simple" && data.hunts.rows ? el("button", { type: "button", onclick: () => openTool({ tool: "hunts" }) }, "Every result") : "") : "",
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "", ...missing];
-      const summary = () => el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC" + own + "." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons ${ordered ? "above" : "below"} choose which records to look at${data.utc ? "" : "; their times are UTC" + own}.` : ""}`, explain("timestamps"));
+      const summary = () => el("p", {}, `${plural(data.findings.length - ordinary - twice, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""}${twice ? `${ordinary ? " and" : ", and"} ${num(twice)} of other tools about an event Trawl has too,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC" + own + "." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons ${ordered ? "above" : "below"} choose which records to look at${data.utc ? "" : "; their times are UTC" + own}.` : ""}`, explain("timestamps"));
       const layout = () => el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, simple ? days : finding), list);
       const head = el("div", { className: "plain-head" }), firsts = el("section", { className: "inv-first", ariaLabel: "When to look first", hidden: true }), days = el("div", { className: "inv-days" });
       // Expert: the time line, folded, then the table of every finding.
@@ -1382,7 +1389,7 @@ window.Explorer = (() => {
       else if (ordered) {
         const told = [summary(), has.srum ? el("p", { className: "small" }, "SRUM's hourly counts are left out of the records between findings, because they bury the rest. Press SRUM to see them.") : "", about];
         app.classList.add("in-order");
-        ui = inOrder({ data, items, questions, label, ordinary, files, isRelevant, isAside, onShow, choose, finding, list, picker, stager, dater, crumbs, range, openedButton, keepButton, stageBox, kinds, SOURCES, warnings, firsts, firstTimes, setDates, openRecord,
+        ui = inOrder({ data, items, questions, label, ordinary, twice, files, isRelevant, isAside, onShow, choose, finding, list, picker, stager, dater, crumbs, range, openedButton, keepButton, stageBox, kinds, SOURCES, warnings, firsts, firstTimes, setDates, openRecord,
           walk: () => walk, sources: () => (inv.from.size ? kinds.filter((k) => inv.from.has(k)) : kinds.filter((k) => k !== "srum")), about: el("div", { className: "ti-about small" }, ...told) });
         main.replaceChildren(ui.root);
       }
@@ -1610,7 +1617,8 @@ window.Explorer = (() => {
           reasons ? el("ul", { className: "finding-why" }, ...reasons.map((x) => el("li", {}, x.charAt(0).toUpperCase() + x.slice(1)))) : "",
           event && event.command ? el("pre", { className: "cmd" }, event.command) : "",
           event && event.decoded && event.decoded !== event.command ? el("div", {}, el("p", { className: "small" }, "The same command, decoded:"), el("pre", { className: "cmd" }, event.decoded)) : "",
-          f.calm ? el("p", { className: "finding-calm" }, el("b", {}, "Looks ordinary. "), f.calm) : "",
+          f.hunt ? el("ul", { className: "finding-why" }, ...f.hunt.says.map((x) => el("li", {}, x))) : "",
+          f.calm ? el("p", { className: "finding-calm" }, el("b", {}, f.again ? "Told already. " : "Looks ordinary. "), f.calm) : "",
           record ? el("p", { className: "small" }, "The file list does not have this file. The records below still name it, which is how a tool that was deleted is often found.") : "",
           journal ? el("p", { className: "small" }, f.log && f.log.known ? "The file list no longer has this file. The change journal keeps names for longer than the drive does, but not sizes."
             : has.paths ? "The file list no longer has this file or its folder. The change journal keeps names for longer than the drive does, but not sizes."
@@ -1618,16 +1626,17 @@ window.Explorer = (() => {
           bin ? el("p", { className: "small" }, `This is where the file was before it was deleted. Its record in the Recycle Bin is ${f.binned}, and the file itself is the $R file beside it.`) : "",
           event && event.saved ? el("p", { className: "small" }, "Settings keep no date for this. The time here is when the file was last saved, so the change was made at some point before.") : "",
           f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
-          f.names && f.names.length ? el("details", { className: "finding-names", open: !!f.theirs && !r.many }, el("summary", {}, f.theirs && !r.many ? "Where this case has it" : event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
+          f.names && f.names.length ? el("details", { className: "finding-names", open: !!(f.theirs || f.hunt) && !r.many }, el("summary", {}, f.hunt ? (f.names.length < event.n ? `The newest ${num(f.names.length)} of ${num(event.n)} results` : `All ${num(f.names.length)} results`) : f.theirs && !r.many ? "Where this case has it" : event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
           more > data.catalogue.cap && !r.many ? el("p", { className: "small finding-cap" }, r.id === "ev-net-outside"
             ? `Only the first ${num(data.catalogue.cap)} of ${num(more)} are shown (administrator rights first, then most failures); ${num(more - data.catalogue.cap)} ${more - data.catalogue.cap === 1 ? "is" : "are"} not shown.`
             : `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
           el("div", { className: "finding-body" },
             el("div", { className: "finding-main" },
               el("p", { className: "finding-shows" }, r.shows),
-              r.mine ? mineOf(r.mine) : "",
+              r.mine ? mineOf(r.mine) : r.hunt ? theirRule(r) : "",
               tilesOf(all, steps),
               crossedList(f),
+              othersList(f),
               steps.length ? el("h4", {}, "What happened, in order") : "",
               steps.length ? storyList(steps, it) : "",
               ...extrasOf(all),
@@ -1644,7 +1653,7 @@ window.Explorer = (() => {
           el("div", { className: "finding-buttons" }, mark, onLine, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
         if (simple) foldUp();
         if (expert) {
-          finding.querySelector(".finding-q").append(el("span", { className: "rule-id" }, ...(r.mine ? ["From your rules"] : r.theirs ? ["From your threat lists"] : ["Rule ", el("code", {}, r.id)])));
+          finding.querySelector(".finding-q").append(el("span", { className: "rule-id" }, ...(r.mine ? ["From your rules"] : r.theirs ? ["From your threat lists"] : r.hunt ? ["From " + r.hunt.tool] : ["Rule ", el("code", {}, r.id)])));
           for (const fold of finding.querySelectorAll("details")) fold.open = true;
         }
       }
@@ -1668,6 +1677,23 @@ window.Explorer = (() => {
           m.unfiltered.length ? el("p", { className: "notice" }, `A false alarm is likelier: the rule's exceptions about ${m.unfiltered.join(", ")} could not be tested, as the log does not record ${m.unfiltered.length === 1 ? "it" : "them"}.`) : "",
           m.gaps ? el("p", { className: "small" }, m.gaps) : "",
           m.from5156 ? el("p", { className: "small" }, "Some of these are event 5156, which gives a program's drive as a number. The rule was given it as C:, which is a guess.") : "");
+      }
+      // What the results of another tool say of its rule. A stranger's text as well.
+      function theirRule(r) {
+        const m = r.hunt, row = (name, ...value) => el("tr", {}, el("th", { scope: "row" }, name), el("td", {}, ...value)), web = (x) => /^https?:\/\//i.test(x);
+        return el("section", { className: "mine" }, el("h4", {}, "From " + m.tool),
+          el("table", {}, el("tbody", {}, row("Rule", r.title), row("Author", m.author || "Not named in these results"), row("Level", m.level || "Not said in these results"), m.about ? row("What its writer says", m.about) : "", m.status ? row("State of the rule", m.status) : "",
+            m.refs.length ? row("References", el("ul", {}, ...m.refs.map((x) => el("li", {}, web(x) ? el("a", { href: x, target: "_blank", rel: "noopener noreferrer" }, x) : x)))) : "",
+            m.tags.length ? row("Tags", m.tags.join(", ")) : "", m.file ? row("Rule file", m.file) : "", m.id ? row("Rule number", m.id) : "")));
+      }
+      // The same event or file in the results of other tools, and for one of theirs the finding that told it first.
+      function othersList(f) {
+        const before = (f.again || []).map((id) => data.findings.find((x) => x.id === id)).filter(Boolean), others = f.others || [];
+        if (!before.length && !others.length) return "";
+        const titleOf = (x) => data.catalogue.rules.find((r) => r.id === x.rule).title, open = (key, words) => el("button", { type: "button", className: "link", onclick: () => openFound(key) }, words);
+        return el("section", { className: "crossed" }, el("h4", {}, f.hunt ? "The same in other findings" : "What other tools say of it", explain("hunt")), el("ul", {},
+          ...before.slice(0, 5).map((x) => el("li", {}, el("span", { className: "src " + (x.event ? x.event.src : "mft") }, x.hunt ? x.hunt.tool : "Trawl"), " told it first: ", open(x.key, titleOf(x)))),
+          ...others.map((x) => el("li", {}, el("span", { className: "src hunt" }, x.tool), x.say.slice(x.tool.length), " ", open(x.key, x.title), x.level ? ` (${x.level})` : ""))));
       }
       // Simple keeps what a finding shows, what it cannot and what to do, and folds everything else into one. The
       // card is the same one: its parts are only moved, so nothing on it is lost.
@@ -1701,7 +1727,7 @@ window.Explorer = (() => {
       function waysOf(f) {
         if (!hasKit) return [];
         if (f.mine) return f.logs.map((path) => ["Open " + path.slice(path.lastIndexOf("/") + 1), { path }]);
-        if (f.event) return f.event.open ? [["Read " + (f.event.n > 1 ? `all ${num(f.event.n)} records` : "the record"), f.event.open]] : [];
+        if (f.event) return f.event.open ? [["Read " + (f.event.n > 1 ? `all ${num(f.event.n)} ${f.hunt ? "results" : "records"}` : f.hunt ? "the result" : "the record"), f.event.open]] : [];
         const q = f.name, said = f.said || [], by = (test) => said.some(test), out = [];
         if (!q) return out;
         if (f.open) out.push(["Open this file", { path: f.open }]);
@@ -1772,7 +1798,7 @@ window.Explorer = (() => {
         if (!source.evidence) return "";
         const tiles = [], said = f.said || [], sum = (k) => said.reduce((n, x) => n + (x[k] || 0), 0);
         const counted = f.ran ? f.ran.count : runsBy(said).reduce((n, [, k]) => n + k, 0);
-        if (f.event && f.event.n > 1) tiles.push(["Happened", plural(f.event.n, "time"), f.first ? "first on " + clock(f.first) : ""]);
+        if (f.event && f.event.n > 1) tiles.push([f.hunt ? "Matched" : "Happened", plural(f.event.n, "time"), f.first ? "first on " + clock(f.first) : ""]);
         if (counted) tiles.push(["Ran", plural(counted, "time"), f.ran ? "counted by Prefetch" : "counted by UserAssist"]);
         const sent = f.event ? f.event.sent : sum("sent"), received = f.event ? f.event.received : sum("received");
         if (f.event && f.event.host) tiles.push(["Other end", f.event.host, f.event.times > 1 ? plural(f.event.times, f.event.src === "weblog" ? "request" : "time") + (f.event.n === 1 && f.first && f.first !== f.when ? ", first on " + clock(f.first) : "") : ""]);
@@ -1919,10 +1945,10 @@ window.Explorer = (() => {
       }
 
       // The findings that look ordinary, each kind with the reason, folded away but never hidden without a word.
-      function calmList() {
+      function calmList(is, name, words) {
         const by = new Map();
-        items.forEach((it, i) => { if (!it.f.calm || it.run) return; const key = it.rule.id + "|" + it.f.calm; if (!by.has(key)) by.set(key, { it, i, n: 0 }); by.get(key).n++; });
-        return el("details", { className: "absent" }, el("summary", {}, `Looks ordinary (${num(files(items.filter((it) => it.f.calm)))})`), el("p", { className: "small" }, "Left out of the time line because each has an everyday explanation. Press one to see it."),
+        items.forEach((it, i) => { if (!is(it.f) || it.run) return; const key = it.rule.id + "|" + it.f.calm; if (!by.has(key)) by.set(key, { it, i, n: 0 }); by.get(key).n++; });
+        return el("details", { className: "absent" }, el("summary", {}, `${name} (${num(files(items.filter((it) => is(it.f))))})`), el("p", { className: "small" }, words + " Press one to see it."),
           el("ul", { className: "calm-list" }, ...[...by.values()].map((g) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => { if (!simple && !expert) inv.calm = true; inv.picked = g.i; refilter(); choose(g.i, true); } }, g.it.rule.title + (g.n > 1 ? ` (${num(g.n)})` : "")), el("small", {}, g.it.f.calm)))));
       }
       function whyLine(f) {
@@ -1959,7 +1985,7 @@ window.Explorer = (() => {
           const last = items[g.at[g.at.length - 1]], files = sum(g.at.map((i) => (items[i].run ? 0 : items[i].f.files)));
           const item = el("li", { className: (data.checked[g.rule.id] ? "done" : "") + (g.rule.id === now ? " now" : "") }, box,
             el("button", { type: "button", onclick: () => choose(g.at[g.at.length - 1], true) }, el("i", { className: "dot q" + g.q }), el("span", {}, g.rule.title),
-              el("small", {}, (files > 1 ? plural(files, last.f.event ? "finding" : "file") + ". " : "") + (last.t === null ? "No date" : (last.f.event && last.f.event.saved ? "Saved " : "Latest ") + V.sayTime(last.t)))));
+              el("small", {}, (last.f.hunt ? last.f.hunt.tool + ". " : "") + (files > 1 ? plural(files, last.f.event ? "finding" : "file") + ". " : "") + (last.t === null ? "No date" : (last.f.event && last.f.event.saved ? "Saved " : "Latest ") + V.sayTime(last.t) + (last.f.hunt && last.f.event.loose ? ", local time" : "")))));
           item.dataset.rule = g.rule.id;
           return item;
         };
@@ -1973,7 +1999,8 @@ window.Explorer = (() => {
           data.findings.some(isRelevant) ? relevantList() : "",
           ...[3, 2, 1].flatMap((w) => { const mine = all.filter((g) => g.rule.weight === w); return mine.length ? [el("h4", {}, WEIGHTS[w]), el("ul", {}, ...mine.map(row))] : []; }),
           items.some((it) => isAside(it.f) && !it.run) ? asideList() : "",
-          !inv.calm && items.some((it) => it.f.calm) ? calmList() : "",
+          !inv.calm && items.some((it) => plainOf(it.f)) ? calmList(plainOf, "Looks ordinary", "Left out of the time line because each has an everyday explanation.") : "",
+          !inv.calm && items.some((it) => twiceTold(it.f)) ? calmList(twiceTold, "Told already", "Results of other tools about an event that Trawl has too, so they are no second sign and left out of the time line.") : "",
           expected.length ? el("p", { className: "notice small" }, "Usually on a system drive but not in this listing: " + expected.map((r) => r.title).join(", ") + ". They may have been removed, or the listing may not cover their folders.") : "",
           absent.length ? el("details", { className: "absent" }, el("summary", {}, `Looked for and not found (${num(absent.length)})`),
             el("p", { className: "small" }, data.partial ? "This listing is only part of the drive, so this says little." : "Not finding a name does not prove it was never there: files are renamed and deleted."),
@@ -2027,11 +2054,11 @@ window.Explorer = (() => {
         const sum_ = counts.length ? `${counts.join(" and ")}${from ? (from === to ? `, on ${from}` : `, from ${from} to ${to}`) : ""}. No one of them is proof by itself.`
           : "Nothing here is marked to look at first or worth a look. That does not prove that nothing happened.";
         // What is not listed, counted as findings, so it matches the other views.
-        const gone = mine.filter((it) => !kept(it)), ordinary_ = files(gone.filter((it) => it.f.calm && !isAside(it.f))), small = files(gone.filter((it) => !it.f.calm && !isAside(it.f))), away = files(gone.filter((it) => isAside(it.f)));
-        const out = [small ? plural(small, "smaller sign") : "", ordinary_ ? `${num(ordinary_)} that ${ordinary_ === 1 ? "looks" : "look"} ordinary` : ""].filter(Boolean);
+        const gone = mine.filter((it) => !kept(it)), ordinary_ = files(gone.filter((it) => plainOf(it.f) && !isAside(it.f))), twice_ = files(gone.filter((it) => twiceTold(it.f) && !isAside(it.f))), hidden_ = ordinary_ + twice_, small = files(gone.filter((it) => !it.f.calm && !isAside(it.f))), away = files(gone.filter((it) => isAside(it.f)));
+        const out = [small ? plural(small, "smaller sign") : "", ordinary_ ? `${num(ordinary_)} that ${ordinary_ === 1 ? "looks" : "look"} ordinary` : "", twice_ ? `${num(twice_)} of other tools that ${twice_ === 1 ? "tells" : "tell"} what Trawl has too` : ""].filter(Boolean);
         head.replaceChildren(clear, el("p", { className: "plain-sum" }, sum_),
-          out.length ? el("p", { className: "left-off" }, `${out.join(" and ")} ${small + ordinary_ === 1 ? "is" : "are"} not shown. `,
-            el("button", { type: "button", className: "link", onclick: () => { if (ordinary_) inv.calm = true; setDepth("analyst"); } }, `Show ${small + ordinary_ === 1 ? "it" : "them"} in Analyst`)) : "",
+          out.length ? el("p", { className: "left-off" }, `${out.join(" and ")} ${small + hidden_ === 1 ? "is" : "are"} not shown. `,
+            el("button", { type: "button", className: "link", onclick: () => { if (hidden_) inv.calm = true; setDepth("analyst"); } }, `Show ${small + hidden_ === 1 ? "it" : "them"} in Analyst`)) : "",
           away ? el("p", { className: "left-off" }, `${num(away)} you marked not relevant ${away === 1 ? "is" : "are"} not shown. The checklist lists ${away === 1 ? "it" : "them"} under Not relevant.`) : "");
       }
       // What happened, day by day: one row for each kind of finding on a day, with its card under the one opened.
@@ -2053,7 +2080,7 @@ window.Explorer = (() => {
           // Something that happened over several days is listed on the last, so say when it began.
           const began = it.from !== null && it.t !== null && V.dayOf(it.from) !== g.day ? `first on ${V.sayTime(it.from, false)}` : "";
           const until = it.t !== null && clockAt(mine[mine.length - 1].t) !== clockAt(it.t) ? "to " + clockAt(mine[mine.length - 1].t) : "";
-          const tags = [found.some(isRelevant) ? "Relevant" : "", found.every(isAside) ? "Not relevant" : "", found.every((f) => f.calm) ? "Looks ordinary" : "", r.weight < 2 && !found.some(isRelevant) ? "Smaller sign" : ""].filter(Boolean);
+          const tags = [r.hunt ? r.hunt.tool : "", found.some(isRelevant) ? "Relevant" : "", found.every(isAside) ? "Not relevant" : "", found.every((f) => f.calm) ? (found.every(twiceTold) ? "Told already" : "Looks ordinary") : found.every((f) => f.again) ? "No second sign" : "", r.weight < 2 && !found.some(isRelevant) ? "Smaller sign" : ""].filter(Boolean);
           const button = el("button", { type: "button", ariaExpanded: String(open), onclick: () => {
             const top_ = button.getBoundingClientRect().top;
             if (open) { inv.open = false; rewalk(); paintDays(); note(); } else choose(g.at[0]);
@@ -2085,11 +2112,11 @@ window.Explorer = (() => {
         const box = el("section", { className: "inv-table" });
         const rules = new Map(data.catalogue.rules.map((r) => [r.id, r]));
         const accounts = (f) => (f.event ? f.event.who || "" : [...new Set((f.said || []).map((x) => x.who).filter(Boolean))].join(", "));
-        const markWords = (f) => [isRelevant(f) ? "Relevant" : "", isAside(f) ? "Not relevant" : "", f.calm ? "Ordinary" : ""].filter(Boolean).join(", ");
+        const markWords = (f) => [isRelevant(f) ? "Relevant" : "", isAside(f) ? "Not relevant" : "", f.calm ? (f.again ? "Told already" : "Ordinary") : f.again ? "No second sign" : ""].filter(Boolean).join(", ");
         const COLUMNS = [["when", "Time", (it) => (it.f.when || "").slice(0, 19).replace("T", " ") + (it.f.when && it.f.event && it.f.event.loose ? " local" : "")], ["weight", "Strength", (it) => WEIGHTS[it.rule.weight]], ["title", "Title", (it) => it.rule.title],
           ["what", "File or command", (it) => (it.f.event && it.f.event.command) || (it.f.name ? (it.f.folder ? it.f.folder + "\\" : "") + it.f.name : label(it))], ["who", "Account", (it) => accounts(it.f)],
           ["record", "Record", (it) => { const f = it.f, seen_ = [...seenBy(f)].map((k) => RECORDS[k] || k).join(", "); return f.event && f.event.by && f.event.by !== seen_ ? `${seen_}: ${f.event.by}` : seen_; }],
-          ["attack", "ATT&CK", (it) => (rules.get(it.f.rule).attack || []).map(([number]) => number).join(" ")], ["rule", "Rule", (it) => (it.f.mine ? "Your rule" : it.f.rule)], ["mark", "Mark", (it) => markWords(it.f)]];
+          ["attack", "ATT&CK", (it) => (rules.get(it.f.rule).attack || []).map(([number]) => number).join(" ")], ["rule", "Rule", (it) => (it.f.mine ? "Your rule" : it.f.hunt ? `${it.f.hunt.tool}'s rule` : it.f.rule)], ["mark", "Mark", (it) => markWords(it.f)]];
         if (!inv.sort || !COLUMNS.some(([k]) => k === inv.sort.by)) inv.sort = { by: "when", desc: false };
         const filter_ = el("input", { type: "search", placeholder: "Filter the table", ariaLabel: "Filter the table of findings", value: inv.tq || "", oninput: () => { inv.tq = filter_.value; inv.rows = TABLE_ROWS; box.fill(); } });
         const count = el("span", { className: "small", role: "status" }), headRow = el("tr", {}), body = el("tbody"), more = el("p", {});
@@ -2303,7 +2330,7 @@ window.Explorer = (() => {
       const passes = (it) => onShow(it) && (!inv.q || [it.rule.title, label(it), it.f.event ? it.f.event.detail : "", it.f.event ? it.f.event.command : "", it.f.folder].filter(Boolean).join("\n").toLowerCase().includes(inv.q.toLowerCase()));
       function counts() {
         const on = items.filter(onShow), strong = files(on.filter((it) => it.rule.weight === 3)), kinds = new Set(on.map((it) => it.rule.id));
-        count.replaceChildren(el("b", {}, plural(files(on), "finding")), el("small", {}, [strong ? `${num(strong)} to look at first` : "", ctx.ordinary && !inv.calm ? `${num(ctx.ordinary)} ordinary left out` : ""].filter(Boolean).join(" \u00b7 ")));
+        count.replaceChildren(el("b", {}, plural(files(on), "finding")), el("small", {}, [strong ? `${num(strong)} to look at first` : "", (ctx.ordinary || ctx.twice) && !inv.calm ? `${[ctx.ordinary ? `${num(ctx.ordinary)} ordinary` : "", ctx.twice ? `${num(ctx.twice)} told already` : ""].filter(Boolean).join(" and ")} left out` : ""].filter(Boolean).join(" \u00b7 ")));
         const set = inv.from.size + (inv.stage ? 1 : 0) + (inv.dates ? 1 : 0) + (inv.calm ? 1 : 0) + (inv.aside ? 1 : 0) + (inv.relevant ? 1 : 0);
         filters.badge.textContent = set ? String(set) : "";
         filters.b.classList.toggle("set", !!set);
@@ -2390,7 +2417,7 @@ window.Explorer = (() => {
       function row(g) {
         const { it, all } = g, f = it.f, w = it.rule.weight, names = [...new Set(all.map(label))].filter(Boolean);
         const says = [names.slice(0, 2).join(", ") + (names.length > 2 ? ` and ${num(names.length - 2)} more` : ""), f.event && f.name ? f.event.who : "", f.event ? f.event.command : ""].filter(Boolean).join(" \u00b7 ");
-        const tags = [all.some((x) => isRelevant(x.f)) ? "Relevant" : "", all.every((x) => isAside(x.f)) ? "Not relevant" : "", f.calm ? "Ordinary" : "", f.gone ? "Deleted" : "", f.event && f.event.loose ? "Local time" : ""].filter(Boolean);
+        const tags = [f.hunt ? f.hunt.tool : "", all.some((x) => isRelevant(x.f)) ? "Relevant" : "", all.every((x) => isAside(x.f)) ? "Not relevant" : "", f.calm ? (f.again ? "Told already" : "Ordinary") : f.again ? "No second sign" : "", f.gone ? "Deleted" : "", f.event && f.event.loose ? "Local time" : ""].filter(Boolean);
         const b = el("button", { type: "button", ariaExpanded: "false", onclick: () => press(g, li) }, el("span", { className: "when" }, it.t === null ? "" : clockAt(it.t)), el("i", { className: "dot q" + it.q, title: questions[it.q].title }),
           el("span", { className: "what" }, el("span", { className: "sr" }, questions[it.q].title + ": "), el("b", {}, it.rule.title), all.length > 1 ? el("em", {}, `\u00d7${num(all.length)}`) : "", el("small", {}, says)),
           el("span", { className: "tags" }, ...tags.map((t) => el("span", { className: "gone-tag" }, t)), w === 3 ? el("span", { className: "weight w3" }, WEIGHTS[3]) : ""));
@@ -2601,7 +2628,7 @@ window.Explorer = (() => {
         controls({ zooms, steps, levels, under, ways, several }) {
           const line_ = (words, control) => el("div", { className: "ti-line-of" }, el("span", {}, words), control);
           more.panel.append(...(ways ? [line_("Arrange", ways)] : []), line_("Look at", levels), ...(several ? [line_("Count underneath", under)] : []), el("p", { className: "small" }, ctx.range), el("p", { className: "ti-links" }, ctx.openedButton, ctx.keepButton));
-          tools.replaceChildren(ctx.crumbs, el("small", {}, data.utc ? "UTC" : "", explain("timestamps")), el("span", { className: "gap" }), zooms, steps, more.b, stick, fold, more.panel);
+          tools.replaceChildren(ctx.crumbs, el("small", {}, data.utc ? (data.loose ? "UTC, some local time" : "UTC") : "", explain("timestamps")), el("span", { className: "gap" }), zooms, steps, more.b, stick, fold, more.panel);
         },
         // By question there is no time line to keep in view: the picture is tall, and scrolls with the list.
         viewed() { for (const x of more.panel.querySelectorAll(".ti-line-of")) x.hidden = x.lastChild.hidden; if (chart) placeLine(); },
@@ -2796,10 +2823,11 @@ window.Explorer = (() => {
       ["cloud", "What happened in the cloud account", "Cloud logs", "exports from Microsoft Purview, Entra ID, Exchange, AWS CloudTrail, Google Workspace, Okta and other sign-in services, the audit log of Kubernetes, and those of password vaults such as 1Password, Bitwarden and HashiCorp Vault", "Sign-ins, mailbox rules, forwarding, mail that was read, secrets that were read, and rights that were given."],
       ["anylog", "What any other log says", "Other logs", "any text log with times in it, dropped by itself or beside a collection", "Each opens in the Toolkit as a table to search and sort, and its internet addresses are held against the rest of the case."],
       ["tools", "Remote control sessions, and where copies went", "Remote tool logs and settings", "AnyDesk and TeamViewer logs, rclone.conf, setupapi.dev.log, saved .rdp files and SSH keys", "Remote control sessions, where a copying tool was set up to send to, and USB drives being set up."],
+      ["hunt", "What other tools found", "Results of Hayabusa, Chainsaw and THOR", "what the tool itself wrote: Hayabusa's timeline (CSV or JSON), Chainsaw's hunt (CSV or JSON), and THOR's log (text, JSON or CSV)", "Each of their rules that matched becomes a finding, with whose rule it is and how serious they call it. Where Trawl has the same event it says so, so that nothing counts twice."],
     ];
     const EVIDENCE_LEARN = { linux: "nixlogs", history: "powershell", tools: "remote-tools", live: "collection" };
     // The tool that opens each kind.
-    const EVIDENCE_TOOL = { journal: "journal", prefetch: "prefetch", bin: "bin", registry: "remembered", srum: "network", logs: "logs", links: "opened", tasks: "starts", history: "lists", browser: "browser", tools: "remote", linux: "commands", weblog: "web", defender: "caught", wmi: "starts", live: "live", cloud: "cloud", firewall: "firewall", device: "device", nas: "nas", antivirus: "antivirus", sensor: "sensor", anylog: "anylog" };
+    const EVIDENCE_TOOL = { journal: "journal", prefetch: "prefetch", bin: "bin", registry: "remembered", srum: "network", logs: "logs", links: "opened", tasks: "starts", history: "lists", browser: "browser", tools: "remote", linux: "commands", weblog: "web", defender: "caught", wmi: "starts", live: "live", cloud: "cloud", firewall: "firewall", device: "device", nas: "nas", antivirus: "antivirus", sensor: "sensor", hunt: "hunts", anylog: "anylog" };
     // The items of the collector's own list (collector/targets.json) behind each kind.
     const LOOKED = { journal: ["journal"], prefetch: ["prefetch"], bin: ["recycle-bin"], registry: ["registry-system", "registry-users"], srum: ["srum"], ual: ["user-access"], logs: ["event-logs"], links: ["recent", "startup"], tasks: ["task-files"], history: ["powershell-history"], browser: ["chromium-history", "firefox-history", "web-cache", "extensions"],
       weblog: ["iis-logs", "http-errors", "apache-logs", "nginx-logs", "tomcat-logs", "exchange-logs"], defender: ["defender-history"], antivirus: ["antivirus-logs"], wmi: ["wmi"] };

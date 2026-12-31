@@ -381,6 +381,15 @@
       look: "Start with the alerts marked high. Then pick one inside machine and read everything it did around that time.",
       more: [["Suricata's eve.json", "https://docs.suricata.io/en/latest/output/eve/eve-json-format.html"], ["Zeek's logs", "https://docs.zeek.org/en/master/logs/index.html"]],
     },
+    hunt: {
+      name: "Results of Hayabusa, Chainsaw and THOR",
+      what: "Three other tools that look for signs of an intruder with rules that many people wrote. Hayabusa and Chainsaw go through the Windows event logs. THOR also looks at files, running programs, the registry and more. Each writes down which of its rules matched, and Trawl shows what they wrote beside its own findings.",
+      why: "They have thousands of rules, so they can see what Trawl does not ask about. THOR looks inside files, and Trawl goes by their names and places. Two tools that find one file in different ways are two signs. Two that read one event are only one, and Trawl says which it is.",
+      cannot: "That a rule was right. Many match ordinary work, and how serious a rule is was its writer's guess. A rule that did not match proves nothing. THOR stops writing a rule for event logs down after ten matches, so its counts can be too low, and many of its times are the machine's own local time.",
+      where: "Wherever the tool was told to write. Hayabusa: dfir-timeline with -o. Chainsaw: hunt with --csv or --json and --output. THOR: a file named after the machine, with _thor_ and the time in its name, in the folder it was started from",
+      look: "Open the event or the file that the result names, and read the rule. Its title and number are on the finding. Then ask whether the same thing happens on a machine that nobody broke in to.",
+      more: [["Hayabusa", "https://github.com/Yamato-Security/hayabusa"], ["Chainsaw", "https://github.com/WithSecureLabs/chainsaw"], ["THOR's manual", "https://thor-manual.nextron-systems.com/"]],
+    },
     antivirus: {
       name: "Logs of virus protection",
       what: "A program that looks for viruses writes down what it found: the name it gives it, the file, the account, and what it did about it. In a company its console collects this from every machine and can be saved as a table.",
