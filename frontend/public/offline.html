@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-8m3AVohLKRCbjipVfZrBdERhFtLdh3QOROyH2s12wfc=' 'sha256-34e/qHjubih9/mwf4KR3bQqhtCtrl3aUgUHO07KI76o=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-7hhwIGkyj+/JYTshoVmXbxAoJeHhqGa1wCm+e+3REus=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-lPdSEU8ZeRy57HamsCnvzVW8FSboBdUOjVx/5MZKvPM='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-8m3AVohLKRCbjipVfZrBdERhFtLdh3QOROyH2s12wfc=' 'sha256-9N7iOU6XZgz9dMabYID020FTl/kf5Mds2dV0RbmqLqA=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-yx4eWKbjX6yN/wLjg2sCBbdeC5JBCvUcHmT3V2XMwd8=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-0VZFlSAVNbGDEMfzKtIR84RLYPqWjAMHQIe6ZCtoBXA='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -424,6 +424,8 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 .tour-offer { position:fixed; z-index:40; right:18px; bottom:52px; width:min(340px, calc(100vw - 36px)); background:var(--raise); border:1px solid var(--line); border-left:6px solid var(--accent); border-radius:12px; box-shadow:var(--shadow); padding:14px 16px 12px; } .tour-offer p { margin:4px 0 12px; line-height:1.4; color:var(--soft); }
 .menu { position:relative; } .menu summary { list-style:none; display:flex; align-items:center; gap:8px; padding:7px 13px; border-radius:9px; cursor:pointer; white-space:nowrap; } .menu summary::-webkit-details-marker { display:none; } .menu summary:hover, .menu[open] summary, .titlebar > button:hover { background:var(--pick); }
 .menu-list { position:absolute; right:0; top:calc(100% + 4px); z-index:20; background:var(--raise); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); padding:6px; width:290px; } .menu-list > * { display:block; width:100%; padding:9px 12px; border-radius:8px; color:inherit; text-decoration:none; } .menu-list > *:hover { background:var(--hover); } .menu-list small { display:block; }
+/* A long menu scrolls by itself: its last lines were under the edge of a small window. */
+.titlebar .menu-list { max-height:calc(100dvh - 66px); overflow-y:auto; overscroll-behavior:contain; }
 .titlebar > button { display:flex; align-items:center; gap:8px; padding:7px 13px; border-radius:9px; white-space:nowrap; }
 .look-flip { display:flex; align-items:center; gap:8px; padding:8px 11px; border-radius:9px; white-space:nowrap; } .look-flip:hover { background:var(--pick); } .titlebar .look-flip span { display:none; }
 .menu.look-more { position:static; } .menu.look-more summary { padding:8px 3px; margin-left:-7px; color:var(--soft); } .look-more .icon { width:16px; height:20px; }
@@ -447,7 +449,7 @@ dialog.story li { display:grid; grid-template-columns:150px minmax(0,1fr); gap:2
 /* [kit */
 dialog.lists .check { align-items:flex-start; margin-top:16px; } dialog.lists .check input { flex:none; margin-top:3px; } dialog.lists .check small { display:block; color:var(--soft); font-size:14px; } dialog.lists .lists-each { margin-left:28px; } dialog.lists p.small { min-height:1.5em; margin-top:14px; }
 dialog.ai { width:min(980px,94vw); } dialog.ai textarea { display:block; box-sizing:border-box; width:100%; height:min(44vh,460px); margin:8px 0 0; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--side); color:var(--ink); font:13px/1.5 "Cascadia Mono",Consolas,ui-monospace,monospace; resize:vertical; white-space:pre-wrap; overflow-wrap:anywhere; }
-.ai-choices { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:12px 28px; margin:16px 0 12px; } .ai-choices .check { flex:1 1 380px; align-items:flex-start; } .ai-choices small { display:block; color:var(--soft); font-size:14px; } .ai-size { display:grid; gap:4px; font-size:15px; }
+.aix-choices { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:12px 28px; margin:16px 0 12px; } .aix-choices .check { flex:1 1 380px; align-items:flex-start; } .aix-choices small { display:block; color:var(--soft); font-size:14px; } .aix-size { display:grid; gap:4px; font-size:15px; }
 .ai-key { margin-top:12px; } .ai-key summary { cursor:pointer; } .ai-key dl { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:2px 22px; margin:8px 0 0; font-size:14px; } .ai-key dl > div { display:flex; gap:10px; } .ai-key dt { flex:none; color:var(--soft); } .ai-key dd { margin:0; overflow-wrap:anywhere; } dialog.ai .review-buttons button:disabled { opacity:.5; }
 dialog.rules { width:min(760px,94vw); overflow-wrap:anywhere; } dialog.rules h3 { margin:18px 0 6px; font-size:17px; } dialog.rules p { margin:8px 0 0; } dialog.rules p.notice { color:var(--ink); }
 dialog.rules ul { margin:6px 0 0; padding-left:20px; } dialog.rules li { display:list-item; padding:5px 0; } dialog.rules li::before { display:none; } dialog.rules li small { display:block; color:var(--soft); font-size:14px; } dialog.rules li small.rule-file { font-size:12.5px; }
@@ -501,11 +503,11 @@ dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } 
 @media (max-width:1560px) { .explorer { --side-width:300px; --details-width:260px; } }
 @media (max-width:1400px) { .explorer { --side-width:290px; font-size:15px; } .explorer small, .explorer .small { font-size:13px; } table.files { font-size:14.5px; } .files th, .views span:not(.rule) { font-size:13.5px; } .hero b { font-size:36px; } .details h2 { font-size:19px; } .big-art .folder-art { width:84px; } }
 /* [kit */
-/* The five steps need the room, so the buttons beside them keep their icons and give up their words, which stay as their names. */
-@media (max-width:1660px) { .titlebar { gap:6px; } .titlebar .brand small { max-width:clamp(0px, 100vw - 1035px, 34ch); } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } }
-@media (min-width:761px) and (max-width:1040px) { .titlebar .brand small, .mode.numbered button::before { display:none; } .mode.numbered button { padding:5px 10px; } }
-@media (min-width:761px) and (max-width:870px) { .titlebar { gap:2px; } .mode.numbered button { padding:5px 7px; } }
-@media (min-width:761px) and (max-width:870px), (max-width:430px) { .titlebar > .home { font-size:0; gap:0; } }
+/* The six steps need the room, so the buttons beside them keep their icons and give up their words, which stay as their names. */
+@media (max-width:1850px) { .titlebar { gap:6px; } .titlebar .brand small { max-width:clamp(0px, 100vw - 1250px, 34ch); } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } }
+@media (min-width:761px) and (max-width:1190px) { .titlebar .brand small, .mode.numbered button::before { display:none; } .mode.numbered button { padding:5px 10px; } }
+@media (min-width:761px) and (max-width:990px) { .titlebar { gap:2px; } .mode.numbered button { padding:5px 7px; } }
+@media (min-width:761px) and (max-width:990px), (max-width:430px) { .titlebar > .home { font-size:0; gap:0; } }
 /* kit] */
 /* pii: @media (max-width:1560px) { .titlebar .brand small { max-width:clamp(0px, 100vw - 760px, 34ch); } } */
 /* pii: @media (max-width:920px) { .titlebar { gap:6px; } .titlebar .brand small { display:none; } .titlebar > button:not(.home), .titlebar > .menu > summary { font-size:0; gap:0; padding:9px 11px; } .titlebar > button > span, .titlebar > .menu > summary > span { font-size:0; } } */
@@ -513,8 +515,7 @@ dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } 
 /* The three views. The switch keeps its name where there is room for it. */
 .view-menu .menu-list [aria-pressed=true] { background:var(--pick); font-weight:600; } .view-menu .menu-list small { font-weight:400; }
 .titlebar > .view-menu > summary, .titlebar > .view-menu > summary > span { font-size:15px; } .titlebar > .view-menu > summary { gap:8px; padding:7px 11px; }
-@media (max-width:1660px) { .titlebar .brand small { max-width:clamp(0px, 100vw - 1170px, 34ch); } }
-@media (max-width:1180px) { .titlebar > .view-menu > summary, .titlebar > .view-menu > summary > span { font-size:0; gap:0; } .titlebar > .view-menu > summary { padding:9px 10px; } }
+@media (max-width:1260px) { .titlebar > .view-menu > summary, .titlebar > .view-menu > summary > span { font-size:0; gap:0; } .titlebar > .view-menu > summary { padding:9px 10px; } }
 /* When to look first: up to three stretches of time, each a way to go there. */
 .inv-first { margin:14px 0 6px; } .inv-first h3 { margin:0 0 8px; font-size:17px; } .inv-first > p { margin:8px 0 0; color:var(--soft); max-width:90ch; }
 .inv-first ol { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:10px; }
@@ -649,6 +650,8 @@ dialog.welcome li { grid-template-columns:38px minmax(0,1fr); padding:12px 0; } 
   .panes { grid-template-columns:minmax(0,1fr); margin:0 6px; } .main { grid-area:1/1; } .side, .edge { display:none; } .side-open .side { display:block; grid-area:auto; position:absolute; z-index:15; inset:0; box-shadow:var(--shadow); } .main { padding:0 10px 30px; } .late, .files .n:not(:last-child) { display:none; } .views button span { display:none; } .statusbar .legend { display:none; } .start { padding:14px 16px 50px; } .ranks button { grid-template-columns:44px minmax(0,1fr); } .rank-bar { grid-column:2; }
 }
 /* [kit */
+/* Six steps on the narrowest phones: their words get a little smaller, so that the page does not move sideways. */
+@media (max-width:388px) { .titlebar .mode button { padding-left:2px; padding-right:2px; font-size:clamp(11px, 3.65vw, 14px); } }
 .finding-names { margin:0 0 10px; font-size:13px; } .finding-names ul { margin:6px 0 0; padding:0; list-style:none; max-height:220px; overflow:auto; } .finding-names li { padding:2px 0; font-family:var(--mono, ui-monospace, Consolas, monospace); font-size:12px; overflow-wrap:anywhere; }
 /* kit] */
 </style>
@@ -2258,7 +2261,7 @@ window.Explorer = (() => {
     // [kit
     // Triage is the file browser. Investigate is the same listing read for signs of an intrusion. Evidence, where
     // a version has it, is what else a collection held and what was read from it.
-    const APART = new Set(["investigate", "evidence", "toolkit", "report", "ai"]), hasKit = !!(source.toolkit && window.Toolkit);
+    const APART = new Set(["investigate", "evidence", "toolkit", "respond", "report", "ai"]), hasKit = !!(source.toolkit && window.Toolkit), hasPlan = !!(source.respond && window.RespondView);
     const mode = (name, ...inside) => {
       const b = el("button", { type: "button", onclick: () => {
         if (name !== "triage") { if (at().place !== name || (name === "investigate" && at().peek && depth === "learn")) go({ place: name, folder: at().folder }); }
@@ -2268,7 +2271,7 @@ window.Explorer = (() => {
       return b;
     };
     const modes = source.findings ? el("div", { className: "choice mode" + (source.evidence ? " numbered" : ""), role: "group", ariaLabel: "What to do with this listing" },
-      ...(source.evidence ? [mode("evidence", "Evidence")] : []), mode("triage", "Triage"), mode("investigate", icon("pulse"), "Investigate"), ...(hasKit ? [mode("toolkit", "Toolkit")] : []), ...(report ? [mode("report", "Report")] : [])) : "";
+      ...(source.evidence ? [mode("evidence", "Evidence")] : []), mode("triage", "Triage"), mode("investigate", icon("pulse"), "Investigate"), ...(hasKit ? [mode("toolkit", "Toolkit")] : []), ...(hasPlan ? [mode("respond", "Respond")] : []), ...(report ? [mode("report", "Report")] : [])) : "";
     // kit]
     // [kit
     // Learn: lessons on each kind of break-in, for a page that has them and has findings to hold against them.
@@ -2280,7 +2283,7 @@ window.Explorer = (() => {
     // kit]
     const help = menu("Help", "help", [
       // [kit
-      source.evidence ? ["Tutorial", () => startTour("steps"), "The five steps, from what was collected to the report"] : null,
+      source.evidence ? ["Tutorial", () => startTour("steps"), "The steps, from what was collected to the report"] : null,
       school ? ["Learn to spot a break-in", study, "What to look for in each kind of break-in"] : null,
       // kit]
       // [kit
@@ -2404,7 +2407,7 @@ window.Explorer = (() => {
       const from = Math.max(0, pos - 40);
       // [kit
       return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11).map(plainly), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand,
-        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, shut: inv.shut, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q, open: inv.open, sort: inv.sort }, ...(school ? { learn: { id: learning.id, on: chosenDepth === "learn" } } : {}) };
+        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, shut: inv.shut, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, stage: inv.stage, near: inv.near, q: inv.q, open: inv.open, sort: inv.sort, plan: [...planned.open] }, ...(school ? { learn: { id: learning.id, on: chosenDepth === "learn" } } : {}) };
       // kit]
       // pii: return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand };
     }
@@ -2425,6 +2428,7 @@ window.Explorer = (() => {
       by = past.by || by; group = past.group || group; sort = past.sort || sort;
       // [kit
       Object.assign(inv, past.inv, { from: new Set((past.inv && past.inv.from) || []), kept: true });
+      planned.open = new Set(Array.isArray(inv.plan) ? inv.plan : []);
       if (source.choices && ((past.ticks || []).length || ["checked", "relevant", "aside"].some((k) => Object.keys(past[k] || {}).length))) {
         const { ticks, checked, relevant, aside } = await source.choices({ ticks: past.ticks || [], checked: past.checked || {}, relevant: past.relevant || {}, aside: past.aside || {} });
         chosenByHand = { ticks, checked, relevant, aside };
@@ -2496,7 +2500,7 @@ window.Explorer = (() => {
         if (last) b.setAttribute("aria-current", "page");
         return el("span", {}, i ? icon("chevron") : "", b);
       });
-      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low"/*[kit*/, investigate: depth === "learn" && !at().peek ? "Learn" : "Investigate", evidence: "Evidence", toolkit: "Toolkit", report: "Report", ai: "AI review"/*kit]*/ }[place])));
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low"/*[kit*/, investigate: depth === "learn" && !at().peek ? "Learn" : "Investigate", evidence: "Evidence", toolkit: "Toolkit", respond: "Respond", report: "Report", ai: "AI review"/*kit]*/ }[place])));
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
@@ -2662,6 +2666,7 @@ window.Explorer = (() => {
       if (now.place === "investigate") return depth === "learn" && !now.peek ? learnPage(mine) : investigate(mine);
       if (now.place === "evidence") return evidencePage(mine);
       if (now.place === "toolkit" && hasKit) return toolkitPage();
+      if (now.place === "respond" && hasPlan) return respondPage(mine);
       if (now.place === "report" && report) return reportPage(mine);
       if (now.place === "ai" && source.ai) return aiPage();
       // kit]
@@ -3016,9 +3021,9 @@ window.Explorer = (() => {
     // it cannot say, where it lives and how to look at it yourself. One beside each kind, not one on every row,
     // and nothing a person needs is only in the card.
     const LEARN = source.learn || {};
-    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", linux: "nixlogs", weblog: "weblog", defender: "defender", wmi: "wmi", live: "collection", cloud: "cloud", firewall: "firewall", device: "device", nas: "nas", antivirus: "antivirus", sensor: "sensor", anylog: "anylog" };
+    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", linux: "nixlogs", weblog: "weblog", defender: "defender", wmi: "wmi", live: "collection", cloud: "cloud", firewall: "firewall", device: "device", nas: "nas", antivirus: "antivirus", sensor: "sensor", anylog: "anylog", lists: "threatlists" };
     // What each kind of record is called on the filters of Investigate, in the order they are shown.
-    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", bin: "Recycle Bin", ual: "Server access", sigma: "Your rules", cloud: "Cloud logs", firewall: "Firewall logs", device: "Network device settings", nas: "Storage box logs", antivirus: "Virus protection", sensor: "Sensor and proxy logs", anylog: "Other logs" };
+    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", bin: "Recycle Bin", ual: "Server access", sigma: "Your rules", lists: "Your threat lists", cloud: "Cloud logs", firewall: "Firewall logs", device: "Network device settings", nas: "Storage box logs", antivirus: "Virus protection", sensor: "Sensor and proxy logs", anylog: "Other logs" };
     const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^remote-other$/, "remote-tools"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
       [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^hosts-file$/, "hosts"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"], [/^ticket-file$/, "kerberos"], [/^domain-map$/, "directory"],
@@ -3072,10 +3077,10 @@ window.Explorer = (() => {
 
     // What the artefact rules found, read once. ``items`` are the findings in time order.
     let found = null, signs = null;
-    const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0, from: new Set(), calm: false, relevant: false, aside: false, dates: null, near: "all" };
+    const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0, from: new Set(), calm: false, relevant: false, aside: false, dates: null, stage: "", near: "all" };
     // The kinds of record a finding was seen in.
     function seenBy(f) {
-      if (f.event) return new Set(f.mine ? [f.event.src, "sigma"] : [f.event.src]);
+      if (f.event) return new Set(f.mine ? [f.event.src, "sigma"] : f.theirs ? [f.event.src, "lists"] : [f.event.src]);
       const out = new Set((f.said || []).map((x) => x.src));
       if (!f.source) out.add("mft");
       if (f.log || f.source === "journal") out.add("journal");
@@ -3162,7 +3167,7 @@ window.Explorer = (() => {
       app.classList.remove("in-order");
       const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"),
         // Here from a lesson to look at one finding or one time.
-        depth === "learn" ? el("button", { type: "button", className: "learn-back", onclick: () => go({ place: "investigate", folder: at().folder }) }, icon("back"), "Back to the lesson") : "", source.rules ? el("button", { type: "button", className: "rules-open", onclick: () => source.rules.open() }, "Your rules") : "", source.ai ? el("button", { type: "button", className: "ai-open", onclick: openAi }, "AI review") : "", el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
+        depth === "learn" ? el("button", { type: "button", className: "learn-back", onclick: () => go({ place: "investigate", folder: at().folder }) }, icon("back"), "Back to the lesson") : "", source.rules ? el("button", { type: "button", className: "rules-open", onclick: () => source.rules.open() }, "Your rules") : "", source.threats ? el("button", { type: "button", className: "rules-open", onclick: () => source.threats.open() }, "Your threat lists") : "", source.ai ? el("button", { type: "button", className: "ai-open", onclick: openAi }, "AI review") : "", el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
       if (!data.ready) return main.replaceChildren(top, el("p", { className: "notice" }, data.why));
       const items = data.items, questions = data.catalogue.questions;
       const about = el("p", { className: "small" }, data.evidence ? "Trawl has read names, sizes and times, and the records this machine keeps about itself. It has not opened any document. Each finding says what it shows and what it cannot."
@@ -3182,7 +3187,12 @@ window.Explorer = (() => {
       const isRelevant = (f) => !!data.relevant[f.key], isAside = (f) => !!data.aside[f.key];
       // One marked relevant is there whatever it looks like, and one set aside is not, unless it is asked for.
       const wanted = (it) => (isRelevant(it.f) || (!inv.relevant && (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f))));
-      const onShow = (it) => wanted(it) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
+      // One stage of a break-in, chosen on Respond or under Filters. It holds what that page counts: not the ones that are only
+      // worth collecting, which would be in it on every machine.
+      const stages = data.catalogue.stages || [], stageNow = stages.find(([id]) => id === inv.stage);
+      if (!stageNow) inv.stage = "";
+      const inStage = (it) => !inv.stage || (it.rule.stage === inv.stage && it.rule.weight > 1);
+      const onShow = (it) => wanted(it) && inStage(it) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
       const files = (some) => new Set(some.map((it) => it.f)).size;
       const simple = depth === "simple", expert = depth === "expert", ordered = !simple && !expert, above = ordered ? "under Filters" : "above";
       // ``ui`` is the page Analyst has (inOrder). ``arriving`` is the first time in a case, ``jump`` a time to go to.
@@ -3194,7 +3204,7 @@ window.Explorer = (() => {
       if (held_ && held_.f.calm && !isRelevant(held_.f)) inv.calm = true;
       inv.switched = false;
       // The chosen records, and only the relevant ones where that is asked for.
-      const inFilters = (it) => (!inv.relevant || isRelevant(it.f)) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
+      const inFilters = (it) => inStage(it) && (!inv.relevant || isRelevant(it.f)) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
       const kept = (it) => inSimple(it.rule.weight, it.f.calm, isRelevant(it.f), isAside(it.f));
       // What the card steps through. In Simple that is what it lists, and whatever else was opened from the
       // checklist. In Expert it is every finding, as in its table.
@@ -3223,6 +3233,16 @@ window.Explorer = (() => {
             data.findings.some(isRelevant) || inv.relevant ? pill("Relevant", inv.relevant, () => { inv.relevant = !inv.relevant; refilter(); }, files(items.filter((it) => isRelevant(it.f))), "Show only the findings you marked relevant.") : "",
             ordinary ? pill("Looks ordinary", inv.calm, () => { inv.calm = !inv.calm; refilter(); }, files(items.filter((it) => it.f.calm)), "Findings with an everyday explanation. They are left out until you ask for them, and each says why.") : "",
             data.findings.some(isAside) || inv.aside ? pill("Not relevant", inv.aside, () => { inv.aside = !inv.aside; refilter(); }, files(items.filter((it) => isAside(it.f))), "Findings you set aside. They are left out until you ask for them, and each can be put back.") : ""));
+      }
+      // How far it got, as Respond has it: one stage at a time. Those with nothing in them are left out here.
+      const stager = el("div", { className: "inv-from inv-stages", role: "group", ariaLabel: "Which stage of a break-in to show findings from" });
+      function paintStages() {
+        const n = new Map();
+        for (const it of items) if (!it.run && it.rule.stage && it.rule.weight > 1 && wanted(it)) n.set(it.rule.stage, (n.get(it.rule.stage) || 0) + 1);
+        const some = stages.filter(([id]) => n.get(id) || id === inv.stage), press = (id) => () => { inv.stage = inv.stage === id ? "" : id; refilter(); };
+        stager.hidden = !some.length;
+        stager.replaceChildren(el("b", {}, "How far it got"), el("button", { type: "button", ariaPressed: String(!inv.stage), onclick: press(inv.stage) }, "Everything"),
+          ...some.map(([id, plain]) => el("button", { type: "button", ariaPressed: String(inv.stage === id), title: "What would be this step of a break-in, if an intruder did it", onclick: press(id) }, plain, el("i", {}, num(n.get(id) || 0)))));
       }
       // The dates: a finding stays when any record of it is in them, not only its own date, which can be years older.
       const dater = el("div", { className: "inv-from inv-dates", role: "group", ariaLabel: "Which dates to show findings from" }), told = el("span", { className: "small", role: "status" });
@@ -3265,11 +3285,12 @@ window.Explorer = (() => {
         told.textContent = `${num(here_)} of ${num(passing)} findings have a record in these dates.${undated ? ` ${num(undated)} with no date ${undated === 1 ? "is" : "are"} among them.` : ""}`;
       }
       function refilter() {
-        const at_ = [...picker.querySelectorAll("button")].indexOf(document.activeElement);
+        const had = [picker, stager].find((x) => x.contains(document.activeElement)), at_ = had ? [...had.querySelectorAll("button")].indexOf(document.activeElement) : -1;
         regroup();
         paintPicker();
+        paintStages();
         paintDates();
-        if (at_ >= 0) picker.querySelectorAll("button")[at_]?.focus();
+        if (at_ >= 0) had.querySelectorAll("button")[at_]?.focus();
         chart.only((i) => onShow(items[i]));
         if (walk.length && !(items[inv.picked] && onWalk(items[inv.picked]))) { inv.picked = walk.find((i) => items[i].rule.weight === 3) ?? walk[0]; rewalk(); }
         chart.pick(inv.picked, false);
@@ -3291,7 +3312,7 @@ window.Explorer = (() => {
       const near = el("section", { className: "inv-near", ariaLabel: "Findings in view, in time order", hidden: true });
       let inView = null, nearTimer = 0, drawn = false;
       // Up close: the findings in view and, from a collection, everything else its evidence saw, in the order it happened.
-      const kinds = source.events ? records.filter((k) => k !== "mft" && k !== "sigma") : [];
+      const kinds = source.events ? records.filter((k) => k !== "mft" && k !== "sigma" && k !== "lists") : [];
       inv.q = inv.q || "";
       // SRUM counts every program every hour, which buries the rest, so it is only listed when it is asked for.
       const wantedKinds = () => (inv.near === "findings" ? [] : inv.from.size ? kinds.filter((k) => inv.from.has(k)) : kinds.filter((k) => k !== "srum"));
@@ -3322,6 +3343,7 @@ window.Explorer = (() => {
         data.off && data.off.length ? el("p", { className: "notice" }, `Switched off in Settings, so not shown: ${data.off.join(", ")}. `, el("button", { type: "button", onclick: () => settings(source.lists, relist) }, "Settings")) : "",
         // What the rules somebody added could and could not do, so that no finding from them is not read as nothing there.
         data.mine ? el("p", { className: "notice mine-said" }, `Your rules: ${data.mine.said}${data.mine.stopped ? " They were stopped part-way, so this is not finished." : ""}${data.mine.unread ? " A log could not be read for them." : ""} `, el("button", { type: "button", onclick: () => source.rules.open() }, "Your rules")) : "",
+        data.theirs ? el("p", { className: "notice mine-said" }, `Your threat lists: ${data.theirs.said}${data.theirs.stopped ? " They were stopped part-way, so this is not finished." : ""} `, el("button", { type: "button", onclick: () => source.threats.open() }, "Your threat lists")) : "",
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "", ...missing];
       const summary = () => el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC" + own + "." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons ${ordered ? "above" : "below"} choose which records to look at${data.utc ? "" : "; their times are UTC" + own}.` : ""}`, explain("timestamps"));
       const layout = () => el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, simple ? days : finding), list);
@@ -3335,14 +3357,15 @@ window.Explorer = (() => {
       else if (ordered) {
         const told = [summary(), has.srum ? el("p", { className: "small" }, "SRUM's hourly counts are left out of the records between findings, because they bury the rest. Press SRUM to see them.") : "", about];
         app.classList.add("in-order");
-        ui = inOrder({ data, items, questions, label, ordinary, files, isRelevant, isAside, onShow, choose, finding, list, picker, dater, crumbs, range, openedButton, keepButton, stageBox, kinds, SOURCES, warnings, firsts, firstTimes, setDates, openRecord,
+        ui = inOrder({ data, items, questions, label, ordinary, files, isRelevant, isAside, onShow, choose, finding, list, picker, stager, dater, crumbs, range, openedButton, keepButton, stageBox, kinds, SOURCES, warnings, firsts, firstTimes, setDates, openRecord,
           walk: () => walk, sources: () => (inv.from.size ? kinds.filter((k) => inv.from.has(k)) : kinds.filter((k) => k !== "srum")), about: el("div", { className: "ti-about small" }, ...told) });
         main.replaceChildren(ui.root);
       }
-      else main.replaceChildren(top, summary(), ...warnings, firsts, picker, dater, line, table, layout(), about);
+      else main.replaceChildren(top, summary(), ...warnings, firsts, picker, stager, dater, line, table, layout(), about);
       // Every finding is outside the chosen dates: there is nothing to draw, but the way back is still there.
       if (!items.length) {
         paintPicker();
+        paintStages();
         paintDates();
         paintHead();
         line?.remove();
@@ -3570,7 +3593,7 @@ window.Explorer = (() => {
           bin ? el("p", { className: "small" }, `This is where the file was before it was deleted. Its record in the Recycle Bin is ${f.binned}, and the file itself is the $R file beside it.`) : "",
           event && event.saved ? el("p", { className: "small" }, "Settings keep no date for this. The time here is when the file was last saved, so the change was made at some point before.") : "",
           f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
-          f.names && f.names.length ? el("details", { className: "finding-names" }, el("summary", {}, event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
+          f.names && f.names.length ? el("details", { className: "finding-names", open: !!f.theirs && !r.many }, el("summary", {}, f.theirs && !r.many ? "Where this case has it" : event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
           more > data.catalogue.cap && !r.many ? el("p", { className: "small finding-cap" }, r.id === "ev-net-outside"
             ? `Only the first ${num(data.catalogue.cap)} of ${num(more)} are shown (administrator rights first, then most failures); ${num(more - data.catalogue.cap)} ${more - data.catalogue.cap === 1 ? "is" : "are"} not shown.`
             : `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
@@ -3591,13 +3614,21 @@ window.Explorer = (() => {
               // The numbers reports and other tools use for the same step. An intruder is only one way to get there.
               r.attack && r.attack.length ? el("section", { className: "attack" }, el("h4", {}, "If an intruder did it, in ATT&CK"), el("ul", {}, ...r.attack.map(([number, name]) => el("li", {},
                 el("a", { href: `https://attack.mitre.org/techniques/${number.replace(".", "/")}/`, target: "_blank", rel: "noopener noreferrer" }, number), " " + name)))) : "",
+              lookUp(f),
               yourself(f, r))),
           el("div", { className: "finding-buttons" }, mark, onLine, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
         if (simple) foldUp();
         if (expert) {
-          finding.querySelector(".finding-q").append(el("span", { className: "rule-id" }, ...(r.mine ? ["From your rules"] : ["Rule ", el("code", {}, r.id)])));
+          finding.querySelector(".finding-q").append(el("span", { className: "rule-id" }, ...(r.mine ? ["From your rules"] : r.theirs ? ["From your threat lists"] : ["Rule ", el("code", {}, r.id)])));
           for (const fold of finding.querySelectorAll("details")) fold.open = true;
         }
+      }
+      // Who may know more about what a finding names. The source is asked, and the answer goes on the card if it is still there.
+      function lookUp(f) {
+        if (!source.about || !window.RespondView) return "";
+        const place = el("div", {});
+        source.about({ finding: f.id }).then((got) => { const part = place.isConnected && window.RespondView.lookUp(got, { tool: hasKit ? openTool : null }); if (part) place.replaceWith(part); else place.remove(); }, () => place.remove());
+        return place;
       }
       // What a rule somebody added says about itself. All of it is text from the rule file: shown as text, and only a web
       // address is made a link.
@@ -3955,9 +3986,11 @@ window.Explorer = (() => {
         if (!simple) return;
         const said = inv.from.size ? `Only findings in these records are shown: ${[...inv.from].map((k) => RECORDS[k]).join(", ")}.` : "";
         const narrowed = [within ? `Only findings with a record from ${inv.dates.from ? V.sayTime(V.timeOf(inv.dates.from), false) : "the start"} to ${inv.dates.to ? V.sayTime(V.timeOf(inv.dates.to), false) : "the end"} are shown.` : "", said,
+          stageNow || inv.stage ? `Only what would be \u201c${stages.find(([id]) => id === inv.stage)?.[1] || ""}\u201d, if an intruder did it, is shown.` : "",
           inv.relevant ? "Only the findings you marked relevant are shown." : ""].filter(Boolean);
         const clear = narrowed.length ? el("p", { className: "notice" }, narrowed.join(" ") + " ", el("button", { type: "button", onclick: () => {
           inv.from.clear();
+          inv.stage = "";
           inv.relevant = false;
           if (inv.dates) setDates(null, ".inv-days button");
           else refilter();
@@ -4080,6 +4113,7 @@ window.Explorer = (() => {
       }
 
       paintPicker();
+      paintStages();
       paintDates();
       paintFinding();
       paintList();
@@ -4188,7 +4222,8 @@ window.Explorer = (() => {
           : ["below", "Below", "A finding opens under its own line and moves the rest down. Press the line again to close it."]));
       });
       opens.prepend(el("small", {}, "Open"));
-      const filters = drop("ti-filters", "Filters", ctx.picker, ctx.dater, source.rules ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.rules.open() }, "Your rules"), el("small", {}, " Your own Sigma rules, run over the event logs.")) : "",
+      const filters = drop("ti-filters", "Filters", ctx.picker, ctx.stager, ctx.dater, source.rules ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.rules.open() }, "Your rules"), el("small", {}, " Your own Sigma rules, run over the event logs.")) : "",
+        source.threats ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.threats.open() }, "Your threat lists"), el("small", {}, " Bad addresses, sites and file hashes, held against every record.")) : "",
         ctx.about);
       // The checklist drops down, or stays on the right of the list when somebody pins it and there is room for it.
       const roomy = matchMedia("(min-width:1200px)"), pinned = () => laid.checks && roomy.matches && !!chart;
@@ -4244,7 +4279,7 @@ window.Explorer = (() => {
       function counts() {
         const on = items.filter(onShow), strong = files(on.filter((it) => it.rule.weight === 3)), kinds = new Set(on.map((it) => it.rule.id));
         count.replaceChildren(el("b", {}, plural(files(on), "finding")), el("small", {}, [strong ? `${num(strong)} to look at first` : "", ctx.ordinary && !inv.calm ? `${num(ctx.ordinary)} ordinary left out` : ""].filter(Boolean).join(" \u00b7 ")));
-        const set = inv.from.size + (inv.dates ? 1 : 0) + (inv.calm ? 1 : 0) + (inv.aside ? 1 : 0) + (inv.relevant ? 1 : 0);
+        const set = inv.from.size + (inv.stage ? 1 : 0) + (inv.dates ? 1 : 0) + (inv.calm ? 1 : 0) + (inv.aside ? 1 : 0) + (inv.relevant ? 1 : 0);
         filters.badge.textContent = set ? String(set) : "";
         filters.b.classList.toggle("set", !!set);
         checks.badge.textContent = `${num([...kinds].filter((k) => data.checked[k]).length)}/${num(kinds.size)}`;
@@ -4612,7 +4647,7 @@ window.Explorer = (() => {
       const data = await findings();
       if (!data.ready) return say(data.why);
       const kept = { ...inv };
-      Object.assign(inv, { from: new Set(), dates: null, calm: false, relevant: false, aside: true, view: "time", zoom: "all", q: "", open: true, fresh: false });
+      Object.assign(inv, { from: new Set(), dates: null, stage: "", calm: false, relevant: false, aside: true, view: "time", zoom: "all", q: "", open: true, fresh: false });
       arrange(data);
       const narrow = matchMedia("(max-width:760px)").matches;
       const steps = lesson.walk.map((w) => {
@@ -4652,8 +4687,31 @@ window.Explorer = (() => {
       kit = window.Toolkit.page({ node: kit, V, source, state: at().tk || {}, explain, say,
         go: (tk, replace) => go({ place: "toolkit", folder: at().folder, tk }, replace),
         findFile: ({ name }) => find({ q: name }, 0),
+        // What can be done with a whole list, beside its name.
+        extras: { indicators: [source.indicators && window.RespondView ? ["Share what to look for", shareBox] : null, source.threats ? ["Check against a threat list", () => source.threats.open()] : null].filter(Boolean) },
         showTime, readAs: source.readAs });
       if (kit !== was || main.firstChild !== kit || main.childNodes.length > 1) main.replaceChildren(kit);
+    }
+
+    // ------------------------------------------------------------- respond
+
+    // What to do about it, which respondview.js draws. It counts what Investigate shows with no filter but the dates.
+    const planned = { open: new Set() };
+    const shareBox = guard(async () => window.RespondView.share({ ask: source.indicators, scope: await scope(), say }));
+    // The findings of one stage, or of one kind of record, with every other filter off.
+    const openOnly = (stage, from = []) => {
+      Object.assign(inv, { stage, from: new Set(from), calm: false, relevant: false, aside: false, q: "", open: false, fresh: false, view: "time", zoom: "all" });
+      return go({ place: "investigate", folder: at().folder, peek: true });
+    };
+    async function respondPage(mine) {
+      const got = await source.respond({ scope: await scope() }), data = await findings();
+      if (mine !== turn) return;
+      const back = () => openFolder(at().folder);
+      if (!got.ready) return main.replaceChildren(el("div", { className: "results-top" }, el("h2", {}, "Respond"), el("button", { type: "button", onclick: back }, icon("close"), "Back to Triage")), el("p", { className: "notice" }, got.why));
+      main.replaceChildren(window.RespondView.page({ got, state: planned, note, explain, say, back, checked: () => data.checked,
+        check: async (id, on) => { data.checked = (await source.check({ rule: id, on })).checked; readChoices(); },
+        open: openFound, stage: (id) => openOnly(id), share: source.indicators ? shareBox : null, tool: hasKit ? openTool : null,
+        lists: source.threats ? () => source.threats.open() : null, evidence: source.evidence ? () => go({ place: "evidence", folder: at().folder }) : null }));
     }
 
     // ------------------------------------------------------------ AI review
@@ -4668,6 +4726,7 @@ window.Explorer = (() => {
       if (f.calm) inv.calm = true;
       if (data.aside[key]) inv.aside = true;
       inv.relevant = false;
+      inv.stage = "";
       inv.from.clear();
       if (!data.items.some((it) => it.f === f)) { inv.dates = null; arrange(data); }
       inv.picked = Math.max(0, data.items.findIndex((it) => it.f === f && !it.run));
@@ -4960,7 +5019,7 @@ window.Explorer = (() => {
     // A click-through. Each step rings one part of the page and says what it is for. The page
     // [kit
     // stays live underneath, so the part can be tried on the spot. "page" is the file browser,
-    // and "steps", where there is evidence, goes through the five steps, opening each one.
+    // and "steps", where there is evidence, goes through the steps along the top, opening each one.
     // kit]
     // pii: // stays live underneath, so the part can be tried on the spot.
     let endTour = null, offer = null;
@@ -4969,7 +5028,7 @@ window.Explorer = (() => {
       if (wasOffered() || endTour || offer) return;
       const answer = (start) => { markOffered(); offer.remove(); offer = null; if (start) startTour(); };
       offer = el("div", { className: "tour-offer", role: "region", ariaLabel: "Tour of this page" },
-        el("b", {}, "New here?"), el("p", {}, /*[kit*/source.evidence ? "A short tutorial goes through the five steps, from what was collected to the report. You can also start it from Help."/*kit]*/
+        el("b", {}, "New here?"), el("p", {}, /*[kit*/source.evidence ? "A short tutorial goes through the steps, from what was collected to the report. You can also start it from Help."/*kit]*/
           /*[kit*/: /*kit]*/"A short tour shows what each part of this page is for. You can also start it from Help."),
         el("div", { className: "tour-buttons" }, el("button", { type: "button", onclick: () => answer(false) }, "Skip"),
           el("button", { type: "button", className: "main-button", onclick: () => answer(true) }, /*[kit*/source.evidence ? "Start the tutorial" : /*kit]*/"Take the tour")));
@@ -4991,9 +5050,9 @@ window.Explorer = (() => {
       const before = { ...panes }, wasOpen = app.classList.contains("side-open");
       const showSide = (open) => { app.classList.toggle("side-open", open); paintPanes(); };
       // [kit
-      // The five steps move about, so where someone was, or ``after``, is opened at the end.
+      // The steps move about, so where someone was, or ``after``, is opened at the end.
       const five = which === "steps" || !!given, home = five ? after || at() : null;
-      // The five steps talk about the time line and the Toolkit, so they are shown in Analyst.
+      // The steps talk about the time line and the Toolkit, so they are shown in Analyst.
       if (five && depth !== "analyst") { depth = "analyst"; inv.quick = true; paintViews(); await guard(repaint)(); }
       // kit]
       // [kit
@@ -5010,14 +5069,15 @@ window.Explorer = (() => {
       // kit]
       // [kit
       const steps = given ? given.steps : five ? [
-        { place: "evidence", part: () => modes, title: "Five steps, left to right", text: "They go from what was collected to a finished report. Work through them in order, or jump to the one you need. Nothing here changes the files you opened." },
+        { place: "evidence", part: () => modes, title: hasPlan ? "Six steps, left to right" : "Five steps, left to right", text: "They go from what was collected to a finished report. Work through them in order, or jump to the one you need. Nothing here changes the files you opened." },
         { place: "evidence", part: inside(".ev.kinds"), title: "1. Evidence: what you have", text: "Each record the machine kept, the question it answers, and whether it was read. Press ? beside one for what it is and how to look at it yourself. Anything missing says where to find it." },
         { place: "folder", part: () => main, title: "2. Triage: what was on the machine", text: "The files, laid out like a normal file window, with the folders likely to hold personal data marked. Use it to see what somebody could have taken. For a closer look at this page, choose Take the tour in Help." },
         { place: "investigate", part: inside(".inv-stage"), title: "3. Investigate: what happened, in order", text: "Each mark is something that was found, on a row for the question it answers. Scroll to zoom in, drag to move along, and click a mark to open it." },
         { place: "investigate", show: "finding", part: inside("section.finding"), title: "Read one finding", text: "What every record says about it, what that shows and what it cannot. It is a lead, not proof, so it also says how to check it by hand. Then press Relevant or Not relevant." },
         { place: "investigate", show: "list", part: inside(".inv-list"), title: "Work down the checklist", text: "Start with Look at first, and tick each kind as you finish it. Save review keeps your ticks, marks and notes in one small file." },
         { place: "toolkit", off: !hasKit, part: () => main, title: "4. Toolkit: look at the records yourself", text: "Every record that was read, as a table to search, sort and filter. Use it to see what else happened around the same time." },
-        { place: "report", off: !report, part: inside(".report-sheet"), title: "5. Report: take it away", text: "The case report, with what you marked relevant first. Download it here with the time line and the findings. It holds names from the machine, so check it before you send it." },
+        { place: "respond", off: !hasPlan, part: inside(".respond"), title: "5. Respond: what to do about it", text: "How far it got, and what to do about it in order, each step with the findings it is there for. Share what to look for gives the addresses and files to search for on your other machines." },
+        { place: "report", off: !report, part: inside(".report-sheet"), title: hasPlan ? "6. Report: take it away" : "5. Report: take it away", text: "The case report, with what you marked relevant first. Download it here with the time line and the findings. It holds names from the machine, so check it before you send it." },
         { place: report ? "report" : "investigate", part: () => [...app.querySelectorAll(".titlebar > button")].find((b) => b.textContent.includes("Home")) || help, title: "Now your own", text: "Home goes to the start page. The collector there puts a machine\u2019s records into one zip: drop that zip on the page. This tutorial stays in Help." },
       ].filter((s) => !s.off) : [
       // kit]
@@ -5315,13 +5375,19 @@ window.Explorer = (() => {
     })();
     // [kit
     const refresh = () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await readBar(); await show(true); noteSigns(); })();
+    // What Investigate is limited to, for the report and the plan: the chosen dates, and where each finding in them is put.
+    async function scope() {
+      if (!inv.dates || !source.findings) return null;
+      const data = await findings();
+      return data.ready ? { ...inv.dates, at: Object.fromEntries(data.items.filter((it) => !it.run).map((it) => [it.f.id, it.t === null ? "" : new Date(it.t).toISOString().slice(0, 19).replace("T", " ")])) } : null;
+    }
     // kit]
     // pii: const refresh = () => guard(async () => { await plant(); await readBar(); await show(true); })();
     return {
       // The numbers have changed, such as the status filter: read them again and stay here.
       refresh,
       // [kit
-      // Rules somebody added have been run or taken off: the findings are read again, and the one that was open stays.
+      // Rules or threat lists somebody added have been run or taken off: the findings are read again, and the one that was open stays.
       async rulesChanged() {
         if (!source.findings) return;
         const was = found && await found.catch(() => null), key = was && was.ready && was.items[inv.picked] ? was.items[inv.picked].f.key : null;
@@ -5332,7 +5398,7 @@ window.Explorer = (() => {
         if (data.ready) { const at_ = data.items.findIndex((it) => it.f.key === key); inv.picked = at_ >= 0 ? at_ : Math.max(0, data.items.findIndex((it) => it.rule.weight === 3 && !it.f.calm)); }
         if (!app.isConnected || !here) return; // still opening: the first place painted reads them
         paintBars();
-        if (["investigate", "report", "evidence", "folder", "find"].includes(at().place)) await guard(repaint)();
+        if (["investigate", "respond", "report", "evidence", "folder", "find"].includes(at().place)) await guard(repaint)();
       },
       // kit]
       // [kit
@@ -5340,6 +5406,9 @@ window.Explorer = (() => {
       relist,
       // The line that says an AI review is running opens its page.
       openAi,
+      // What to look for elsewhere, to copy or save, and what the threat lists somebody added found here.
+      share: () => shareBox(),
+      showLists: () => openOnly("", ["lists"]),
       // For a saved review: the chosen dates, and drawing everything again once one is put back. Dates chosen here stay.
       dates: () => inv.dates,
       restored: (dates) => { if (dates && !inv.dates) { inv.dates = dates; inv.zoom = "all"; } readChoices(); return refresh(); },
@@ -5348,12 +5417,7 @@ window.Explorer = (() => {
       // pii: restored: () => { readChoices(); return refresh(); },
       // The files on show, for the download.
       // [kit
-      // What Investigate is limited to, for the report: the chosen dates, and where each finding in them is put.
-      async scope() {
-        if (!inv.dates || !source.findings) return null;
-        const data = await findings();
-        return data.ready ? { ...inv.dates, at: Object.fromEntries(data.items.filter((it) => !it.run).map((it) => [it.f.id, it.t === null ? "" : new Date(it.t).toISOString().slice(0, 19).replace("T", " ")])) } : null;
-      },
+      scope,
       // The times to look at first, for the report, as Investigate has them with every record shown.
       async first() {
         if (!source.findings) return [];
@@ -5394,7 +5458,8 @@ window.Explorer = (() => {
     for (const b of boxes.values()) b.onchange = save;
     all.onchange = () => { for (const r of others) boxes.get(r.id).checked = all.checked; save(); };
     const mitre = rows.find((r) => r.id === "attack");
-    box.append(el("h2", {}, "Settings"), lists.rules ? el("p", {}, el("button", { type: "button", onclick: () => { box.close(); lists.rules(); } }, "Your rules"), " Run your own Sigma rules over a case's event logs.") : "", el("p", {}, "Which public threat lists to use. They are built into Trawl, so nothing is fetched. A change counts at once, and switching a list on again brings everything back."),
+    box.append(el("h2", {}, "Settings"), lists.rules ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => { box.close(); lists.rules(); } }, "Your rules"), " Run your own Sigma rules over a case's event logs.") : "",
+      lists.threats ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => { box.close(); lists.threats(); } }, "Your threat lists"), " Hold bad addresses, sites and file hashes against a case's records.") : "", el("p", {}, "Which public threat lists to use. They are built into Trawl, so nothing is fetched. A change counts at once, and switching a list on again brings everything back."),
       mitre ? row(boxes.get("attack"), mitre.name, mitre.what) : "",
       row(all, "The other lists", "All of the ones below at once."),
       el("div", { className: "lists-each" }, ...others.map((r) => row(boxes.get(r.id), r.name, r.what))), said,
@@ -7970,18 +8035,20 @@ window.JEB_WORKER = function jebWorker() {
       if (s.kind === "antivirus") { if (!e.path) e.path = e.file; if (!e.command) e.command = e.process; }
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "", bare: !!p && p.bare,
-        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), ref: text(e.ref, 60), ...(e.hidden === true ? { hidden: true } : {}), began: e.first > 0 ? Math.floor(e.first) : 0,
+        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), ref: text(e.ref, 60), ...(e.hidden === true ? { hidden: true } : {}), ...(e.url ? { link: text(e.url, 500) } : {}), ...(e.version ? { product: text(e.product, 200), version: text(e.version, 60), maker: text(e.maker, 100) } : {}), began: e.first > 0 ? Math.floor(e.first) : 0,
         ...(e.apart >= 0 ? { apart: e.apart } : {}),
         ...((s.kind === "links" || s.kind === "browser") && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
         ...(s.kind === "weblog" || FROM_AFAR.has(s.kind) ? { path: e.at || s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0, ...(s.kind === "antivirus" ? { machine: text(e.machine, 100), threat: text(e.name, 200), done: text(e.done, 10), hash: text(e.hash, 64) } : {}) } : s.kind === "linux" ? { path: s.path, ...(e.machine ? { machine: text(e.machine, 100) } : {}), sign: text(e.sign, 30), ...(e.page ? { page: text(e.page, 300) } : {}) } : {}) });
     }
-    // Each address a log has, so that every other record can be held against it.
+    // Each address a log has, so that every other record can be held against it. An event is moved to UTC once the machine's zone
+    // is known, and these times are not: in a log that does not say its zone they stay what its own clock said.
+    const looseSeen = (got.notes || []).some((n) => /hours away from UTC/.test(n)) || (got.events || []).some((e) => e && e.local);
     for (const a of got.seen || []) {
       if (!a || typeof a.ip !== "string" || !a.ip || a.ip.length > 45) continue;
       const num = (v) => (v > 0 ? Math.floor(v) : 0), ip = a.ip.toLowerCase();
       let list = X.seen.get(ip);
       if (!list) { if (X.seen.size >= MOST_ADDRESSES) break; X.seen.set(ip, list = []); }
-      if (list.length < 20) list.push({ src: s.kind, path: s.path, name: s.name, n: num(a.n) || 1, first: num(a.first), last: num(a.last), allowed: num(a.allowed), refused: num(a.refused), sent: num(a.sent), received: num(a.received), note: text(a.note, 200) });
+      if (list.length < 20) list.push({ src: s.kind, path: s.path, name: s.name, n: num(a.n) || 1, first: num(a.first), last: num(a.last), allowed: num(a.allowed), refused: num(a.refused), sent: num(a.sent), received: num(a.received), note: text(a.note, 200), ...(looseSeen ? { loose: true } : {}) });
     }
     for (const g of got.programs || []) {
       const p = g && tidy(g.path, g.who && !/^S-1-/i.test(g.who) ? g.who : s.user);
@@ -8973,6 +9040,52 @@ window.JEB_WORKER = function jebWorker() {
   // A sensor's alert by its rule's number, or else by its name, for one matter at whatever addresses. A name can hold an address.
   const ALERT = (e) => { if (/^visit /.test(e.ref)) return e.ref; const name = e.detail.replace(/: [\d,]+ times?\b.*$/s, ""), m = /\[rule (\d+:\d+)(?::\d+)?\]$/.exec(name); return m ? "rule " + m[1] : name; };
   const REFUSED = /, and refused$/;
+  // ---- programs with a hole that attackers are known to have used
+  const HOLES = self.TRAWL_HOLES || null, HOLED = HOLES ? HOLES.programs.map(([id, name, how, is, holes]) => ({ id, name, how, is: new RegExp(is, "i"), holes })) : [];
+  const numbersOf = (v) => (String(v).match(/\d+/g) || []).slice(0, 8).map(Number);
+  // Where one version stands to another: before it (-1), the same (0) or after it (1). Not a number when it stops too soon
+  // to say, as "21" does beside "21.2.68".
+  function versionBeside(v, mark) {
+    for (let i = 0; i < Math.max(v.length, mark.length); i++) {
+      if (i >= v.length) return mark.slice(i).some(Boolean) ? NaN : 0;
+      if (i >= mark.length) return v.slice(i).some(Boolean) ? 1 : 0;
+      if (v[i] !== mark[i]) return v[i] < mark[i] ? -1 : 1;
+    }
+    return 0;
+  }
+  // A hole nobody knew of until half a year after the last record is of no use to say of this case.
+  // One record from years ahead, as an installer can leave, is not the end of the case. Six within a month are.
+  function lastRecord() {
+    if (E.newest === undefined) {
+      const now = Date.now() / 1000, all = E.more.events;
+      let i = all.length - 1;
+      while (i > 0 && (all[i].t > now || (i >= 5 && all[i].t - all[i - 5].t > 30 * 86400))) i--;
+      E.newest = i >= 0 ? all[i].t : now;
+    }
+    return E.newest;
+  }
+  function holesIn(e) {
+    if (e.kind !== "installed" || !e.version || !HOLED.length) return null;
+    if (e.holed !== undefined) return e.holed;
+    e.holed = null;
+    const p = HOLED.find((x) => x.is.test(e.product)), v = p ? numbersOf(e.version) : [];
+    if (v.length < 2) return null;
+    const holes = p.holes.filter(([, , ranges, open]) => Date.parse(open) / 1000 < lastRecord() + 183 * 86400
+      && ranges.some(([from, to, last]) => (!from || versionBeside(v, numbersOf(from)) >= 0) && (last ? versionBeside(v, numbersOf(to)) <= 0 : versionBeside(v, numbersOf(to)) < 0)));
+    if (holes.length) e.holed = { p, holes, version: v.join(".").replace(/(?:\.0)+$/, "") };
+    return e.holed;
+  }
+  const holeKey = (e, how) => { const h = holesIn(e); return h && h.p.how === how && h.p.id + " " + h.version; };
+  // What is said of one: the newest hole first, because the version that mends it mends the others too.
+  function holeRows(h) {
+    const v = numbersOf(h.version), mends = (ranges) => { const r = ranges.find(([from, to, last]) => (!from || versionBeside(v, numbersOf(from)) >= 0) && (last ? versionBeside(v, numbersOf(to)) <= 0 : versionBeside(v, numbersOf(to)) < 0)); return r && !r[2] ? r[1] : ""; };
+    return h.holes.map(([cve, what, ranges, open, used, ransom]) => ({ cve, what, mended: mends(ranges), open, used: used < open ? open : used, ransom: !!ransom })).sort((a, b) => (a.open < b.open ? 1 : a.open > b.open ? -1 : 0));
+  }
+  function tellHoles(e) {
+    const h = holesIn(e), rows = holeRows(h), one = rows[0];
+    return { what: h.p.name + " " + e.version, holes: rows, detail: `${rows.length === 1 ? "A known hole" : `${rows.length} known holes`}. ${one.cve}: ${one.what}.${one.mended ? ` Mended in ${one.mended}.` : ""} Made public on ${one.open}${rows.some((r) => r.ransom) ? `. Ransomware has used ${rows.length === 1 ? "it" : "one of them"}` : ""}. ${e.detail}` };
+  }
+
   const EV_RULES = [
     { id: "ev-log-cleared", question: "traces", weight: 3, needs: "logs", learn: "log-cleared", title: "An event log was cleared",
       shows: "Someone emptied an event log. Windows writes one last record of it: which log, when, and the account that did it.",
@@ -10490,6 +10603,22 @@ window.JEB_WORKER = function jebWorker() {
       cannot: "Which of those it was. A machine that was switched off for a weekend looks the same.",
       next: "Look at what the other records have for that stretch of time.",
       pick: (e) => e.kind === "log-gap" && e.from },
+    // An installed program whose version has a hole that attackers are known to have used. The versions are from docs/holes.js.
+    { id: "ev-hole-inside", question: "ran", weight: 3, needs: "registry", byHoles: true, learn: "holes", title: "The maker's own installer of this version had a back door in it",
+      shows: "Windows lists this version as installed, and it is one that was given out with somebody else's program hidden in it.",
+      cannot: "That the hidden program did anything here.",
+      next: "Read what the maker says of it. Look at what the program started and reached from the day it was installed.",
+      pick: (e) => holeKey(e, "inside"), told: tellHoles },
+    { id: "ev-hole-reach", question: "remote", weight: 2, needs: "registry", byHoles: true, learn: "holes", title: "A server program here has a version that a known attack works on",
+      shows: "Windows lists this version as installed. It has a hole that CISA says attackers have used, and it can be reached over the network, so it may be how somebody got in.",
+      cannot: "That it was used here, that the program could be reached from outside, or that a fix was not put in some other way without the version changing.",
+      next: "Read the program's own log, and the web server's, for the days before the first strong finding. Then update it.",
+      pick: (e) => holeKey(e, "reach"), told: tellHoles },
+    { id: "ev-hole-open", question: "ran", weight: 1, needs: "registry", byHoles: true, learn: "holes", title: "A program here has a version that a known attack works on, by way of a file",
+      shows: "Windows lists this version as installed. It has a hole that CISA says attackers have used, by getting somebody to open a file or take an update.",
+      cannot: "That such a file was ever opened here. Old versions of these programs are on very many machines.",
+      next: "Look at what was downloaded and opened with it before the first strong finding. Then update it.",
+      pick: (e) => holeKey(e, "open"), told: tellHoles },
   ];
   // The lists a person can read whole: typed commands with something in them worth a look.
   const LIST_RULE = { id: "ev-typed", question: "ran", weight: 2, needs: "history", learn: "powershell", title: "PowerShell commands typed here are worth reading",
@@ -10587,6 +10716,7 @@ window.JEB_WORKER = function jebWorker() {
   }
 
   // Findings that are events: the same thing happening many times is one finding.
+  const MOST_BEHIND = 300; // records of one finding that are looked through for addresses, sites and hashes
   function eventFindings(startId) {
     // A browser's settings say which extensions it has, and nothing of the pages it was on.
     const X = E.more, have = new Set([...X.files.map((f) => (/^(?:(?:secure )?preferences|extensions\.json)$/i.test(f.name) ? "extensions" : f.kind)), ...(E.journal ? ["journal"] : [])]), found = [], totals = {}, rules = [];
@@ -10601,7 +10731,7 @@ window.JEB_WORKER = function jebWorker() {
     if (E.beneath || X.files.some((f) => f.kind === "linux" && /^Running programs \(\/proc/.test(f.what))) have.add("livelist");
     wentFurther(X.events);
     // A rule that goes by hashes is only offered when there was a list, and something to hold against it.
-    const wanted = (r) => r.needs.split(" ").some((k) => have.has(k)) && (!r.and || have.has(r.and)) && (!r.byHash || (KNOWN.size > 0 && X.hashed > 0));
+    const wanted = (r) => r.needs.split(" ").some((k) => have.has(k)) && (!r.and || have.has(r.and)) && (!r.byHash || (KNOWN.size > 0 && X.hashed > 0)) && (!r.byHoles || HOLED.length > 0);
     for (const r of EV_RULES) {
       if (!wanted(r) || isOff(r.id)) continue;
       rules.push(r);
@@ -10623,6 +10753,7 @@ window.JEB_WORKER = function jebWorker() {
         let g = groups.get(key);
         if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, apart: 0, e, head: null, who: new Set() });
         g.n++; g.sent += e.sent; g.received += e.received; g.apart += e.apart === undefined ? e.sent : e.apart;
+        if (INTEL && (g.made || (g.made = [])).length < MOST_BEHIND) g.made.push(e);
         if (r.run || ((r.calm || r.sum) && !r.many && !r.total)) (g.all || (g.all = [])).push(e);
         // So many within one hour. Events come in time order.
         if (r.burst && !g.burst) { (g.times || (g.times = [])).push(e.t); if (g.times.length > r.burst) g.times.shift(); g.burst = g.times.length === r.burst && e.t - g.times[0] <= 3600; }
@@ -10656,13 +10787,14 @@ window.JEB_WORKER = function jebWorker() {
         const inFiles = g.files && g.files.size > 1 ? ` In ${g.files.size >= 50 ? "50 or more" : g.files.size} ${r.away || "files"}: ${[...g.files].slice(0, 4).join("; ")}${g.files.size > 4 ? " and others" : ""}.` : "";
         const more = inFiles + (r.sum ? r.sum(g).replace(/^\.(?=\s)/, "") : ""); // the full stop before it is put there below
         const as = r.before && r.before(e.was ? { ...e, ...e.was, self: e } : e); // the rule and the words it had before
+        if (g.made) L.behind.set(startId + found.length, g.made);
         const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (more ? (/[.]$/.test(e.detail) ? "" : ".") + more : "");
         const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
         found.push({ id: startId + found.length, key: as ? findingKey(as[0], as[1] + (e.machine ? " | on " + e.machine : "")) : findingKey(r.keyed || r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || ((r.byHash || FROM_AFAR.has(e.src)) && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
           event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what: told.what || what, who: told.who || who, detail, from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose, ...(e.machine ? { machine: e.machine } : {}),
             ...((e.src === "weblog" || FROM_AFAR.has(e.src)) && !many ? { host: e.host, times: e.times } : {}) },
-          ...(g.ips ? crossed(g.ips, e) : {}) });
+          ...(told.holes ? { holes: told.holes } : {}), ...(g.ips ? crossed(g.ips, e) : {}) });
       }
     }
     createdIdx = null;
@@ -10680,6 +10812,7 @@ window.JEB_WORKER = function jebWorker() {
       }
       if (lists.size) totals[r.id] = lists.size;
       for (const { l, key, marked, more } of lists.values()) {
+        if (INTEL) L.behind.set(startId + found.length, marked.slice(0, MOST_BEHIND).map((m) => ({ src: l.kind, kind: "typed", what: "", t: l.t, who: l.who, command: m.text })));
         const n = marked.length - more, num = (x) => x.toLocaleString("en-GB"), things = l.title === IN_VIM ? "files and commands vim remembers" : l.kind === "device" ? "lines" : "commands", are = (x) => (x === 1 ? "is" : "are");
         const what = OLDER.test(l.title) ? `${num(n)} older ${n === 1 ? "command" : "commands"} ${are(n)} marked, and none of the newest` : more ? `${num(n)} of the newest ${num(l.rows.length)} ${things} ${are(n)} marked, and ${num(more)} older` : `${num(n)} of ${num(l.rows.length)} ${things} ${are(n)} marked`;
         found.push({ id: startId + found.length, key, rule: r.id, calm: "", folder: "", name: "", size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
@@ -11488,7 +11621,15 @@ window.JEB_WORKER = function jebWorker() {
         facets: [["by", "In", (a) => a.by.map((x) => x.name)], ["in", "How many records", (a) => (a.by.length > 2 ? "Three or more" : a.by.length === 2 ? "Two" : "One")]],
         more: (a) => [...a.by.map((x) => ({ label: x.name, value: x.say })), { label: "What the logs say of it", value: a.notes.join("\n") }],
         way: (a) => ({ name: a.ip, t: a.last, mark: a.by.length > 1 ? `In ${a.by.length} kinds of record` : "", asName: false }),
-        notes: ["Private addresses, such as 10.0.0.4, are left out. Times from a log that does not name its time zone are that log's own."] }) },
+        notes: ["Private addresses, such as 10.0.0.4, are left out.", ...(E.more.loose || [...E.more.seen.values()].some((list) => list.some((s) => s.loose)) ? [NO_ZONE] : [])] }) },
+    { id: "indicators", group: "In and out", name: "Addresses, sites and hashes", what: "Every address, site, web address, email address and file hash the records name, and the strongest finding that names it. This is what the lists you share are made from.", unit: "things", learn: "indicators", made: "record that names one",
+      n: () => (INTEL ? things().size : 0), table: () => ({ rows: thingRows(null), sort: "standing", time: (x) => x.last, text: (x) => [x.value, fileOf(x), ...x.full, x.title].join("\n"),
+        cols: [["value", "Address, site or hash", "text", (x) => x.value], ["kind", "Kind", "text", (x) => INTEL.nameOf(x.kind)], ...([...things().values()].some(fileOf) ? [["file", "File", "text", fileOf]] : []), ["standing", "Strongest finding", "text", (x) => x.title || "None", (x) => x.score * 1e11 + x.last], ["way", "How it was met", "text", (x) => WAYS[x.way] || ""], ["n", "Times", "number", (x) => x.n], ["first", "First", "time", (x) => x.first], ["last", "Last", "time", (x) => x.last]],
+        facets: [["kind", "Kind", (x) => INTEL.nameOf(x.kind)], ["share", "In what you share", (x) => (x.share ? "Yes" : x.only ? "No: it only knocked" : x.quiet === "ours" ? "No: it is your own" : x.quiet ? "No: many have it" : "No: no strong finding")], ["way", "How it was met", (x) => WAYS[x.way] || ""], ["src", "Record", (x) => [...x.src].map((v) => SAID_BY[v] || (v === "amcache" ? "Amcache" : "File list"))[0] || ""]],
+        more: (x) => [{ label: "Not shared because", value: x.quiet ? NOT_SAID[x.quiet] || "" : x.only ? "It only knocked, as very many do" : "" }, { label: "Time zone", value: x.loose ? "At least one log that has it does not say its own, so these times can be hours away from UTC" : "" }, { label: "With what came after the question mark", value: [...x.full].join("\n") }, { label: "Findings that name it", value: [...new Set(x.mine.map((f) => titled(namers().rules.get(f.rule))))].join("\n") },
+          { label: "Where it was seen", value: x.at.map(({ e }) => [stampBy(e.t || e.last || 0, e), e.what || "", pathAnd(e.folder || "", e.name || ""), e.who || ""].filter(Boolean).join("  ")).join("\n") }],
+        way: (x) => ({ name: x.value, t: x.last, asName: false, mark: x.score >= 3 ? "A finding worth a look names it" : "", sites: INTEL.sites(x.kind, x.value, x.last ? dayName(x.last) : "") }),
+        notes: ["Only what this case's records name is here. Whether one is bad is for you to look up: open a row for the sites that say more about it.", ...([...things().values()].some((x) => x.loose) ? [NO_ZONE] : [])] }) },
     { id: "caught", group: "What ran", name: "What Defender found", what: "Every threat Defender named, what it did about it, and each time it was switched off or told to skip something.", unit: "records", learn: "defender", made: "Defender's event log or its detection records", kinds: ["defender"],
       n: () => count(E.more.events, isGuard), table: () => eventTable(isGuard, [eventCells.t, eventCells.what, ["file", "File", "path", (e) => pathAnd(e.folder, e.name)], eventCells.detail, eventCells.who], [["what", "What happened", (e) => e.what], ["who", "Account", (e) => e.who], ["from", "Read from", (e) => SAID_BY[e.src] || e.src]]) },
     { id: "starts", group: "Set to start", name: "Starts by itself", what: "Services, sign-in programs, start-up shortcuts, scheduled tasks and WMI subscriptions, in one list.", unit: "entries", learn: "autostart", made: "registry hives or scheduled tasks", kinds: ["tasks"],
@@ -11637,7 +11778,7 @@ window.JEB_WORKER = function jebWorker() {
     const TOOLS = TOOLKIT.filter((t) => !t.ref || !OFF.has("notes"));
     const shown = ({ id, group, name, what, unit, learn, made, ref }) => ({ id, group, name, what, unit, learn, made, ...(ref ? { ref } : {}) });
     // The kinds of file each tool draws on. When some were read, an empty tool means there were none, not that they are missing.
-    const FROM = { signins: "logs linux", remembered: "registry", commands: "logs linux", amcache: "registry", logs: "logs", remote: "tools", browser: "browser", network: "srum", drives: "registry tools logs", opened: "links registry", web: "weblog", cloud: "cloud", firewall: "firewall", nas: "nas", antivirus: "antivirus", sensor: "sensor", device: "device", starts: "registry tasks wmi", lists: "registry history linux", machine: "registry linux", bin: "bin" };
+    const FROM = { indicators: "logs linux registry browser weblog srum tools history defender cloud firewall device nas antivirus sensor", signins: "logs linux", remembered: "registry", commands: "logs linux", amcache: "registry", logs: "logs", remote: "tools", browser: "browser", network: "srum", drives: "registry tools logs", opened: "links registry", web: "weblog", cloud: "cloud", firewall: "firewall", nas: "nas", antivirus: "antivirus", sensor: "sensor", device: "device", starts: "registry tasks wmi", lists: "registry history linux", machine: "registry linux", bin: "bin" };
     const why = (t) => (t.id === "bin" && drive.bin && !drive.bin.n && !(E.kinds.get("linux") || {}).read ? "The Recycle Bin was empty." : t.id === "web" && drive.weblog && !drive.weblog.n ? "There are none on this drive." : (FROM[t.id] || "").split(" ").some((k) => k && (E.kinds.get(k) || {}).read) && (t.id !== "amcache" || E.sources.some((s) => t.from.test(s.name))) ? "Looked, and there were none." : "");
     if (!E) return { ready: false, tools: TOOLS.map((t) => ({ ...shown(t), n: t.ref ? t.n() : 0, files: [] })) };
     const used = new Set(E.more.files.filter((f) => f.events || f.records).map((f) => f.path)), drive = onDrive() || {}; // the files with something in them first
@@ -12220,7 +12361,7 @@ window.JEB_WORKER = function jebWorker() {
       L[as].set(key, [when, why]);
     }
     let checked = 0;
-    for (const [rule, when] of pairs(r.checked)) if ((kinds.has(rule) || /^sigma-\d{1,16}$/.test(rule)) && isStamp(when)) { checked++; if (!(L.checked.get(rule) > when)) L.checked.set(rule, when); }
+    for (const [rule, when] of pairs(r.checked)) if ((kinds.has(rule) || /^sigma-\d{1,16}$/.test(rule) || PLANNED.has(rule) || Object.hasOwn(THEIRS, rule)) && isStamp(when)) { checked++; if (!(L.checked.get(rule) > when)) L.checked.set(rule, when); }
     // kit]
     // pii: if (from.print !== printOf() && !sure) return { other: true, name: String(from.name || "").slice(0, 200), files: Number(from.files) || 0, saved: isStamp(r.saved) ? r.saved : "" };
     const ticks = new Map((Array.isArray(r.ticks) ? r.ticks : []).filter((x) => Array.isArray(x) && Number.isSafeInteger(x[0])).map(([mark, on]) => [mark, !!on]));
@@ -12752,10 +12893,279 @@ window.JEB_WORKER = function jebWorker() {
     return `${n(s.matched)} of ${n(s.read)} matched.${gaps ? ` ${gaps}, so no match from ${not + partly === 1 ? "it" : "those"} says little.` : ""}`;
   }
 
+  // ---------------------------------------------------------------- what can be looked for elsewhere
+  // The addresses, sites, web addresses, file hashes and email addresses in the records (docs/intel.js knows them when it
+  // sees them), which findings name each, and lists somebody added held against them. Nothing is asked of any other site.
+  const INTEL = self.TRAWL_INTEL ? self.TRAWL_INTEL() : null;
+  // Said where times stand that nobody could turn into UTC. The Toolkit takes "UTC" off its columns when it reads "which time zone".
+  const NO_ZONE = "A log here does not say which time zone it is in, so times from it can be hours away from UTC.", LOCAL_TIME = " (local time)";
+  const stampBy = (t, e) => (t ? stampOf(t) + (e.loose ? LOCAL_TIME : "") : "");
+  // How a thing was met. An address that only knocked says little. One that got in, or that this machine went to, says more.
+  const WAYS = { in: "It came in", out: "This machine went to it", file: "A file here has it", named: "Named in a command or a record", met: "In a log of another machine", tried: "It only tried" };
+  const KNOCKS = /^(?:logon-failed|lockout|web-scan|vpn-failed|nas-guess|fw-scan|fw-threat|cloud-(?:guessed|spray|probed|refused|aws-probe)|sensor-(?:alert|inside)|dns-flood|sql-blocked|hosts-blocked)$/;
+  const LEAVES = /^(?:visit|download|search|extension|browsed|opened|share|rdp-out|remote-out|remote-shell|dns(?:-out|-tunnel)?|tunnel|port-forward|transfer-setup|tool-used|mail-command|mailclient|hosts-sent|fw-(?:out|big|regular)|sensor-(?:beacon|download|big|dns)|network-use)$/;
+  function wayOf(e) {
+    if (KNOCKS.test(e.kind)) return "tried";
+    if (e.src === "weblog") return /^web-(?:shell|ran)$/.test(e.kind) || (/^web-(?:sent|attack|login|new-page)$/.test(e.kind) && /^(?:high|home)$/.test(e.level)) ? "in" : "tried";
+    if (e.kind === "connection") return /accepted/.test(e.what) || /^in\b/.test(e.ref) ? "in" : "out";
+    if (LEAVES.test(e.kind)) return "out";
+    return e.src === "antivirus" || e.src === "defender" ? "named" : "in";
+  }
+  // In the words of an event an address counts only behind a word that says so: a program's version looks the same.
+  const SPOKEN = /\b(?:from|to|at|with|via|address|server|host)\s([[\w.:-]{4,253})/gi, SAYS_ONE = /[.:]\w/;
+  // The names of this network's own machines are no use to anybody else, and no sign of anything. The mail addresses its
+  // accounts sign in with are its own too, and are people's: a log of the cloud or the firewall has them by the hundred.
+  // Who only tried is left out here, as is what a remote tool calls an account, because that is the helper's own.
+  const HAS_STAFF = /^(?:cloud|firewall|device|nas|antivirus|sensor|logs|linux)$/;
+  function ours(name) {
+    if (!E.ours) {
+      E.ours = new Set();
+      const met = new Set();
+      for (const e of E.more.events) {
+        if (!e.who || !e.who.includes("@") || met.has(e.who) || !HAS_STAFF.test(e.src) || KNOCKS.test(e.kind)) continue;
+        met.add(e.who);
+        // At a service where anybody has an address, only that one address is theirs.
+        for (const x of INTEL.pull(e.who, { bare: false })) if (x.kind === "email") { const site = x.value.slice(x.value.indexOf("@") + 1); E.ours.add(INTEL.publicMail(site) ? x.value : site); }
+      }
+      for (const full of [...E.more.computers, ...E.more.machine.filter((m) => /^(?:dns )?domain$/i.test(m.label)).map((m) => "x." + m.value)]) { const low = full.toLowerCase(), cut = low.indexOf("."); if (cut > 0 && low.indexOf(".", cut + 1) > 0) E.ours.add(low.slice(cut + 1)); }
+    }
+    for (let at = 0; ; ) { if (E.ours.has(name.slice(at))) return true; at = name.indexOf(".", at) + 1; if (!at) return false; }
+  }
+  const isOurs = (kind, value) => (kind === "email" ? ours(value.slice(value.indexOf("@") + 1)) || E.ours.has(value) : /^(?:domain|url)$/.test(kind) && ours(value.replace(/^\w+:\/\//, "").replace(/[/:].*$/, "")));
+  // Everything of that kind in one event, as [kind, value, way, whole web address]. ``e`` can be a record of a program too.
+  function thingsOf(e) {
+    const out = [], put = (list, way) => { for (const x of list) out.push([x.kind, x.value, way, x.full || ""]); };
+    if (e.facts) { for (const f of e.facts) if (/^(?:SHA-1|SHA-256|MD5)$/.test(f.label)) put(INTEL.pull("sha: hash " + f.value), "file"); return out; }
+    const way = wayOf(e);
+    if (e.host) put(INTEL.pull(e.host, { sure: true }), way);
+    if (e.link) put(INTEL.pull(e.link, { bare: false }), "out");
+    if (e.page && (/^dns/.test(e.kind) || e.page.includes("://"))) put(INTEL.pull(e.page, /^dns/.test(e.kind) ? { sure: true } : { bare: false }), "named");
+    if (e.hash) put(INTEL.pull("hash " + e.hash), "file");
+    if (e.sha1) put(INTEL.pull("hash " + e.sha1), "file");
+    if (e.detail && SAYS_ONE.test(e.detail) && e.kind !== "installed") {
+      put(INTEL.pull(e.detail, { bare: false }), way === "tried" || way === "in" ? "named" : way);
+      if (!e.host || e.src === "logs") for (const m of e.detail.matchAll(SPOKEN)) put(INTEL.pull(m[1].replace(/[.:]+$/, "")), way);
+    }
+    // What was sent to a web site is the sender's: this machine need not have done it.
+    const said = e.src === "weblog" ? "named" : "out";
+    if (e.command && SAYS_ONE.test(e.command)) put(INTEL.pull(e.command), said);
+    if (e.decoded && SAYS_ONE.test(e.decoded)) put(INTEL.pull(e.decoded), said);
+    if (/^(?:browsed|opened|share)$/.test(e.kind) && !e.drive) { const m = /^(?:ftp:|https?:)?\\*(?:[^\\@]*@)?((?:[\w-]+\.)+[\w-]+)(?:\\|$)/i.exec(e.folder || e.name || ""); if (m) put(INTEL.pull(m[1]), "out"); }
+    return out;
+  }
+  // Each of them once, over the whole case.
+  function things() {
+    if (E.things) return E.things;
+    const all = new Map(), kept = new Map();
+    const add = (kind, value, way, full, e, t, n, first, loose) => {
+      const key = kind + "|" + value;
+      let x = all.get(key);
+      if (!x) all.set(key, x = { kind, value, n: 0, first: 0, last: 0, loose: false, ways: new Set(), src: new Set(), at: [], full: new Set(), quiet: isOurs(kind, value) ? "ours" : INTEL.quiet(kind, value) });
+      x.n += n; x.ways.add(way); x.src.add(chipOf(e));
+      if (first || t) { if (!x.first || (first || t) < x.first) x.first = first || t; if (t > x.last) x.last = t; if (loose) x.loose = true; }
+      if (x.at.length < 5 || (way !== "tried" && x.at.some((o) => o.way === "tried"))) { if (x.at.length >= 5) x.at.splice(x.at.findIndex((o) => o.way === "tried"), 1); x.at.push({ way, e }); }
+      if (full && x.full.size < 20) x.full.add(full);
+      // Blocking the hash of a part of Windows does harm, also when somebody had renamed the file.
+      if (e.facts && !x.quiet && e.facts.some((f) => f.label === "Publisher" && /^microsoft\b/i.test(f.value))) x.quiet = "microsoft";
+    };
+    for (const e of [...E.more.events, ...E.more.known]) {
+      if (e.again && !e.sha1) continue;
+      // Failed sign-ins come by the hundred thousand, and most say the same.
+      const same = e.kind === "logon-failed" ? e.host + "\n" + e.detail : "";
+      let list = same ? kept.get(same) : null;
+      if (!list) { list = thingsOf(e); if (same && kept.size < 50000) kept.set(same, list); }
+      const seen = new Set();
+      for (const [kind, value, way, full] of list) { const once = kind + value; if (seen.has(once)) { all.get(kind + "|" + value).ways.add(way); continue; } seen.add(once); add(kind, value, way, full, e, e.t, e.times || 1, e.began, e.loose); }
+    }
+    for (const g of E.more.programs) if (g.facts.length) for (const [kind, value, way] of thingsOf(g)) add(kind, value, way, "", g, g.last || g.first, 1, g.first);
+    // The logs of other machines count every address they have, also where no event came of it.
+    for (const [ip, list] of E.more.seen) if (!PRIVATE.test(ip)) for (const s of list) {
+      const x = all.get("ip|" + ip);
+      if (x && x.src.has(s.src)) continue;
+      add("ip", ip, s.src === "weblog" ? "tried" : s.sent > 0 && s.allowed > 0 ? "out" : "met", "", { src: s.src, kind: "", what: s.note || "Seen in this log", who: "", detail: "", from: s.name, t: s.last, loose: !!s.loose }, s.last, s.n, s.first, s.loose);
+    }
+    return (E.things = all);
+  }
+  // What a file with this hash was called here.
+  const fileOf = (x) => (/^(?:sha|md5)/.test(x.kind) ? (x.at.find(({ e }) => e.name) || { e: {} }).e.name || "" : "");
+  // Which findings name each. ``L.behind`` has the records every finding was made from.
+  function namers() {
+    const got = findings();
+    if (L.named && L.named.of === L.found) return L.named;
+    const rules = new Map(got.catalogue.rules.map((r) => [r.id, r])), by = new Map();
+    for (const f of got.findings) {
+      const r = rules.get(f.rule);
+      if (r.theirs) { if (f.thing) (by.get(f.thing) || by.set(f.thing, []).get(f.thing)).push(f); continue; }
+      for (const e of L.behind.get(f.id) || []) for (const [kind, value] of thingsOf(e)) {
+        const key = kind + "|" + value;
+        let list = by.get(key);
+        if (!list) by.set(key, list = []);
+        if (!list.includes(f) && list.length < 50) list.push(f);
+      }
+    }
+    return (L.named = { of: L.found, by, rules });
+  }
+  // A mark is kept under the finding's number written as text, and a finding has the number itself.
+  const isMarked = (as, f) => L[as].has(String(f.key)), rankOf = (f, rules) => (isMarked("relevant", f) ? 5 : f.calm || isMarked("aside", f) ? 0 : rules.get(f.rule).weight + 1);
+  // One row for each, the ones a strong finding names first. ``share`` is whether it goes in what is given to others: only what
+  // a finding to look at names, and nothing everybody has, nothing of this network and no address that only knocked.
+  function thingRows(scope) {
+    const { by, rules } = namers(), out = [];
+    for (const [key, x] of things()) {
+      const mine = (by.get(key) || []).filter((f) => !scope || scope.at[f.id] !== undefined || isMarked("relevant", f)).sort((a, b) => rankOf(b, rules) - rankOf(a, rules) || (a.when < b.when ? 1 : -1)), top = mine[0], score = top ? rankOf(top, rules) : 0;
+      const way = Object.keys(WAYS).find((w) => x.ways.has(w));
+      out.push({ ...x, way, mine, top, score, title: top ? titled(rules.get(top.rule)) : "", share: score >= 3 && !x.quiet && (way !== "tried" || score === 5), only: score >= 3 && !x.quiet && way === "tried" && score < 5 });
+    }
+    return out.sort((a, b) => b.score - a.score || b.last - a.last || (a.value < b.value ? -1 : 1));
+  }
+  const NOT_SAID = { ordinary: "A site or file nearly everybody has", maker: "The site of the program's own maker", shared: "A site anybody can put something on", resolver: "A public name server", ours: "It is this organisation's own", microsoft: "A file that says it is Microsoft's. Look it up before you share it" };
+  // The indicators somebody can take away, in the form asked for.
+  const MOST_SHARED = 1000, FORMS_OUT = { text: ["txt", "text/plain"], csv: ["csv", "text/csv"], stix: ["json", "application/json"], misp: ["json", "application/json"], kql: ["kql", "text/plain"] };
+  function sharedThings(scope, sure = false) {
+    const all = E && INTEL && findings().ready ? thingRows(scope) : [], rules = all.length ? namers().rules : null, rows = all.filter((x) => x.share && (!sure || x.score === 5));
+    return { sure: count(all, (x) => x.share && x.score === 5), only: count(all, (x) => x.only), own: count(all, (x) => x.score >= 3 && x.quiet === "ours"), quiet: count(all, (x) => x.score >= 3 && !!x.quiet && x.quiet !== "ours"), more: Math.max(0, rows.length - MOST_SHARED),
+      rows: rows.slice(0, MOST_SHARED).map((x) => ({ kind: x.kind, value: x.value, file: fileOf(x), first: stampOf(x.first), last: stampOf(x.last), loose: x.loose, n: x.n, way: WAYS[x.way], why: x.title, seen: [...x.src].map((s) => SAID_BY[s] || (s === "amcache" ? "Amcache" : "File list")).join(", "), key: x.top.key,
+        techniques: [...new Set(x.mine.filter((f) => rankOf(f, rules) >= 3).flatMap((f) => (rules.get(f.rule).attack || []).map(([n]) => n)))].slice(0, 6), sure: x.score === 5 })) };
+  }
+  // ``sure`` keeps to what the findings somebody marked relevant name.
+  function indicators({ scope = null, format = "", tlp = "", sure = false } = {}) {
+    const got = sharedThings(scope, sure);
+    if (!format) return { ...got, rows: got.rows.slice(0, 400), total: got.rows.length, kinds: INTEL ? INTEL.KINDS.map(([id, name]) => [id, name, count(got.rows, (x) => x.kind === id)]).filter((k) => k[2]) : [] };
+    if (!Object.hasOwn(FORMS_OUT, format)) throw new ListingError("There is no such form.");
+    return { text: INTEL.write(format, got.rows, { tlp }), end: FORMS_OUT[format][0], type: FORMS_OUT[format][1], n: got.rows.length };
+  }
+
+  // ---- lists somebody added
+  // A list of addresses, sites or hashes that somebody else calls bad, held against what this case has. Text, CSV, STIX and
+  // MISP all do. A list is read a piece at a time and only what matches is kept, so it can be of any length.
+  // The lists in a zip, for a page that asks before anything is run. Only files that lists come in are taken out.
+  const LISTS_COME_IN = /\.(?:txt|csv|tsv|json|stix2?|xml|ioc|list|lst|netset|ipset|md5|sha1|sha256|adoc|md)$/i, NO_LIST = /(?:^|\/)(?:readme|licen[cs]e|contributing|changelog|security|code_of_conduct|requirements|package(?:-lock)?)\.(?:md|txt|json)$/i, MOST_ZIPPED = 192 * 1024 ** 2, MOST_FILES_IN = 5000;
+  async function listZip({ file, path }) {
+    const all = (await sourcesOf([{ file, path }], () => () => {})).filter((x) => LISTS_COME_IN.test(x.path) && !NO_LIST.test(x.path)), files = [];
+    let total = 0, left = Math.max(0, all.length - MOST_FILES_IN);
+    for (const x of all.slice(0, MOST_FILES_IN)) {
+      if (x.size > MOST_ZIPPED || total + x.size > MOST_ZIPPED) { left++; continue; }
+      try { const bytes = await wholeOf(x, MOST_ZIPPED, () => {}); total += bytes.length; files.push({ name: x.path, file: new Blob([bytes]) }); } catch { left++; }
+    }
+    return { files, left };
+  }
+
+  let listTurn = 0, listStopped = false;
+  function listsStop() { listStopped = true; return {}; }
+  function listsClear() {
+    listTurn++;
+    if (L) { L.held = null; L.found = null; }
+    return {};
+  }
+  const MOST_SAID = 5;
+  async function listsRun({ files }) {
+    if (!INTEL || !E || !L || !L.spots) throw new ListingError("A list needs records to be held against. Open a collection first.");
+    const turn = ++listTurn, listing = L, all = things(), out = [], hits = new Map();
+    listStopped = false;
+    // Sites are also found by the end of their name: a list has "example.net", and the machine went to "a.example.net".
+    const under = new Map(), addresses = [];
+    for (const x of all.values()) {
+      if (x.kind === "domain") for (let at = x.value.indexOf(".") + 1; at > 0; at = x.value.indexOf(".", at) + 1) { const end = x.value.slice(at); if (!end.includes(".")) break; under.has(end) ? under.get(end).push(x) : under.set(end, [x]); }
+      if (x.kind === "ip" && INTEL.isFour(x.value)) addresses.push([INTEL.numberOf(x.value), x]);
+    }
+    addresses.sort((a, b) => a[0] - b[0]);
+    let told = 0;
+    const total = files.reduce((n, f) => n + f.file.size, 0);
+    let before = 0;
+    for (const { name, file } of files) {
+      if (listStopped) break;
+      const list = { name: plainText(name, 120), entries: 0, matched: new Set(), left: 0, why: "" };
+      out.push(list);
+      const hit = (x, says, how, by) => {
+        const key = x.kind + "|" + x.value;
+        let h = hits.get(key);
+        if (!h) hits.set(key, h = { x, says: [] });
+        list.matched.add(key);
+        if (by !== "url") h.sure = true;
+        if (h.says.length < MOST_SAID && !h.says.some((s) => s.list === list.name)) h.says.push({ list: list.name, words: INTEL.plain(says(), 300), how });
+      };
+      const reads = INTEL.held(name, ({ kind, value, by, full }, says) => {
+        if (kind === "range") {
+          const [ip, bits] = value.split("/"), size = 2 ** (32 - bits), start = Math.floor(INTEL.numberOf(ip) / size) * size;
+          let lo = 0, hi = addresses.length;
+          while (lo < hi) { const mid = (lo + hi) >> 1; if (addresses[mid][0] < start) lo = mid + 1; else hi = mid; }
+          for (; lo < addresses.length && addresses[lo][0] < start + size; lo++) hit(addresses[lo][1], says, "It is in the range " + value + ".");
+          return;
+        }
+        // Whether a page was asked for in the clear says nothing.
+        const x = all.get(kind + "|" + value) || (kind === "url" ? all.get("url|" + (value.startsWith("https:") ? "http" + value.slice(5) : value.replace(/^http:/, "https:"))) : null);
+        if (x) hit(x, says, by === "url" ? "The list has a page on it." : kind === "url" && full && !x.full.has(full) && full.includes("?") ? "The list has this page with other words after the question mark." : "", by);
+        if (kind === "domain" && !by) for (const y of under.get(value) || []) if (!y.quiet) hit(y, says, "The list has " + value + ", which it belongs to.");
+      });
+      try {
+        const stream = file.stream(), packed = /\.gz$/i.test(name) ? stream.pipeThrough(new DecompressionStream("gzip")) : stream, reader = packed.getReader();
+        let read = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done || listStopped) break;
+          read += value.length;
+          for (let at = 0; at < value.length; at += 262144) reads.push(value.subarray(at, at + 262144));
+          if (performance.now() - told > 200) { told = performance.now(); self.postMessage({ type: "sigma", fraction: total ? Math.min(1, (before + read) / total) : 1, what: name, matched: hits.size, lists: true }); await new Promise((go) => setTimeout(go, 0)); }
+        }
+        const counts = reads.end();
+        Object.assign(list, { entries: counts.entries, left: counts.left, why: listStopped ? "Stopped part-way, so not finished." : counts.why || (counts.entries ? "" : "Nothing in it looks like an address, a site, a hash or an email address.") });
+      } catch (e) { list.why = e instanceof RangeError ? "The browser ran out of memory for it." : "It could not be read."; }
+      before += file.size;
+    }
+    if (turn !== listTurn || listing !== L) return { replaced: true };
+    L.held = { lists: out.map((l) => ({ ...l, matched: l.matched.size })), hits, stopped: listStopped, against: all.size };
+    L.found = null;
+    return listsSummary();
+  }
+  function listsSummary() {
+    const H = L && L.held;
+    if (!H) return null;
+    const n = (v) => v.toLocaleString("en-GB"), entries = H.lists.reduce((t, l) => t + l.entries, 0);
+    return { lists: H.lists, entries, matched: H.hits.size, against: H.against, stopped: H.stopped,
+      said: `${n(H.hits.size)} of the ${n(H.against)} addresses, sites and hashes in this case ${H.hits.size === 1 ? "is" : "are"} on ${H.lists.length === 1 ? "your list" : "your lists"}, which ${H.lists.length === 1 ? "has" : "have"} ${n(entries)} ${entries === 1 ? "entry" : "entries"}.` };
+  }
+  // What a list says is somebody else's word, so every finding of this kind says whose.
+  const THEIRS = {
+    "list-file": { question: "ran", weight: 3, title: "A file here is on your list, by its hash", shows: "A file on this machine has the same hash as an entry of a list you added, so it is the same file, whatever its name.", cannot: "That it ran, or that the list is right. Trawl did not make the list and has not checked it.", next: "Find the file's other records, and read what the list says of it." },
+    "list-out": { question: "left", weight: 3, title: "This machine went to something on your list", shows: "The records have this machine going to an address or a site that is on a list you added.", cannot: "What was sent or fetched, unless another record says so. An address can have had another owner on the day the list was made, and many sites can share one.", next: "Look at what ran on this machine at that time, and for the same address on other machines." },
+    "list-in": { question: "remote", weight: 3, title: "Somebody came in from an address on your list", shows: "A sign-in, a session or a request that worked came from an address that is on a list you added.", cannot: "Who it was. Addresses change hands, and some lists hold every address of a service that ordinary people use too, such as a VPN or Tor.", next: "Look at what that account did from then on." },
+    "list-page": { question: "left", weight: 2, title: "Your list has a page on a site that is named here", shows: "A list you added has one page of this site, and the records name the site or another page of it.", cannot: "That it was that page. On a site with many users the others have nothing to do with it.", next: "Set the address in the list beside the one in the record." },
+    "list-named": { question: "ran", weight: 2, title: "A record names something on your list", shows: "An address, a site or a name that is on a list you added is in a command or in the words of a record.", cannot: "That this machine reached it.", next: "Read the record, then look for connections at the same time." },
+    "list-met": { question: "remote", weight: 2, title: "A log of another machine has an address on your list", shows: "The log of a firewall, a proxy or another machine has an address that is on a list you added.", cannot: "Which machine it had to do with, or whether anything got through, unless the log says so.", next: "Open the log at that address and see what was let through." },
+    "list-tried": { question: "remote", weight: 1, title: "Addresses on your list knocked", many: true, shows: "Addresses on a list you added tried to sign in or looked for holes, and the records have none of them getting in.", cannot: "That anything happened. Every machine on the internet is knocked on by addresses like these all day.", next: "Nothing, unless one of them is in another finding too." },
+  };
+  // They come after all others, whose numbers, keys and order are the same with lists and without.
+  function listFindings(startId) {
+    const H = L.held, found = [], totals = {}, rules = [];
+    if (!H || !H.hits.size) return { found, totals, rules };
+    const groups = new Map(Object.keys(THEIRS).map((id) => [id, []]));
+    for (const h of H.hits.values()) {
+      const w = h.x.ways, id = /^(?:sha|md5)/.test(h.x.kind) ? "list-file" : (w.has("out") || w.has("in") || w.has("named")) && !h.sure ? "list-page" : w.has("out") ? "list-out" : w.has("in") ? "list-in" : w.has("named") ? "list-named" : w.has("met") ? "list-met" : "list-tried";
+      groups.get(id).push(h);
+    }
+    const line = ({ way, e }) => [stampBy(e.t || e.last || e.first || 0, e), [chipOf(e) === "amcache" ? "Amcache" : SAID_BY[e.src] || "", e.what || (e.facts ? "has this hash for" : ""), pathAnd(e.folder || "", e.name || ""), e.who ? "(" + e.who + ")" : "", (e.command || e.detail || "").slice(0, 200)].filter(Boolean).join(" ").replace(/\s+/g, " ")].filter(Boolean).join("  ");
+    // The words are a stranger's, so they stand in quotation marks wherever they are printed. A list that only has the thing itself says nothing of it.
+    const same = (h, words) => words.toLowerCase().replace(/^hxxp/, "http").replace(/\[\.\]/g, ".").replace(/^["'\s]+|["'\s,;]+$/g, "") === h.x.value.toLowerCase();
+    const sayList = (h) => h.says.map((s) => (same(h, s.words) ? `${s.list} has it and says no more` : `${s.list}: \u201c${s.words.replace(/[\u201c\u201d]/g, "'")}\u201d`) + (s.how ? " (" + s.how.replace(/\.$/, "") + ")" : "")).join("; ");
+    for (const [id, list] of groups) {
+      if (!list.length) continue;
+      const r = { id, many: false, learn: "threatlists", attack: [], theirs: true, ...THEIRS[id] };
+      rules.push(r);
+      list.sort((a, b) => b.x.last - a.x.last || (a.x.value < b.x.value ? -1 : 1));
+      totals[id] = r.many ? 1 : list.length;
+      const row = (key, x, what, detail, n, names, e) => found.push({ id: startId + found.length, key: findingKey("list", ...key), rule: id, theirs: true, calm: "", folder: (e && e.folder) || "", name: (e && e.name) || "", size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "", when: stampOf(x.last), files: 1, first: x.first && x.first < x.last ? stampOf(x.first) : "", names, source: "event", ...(x.value ? { thing: x.kind + "|" + x.value } : {}),
+        event: { by: "Your list", src: (e && chipOf(e)) || "logs", open: { tool: "indicators", q: r.many ? "" : x.value }, what, who: (e && e.who) || "", detail, from: (e && e.from) || "", command: (e && e.command ? e.command : "").slice(0, 1200), decoded: "", n, sent: 0, received: 0, loose: !!x.loose } });
+      if (r.many) row([id], { last: list[0].x.last, loose: list.some((h) => h.x.loose), first: list.reduce((t, h) => (h.x.first && (!t || h.x.first < t) ? h.x.first : t), 0) }, `${list.length.toLocaleString("en-GB")} ${list.length === 1 ? "address" : "addresses"}`, `The newest: ${list[0].x.value}. ${sayList(list[0])}`, list.reduce((n, h) => n + h.x.n, 0), list.slice(0, 200).map((h) => `${h.x.value}  ${h.x.n.toLocaleString("en-GB")} ${h.x.n === 1 ? "time" : "times"}. ${sayList(h)}`), null);
+      else for (const h of list.slice(0, R.artefacts.cap)) { const best = h.x.at.find((o) => o.way !== "tried") || h.x.at[0]; row([h.x.kind, h.x.value], h.x, h.x.value, sayList(h), h.x.n, h.x.at.map(line), best && best.e); }
+    }
+    return { found, totals, rules };
+  }
+
   // As artefacts.Spotter.findings and listings.findings.
   function findings() {
     if (!L.spots || !A) return { ready: false, why: "An offline copy holds the triage results only. Open the original listing to use Investigate." };
     if (!L.found) {
+      L.behind = new Map();
       const byRule = new Map(), copies = new Set(L.copies);
       for (const row of L.spots.values()) if (A.rules[row.rule].check === "copy") copies.add(rootOf(row.folder));
       // A copy of a drive is one finding, so its files are left out of the others.
@@ -12798,6 +13208,7 @@ window.JEB_WORKER = function jebWorker() {
             attach(row, r);
           }
           if (r.web) row.said = [sayMark(r), ...(row.said || [])];
+          if (INTEL && (r.said || r.web)) L.behind.set(row.id, [...(r.said || []).slice(0, MOST_BEHIND), ...(r.web ? [{ src: "mft", kind: "download", what: "", link: Object.values(r.web).filter((x) => typeof x === "string").join(" ") }] : [])]);
           row.key = findingKey(row.rule, row.folder, row.name, row.source ? "" : row.when, row.gone);
           found.push(row);
         }
@@ -12819,21 +13230,182 @@ window.JEB_WORKER = function jebWorker() {
       for (const row of extra.found) found.push(row);
       const mine = sigmaFindings(found.length + 1);
       for (const row of mine.found) found.push(row);
+      const theirs = listFindings(found.length + 1);
+      for (const row of theirs.found) found.push(row);
       // What was read besides the file list, and the journal's changes on each day.
       const read = (kind) => E.more.files.some((f) => f.kind === kind);
       const has = E ? { journal: !!E.journal, prefetch: E.prefetch.length > 0, bin: E.bin.length > 0, paths: L.dirs.f.length > 6 || L.dirs.lost.size > 0,
-        ...(mine.found.length ? { sigma: true } : {}), registry: read("registry"), logs: read("logs"), srum: read("srum"), amcache: E.more.programs.some((g) => g.by === "amcache"), links: read("links"), tasks: read("tasks"), weblog: read("weblog"), defender: read("defender"), wmi: read("wmi"), live: read("live"), history: read("history"), browser: read("browser"), tools: read("tools"), linux: read("linux"), ual: read("ual"), ...Object.fromEntries([...FROM_AFAR].filter(read).map((k) => [k, true])) } : null;
+        ...(mine.found.length ? { sigma: true } : {}), ...(theirs.found.length ? { lists: true } : {}), registry: read("registry"), logs: read("logs"), srum: read("srum"), amcache: E.more.programs.some((g) => g.by === "amcache"), links: read("links"), tasks: read("tasks"), weblog: read("weblog"), defender: read("defender"), wmi: read("wmi"), live: read("live"), history: read("history"), browser: read("browser"), tools: read("tools"), linux: read("linux"), ual: read("ual"), ...Object.fromEntries([...FROM_AFAR].filter(read).map((k) => [k, true])) } : null;
       const changes = E && E.journal ? [...E.journal.days].sort((a, b) => a[0] - b[0]).map(([day, n]) => [stampOf(day * 86400).slice(0, 10), n]) : [];
       const nix = onNix();
       L.mine = mine;
+      L.theirs = theirs;
       const run = sigmaSummary();
-      L.found = { ...(run ? { mine: { read: run.read, matched: run.matched, couldRun: run.couldRun, stopped: run.stopped, unread: run.unread.length, said: sigmaShort(run) } } : {}), nix, loose: !!E && !!E.more.loose, findings: found, days: sorted(days), opened: sorted(opened), evidence: has, changes,
-        totals: { ...Object.fromEntries([...byRule].sort((a, b) => a[0] - b[0]).map(([i, rows]) => [A.rules[i].id, rows.length])), ...extra.totals, ...mine.totals },
-        catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules.filter((r) => !isOff(r.id)), ...extra.rules].map((r) => ({ ...Object.fromEntries(shown.map((k) => [k, r[k]])), ...(nix && NIX_LEARN[r.learn] ? { learn: NIX_LEARN[r.learn] } : {}), attack: attackOf(r.id) })).concat(mine.rules) } };
+      const held = listsSummary();
+      L.found = { ...(held ? { theirs: { said: held.said, matched: held.matched, stopped: held.stopped } } : {}), ...(run ? { mine: { read: run.read, matched: run.matched, couldRun: run.couldRun, stopped: run.stopped, unread: run.unread.length, said: sigmaShort(run) } } : {}), nix, loose: !!E && !!E.more.loose, findings: found, days: sorted(days), opened: sorted(opened), evidence: has, changes,
+        totals: { ...Object.fromEntries([...byRule].sort((a, b) => a[0] - b[0]).map(([i, rows]) => [A.rules[i].id, rows.length])), ...extra.totals, ...mine.totals, ...theirs.totals },
+        catalogue: { cap: R.artefacts.cap, questions: R.artefacts.questions, rules: [...R.artefacts.rules.filter((r) => !isOff(r.id)), ...extra.rules].map((r) => ({ ...Object.fromEntries(shown.map((k) => [k, r[k]])), ...(nix && NIX_LEARN[r.learn] ? { learn: NIX_LEARN[r.learn] } : {}), attack: attackOf(r.id) })).concat(mine.rules, theirs.rules).map((r) => ({ ...r, stage: stageOf(r) })), stages: STAGES } };
     }
     return { ready: true, format: FORMATS[L.format], utc: ["raw", "mft", "chainsaw", "body"].includes(L.format), partial: L.format === "chainsaw",
       examined: L.examined, gone: L.goneSeen, installed: E ? installedAt() : "", ...L.found, checked: listed(L.checked), relevant: listed(L.relevant), aside: listed(L.aside),
       unread: E && !E.journal && E.kinds.get("journal") ? ["journal"] : [], off: silent() };
+  }
+  // ---------------------------------------------------------------- how far it got, and what to do about it
+  // The stages of MITRE ATT&CK in the order an attack usually takes them, and in plain words. Its first two happen somewhere else.
+  const STAGES = [["initial-access", "Got in"], ["execution", "Ran things"], ["persistence", "Set to stay"], ["privilege-escalation", "Took more rights"], ["defense-impairment", "Switched off guards"], ["stealth", "Hid"], ["credential-access", "Went for passwords"],
+    ["discovery", "Looked around"], ["lateral-movement", "Moved between machines"], ["collection", "Gathered files"], ["command-and-control", "Kept control"], ["exfiltration", "Sent data out"], ["impact", "Did damage"]];
+  // A technique can belong to several stages. The one that fits the question its finding answers is taken, and a few are said here.
+  const FITS = { ran: ["execution"], persist: ["persistence", "privilege-escalation"], remote: ["initial-access", "lateral-movement"], traces: ["defense-impairment", "stealth"], creds: ["credential-access"], left: ["exfiltration"], devices: ["exfiltration"] };
+  const STAGE_OF = { "ev-task-deleted": "stealth", "ev-served-switch": "privilege-escalation", "ev-sent-here": "lateral-movement", "ev-remote-output": "lateral-movement", "psexec-key": "lateral-movement", "ev-hosts-blocked": "defense-impairment" };
+  function stageOf(r) {
+    const first = (r.attack || [])[0], t = first && R.attack.techniques[first[0]];
+    return !t ? "" : STAGE_OF[r.id] || (FITS[r.question] || []).find((x) => t[1].includes(x)) || t[1][0];
+  }
+  // What counts here is what counts in the ATT&CK table: not what is only to be collected, looks ordinary or was set aside.
+  function stagesOf(whole, scope, begin = "") {
+    const rules = new Map(whole.catalogue.rules.map((r) => [r.id, r])), by = new Map(STAGES.map(([id, plain]) => [id, { id, plain, name: (R.attack.stages.find(([x]) => x === id) || [])[1] || "", n: 0, strong: 0, top: 0, first: "", last: "", loose: false, kinds: new Map() }]));
+    for (const f of whole.findings) {
+      const r = rules.get(f.rule), x = by.get(r.stage);
+      if (!x || r.weight < 2 || f.calm || whole.aside[f.key] || (scope && scope.at[f.id] === undefined)) continue;
+      const when = f.event && f.event.saved ? "" : (scope && scope.at[f.id]) || f.when;
+      x.n++;
+      if (r.weight > 2) x.strong++;
+      // Its days are those of the strongest, from where the break-in begins: a file can carry the date it was made on, and one
+      // that is only worth a look can be years old. ``fit`` is that a day counts for both. With none from then on, no day is said.
+      const fit = (r.weight > 2 ? 2 : 0) + (when && when >= begin ? 1 : 0);
+      if (when && fit > (x.fit || 0)) { x.fit = fit; x.first = x.last = ""; x.loose = false; }
+      if (when && fit === (x.fit || 0)) { if (!x.first || when < x.first) x.first = when; if (when > x.last) x.last = when; if (f.event && f.event.loose) x.loose = true; }
+      x.top = Math.max(x.top, r.weight);
+      x.kinds.set(r.id, (x.kinds.get(r.id) || 0) + 1);
+    }
+    return [...by.values()].map(({ kinds, fit = 0, first, last, ...x }) => ({ ...x, first: fit % 2 ? first : "", last: fit % 2 ? last : "", early: !!first && fit % 2 === 0, kinds: [...kinds].map(([id, n]) => ({ rule: id, title: titled(rules.get(id)), weight: rules.get(id).weight, n })).sort((a, b) => b.weight - a.weight || b.n - a.n) }));
+  }
+
+  // The steps to take (docs/respond.js), each because of findings that stand. The page and the case report both ask here.
+  const PLAN = self.TRAWL_RESPOND || null, PLANNED = new Set(PLAN ? PLAN.steps.map((x) => "plan-" + x.id) : []);
+  const wants = (on) => { const names = new Set(), starts = []; for (const x of (on || "").split(" ").filter(Boolean)) if (x.endsWith("*")) starts.push(x.slice(0, -1)); else names.add(x); return (rule) => names.has(rule) || starts.some((x) => rule.startsWith(x)); };
+  const NO_ACCOUNT = /^(?:system|local ?system|local ?service|network ?service|anonymous logon|dwm-\d+|umfd-\d+|n\/a|-|everyone|users|administrators|nt authority|nobody|\(unknown\)|unknown)$/i;
+  // Groups. One that was given rights is told where an account would be, and nobody can give it a new password.
+  const GROUP_NAMES = new Set([...Object.values(ANY_GROUPS), ...Object.values(DOMAIN_GROUPS), "Guests", "Power Users", "Remote Desktop Users", "Remote Management Users", "Backup Operators", "Account Operators", "Server Operators", "Print Operators",
+    "Network Configuration Operators", "Cryptographic Operators", "Event Log Readers", "Hyper-V Administrators", "Distributed COM Users", "Performance Log Users", "Performance Monitor Users", "IIS_IUSRS", "DnsAdmins", "DnsUpdateProxy",
+    "Allowed RODC Password Replication Group", "Denied RODC Password Replication Group"].map((x) => x.toLowerCase()));
+  // Accounts that programs run as. Nobody signs in with one, so there is no password to change.
+  const NO_PASSWORD = /^(?:(?:iis apppool|nt service|nt authority|nt virtual machine|window manager|font driver host)\\|(?:daemon|www-data|apache|httpd|nginx|tomcat\d*|bin|sys|sshd|postfix|mysql|postgres|redis|git|nobody|systemd-[\w-]+|_\w+)$)/i;
+  const MOST_NAMED = 12;
+  function respond({ scope = null } = {}) {
+    const whole = findings();
+    if (!whole.ready) return { ready: false, why: whole.why };
+    const rules = new Map(whole.catalogue.rules.map((r) => [r.id, r]));
+    const live = whole.findings.filter((f) => !whole.aside[f.key] && (whole.relevant[f.key] || (!f.calm && (!scope || scope.at[f.id] !== undefined))));
+    // Remote support leaves the records that somebody who should not be there leaves. As in the AI review it counts as strong only
+    // within a week of something strong that is not. When it is all there is, nobody is told to cut the machine off for it.
+    const marked = (f) => (whole.relevant[f.key] ? 4 : rules.get(f.rule).weight), firm = live.filter((f) => marked(f) > 3 || (marked(f) === 3 && !support(rules.get(f.rule)))), days = firm.map((f) => secondsOf(f.when)).filter(Boolean).sort((a, b) => a - b);
+    const near = (t) => { let lo = 0, hi = days.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (days[mid] < t - 7 * 86400) lo = mid + 1; else hi = mid; } return lo < days.length && days[lo] <= t + 7 * 86400; };
+    const ranks = new Map(live.map((f) => [f, marked(f) === 3 && days.length && support(rules.get(f.rule)) && !near(secondsOf(f.when)) ? 2 : marked(f)])), rank = (f) => ranks.get(f);
+    const real = live.filter((f) => rank(f) >= 2), strong = real.filter((f) => rank(f) >= 3), only = strong.length > 0 && !firm.length;
+    const newest = (a, b) => rank(b) - rank(a) || (a.when < b.when ? 1 : a.when > b.when ? -1 : 0), when = (f) => (f.event && f.event.saved ? "" : f.when), stamp = (f) => (when(f) ? when(f) + (f.event && f.event.loose ? LOCAL_TIME : "") : "");
+    // Who and what the findings name. An account is one whether or not its domain is said.
+    const people = new Map(), machines = new Map();
+    const meet = (map, id, name, f, how) => {
+      let x = map.get(id);
+      if (!x) map.set(id, x = { name, n: 0, top: 0, first: "", last: "", how: new Set(), key: f.key, of: new Set() });
+      if (name.length > x.name.length) x.name = name;
+      if (how) x.how.add(how);
+      if (x.of.has(f)) return;
+      x.of.add(f);
+      x.n++;
+      if (rank(f) > x.top) { x.top = rank(f); x.key = f.key; }
+      const last = when(f), first = f.first && last ? f.first : last;
+      if (first && (!x.first || first < x.first)) x.first = first;
+      if (last > x.last) { x.last = last; x.loose = !!(f.event && f.event.loose); }
+    };
+    const own = new Set(E ? [...E.more.computers].flatMap((c) => [c.toLowerCase(), c.toLowerCase().split(".")[0]]) : []);
+    for (const f of real) {
+      for (const who of [f.event ? f.event.who : "", ...(f.said || []).map((x) => x.who)]) for (const one of String(who || "").split(/,\s+/)) {
+        const name = one.trim(), base = name.slice(name.lastIndexOf("\\") + 1).replace(/@.*$/, "");
+        if (base && !/\$$/.test(base) && !NO_ACCOUNT.test(base) && !GROUP_NAMES.has(base.toLowerCase()) && !/^S-1-/.test(base) && !/[:()]| and \d/.test(name) && !/\baccount names\b/.test(who)) meet(people, base.toLowerCase(), name, f);
+      }
+      for (const e of L.behind.get(f.id) || []) {
+        const host = String(e.host || "").replace(/^\\+/, "").replace(/^\[|\]$/g, ""), low = host.toLowerCase(), base = low.split(".")[0];
+        if (!host || !/^[\w.:-]{2,253}$/.test(host) || own.has(low) || (/[a-z]/.test(base) && own.has(base)) || /^(?:127\.|::1$|0\.0\.0\.0|localhost$|-$|local$)/i.test(low)) continue;
+        // A public address or a site is an indicator, and in that list.
+        if (/^[\d.]+$/.test(host) || host.includes(":") ? !(PRIVATE.test(host) || MESH.test(host)) : host.includes(".") && !ours(low)) continue;
+        meet(machines, low, host, f, wayOf(e) === "out" ? "This machine went to it" : "It came from there");
+      }
+    }
+    const listed = (map) => [...map.values()].sort((a, b) => b.top - a.top || b.n - a.n || (a.name < b.name ? -1 : 1)).map(({ of, how, ...x }) => ({ ...x, how: [...how].join(", and ").replace(/, and T/, ", and t").replace(/, and I/, ", and i") }));
+    const who = listed(people), hosts = listed(machines), dated = strong.map((f) => [f.first && when(f) ? f.first : when(f), f.rule]).filter(([t]) => t).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    // A tool can carry the date it was made on, so the break-in is taken to begin where three kinds of strong finding come within two weeks.
+    const begin = (dated.find(([t], i) => { const kinds = new Set(); for (let j = i; j < dated.length && secondsOf(dated[j][0]) - secondsOf(t) < 14 * 86400; j++) if (kinds.add(dated[j][1]).size > 2) return true; return false; }) || (!only && dated[0]) || [""])[0];
+    const things = INTEL && E ? indicators({ scope }) : { rows: [], total: 0, kinds: [], only: 0, quiet: 0, more: 0 };
+    // What was done and to what, with the first thing its record says: the task's or the service's name, or the group.
+    const row = (f) => {
+      const e = f.event, path = f.name ? pathAnd(f.folder, f.name) : "", about = path || (e && e.who) || "";
+      return { name: e ? e.what + (about ? ": " + about : "") : path, note: [e ? e.detail.split(/[.;] |\. ?$/)[0].slice(0, 160) : titled(rules.get(f.rule)), stamp(f)].filter(Boolean).join(". "), key: f.key };
+    };
+    let high = 0, medium = 0;
+    if (L.real) for (let i = 0; i < L.count; i++) { const v = L.real.severity.a[i]; if (v === 3) high++; else if (v === 2) medium++; }
+    const LISTS = {
+      accounts: () => who.filter((x) => x.top >= 3 && !NO_PASSWORD.test(x.name)).map((x) => ({ name: x.name, note: `${x.n} ${x.n === 1 ? "finding" : "findings"}${x.last ? ", last " + x.last + (x.loose ? LOCAL_TIME : "") : ""}`, key: x.key })),
+      hosts: () => hosts.map((x) => ({ name: x.name, note: [x.how, x.last && "last " + x.last + (x.loose ? LOCAL_TIME : "")].filter(Boolean).join(". "), key: x.key })),
+      things: () => things.rows.map((x) => ({ name: x.file || x.value, note: `${x.file ? INTEL.nameOf(x.kind) + " " + x.value : x.way}. ${x.why}`, key: x.key })),
+      holes: () => real.filter((f) => f.holes).sort(newest).map((f) => ({ name: f.event.what, note: `${f.holes[0].cve}: ${f.holes[0].what}${f.holes[0].mended ? `. Mended in ${f.holes[0].mended}` : ""}`, key: f.key })),
+      stay: () => real.filter((f) => ["persistence", "privilege-escalation"].includes(rules.get(f.rule).stage) || rules.get(f.rule).question === "persist").filter((f) => !f.event || !/\b(?:disabled|removed|deleted|stopped)\b/i.test(f.event.what)).sort(newest).map((f) => ({ ...row(f), at: when(f) }))
+        // Two rules can be about the same task or file. Here it is one thing to take out.
+        .filter((x, i, all) => all.findIndex((y) => y.name === x.name && y.at === x.at) === i).map(({ at, ...x }) => x),
+      sent: () => real.filter((f) => f.event && f.event.sent > 0 && f.name).sort((a, b) => b.event.sent - a.event.sent).map((f) => ({ name: f.name, note: `Sent ${sizeText(f.event.sent)}${f.event.who ? ", as " + f.event.who : ""}. ${f.event.by}`, key: f.key })),
+      personal: () => (high + medium ? [{ name: `${high.toLocaleString("en-GB")} files with a name of high sensitivity, and ${medium.toLocaleString("en-GB")} of medium`, note: "By their names, not by what is in them. The countries ticked in Settings decide what is looked for", key: "" }] : []),
+      before: () => (begin ? [{ name: "The strong findings begin on " + begin.slice(0, 10), note: "A backup from after that can hold what the intruder left. The break-in can be older than what Trawl found", key: "" }] : []),
+    };
+    const steps = [];
+    for (const x of PLAN ? PLAN.steps : []) {
+      const is = wants(x.on), mine = real.filter((f) => is(f.rule) && rank(f) >= (x.needs || 2)), all = x.list ? LISTS[x.list]() : [], late = !!x.none && !mine.length;
+      // What is always there, what a finding calls for, and what has something to list. The way in is asked for also when nothing says.
+      const here = x.always || late ? firm.length > 0 : x.on ? mine.length > 0 || (x.list === "hosts" && all.length > 0 && firm.length > 0) : all.length > 0 && firm.length > 0;
+      if (!here) continue;
+      const kinds = new Map();
+      for (const f of x.list === "stay" && !x.on ? real.filter((f) => all.some((a) => a.key === f.key)) : [...mine].sort(newest)) { const id = f.rule; if (!kinds.has(id)) kinds.set(id, { title: titled(rules.get(id)), n: 0, key: f.key, weight: rank(f) }); kinds.get(id).n++; }
+      const because = [...kinds.values()].sort((a, b) => b.weight - a.weight || b.n - a.n);
+      steps.push({ id: x.id, phase: x.phase, title: x.title, say: late ? x.none : x.say, late, links: x.links, because: because.slice(0, 6), kinds: because.length, list: x.list || "", items: all.slice(0, MOST_NAMED), more: Math.max(0, all.length - MOST_NAMED), done: L.checked.get("plan-" + x.id) || "" });
+    }
+    const all = live.filter((f) => marked(f) >= 3).sort(newest);
+    return { ready: true, off: whole.off, findings: live.length, strong: all.length, within: begin ? strong.filter((f) => when(f) >= begin).length : 0, first: begin, last: begin ? dated[dated.length - 1][0] : "",
+      // Only remote control sessions: which, and what is said of them.
+      ...(only ? { only: { say: "The only findings to look at first here are of remote control programs. IT support leaves the same records, so ask whose they were before you do anything else.", then: "If one was nobody's you know, open it and mark it relevant. The whole plan is then here.", because: all.filter((f, i) => all.findIndex((x) => x.rule === f.rule) === i).map((f) => ({ title: titled(rules.get(f.rule)), n: count(all, (x) => x.rule === f.rule), key: f.key })) } } : {}), loose: whole.loose, utc: whole.utc || !!E, stages: OFF.has("attack") ? [] : stagesOf(whole, scope, begin),
+      phases: PLAN ? PLAN.phases.map(([id, name]) => ({ id, name, steps: steps.filter((x) => x.phase === id) })).filter((x) => x.steps.length) : [], who: who.slice(0, 40), whoAll: who.length, hosts: hosts.slice(0, 40), hostsAll: hosts.length,
+      things: { ...things, rows: things.rows.slice(0, 40) }, books: PLAN ? PLAN.books : [] };
+  }
+
+  // Where to look one finding up: what its records name, and what kind of thing it is. Only addresses are made here, and nobody is asked.
+  const RANSOMED = /^(?:ransom-note|encrypted-files|note-like|esxi-encryptor|esxi-disk-renamed|ev-(?:note-opened|ransom-message|renamed-many|encryptor|esxi-encrypt|esxi-note|nas-ransom))$/;
+  function about({ finding: id, most = 6 }) {
+    const whole = findings(), f = whole.ready ? whole.findings.find((x) => x.id === id) : null, out = { things: [], more: 0, other: [] };
+    if (!f || !INTEL) return out;
+    const r = whole.catalogue.rules.find((x) => x.id === f.rule), day = f.when.slice(0, 10), seen = new Map(), put = (what, kind, value, note = "") => { const list = INTEL.sites(kind, value); if (list.length && !out.other.some((x) => x.what === what)) out.other.push({ what, note, sites: list }); };
+    const from = f.thing ? [[[...f.thing.split("|"), "in"]]] : (L.behind.get(f.id) || []).map(thingsOf);
+    for (const list of from) for (const [kind, value, way] of list) {
+      const quiet = E && things().get(kind + "|" + value) ? things().get(kind + "|" + value).quiet : INTEL.quiet(kind, value);
+      if (quiet && quiet !== "microsoft" && quiet !== "shared") continue;
+      const x = seen.get(kind + value) || seen.set(kind + value, { kind, value, way, n: 0 }).get(kind + value);
+      x.n++;
+    }
+    const best = (x) => (/^(?:sha|md5)/.test(x.kind) ? 3 : x.way === "tried" ? 0 : 2), all = [...seen.values()].filter((x) => INTEL.sites(x.kind, x.value).length).sort((a, b) => best(b) - best(a) || b.n - a.n);
+    out.things = all.slice(0, most).map((x) => ({ kind: x.kind, name: INTEL.nameOf(x.kind), value: x.value, sites: INTEL.sites(x.kind, x.value, day) }));
+    out.more = Math.max(0, all.length - most);
+    for (const h of f.holes || []) put(h.cve, "cve", h.cve, `${h.what.charAt(0).toUpperCase()}${h.what.slice(1)}. ${h.mended ? `Mended in ${h.mended}. ` : ""}Known to be used since ${h.used}${h.ransom ? ", by ransomware too" : ""}`);
+    if (RANSOMED.test(r.id)) put("The ransomware", "ransom", "");
+    if (/^(?:driver-abuse|ev-driver)/.test(r.id)) put("The driver", "driver", "");
+    if (/^(?:lookalike|misplaced|misplaced-inside|guard-misplaced)$/.test(r.id)) put(f.name, "windows", f.name.toLowerCase());
+    const remote = /^(?:remote|left|traces)$/.test(r.question) ? INTEL.remoteOf([f.tool, f.name, r.title, f.event ? f.event.what + " " + f.event.detail : ""].filter(Boolean).join(" ")) : null;
+    if (remote) put(remote[1], "remote", remote[0]);
+    if (f.event) {
+      const e = f.event, ext = /\bID ([a-p]{32})\b/.exec(e.detail), nix = e.src === "linux" || (e.src === "weblog" && onNix());
+      if (ext) put("The extension", "extension", ext[1]);
+      for (const name of INTEL.programsIn(e.command + "\n" + e.decoded, nix).slice(0, 3)) put(name, nix ? "unix" : "misused", name);
+      const number = e.src === "logs" && /^(?:archive-)?security\b/i.test(e.from.slice(e.from.lastIndexOf("/") + 1)) ? /\bevent (\d{4})\b/i.exec(e.from) : null;
+      if (number) put("Event " + number[1], "event", number[1]);
+    }
+    return out;
   }
   // kit]
   // pii: // ---------------------------------------------------------------- downloads
@@ -12845,6 +13417,7 @@ window.JEB_WORKER = function jebWorker() {
   function lists({ off }) {
     OFF = new Set(off);
     if (L) L.found = null;
+    if (E) E.things = null;
     if (E) showDrivers();
     return { off: [...OFF] };
   }
@@ -12895,7 +13468,7 @@ window.JEB_WORKER = function jebWorker() {
     } else if (kind === "timeline" || kind === "findings") {
       const got = findings();
       if (!got.ready) throw new ListingError(got.why);
-      const rules = new Map([...A.rules, ...EV_RULES, ...LIST_RULES, ...L.mine.rules].map((r) => [r.id, r])), questions = new Map(R.artefacts.questions.map((q) => [q.id, q.title]));
+      const rules = new Map([...A.rules, ...EV_RULES, ...LIST_RULES, ...L.mine.rules, ...L.theirs.rules].map((r) => [r.id, r])), questions = new Map(R.artefacts.questions.map((q) => [q.id, q.title]));
       const strength = ["", "Collect", "Worth a look", "Look at first"];
       const where = (f) => (f.source === "journal" ? "Change journal" : f.source === "bin" ? "Recycle Bin" : f.source === "event" ? f.event.by : f.source === "record" ? [...new Set(f.said.map((x) => x.by))].join(", ") : "File list");
       const told = (x) => [x.t, x.by + ":", x.what, x.who ? "(" + x.who + ")" : "", x.detail].filter(Boolean).join(" ");
@@ -12919,6 +13492,7 @@ window.JEB_WORKER = function jebWorker() {
         for (const f of got.findings) {
           const r = rules.get(f.rule), path = (f.folder ? f.folder + "\\" : "") + f.name;
           if (f.mine) for (const [t, words, from] of L.mine.lines.get(f.id)) if (t) rest.push([t, [iso(stampOf(t), "Z"), "Matched your rule", titled(r) + ": " + words, "Your rule, " + from, "", "", titled(r), strength[r.weight]]]);
+          if (f.theirs && secondsOf(f.when)) rest.push([secondsOf(f.when), [iso(f.when, f.event.loose ? "" : "Z"), "On your list", `${r.title}: ${f.event.what}. ${f.event.detail}`, "Your list", f.folder, f.name, r.title, strength[r.weight]]]);
           if (f.source === "event") continue; // its events are written below, each on its own line
           const times = f.source === "journal" ? [[f.when, f.gone ? "Deleted" : "Last seen in the change journal"]] : f.source === "bin" ? [[f.when, "Sent to the Recycle Bin"]]
             : f.source === "record" ? [[f.when, "Last named in another record"]]
@@ -14180,7 +14754,7 @@ window.JEB_WORKER = function jebWorker() {
       "h1,h2,h3{font-family:'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;letter-spacing:-.01em;line-height:1.25}h1{font-size:30px;margin:0}h2{font-size:22px;margin:48px 0 6px;padding-top:18px;border-top:2px solid #16202e}",
       "h3{font-size:17px;margin:22px 0 4px}.sub{color:#506076;margin:2px 0 0}table{border-collapse:collapse;width:100%;margin:10px 0}th,td{text-align:left;vertical-align:top;padding:8px 14px 8px 0;border-bottom:1px solid #e3e9f2}",
       "th{font-size:13px;color:#506076;font-weight:600}.facts td:first-child{width:22%;min-width:8.5em;overflow-wrap:normal}.facts td:nth-child(2){width:30%;overflow-wrap:anywhere}code,.p{font-family:'Cascadia Mono',Consolas,ui-monospace,monospace;font-size:13.5px;overflow-wrap:anywhere}",
-      "a{color:#1d4ed8;text-underline-offset:2px}.tag{display:inline-block;border:1px solid #8a97aa;border-radius:20px;padding:1px 9px;font-size:12.5px;line-height:1.5;margin-left:8px;white-space:nowrap;vertical-align:1px;font-weight:400;letter-spacing:0}",
+      "a{color:#1d4ed8;text-underline-offset:2px}.tag{display:inline-block;border:1px solid #8a97aa;border-radius:20px;padding:1px 9px;font-size:12.5px;line-height:1.5;margin-left:8px;white-space:nowrap;vertical-align:1px;font-weight:400;letter-spacing:0}.days td:last-child{white-space:nowrap}",
       ".w3{border-color:#b4231f;color:#b4231f}.w2{border-color:#a35600;color:#a35600}.kept{border-color:#087a5d;color:#087a5d;font-weight:600}",
       // The time line: a heading for each day, a rail down the side, and a dot for each finding.
       ".day{font-size:14px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:#506076;margin:30px 0 6px;font-family:inherit}",
@@ -14229,7 +14803,17 @@ window.JEB_WORKER = function jebWorker() {
         g.titles.length > 4 ? "; and " + n(g.titles.length - 4) + " more kinds" : "", ".</li>\n");
       put("</ul>\n");
     }
-    const ticked = Object.keys(got.checked || {}).filter((id) => got.checked[id]).length, kindsFound = new Set(got.findings.map((f) => f.rule)).size;
+    // How far it got, and further down what to do about it: the same as the Respond page says, from the same place.
+    const plan = respond({ scope }), reached = plan.stages.filter((x) => x.n), unseen = plan.stages.filter((x) => !x.n);
+    // Without a strong finding, or with only remote support, nothing says that there was anybody to get far.
+    if (reached.length && plan.strong && !plan.only) {
+      put("<h2>How far it got</h2>\n<p class=\"sub\">The stages of a break-in in their usual order, and the findings that belong to each if an intruder did it. Findings marked \"Collect\" and those that look ordinary are left out. The days are those of the findings to look at first, where a stage has any", plan.first ? ", from " + esc(plan.first.slice(0, 10)) + " on, when those begin" : "", ".</p>\n<table class=\"days\"><tr><th>Stage</th><th>Findings</th><th>First and last</th></tr>\n");
+      for (const x of reached) put("<tr><td><b>", esc(x.plain), "</b><br><small>", esc(x.name), "</small></td><td>", x.kinds.slice(0, 5).map((k) => esc(k.title) + " (" + n(k.n) + ")").join("<br>"), x.kinds.length > 5 ? "<br><small>and " + many(x.kinds.length - 5, "more kind") + "</small>" : "",
+        "</td><td>", x.first ? esc(x.first.slice(0, 16)) + (x.last.slice(0, 16) !== x.first.slice(0, 16) ? "<br>" + esc(x.last.slice(0, 16)) : "") + (x.loose ? "<br><small>local time</small>" : "") : x.early ? "Dated earlier" : "No date", "</td></tr>\n");
+      put("</table>\n", unseen.length ? "<p class=\"sub\">Nothing was found for: " + esc(unseen.map((x) => x.plain.toLowerCase()).join(", ")) + ". That does not show it did not happen.</p>\n" : "");
+    }
+    if (plan.phases.length) put("<p class=\"sub\">What to do about it comes after the findings.</p>\n");
+    const ticked = Object.keys(got.checked || {}).filter((id) => got.checked[id] && !PLANNED.has(id)).length, kindsFound = new Set(got.findings.map((f) => f.rule)).size;
     put("<p class=\"sub\">", n(ticked), " of ", many(kindsFound, "kind"), " of finding ", ticked === 1 ? "is" : "are", " ticked as checked. A name or a record is a lead, not proof: each finding below says what it cannot show.</p>\n");
 
     put("<h2>What was read</h2>\n<table class=\"facts\"><tr><th>Record</th><th>What Trawl read</th></tr>\n");
@@ -14260,6 +14844,12 @@ window.JEB_WORKER = function jebWorker() {
         for (const [reason, titles] of reasons.slice(0, 40)) put("<li>", esc(reason), " <small>", titles.slice(0, 5).map((t) => "\u201c" + esc(t) + "\u201d").join(", "), titles.length > 5 ? " and " + n(titles.length - 5) + " more" : "", "</small></li>\n");
         put("</ul>\n", reasons.length > 40 ? "<p><small>And " + many(reasons.length - 40, "other reason") + ". Your rules, in Trawl, lists every one.</small></p>\n" : "");
       }
+    }
+    const held = listsSummary();
+    if (held) {
+      put("<h2>Your lists</h2>\n<p>", many(held.lists.length, "list"), " added by hand. Trawl did not make them and has not checked them. ", esc(held.said), held.stopped ? " <b>Stopped part-way, so this is not finished.</b>" : "", "</p>\n<ul>\n");
+      for (const x of [...held.lists].sort((a, b) => b.matched - a.matched).slice(0, 40)) put("<li>", esc(x.name), " <small>", n(x.entries), x.entries === 1 ? " entry, " : " entries, ", n(x.matched), " in this case", x.why ? ". " + esc(x.why) : "", "</small></li>\n");
+      put("</ul>\n", held.lists.length > 40 ? "<p><small>And " + n(held.lists.length - 40) + " more.</small></p>\n" : "");
     }
     if (ev && ev.more.machine.length) {
       put("<h2>This machine</h2>\n<table class=\"facts\"><tr><th>What</th><th>Value</th><th>Read in</th></tr>\n");
@@ -14318,6 +14908,24 @@ window.JEB_WORKER = function jebWorker() {
         }
         put("</ul>\n", total > Math.min(rows.length, 25) && !r.many ? "<p><small>" + (total > rows.length ? n(rows.length - Math.min(rows.length, 25)) + " more are in the findings download; " + n(total - rows.length) + (total - rows.length === 1 ? " is" : " are") + " not shown." : n(total - Math.min(rows.length, 25)) + " more are in the findings download.") + "</small></p>\n" : "", "</div>\n");
       }
+    }
+    if (plan.phases.length || plan.only) {
+      put("<h2>What to do about it</h2>\n");
+      if (plan.only) put("<p>", esc(plan.only.say), " ", esc(plan.only.then.replace("open it and mark it relevant. The whole plan is then here", "mark it relevant in Trawl and write this report again. The whole plan is then in it")), "</p>\n<p><small>", esc(plan.only.because.map((b) => b.title + (b.n > 1 ? " (" + n(b.n) + ")" : "")).join("; ")), ".</small></p>\n");
+      if (plan.phases.length) put("<p class=\"sub\">Steps the findings above call for, in the order they usually go. They were picked by rule and not by somebody who knows this network, so leave out what does not fit.</p>\n");
+      for (const p of plan.phases) {
+        put("<h3 class=\"day\">", esc(p.name), "</h3>\n");
+        for (const x of p.steps) put("<div class=\"rule\"><h3>", esc(x.title), x.done ? " <span class=\"done\">Done " + esc(x.done.slice(0, 16).replace("T", " ")) + "</span>" : "", "</h3>\n<p>", x.say.map(esc).join("</p>\n<p>"), "</p>\n",
+          x.because.length ? "<p><small><b>Because of:</b> " + esc(x.because.map((b) => b.title + (b.n > 1 ? " (" + n(b.n) + ")" : "")).join("; ")) + (x.kinds > x.because.length ? "; and " + many(x.kinds - x.because.length, "more kind") : "") + ".</small></p>\n" : "",
+          !x.items.length ? "" : x.list === "things" ? "<p><small>They are listed below, under \u201cWhat to look for elsewhere\u201d.</small></p>\n" : "<ul>\n" + x.items.map((i) => "<li><span class=\"p\">" + esc(i.name) + "</span> <small>" + esc(i.note) + "</small></li>\n").join("") + (x.more ? "<li><small>and " + n(x.more) + " more</small></li>\n" : "") + "</ul>\n",
+          x.links.length ? "<p><small>" + x.links.map(([name_, href]) => "<a href=\"" + esc(href) + "\" rel=\"noopener noreferrer\">" + esc(name_) + "</a>").join(" · ") + "</small></p>\n" : "", "</div>\n");
+      }
+    }
+    const wanted = INTEL && E ? indicators({ scope }) : null;
+    if (wanted && wanted.total) {
+      put("<h2>What to look for elsewhere</h2>\n<p class=\"sub\">", wanted.total === 1 ? "1 address, site or hash" : n(wanted.total) + " addresses, sites and hashes", " that the stronger findings name, to look for on other machines and in the logs of the firewall, the proxy and the mail. Look each one up before you block it: many sites can share an address. They are written so that none is pressed by accident, with [.] for a dot and hxxp for http.</p>\n<table class=\"days\"><tr><th>What</th><th>How it was met</th><th>First and last</th></tr>\n");
+      for (const x of wanted.rows.slice(0, 100)) put("<tr><td><span class=\"p\">", esc(INTEL.defang(x.kind, x.value)), "</span><br><small>", esc(INTEL.nameOf(x.kind)), x.file ? ", " + esc(x.file) : "", "</small></td><td>", esc(x.way), "<br><small>", esc(x.why), "</small></td><td>", esc(x.first.slice(0, 16)), x.last.slice(0, 16) !== x.first.slice(0, 16) ? "<br>" + esc(x.last.slice(0, 16)) : "", x.loose && x.first ? "<br><small>local time</small>" : "", "</td></tr>\n");
+      put("</table>\n", wanted.total > 100 ? "<p><small>" + n(wanted.total - 100) + " more are in the indicators download.</small></p>\n" : "", wanted.quiet || wanted.own ? "<p><small>Left out: " + [wanted.quiet && n(wanted.quiet) + " that nearly everybody has, such as Microsoft's own sites and files", wanted.own && n(wanted.own) + " of this organisation's own, such as the mail addresses of its accounts"].filter(Boolean).join(", and ") + ".</small></p>\n" : "");
     }
     if (ai) {
       // Where a record it names is one of Trawl's findings, what became of that finding is said beside it: a claim that
@@ -14381,13 +14989,13 @@ window.JEB_WORKER = function jebWorker() {
           "</dl></div>\n");
       }
     }
-    put("<h2>Not found</h2>\n<p>Trawl looked for ", many(got.catalogue.rules.filter((r) => !r.mine).length, "kind"), " of file or event and found ", n(new Set(whole.findings.filter((f) => !f.mine).map((f) => f.rule)).size), ". Not finding one is not proof it was never there: files are renamed and deleted, and logs roll over.</p>\n</body>\n</html>\n");
+    put("<h2>Not found</h2>\n<p>Trawl looked for ", many(got.catalogue.rules.filter((r) => !r.mine && !r.theirs).length, "kind"), " of file or event and found ", n(new Set(whole.findings.filter((f) => !f.mine && !f.theirs).map((f) => f.rule)).size), ". Not finding one is not proof it was never there: files are renamed and deleted, and logs roll over.</p>\n</body>\n</html>\n");
     return new Blob(out, { type: "text/html" });
   }
   // kit]
 
   // [kit
-  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, searchCase, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiAgain, aiClaims, aiPassed, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary };
+  const operations = { folders, map, cells, hot, files, csv, tick, pack, findings, check, mark, review, restore, bar, evidence, events, toolkit, tool, look, searchCase, choices, named, lists, report, layer, aiExport, aiStart, aiTool, aiGuide, aiStep, aiAgain, aiClaims, aiPassed, aiSum, aiReal, aiEnd, sigmaZip, sigmaRun, sigmaStop, sigmaClear, sigmaSummary, indicators, listZip, listsRun, listsStop, listsClear, listsSummary, respond, about };
   // kit]
   // pii: const operations = { folders, map, cells, hot, files, csv, tick, pack, review, restore, bar, choices };
 

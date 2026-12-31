@@ -14,6 +14,10 @@ This fetches nothing. Clone the lists into one folder first (THREAT-DATA.md has 
     python3 tools/threat_data.py hashes <folder of clones>
         writes docs/hashes.js from LOLDrivers: a shortened SHA-1 of each weak or harmful driver, and which driver it is.
 
+    python3 tools/threat_data.py holes <CISA's catalogue, .json> <folder of the database's records, one .json each>
+        writes docs/holes.js for the programs in backend/holes.py: which versions have each hole, when it was made public
+        and since when it is known to be used. With --list it prints the CVE numbers whose records are needed.
+
 The lists are other people's text. They are only read for names and numbers, never run and never copied whole. The
 hashes are the one exception: a hash is of no use unless every one is there, and it says nothing but which file it is.
 """
@@ -29,7 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from backend import artefacts, attack  # noqa: E402
+from backend import artefacts, attack, holes  # noqa: E402
 
 NOTICE = "© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation."
 # The folder a clone makes, the files in it that hold names, and the kinds of name worth having from it.
@@ -253,6 +257,78 @@ def write_hashes(folder: Path, file: Path = HASHES) -> str:
             f"Left out {got['passed']} that are not the hash of a whole file. The list gives no SHA-1 for {got['without']}.")
 
 
+# What is written for one hole: the versions, the day it was made public, the day CISA added it, and whether ransomware used it.
+HOLES = ROOT / "docs" / "holes.js"
+
+
+def hole_versions(record: dict, products: tuple[str, ...]) -> list[list]:
+    """The versions with the hole, as [from, before] or [from, last, 1], from one record of the database."""
+    out = []
+    for setup in record.get("configurations", []):
+        for node in setup.get("nodes", []):
+            for one in node.get("cpeMatch", []):
+                part = re.split(r"(?<!\\):", one["criteria"])
+                if not one.get("vulnerable") or part[2] != "a" or part[4] not in products:
+                    continue
+                start = one.get("versionStartIncluding") or one.get("versionStartExcluding") or ""
+                if one.get("versionEndExcluding"):
+                    out.append([start, one["versionEndExcluding"]])
+                elif one.get("versionEndIncluding"):
+                    out.append([start, one["versionEndIncluding"], 1])
+                elif part[5] not in ("*", "-") and part[6] in ("*", "-"):
+                    out.append([part[5], part[5], 1])
+    numbers = lambda text: [int(n) for n in re.findall(r"\d+", text)]  # noqa: E731
+    return sorted((r for i, r in enumerate(out) if r not in out[:i]), key=lambda r: (numbers(r[0]), numbers(r[1])))
+
+
+def holes_table(catalogue: dict, folder: Path) -> dict:
+    known = {v.get("cveID"): v for v in catalogue.get("vulnerabilities", [])}
+    if not known or not catalogue.get("catalogVersion"):
+        raise Problem("This is not CISA's catalogue of holes known to be used: it has no version or no list.")
+    wrong, programs = [], []
+    for ident, name, how, pattern, products, rows in holes.PROGRAMS:
+        out = []
+        for number, what, *own in rows:
+            path, entry = folder / f"{number}.json", known.get(number)
+            if not entry:
+                wrong.append(f"{number} ({name}) is not in CISA's catalogue")
+                continue
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))["vulnerabilities"][0]["cve"]
+            except (OSError, ValueError, KeyError, IndexError):
+                wrong.append(f"{path.name} is missing or no record of the database")
+                continue
+            versions = [[a, b, *([1] if last else [])] for a, b, *last in own[0]] if own else hole_versions(record, products)
+            if not versions:
+                wrong.append(f"{number} ({name}) has no versions under {' or '.join(products)}")
+            out.append([number, what, versions, record["published"][:10], entry["dateAdded"], 1 if entry.get("knownRansomwareCampaignUse") == "Known" else 0])
+        programs.append([ident, name, how, pattern, out])
+    if wrong:
+        raise Problem("Nothing was written:\n  " + "\n  ".join(wrong))
+    return {"version": catalogue["catalogVersion"], "date": str(catalogue.get("dateReleased", ""))[:10], "programs": programs}
+
+
+def write_holes(file: Path, folder: Path, to: Path = HOLES) -> str:
+    try:
+        catalogue = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise Problem(f"Could not read {file}: {e}") from None
+    got = holes_table(catalogue, folder)
+    line = lambda x: json.dumps(x, ensure_ascii=False, separators=(", ", ": "))  # noqa: E731
+    rows = ",\n".join(f"  [{line(i)}, {line(n)}, {line(h)}, {line(p)}, [\n" + ",\n".join("    " + line(r) for r in some) + "]]" for i, n, h, p, some in got["programs"])
+    total = len(holes.used())
+    to.write_text(
+        "// Generated by tools/threat_data.py holes: change backend/holes.py and run it again, not this file.\n"
+        "// Which holes are used by attackers, since when, and whether by ransomware: CISA's Known Exploited Vulnerabilities catalogue,\n"
+        f"// version {got['version']}, public domain (CC0 1.0). Which versions have each: the National Vulnerability Database. This product uses the\n"
+        "// NVD API but is not endorsed or certified by the NVD. The programs were picked by hand, and what each hole does is in our own words.\n"
+        "// A program: [id, name, how, the name Windows shows, holes]. A hole: [CVE, what it does, [[from, before] or [from, last, 1]], made public,\n"
+        "// known to be used, 1 when ransomware used it].\n"
+        f'"use strict";\nwindow.TRAWL_HOLES = {{ version: {line(got["version"])}, date: {line(got["date"])}, programs: [\n{rows}\n] }};\n',
+        encoding="utf-8", newline="\n")
+    return f"CISA's catalogue {got['version']}: wrote {total} holes of {len(got['programs'])} programs to {to.name}."
+
+
 def main() -> int:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     does = ask.add_subparsers(dest="do", required=True)
@@ -263,10 +339,22 @@ def main() -> int:
     two.add_argument("--all", action="store_true", help="also the names only one list has")
     three = does.add_parser("hashes", help="write docs/hashes.js from LOLDrivers")
     three.add_argument("folder", type=Path)
+    four = does.add_parser("holes", help="write docs/holes.js from CISA's catalogue and the NVD's records")
+    four.add_argument("file", type=Path, nargs="?")
+    four.add_argument("folder", type=Path, nargs="?")
+    four.add_argument("--list", action="store_true", help="print the CVE numbers whose records are needed")
     got = ask.parse_args()
     try:
         if got.do == "attack":
             print(write_attack(got.file))
+            return 0
+        if got.do == "holes":
+            if got.list:
+                print("\n".join(holes.used()))
+                return 0
+            if not got.file or not got.folder:
+                raise Problem("Give CISA's catalogue and the folder with the database's records. --list says which records.")
+            print(write_holes(got.file, got.folder))
             return 0
         if not got.folder.is_dir():
             raise Problem(f"{got.folder} is not a folder.")

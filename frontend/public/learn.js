@@ -13,6 +13,42 @@
       look: "Read the rule, its author's notes on false alarms, and the events it matched. Your rules lists the rules that could not look.",
       more: [["The Sigma format", "https://sigmahq.io/docs/basics/rules.html"], ["SigmaHQ's rules", "https://github.com/SigmaHQ/sigma"]]
     },
+    threatlists: {
+      name: "Your threat lists",
+      what: "Addresses, sites and file hashes that somebody met in a break-in or calls bad. Trawl holds the lists you add against everything the records of the case name.",
+      why: "Somebody else may have seen the same intruder. One address that is in a report can tell you who it was, and what they usually do next.",
+      cannot: "A match is only as good as the list. Addresses change hands, and one site can hold the pages of thousands of people. No match proves nothing: a list has only what others met.",
+      where: "Wherever you downloaded it. Trawl comes with none, and reads yours inside this tab",
+      look: "Read what the list says of the entry and the report it is from. Then look at what this machine did at that time.",
+      more: [["CISA's advisories, each with a list", "https://www.cisa.gov/news-events/cybersecurity-advisories"], ["What STIX is", "https://oasis-open.github.io/cti-documentation/stix/intro.html"], ["MISP", "https://www.misp-project.org/"]]
+    },
+    indicators: {
+      name: "Addresses, sites and hashes",
+      what: "What the records of this case name that can also be looked for on another machine: internet addresses, sites, web and email addresses, and file hashes.",
+      why: "If one of them belongs to an intruder, any other machine that has it is a machine to look at.",
+      cannot: "That it is bad. Most of what is here is everyday, which is why each says the strongest finding that names it.",
+      where: "Every log, history and hive that was read. Private addresses are left out. Names of your own network are listed, and are never in what you share",
+      look: "Look one up on the sites its row links to. They see what you look up, so think first if the intruder may be watching.",
+      more: [["The Traffic Light Protocol: who may see what you share", "https://www.first.org/tlp/"], ["Hunting in Microsoft Defender", "https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-overview"]]
+    },
+    holes: {
+      name: "Holes that attackers use",
+      what: "The version of a program, held against a short list of versions that have a known hole. Each hole on it is in CISA's catalogue of those that attackers have used for real.",
+      why: "A program that is reached from the internet and has such a hole is a likely way in.",
+      cannot: "That anybody used it here. Some makers mend a hole and leave the version as it was, and a setting can have closed it.",
+      where: "The list of installed programs in the SOFTWARE hive",
+      look: "Open the CVE's page for the versions it is in, and the maker's page for the one that mends it. Then look for what the program did after the hole became known.",
+      more: [["CISA's catalogue", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"], ["The National Vulnerability Database", "https://nvd.nist.gov/"]]
+    },
+    stages: {
+      name: "How far it got",
+      what: "The findings, sorted by what each would be if an intruder did it, in the order MITRE's ATT&CK puts the steps of a break-in.",
+      why: "It shows at a glance whether somebody only got in, or went on to passwords, other machines and taking data out.",
+      cannot: "That there was an intruder: an administrator's work falls in the same places. A gap only means that nothing was found there. Its records may not have been collected, or may have been deleted.",
+      where: "Made from the findings marked Look at first or Worth a look, without those that look ordinary. Each kind of finding is at one stage only",
+      look: "Press a stage to see its findings in Investigate. For a gap, see on Evidence which records are missing.",
+      more: [["ATT&CK's tactics", "https://attack.mitre.org/tactics/enterprise/"]]
+    },
     collection: {
       name: "Triage collection",
       what: "A triage collection is a bundle of the most useful files copied from a Windows machine by a tool such as KAPE, CyLR or Velociraptor.",

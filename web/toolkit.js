@@ -506,6 +506,7 @@ window.Toolkit = (() => {
       const files = !state.path && tool ? tool.files : null, many = !state.path && tool ? filesIn(tool) : 0;
       about.replaceChildren(
         ...(state.path ? [el("p", { className: "tk-from" }, deep ? ((v && v.title) || file) + ", " : "", folder ? (deep ? "in " : "In ") + folder : "")] : tool ? [el("p", {}, tool.what || "")] : []),
+        ...(!state.path && tool && tool.n && ctx.extras && (ctx.extras[tool.id] || []).length ? [el("p", { className: "tk-extras" }, ...ctx.extras[tool.id].map(([words, run]) => el("button", { type: "button", onclick: run }, words)))] : []),
         ...(many && Array.isArray(files) ? [el("details", { className: "tk-files" }, el("summary", {}, many === 1 ? "Open the file it was read from" : `Open one of the ${num(many)} files it was read from`), el("ul", {}, ...files.slice(0, STEPS).map((f) => {
           const path = typeof f === "string" ? f : f.path || f.name;
           return el("li", {}, el("button", { type: "button", title: path, onclick: () => jump({ tool: tool.id, path }) }, ...nameFirst(path, "")));
@@ -1046,7 +1047,9 @@ window.Toolkit = (() => {
       }
       if (row.go) acts.push(act(row.goes || "Open", () => { keep(); jump({ tool: row.go }); }, "main-button"));
       if (row.site && /^https:\/\//.test(row.site.href)) acts.push(el("a", { className: "tk-site", href: row.site.href, target: "_blank", rel: "noopener noreferrer" }, row.site.label));
-      if (row.name && ctx.findFile) acts.push(act("Show in folders", () => { keep(); ctx.findFile({ folder: row.folder || "", name: row.name }); }));
+      // Who else may know about an address, a site or a hash.
+      const known = (row.sites || []).filter((s) => /^https:\/\//.test(s.href));
+      if (row.name && ctx.findFile) acts.push(act(row.asName === false ? "Search the whole case for it" : "Show in folders", () => { keep(); ctx.findFile({ folder: row.folder || "", name: row.name }); }));
       if (isTime(row.t || 0) && ctx.showTime) acts.push(act("Show on the time line", () => { keep(); ctx.showTime(Number(row.t)); }));
       const full = (v, type) => (type === "time" && !isUtc() ? inFull(v, type).replace(/ UTC$/, "") : inFull(v, type));
       const top = [when && [when.label || "When", full(when.value, "time")], who && [who.label || "Account", text(who.value)], folder && ["Folder", folder]].filter(Boolean), headline = text(head.value);
@@ -1055,6 +1058,7 @@ window.Toolkit = (() => {
         el("h3", { className: head.type === "code" ? "tk-mono" : headline.length > 90 ? "tk-long" : "" }, ...marked(headline, q), what && what !== head ? el("small", {}, text(what.value)) : ""),
         top.length ? el("dl", { className: "tk-first" }, ...top.map(([label, words]) => el("div", {}, el("dt", {}, label), el("dd", {}, ...marked(words, q))))) : "",
         acts.length ? el("div", { className: "tk-acts" }, ...acts) : "",
+        known.length ? el("div", { className: "tk-known" }, el("b", {}, "Look it up"), ...known.map((s) => el("a", { href: s.href, target: "_blank", rel: "noopener noreferrer", title: s.what || "" }, s.name)), el("small", {}, "Each opens another site, which then sees what you look up.")) : "",
         facts.length ? el("dl", { className: "tk-facts" }, ...facts.map((x) => {
           const words = full(x.value, x.type), rows = words.split("\n").filter(Boolean), said = saidOf(x, words, rows), long = words.length > 24 && x.type !== "time" && x.type !== "size" && !(rows.length > 1 && TIMES.test(rows[0]));
           return el("div", { className: words.length > 60 || rows.length > 1 ? "wide" : "" }, el("dt", {}, x.label, rows.length > 3 && !TIMES.test(rows[0]) ? el("small", {}, num(rows.length)) : ""), el("dd", {}, said, long ? copier(x.label, words) : ""));
@@ -1161,7 +1165,7 @@ window.Toolkit = (() => {
 
     // Every row that matches now, with what its panel says, as a file a spreadsheet opens.
     async function saveList() {
-      const s = state, v = view, name = (title.firstChild?.textContent || "list").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60), rows = [];
+      const s = state, v = view, utc = isUtc(), name = (title.firstChild?.textContent || "list").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60), rows = [];
       let total = rowsIn(v);
       save.disabled = true;
       try {
@@ -1174,7 +1178,7 @@ window.Toolkit = (() => {
         }
         const cols = v.columns || [], more = [...new Set(rows.flatMap((r) => (r.more || []).map((x) => x.label)))].filter((x) => !cols.some((c) => c.label === x));
         // With a great many different labels, what the panels say goes in one column.
-        const apart = more.length <= 40, parts = ["\ufeff", csvLine([...cols.map((c) => c.label + (c.type === "time" ? " (UTC)" : c.type === "size" ? " (bytes)" : "")), ...(apart ? more : ["Everything else"])])];
+        const apart = more.length <= 40, parts = ["\ufeff", csvLine([...cols.map((c) => c.label + (c.type === "time" ? (utc ? " (UTC)" : "") : c.type === "size" ? " (bytes)" : "")), ...(apart ? more : ["Everything else"])])];
         const plain = (value, type) => (nothing(value, type) ? "" : type === "time" ? stamp(value) : type === "size" || type === "number" ? (isNumber(value) ? Number(value) : text(value)) : text(value));
         for (const r of rows) {
           const said = new Map();

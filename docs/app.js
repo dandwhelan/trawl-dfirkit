@@ -31,7 +31,7 @@
     // [kit
     // The readers in docs/evidence go in as text, ahead of the worker: each is one function with all it needs.
     const readers = Object.entries(window.TRAWL_READERS || {}).map(([kind, reader]) => `try { self.TRAWL_READ[${JSON.stringify(kind)}] = (${reader.toString()})(); } catch (e) { /* that kind is left unread */ }\n`);
-    const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_READ = {};\nself.TRAWL_NOTES = ', JSON.stringify(window.TRAWL_NOTES || null), ';\nself.TRAWL_HASHES = ', JSON.stringify(window.TRAWL_HASHES || null), ';\nself.TRAWL_SIGMA = (', (window.TRAWL_SIGMA || null) + "", ');\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n", ...readers, "(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
+    const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_READ = {};\nself.TRAWL_NOTES = ', JSON.stringify(window.TRAWL_NOTES || null), ';\nself.TRAWL_HASHES = ', JSON.stringify(window.TRAWL_HASHES || null), ';\nself.TRAWL_SIGMA = (', (window.TRAWL_SIGMA || null) + "", ');\nself.TRAWL_INTEL = (', (window.TRAWL_INTEL || null) + "", ');\nself.TRAWL_HOLES = ', JSON.stringify(window.TRAWL_HOLES || null), ';\nself.TRAWL_RESPOND = ', JSON.stringify(window.TRAWL_RESPOND || null), ';\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n", ...readers, "(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
     // kit]
     // pii: const url = URL.createObjectURL(new Blob(['"use strict";\nself.TRAWL_OPEN = (', window.TRAWL_UNPACK.toString(), ")();\n(", window.JEB_WORKER.toString(), ")();\n"], { type: "text/javascript" }));
     return url;
@@ -335,6 +335,7 @@
     live = null;
     // [kit
     window.TrawlAnalyst?.forget();
+    window.TrawlLists?.closed();
     rulesRun++;
     rulesBusy = rulesResult = null;
     paintBusy();
@@ -353,6 +354,7 @@
     // [kit
     batches = [];
     keepRules = false;
+    window.TrawlLists?.clear();
     rulesRun++;
     rulesBusy = rulesResult = null;
     paintBusy();
@@ -375,7 +377,11 @@
     scrollTo(0, 0);
     say(gone ? "Cleared. Trawl keeps nothing of what you opened in this browser." : "The browser did not let go of the list. Close the other tabs that have Trawl open, then try again.", true);
   }
-  function askToClear() {
+  async function askToClear() {
+    // [kit
+    // The lists are in a script that comes after the start page. Until then, whether any were kept is asked for.
+    const theirs = here ? window.TrawlLists.loaded : (await Remember.lists.any()) ? { keep: true } : null;
+    // kit]
     const too = el("input", { type: "checkbox" }), box = el("dialog", { className: "story space" });
     const listed = recents.length, open = live && live.label;
     box.append(el("h2", {}, "Clear what Trawl keeps"),
@@ -384,6 +390,7 @@
         // [kit
         open ? el("li", {}, el("span", {}, el("b", {}, open), el("small", {}, "Open now. It will be closed, with its ticks, marks and notes. Save review keeps those."))) : "",
         batches.length ? el("li", {}, el("span", {}, el("b", {}, "Your rules"), el("small", {}, keepRules ? "Kept in this browser. They will be removed." : "In this tab. They will be taken off."))) : "",
+        theirs ? el("li", {}, el("span", {}, el("b", {}, "Your threat lists"), el("small", {}, theirs.keep ? "Kept in this browser. They will be removed." : "In this tab. They will be taken off."))) : "",
         // kit]
         // pii: open ? el("li", {}, el("span", {}, el("b", {}, open), el("small", {}, "Open now. It will be closed, with the folders you ticked. Save review keeps those."))) : "",
         el("li", {}, el("span", {}, el("b", {}, "Opened before"), el("small", {}, listed ? `${num(listed)} on the list, with where you were in each` : "Nothing on the list"))),
@@ -480,10 +487,16 @@
   }
 
   const busyLine = el("div", { className: "rules-busy", hidden: true }), busyWords = el("span", { role: "status" }), busyBar = el("progress", { max: 1, value: 0, ariaLabel: "Running your rules" });
-  busyLine.append(busyWords, busyBar, el("button", { type: "button", onclick: stopRules }, "Stop"), el("button", { type: "button", onclick: () => rulesDialog() }, "Your rules"));
+  // One line for the rules and the threat lists (docs/lists.js). When both are at work it says the rules first.
+  const busyWith = el("button", { type: "button", onclick: () => (rulesBusy ? rulesDialog() : window.TrawlLists.open()) }, "Your rules");
+  busyLine.append(busyWords, busyBar, el("button", { type: "button", onclick: () => (rulesBusy ? stopRules() : window.TrawlLists.stop()) }, "Stop"), busyWith);
   document.body.append(busyLine);
   function paintBusy() {
-    busyLine.hidden = !rulesBusy;
+    const theirs = rulesBusy ? null : window.TrawlLists?.busy;
+    busyLine.hidden = !rulesBusy && !theirs;
+    busyWith.textContent = theirs ? "Your threat lists" : "Your rules";
+    busyBar.ariaLabel = theirs ? "Reading your lists" : "Running your rules";
+    if (theirs) { busyWords.textContent = `${theirs.what}. ${Math.floor(theirs.fraction * 100)}%.`; busyBar.value = theirs.fraction; }
     if (rulesBusy) { busyWords.textContent = `${rulesBusy.what}. ${Math.floor(rulesBusy.fraction * 100)}% of the logs${rulesBusy.matched ? ", " + num(rulesBusy.matched) + (rulesBusy.matched === 1 ? " rule has matched" : " rules have matched") : ""}.`; busyBar.value = rulesBusy.fraction; }
     drawRules();
   }
@@ -643,7 +656,7 @@
   const STEPS = [
     ["Collect from the machine", "Run Trawl\u2019s collector on it. It only reads, and gives you one zip. A collection from KAPE, CyLR, Velociraptor or UAC works too, and so does a plain list of files. The start page has the collector."],
     ["Drop it on this page", "It is read inside this tab. Nothing is uploaded."],
-    ["Work through five steps", "Evidence, Triage, Investigate, Toolkit and Report run left to right along the top. In a hurry, go straight to Investigate and its checklist."]];
+    ["Work through six steps", "Evidence, Triage, Investigate, Toolkit, Respond and Report run left to right along the top. In a hurry, go straight to Investigate and its checklist."]];
   // kit]
   // pii: // How it works, in three steps: shown the first time somebody comes here, and from the link at the top after that.
   // pii: // It says where to go, and can start the tour on made-up files. Closing it in any way counts as an answer.
@@ -890,6 +903,7 @@
   const listRows = () => RULES.lists.names.map(([id, name, what]) => ({ id, name, what, on: !listsOff.includes(id) }));
   const lists = {
     rules: () => rulesDialog(),
+    threats: () => window.TrawlLists.open(),
     get: async () => listRows(),
     async set(off) {
       listsOff = cleanOff(off);
@@ -916,7 +930,9 @@
         : (data.what ? data.what + ". " : "") + Math.floor(data.fraction * 100) + "% done" + (data.files ? ", " + num(data.files) + " files" : "");
     // [kit
     } else if (data.type === "sigma") {
-      if (job === live && rulesBusy) { rulesBusy = data; paintBusy(); }
+      if (job !== live) return;
+      if (data.lists) window.TrawlLists.progress(data);
+      else if (rulesBusy) { rulesBusy = data; paintBusy(); }
     // kit]
     } else if (data.type === "error") {
       failed(job, data.message);
@@ -982,6 +998,12 @@
     // [kit
     named: (o) => ask("named", o),
     rules: { open: () => rulesDialog() },
+    // What to do about it, who else may know about what a finding names, the addresses, sites and hashes to look for on
+    // other machines, and the threat lists somebody added.
+    respond: (o) => ask("respond", o),
+    about: (o) => ask("about", o),
+    indicators: (o) => ask("indicators", o),
+    threats: { open: (find) => window.TrawlLists.open(find) },
     // The AI review, only where the small program on this computer serves the page.
     ...(served ? { ai: { page: (nav) => window.TrawlAnalyst.page(nav), claims: () => window.TrawlAnalyst.claims(), putIn: (on) => window.TrawlAnalyst.putIn(on) } } : {}),
     // kit]
@@ -1033,6 +1055,7 @@
         ["Time line", "CSV", "Every finding and everything the evidence saw, oldest first. Opens in Excel, Timeline Explorer and Timesketch.", () => download("timeline")],
         ["Findings", "CSV", "The checklist: what was found, what it shows, what it cannot show, ticked or not.", () => download("findings")],
         ["ATT&CK layer", "JSON", "Which techniques the findings point to, to open in MITRE's ATT&CK Navigator. It holds no names from the case, only the kinds of finding, how many and their days.", attackLayer],
+        ["What to look for", "five forms", "The addresses, sites and file hashes the findings name, to look for on other machines or to block: as text, a CSV, STIX, a MISP event or a hunting query.", () => job.explorer.share()],
         ["Offline copy", "one HTML file", "The file browser with this listing inside, to reopen later or hand to a colleague.", () => offline(name)]] },
       // The Learn view. ``story`` is the made-up break-in that is open, and none where there are files of somebody's own.
       lessons: window.TRAWL_LESSONS ? { list: window.TRAWL_LESSONS, story: job.real ? "" : job.made?.story || "", begin: job.lesson, open: openLesson } : null,
@@ -1050,6 +1073,7 @@
           ["Time line", () => download("timeline"), "CSV of every finding and everything the evidence saw, oldest first. Timesketch and Timeline Explorer open it."],
           ["Findings", () => download("findings"), "CSV of what Investigate found, with the checklist and what each one shows"],
           ["ATT&CK layer", attackLayer, "Which techniques the findings point to, for MITRE's ATT&CK Navigator. It holds no names from the case"],
+          ["What to look for", () => job.explorer.share(), "The addresses, sites and file hashes the findings name, for other machines: text, CSV, STIX, MISP or a hunting query"],
           // kit]
           // [kit
           ["Save review", () => saveReview(name), "Your ticks, marks, notes and dates in one small file, to carry on from later or hand to a colleague"],
@@ -1075,6 +1099,7 @@
     rulesBusy = rulesResult = null;
     paintBusy();
     rulesKept.then(() => { if (live === job && batches.length) runRules(); });
+    window.TrawlLists.opened();
     // kit]
     say([job.note, ...(s.warnings.length ? [/*[kit*/s.logs ? "" : /*kit]*/`Read as ${s.format}.`, ...s.warnings] : [])].filter(Boolean).join(" "), true);
   }
@@ -1145,8 +1170,8 @@
     const copy = el("button", { type: "button", className: "main-button" }, "Copy"), save = el("button", { type: "button" }, "Download as text");
     const box = el("dialog", { className: "story ai" }, el("h2", {}, "AI export"),
       el("p", {}, "What Trawl found and when, in plain text, with a note to the AI on how to read it. It was made in this tab and has gone nowhere. Pasting it into an AI chat does share it, so check you are allowed to."),
-      el("div", { className: "ai-choices" }, el("label", { className: "check" }, hide, el("span", {}, el("b", {}, "Hide names"), el("small", {}, "Accounts, computers and addresses become stand-ins. File names, commands and web pages stay, so read it before you share it."))),
-        el("label", { className: "ai-size" }, el("span", {}, "How much"), size)),
+      el("div", { className: "aix-choices" }, el("label", { className: "check" }, hide, el("span", {}, el("b", {}, "Hide names"), el("small", {}, "Accounts, computers and addresses become stand-ins. File names, commands and web pages stay, so read it before you share it."))),
+        el("label", { className: "aix-size" }, el("span", {}, "How much"), size)),
       told, text, key, el("div", { className: "review-buttons" }, copy, save, el("button", { type: "button", onclick: () => box.close() }, "Close")));
     let turn = 0;
     async function make() {
@@ -1433,6 +1458,8 @@
     drawCountries();
     // [kit
     try { listsOff = cleanOff(JSON.parse(localStorage.getItem("trawl-dfir-lists-off"))); } catch { /* storage is off, or holds something else */ }
+    window.TrawlLists.attach({ live: () => live, ask, alone: askAlone, say, paint: paintBusy, kept: Remember.lists,
+      changed: async () => { await live?.explorer?.rulesChanged(); }, show: () => live?.explorer?.showLists() });
     // kit]
   }
 

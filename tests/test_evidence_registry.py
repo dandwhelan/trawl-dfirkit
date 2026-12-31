@@ -337,6 +337,9 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(installed, [
             (at("2026-03-01 09:15:00"), "C:\\Program Files\\Example Archiver\\", "Example Archiver 2.1 (x64), by Example Software Ltd, install date 2026-03-01. The time is when its uninstall key last changed"),
             (at("2026-03-12 23:36:00"), "", "Example Remote Support 7.4.1, by Example Remote GmbH. The time is when its uninstall key last changed")])
+        # Each apart too: a version is held against the ones with a known hole.
+        self.assertEqual([(e["product"], e["version"], e["maker"]) for e in self.events(got, "installed")],
+                         [("Example Archiver 2.1 (x64)", "2.1", "Example Software Ltd"), ("Example Remote Support", "7.4.1", "Example Remote GmbH")])
 
         left_out = [(e["t"], e["what"], e["path"], e["detail"].split(". ")[0]) for e in self.events(got, "defender-exclusion")]
         self.assertEqual(left_out, [(at("2026-03-12 23:33:00"), "File or folder left out of virus scans", "C:\\Users\\Public", "C:\\Users\\Public"),
@@ -507,6 +510,7 @@ class RegistryTests(unittest.TestCase):
              "Example Archiver 2.1, by Example Software Ltd, found as AddRemoveProgram. The time is the install date Windows worked out, taken as UTC"),
             ("installed", "Program listed as installed", at("2026-01-20 03:00:00"), "",
              "Example Notes 11.2, by CN=Example, found as AppxPackage. No install date was kept, so the time is when Windows listed it")])
+        self.assertEqual([(e["product"], e["version"]) for e in got["events"]], [("Example Archiver", "2.1"), ("Example Notes", "11.2")])
 
     def test_any_other_hive_is_only_named_and_counted(self):
         self.assertEqual(self.made["hives"]["BCD"]["read"], {"what": "BCD registry hive", "records": 6})

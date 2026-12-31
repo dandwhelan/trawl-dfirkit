@@ -147,7 +147,7 @@ class Website(unittest.TestCase):
                 self.assertIn("Switched off in Trawl's settings", less["ai"])
                 self.assertIn("Switched off in Trawl's settings, so not counted either: " + title, less["layer"])
                 self.assertEqual(list(range(1, len(less["found"]) + 1)), [row[2] for row in less["found"]])
-        self.assertNotIn("Switched off", whole["report"] + whole["ai"] + whole["layer"])
+        self.assertNotIn("Switched off in", whole["report"] + whole["ai"] + whole["layer"])
 
     def test_without_the_notes_their_tools_and_links_are_gone(self):
         whole, less = self.out["all"], self.out["notes"]

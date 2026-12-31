@@ -55,10 +55,15 @@ class RememberTest(unittest.TestCase):
         self.assertIsNone(trimmed["none"])
 
     def test_clearing_takes_everything_and_settings_only_when_asked(self):
-        kept = {"gone": True, "databases": ["trawl-dfir"], "session": ["other"]}
+        databases = ["trawl-dfir"]
+        # [kit
+        databases.append("trawl-dfir-rules")  # rules and threat lists somebody added
+        # kit]
+        kept = {"gone": True, "databases": databases, "session": ["other"]}
         self.assertEqual(self.out["wiped"]["false"], {**kept, "local": ["jeb-countries", "trawl-look", "trawl-shade", "trawl-light", "trawl-dfir-tour-offered", "other"]})
         self.assertEqual(self.out["wiped"]["true"], {**kept, "local": ["other"]})
         self.assertTrue(self.out["wipedOff"])  # storage is off, so there was nothing
+        self.assertFalse(self.out["wipedStuck"], "one that stays is said")
 
     def test_permission_is_only_asked_for_after_a_click(self):
         self.assertEqual(self.out["allowed"], {"open": True, "quiet": False, "askedQuietly": 0, "yes": True, "no": False})
@@ -86,15 +91,19 @@ class PageTest(unittest.TestCase):
     def test_only_pointers_go_into_the_database(self):
         script = (DOCS / "remember.js").read_text(encoding="utf-8")
         # [kit
-        # ``batches`` is rules somebody added: the one thing kept with its contents, in a database of its own, and only
-        # when the box for it is ticked.
+        # ``batches`` is rules somebody added, or their threat lists: the only things kept with their contents, in a
+        # database of its own, and only when the box for it is ticked.
         # kit]
         self.assertEqual(re.findall(r"s\.(?:put|add)\((.*?)\);", script),
         # [kit
-                         ["{ tab: tab(), when: Date.now(), handles: list }", "entry", 'batches, "added"'])
+                         ["{ tab: tab(), when: Date.now(), handles: list }", "entry", 'batches, "added"', 'batches, "lists"'])
         app = (DOCS / "app.js").read_text(encoding="utf-8")
         self.assertEqual(app.count("Remember.rules.put("), 1)
         self.assertIn("if (!keepRules || !batches.length) return Remember.rules.drop();", app)
+        self.assertNotIn("Remember.lists.put(", app)
+        lists = (DOCS / "lists.js").read_text(encoding="utf-8")
+        self.assertEqual(lists.count("kept.put("), 1)
+        self.assertIn("if (!keep || !batches.length) return to.kept.drop();", lists)
         # kit]
         # pii:                  ["{ tab: tab(), when: Date.now(), handles: list }", "entry"])
         # What the list on the start page keeps of each listing, and nothing else.

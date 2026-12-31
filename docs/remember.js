@@ -14,7 +14,7 @@
 // pii: // Trawl DFIR Kit is served from the same address, so the names here are this site's own: neither sees what the
 // pii: // other keeps. The colours and countries are shared on purpose.
 // [kit
-//  - IndexedDB, a database of their own: Sigma rules somebody added and ticked "Keep these rules in this browser".
+//  - IndexedDB, a database of their own: Sigma rules and threat lists somebody added and ticked "Keep these ... in this browser".
 // kit]
 // Storage can be off or full. Every call here then answers "nothing" or "no".
 window.Remember = (() => {
@@ -134,7 +134,14 @@ window.Remember = (() => {
   const rules = {
     put: (batches) => ruleStore("readwrite", (s) => { s.put(batches, "added"); }, false),
     get: () => ruleStore("readonly", (s) => s.get("added"), null),
-    drop: () => ruleStore("readwrite", (s) => { s.clear(); }, false),
+    drop: () => ruleStore("readwrite", (s) => { s.delete("added"); }, false),
+  };
+  // Threat lists somebody added, the same way and beside them.
+  const lists = {
+    put: (batches) => ruleStore("readwrite", (s) => { s.put(batches, "lists"); }, false),
+    get: () => ruleStore("readonly", (s) => s.get("lists"), null),
+    any: async () => !!(await ruleStore("readonly", (s) => s.count("lists"), 0)),
+    drop: () => ruleStore("readwrite", (s) => { s.delete("lists"); }, false),
   };
   // kit]
 
@@ -169,20 +176,18 @@ window.Remember = (() => {
   // Everything kept in this browser, by any tab. ``settings`` takes the countries, the colours and whether the tour
   // was offered as well. Answers whether it is gone.
   function wipe(settings) {
-    // [kit
-    const added = rules.drop();
-    // kit]
     try { for (const key of [TAB, PLACE/*[kit*/, "trawl-ai-start"/*kit]*/]) sessionStorage.removeItem(key); } catch { /* storage is off */ }
     id = "";
     try { if (settings) for (const key of SETTINGS) localStorage.removeItem(key); } catch { /* storage is off */ }
-    return new Promise((resolve) => {
+    const away = (name) => new Promise((resolve) => {
       const stuck = setTimeout(() => resolve(false), 3000), give = (gone) => { clearTimeout(stuck); resolve(gone); };
       try {
-        const going = indexedDB.deleteDatabase(DB); // waits for a tab that is using it
+        const going = indexedDB.deleteDatabase(name); // waits for a tab that is using it
         going.onsuccess = () => give(true);
         going.onerror = () => give(false);
       } catch { give(true); }
     });
+    return Promise.all([DB/*[kit*/, RULES_DB/*kit]*/].map(away)).then((gone) => gone.every(Boolean));
   }
 
   const byPath = (files) => files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
@@ -226,5 +231,5 @@ window.Remember = (() => {
     return true;
   }
 
-  return { read, write, forget, wipe, handles, recent, trim, filesFrom, print, byPath, allowed/*[kit*/, rules/*kit]*/ };
+  return { read, write, forget, wipe, handles, recent, trim, filesFrom, print, byPath, allowed/*[kit*/, rules, lists/*kit]*/ };
 })();
