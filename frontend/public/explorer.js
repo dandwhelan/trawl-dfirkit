@@ -286,7 +286,7 @@ window.Explorer = (() => {
     // [kit
     // Triage is the file browser. Investigate is the same listing read for signs of an intrusion. Evidence, where
     // a version has it, is what else a collection held and what was read from it.
-    const APART = new Set(["investigate", "evidence", "toolkit", "report", "ai"]), hasKit = !!(source.toolkit && window.Toolkit);
+    const APART = new Set(["investigate", "evidence", "toolkit", "respond", "report", "ai"]), hasKit = !!(source.toolkit && window.Toolkit), hasPlan = !!(source.respond && window.RespondView);
     const mode = (name, ...inside) => {
       const b = el("button", { type: "button", onclick: () => {
         if (name !== "triage") { if (at().place !== name || (name === "investigate" && at().peek && depth === "learn")) go({ place: name, folder: at().folder }); }
@@ -296,7 +296,7 @@ window.Explorer = (() => {
       return b;
     };
     const modes = source.findings ? el("div", { className: "choice mode" + (source.evidence ? " numbered" : ""), role: "group", ariaLabel: "What to do with this listing" },
-      ...(source.evidence ? [mode("evidence", "Evidence")] : []), mode("triage", "Triage"), mode("investigate", icon("pulse"), "Investigate"), ...(hasKit ? [mode("toolkit", "Toolkit")] : []), ...(report ? [mode("report", "Report")] : [])) : "";
+      ...(source.evidence ? [mode("evidence", "Evidence")] : []), mode("triage", "Triage"), mode("investigate", icon("pulse"), "Investigate"), ...(hasKit ? [mode("toolkit", "Toolkit")] : []), ...(hasPlan ? [mode("respond", "Respond")] : []), ...(report ? [mode("report", "Report")] : [])) : "";
     // kit]
     // [kit
     // Learn: lessons on each kind of break-in, for a page that has them and has findings to hold against them.
@@ -308,7 +308,7 @@ window.Explorer = (() => {
     // kit]
     const help = menu("Help", "help", [
       // [kit
-      source.evidence ? ["Tutorial", () => startTour("steps"), "The five steps, from what was collected to the report"] : null,
+      source.evidence ? ["Tutorial", () => startTour("steps"), "The steps, from what was collected to the report"] : null,
       school ? ["Learn to spot a break-in", study, "What to look for in each kind of break-in"] : null,
       // kit]
       // [kit
@@ -432,7 +432,7 @@ window.Explorer = (() => {
       const from = Math.max(0, pos - 40);
       // [kit
       return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11).map(plainly), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand,
-        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, shut: inv.shut, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, near: inv.near, q: inv.q, open: inv.open, sort: inv.sort }, ...(school ? { learn: { id: learning.id, on: chosenDepth === "learn" } } : {}) };
+        inv: { view: inv.view, zoom: inv.zoom, span: inv.span, series: inv.series, picked: inv.picked, shut: inv.shut, from: [...inv.from], calm: inv.calm, relevant: inv.relevant, aside: inv.aside, dates: inv.dates, stage: inv.stage, near: inv.near, q: inv.q, open: inv.open, sort: inv.sort, plan: [...planned.open] }, ...(school ? { learn: { id: learning.id, on: chosenDepth === "learn" } } : {}) };
       // kit]
       // pii: return { v: 1, key, base: from, pos: pos - from, stack: stack.slice(from, pos + 11), view, by, group, sort, bar: sure ? sure.bar : 0, ...chosenByHand };
     }
@@ -453,6 +453,7 @@ window.Explorer = (() => {
       by = past.by || by; group = past.group || group; sort = past.sort || sort;
       // [kit
       Object.assign(inv, past.inv, { from: new Set((past.inv && past.inv.from) || []), kept: true });
+      planned.open = new Set(Array.isArray(inv.plan) ? inv.plan : []);
       if (source.choices && ((past.ticks || []).length || ["checked", "relevant", "aside"].some((k) => Object.keys(past[k] || {}).length))) {
         const { ticks, checked, relevant, aside } = await source.choices({ ticks: past.ticks || [], checked: past.checked || {}, relevant: past.relevant || {}, aside: past.aside || {} });
         chosenByHand = { ticks, checked, relevant, aside };
@@ -524,7 +525,7 @@ window.Explorer = (() => {
         if (last) b.setAttribute("aria-current", "page");
         return el("span", {}, i ? icon("chevron") : "", b);
       });
-      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low"/*[kit*/, investigate: depth === "learn" && !at().peek ? "Learn" : "Investigate", evidence: "Evidence", toolkit: "Toolkit", report: "Report", ai: "AI review"/*kit]*/ }[place])));
+      if (place !== "folder") parts.push(el("span", {}, icon("chevron"), el("b", {}, { find: "Search results", hot: "Folders to check first", log: "Review log", guide: "How it works", index: "High, Medium and Low"/*[kit*/, investigate: depth === "learn" && !at().peek ? "Learn" : "Investigate", evidence: "Evidence", toolkit: "Toolkit", respond: "Respond", report: "Report", ai: "AI review"/*kit]*/ }[place])));
       address.replaceChildren(...parts);
       address.scrollLeft = address.scrollWidth;
       search.placeholder = "Search in " + name;
@@ -690,6 +691,7 @@ window.Explorer = (() => {
       if (now.place === "investigate") return depth === "learn" && !now.peek ? learnPage(mine) : investigate(mine);
       if (now.place === "evidence") return evidencePage(mine);
       if (now.place === "toolkit" && hasKit) return toolkitPage();
+      if (now.place === "respond" && hasPlan) return respondPage(mine);
       if (now.place === "report" && report) return reportPage(mine);
       if (now.place === "ai" && source.ai) return aiPage();
       // kit]
@@ -1044,9 +1046,9 @@ window.Explorer = (() => {
     // it cannot say, where it lives and how to look at it yourself. One beside each kind, not one on every row,
     // and nothing a person needs is only in the card.
     const LEARN = source.learn || {};
-    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", linux: "nixlogs", weblog: "weblog", defender: "defender", wmi: "wmi", live: "collection", cloud: "cloud", firewall: "firewall", device: "device", nas: "nas", antivirus: "antivirus", sensor: "sensor", anylog: "anylog" };
+    const SRC_LEARN = { mft: "mft", journal: "journal", prefetch: "prefetch", bin: "bin", registry: "registry", logs: "logs", srum: "srum", links: "links", tasks: "tasks", history: "powershell", browser: "browser", tools: "remote-tools", ual: "ual", amcache: "amcache", linux: "nixlogs", weblog: "weblog", defender: "defender", wmi: "wmi", live: "collection", cloud: "cloud", firewall: "firewall", device: "device", nas: "nas", antivirus: "antivirus", sensor: "sensor", anylog: "anylog", lists: "threatlists" };
     // What each kind of record is called on the filters of Investigate, in the order they are shown.
-    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", bin: "Recycle Bin", ual: "Server access", sigma: "Your rules", cloud: "Cloud logs", firewall: "Firewall logs", device: "Network device settings", nas: "Storage box logs", antivirus: "Virus protection", sensor: "Sensor and proxy logs", anylog: "Other logs" };
+    const RECORDS = { mft: "File list", journal: "Change journal", prefetch: "Prefetch", amcache: "Amcache", registry: "Registry", logs: "Event logs", srum: "SRUM", browser: "Browser history", links: "Shortcuts", tasks: "Scheduled tasks", history: "PowerShell history", tools: "Tool logs", linux: "Linux and ESXi logs", weblog: "Web server logs", defender: "Defender's records", wmi: "WMI store", bin: "Recycle Bin", ual: "Server access", sigma: "Your rules", lists: "Your threat lists", cloud: "Cloud logs", firewall: "Firewall logs", device: "Network device settings", nas: "Storage box logs", antivirus: "Virus protection", sensor: "Sensor and proxy logs", anylog: "Other logs" };
     const RULE_LEARN = [[/^(?:pf-|prefetch$)/, "prefetch"], [/^remote-other$/, "remote-tools"], [/^(?:amcache|pca)$/, "amcache"], [/^ps-(?:history|logs)$/, "powershell"], [/hives$|^hive-copy$/, "registry"], [/^srum$/, "srum"],
       [/^(?:event-logs|rdp-logs|persist-logs|device-logs|share-logs|sysmon)$/, "logs"], [/^recent-lnk$/, "links"], [/^jump-lists$/, "jumplists"], [/^(?:tasks|task-softwareprotection|job-files)$/, "tasks"],
       [/^recycle$/, "bin"], [/^defender/, "defender"], [/^usb-log$/, "usb"], [/^backdated$/, "timestamps"], [/^(?:startup|gp-scripts|office-startup)$/, "autostart"], [/^gpo-tasks$/, "group-policy"], [/^gateway-logs$/, "gateway"], [/^hosts-file$/, "hosts"], [/^exchange-logs$/, "exchange"], [/^sql-errorlog$/, "sql"], [/^linux-inside$/, "wsl"], [/^veeam-logs$/, "backup"], [/^lsass-dump$/, "lsass"], [/^wmi-repo$/, "wmi"], [/^ticket-file$/, "kerberos"], [/^domain-map$/, "directory"],
@@ -1100,10 +1102,10 @@ window.Explorer = (() => {
 
     // What the artefact rules found, read once. ``items`` are the findings in time order.
     let found = null, signs = null;
-    const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0, from: new Set(), calm: false, relevant: false, aside: false, dates: null, near: "all" };
+    const flagged = new Map(), inv = { view: "time", zoom: "", series: "days", picked: 0, from: new Set(), calm: false, relevant: false, aside: false, dates: null, stage: "", near: "all" };
     // The kinds of record a finding was seen in.
     function seenBy(f) {
-      if (f.event) return new Set(f.mine ? [f.event.src, "sigma"] : [f.event.src]);
+      if (f.event) return new Set(f.mine ? [f.event.src, "sigma"] : f.theirs ? [f.event.src, "lists"] : [f.event.src]);
       const out = new Set((f.said || []).map((x) => x.src));
       if (!f.source) out.add("mft");
       if (f.log || f.source === "journal") out.add("journal");
@@ -1190,7 +1192,7 @@ window.Explorer = (() => {
       app.classList.remove("in-order");
       const top = el("div", { className: "results-top" }, el("h2", {}, "Investigate"),
         // Here from a lesson to look at one finding or one time.
-        depth === "learn" ? el("button", { type: "button", className: "learn-back", onclick: () => go({ place: "investigate", folder: at().folder }) }, icon("back"), "Back to the lesson") : "", source.rules ? el("button", { type: "button", className: "rules-open", onclick: () => source.rules.open() }, "Your rules") : "", source.ai ? el("button", { type: "button", className: "ai-open", onclick: openAi }, "AI review") : "", el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
+        depth === "learn" ? el("button", { type: "button", className: "learn-back", onclick: () => go({ place: "investigate", folder: at().folder }) }, icon("back"), "Back to the lesson") : "", source.rules ? el("button", { type: "button", className: "rules-open", onclick: () => source.rules.open() }, "Your rules") : "", source.threats ? el("button", { type: "button", className: "rules-open", onclick: () => source.threats.open() }, "Your threat lists") : "", source.ai ? el("button", { type: "button", className: "ai-open", onclick: openAi }, "AI review") : "", el("button", { type: "button", onclick: () => openFolder(at().folder) }, icon("close"), "Back to Triage"));
       if (!data.ready) return main.replaceChildren(top, el("p", { className: "notice" }, data.why));
       const items = data.items, questions = data.catalogue.questions;
       const about = el("p", { className: "small" }, data.evidence ? "Trawl has read names, sizes and times, and the records this machine keeps about itself. It has not opened any document. Each finding says what it shows and what it cannot."
@@ -1210,7 +1212,12 @@ window.Explorer = (() => {
       const isRelevant = (f) => !!data.relevant[f.key], isAside = (f) => !!data.aside[f.key];
       // One marked relevant is there whatever it looks like, and one set aside is not, unless it is asked for.
       const wanted = (it) => (isRelevant(it.f) || (!inv.relevant && (inv.calm || !it.f.calm) && (inv.aside || !isAside(it.f))));
-      const onShow = (it) => wanted(it) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
+      // One stage of a break-in, chosen on Respond or under Filters. It holds what that page counts: not the ones that are only
+      // worth collecting, which would be in it on every machine.
+      const stages = data.catalogue.stages || [], stageNow = stages.find(([id]) => id === inv.stage);
+      if (!stageNow) inv.stage = "";
+      const inStage = (it) => !inv.stage || (it.rule.stage === inv.stage && it.rule.weight > 1);
+      const onShow = (it) => wanted(it) && inStage(it) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
       const files = (some) => new Set(some.map((it) => it.f)).size;
       const simple = depth === "simple", expert = depth === "expert", ordered = !simple && !expert, above = ordered ? "under Filters" : "above";
       // ``ui`` is the page Analyst has (inOrder). ``arriving`` is the first time in a case, ``jump`` a time to go to.
@@ -1222,7 +1229,7 @@ window.Explorer = (() => {
       if (held_ && held_.f.calm && !isRelevant(held_.f)) inv.calm = true;
       inv.switched = false;
       // The chosen records, and only the relevant ones where that is asked for.
-      const inFilters = (it) => (!inv.relevant || isRelevant(it.f)) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
+      const inFilters = (it) => inStage(it) && (!inv.relevant || isRelevant(it.f)) && (!inv.from.size || [...inv.from].some((k) => it.in.has(k)));
       const kept = (it) => inSimple(it.rule.weight, it.f.calm, isRelevant(it.f), isAside(it.f));
       // What the card steps through. In Simple that is what it lists, and whatever else was opened from the
       // checklist. In Expert it is every finding, as in its table.
@@ -1251,6 +1258,16 @@ window.Explorer = (() => {
             data.findings.some(isRelevant) || inv.relevant ? pill("Relevant", inv.relevant, () => { inv.relevant = !inv.relevant; refilter(); }, files(items.filter((it) => isRelevant(it.f))), "Show only the findings you marked relevant.") : "",
             ordinary ? pill("Looks ordinary", inv.calm, () => { inv.calm = !inv.calm; refilter(); }, files(items.filter((it) => it.f.calm)), "Findings with an everyday explanation. They are left out until you ask for them, and each says why.") : "",
             data.findings.some(isAside) || inv.aside ? pill("Not relevant", inv.aside, () => { inv.aside = !inv.aside; refilter(); }, files(items.filter((it) => isAside(it.f))), "Findings you set aside. They are left out until you ask for them, and each can be put back.") : ""));
+      }
+      // How far it got, as Respond has it: one stage at a time. Those with nothing in them are left out here.
+      const stager = el("div", { className: "inv-from inv-stages", role: "group", ariaLabel: "Which stage of a break-in to show findings from" });
+      function paintStages() {
+        const n = new Map();
+        for (const it of items) if (!it.run && it.rule.stage && it.rule.weight > 1 && wanted(it)) n.set(it.rule.stage, (n.get(it.rule.stage) || 0) + 1);
+        const some = stages.filter(([id]) => n.get(id) || id === inv.stage), press = (id) => () => { inv.stage = inv.stage === id ? "" : id; refilter(); };
+        stager.hidden = !some.length;
+        stager.replaceChildren(el("b", {}, "How far it got"), el("button", { type: "button", ariaPressed: String(!inv.stage), onclick: press(inv.stage) }, "Everything"),
+          ...some.map(([id, plain]) => el("button", { type: "button", ariaPressed: String(inv.stage === id), title: "What would be this step of a break-in, if an intruder did it", onclick: press(id) }, plain, el("i", {}, num(n.get(id) || 0)))));
       }
       // The dates: a finding stays when any record of it is in them, not only its own date, which can be years older.
       const dater = el("div", { className: "inv-from inv-dates", role: "group", ariaLabel: "Which dates to show findings from" }), told = el("span", { className: "small", role: "status" });
@@ -1293,11 +1310,12 @@ window.Explorer = (() => {
         told.textContent = `${num(here_)} of ${num(passing)} findings have a record in these dates.${undated ? ` ${num(undated)} with no date ${undated === 1 ? "is" : "are"} among them.` : ""}`;
       }
       function refilter() {
-        const at_ = [...picker.querySelectorAll("button")].indexOf(document.activeElement);
+        const had = [picker, stager].find((x) => x.contains(document.activeElement)), at_ = had ? [...had.querySelectorAll("button")].indexOf(document.activeElement) : -1;
         regroup();
         paintPicker();
+        paintStages();
         paintDates();
-        if (at_ >= 0) picker.querySelectorAll("button")[at_]?.focus();
+        if (at_ >= 0) had.querySelectorAll("button")[at_]?.focus();
         chart.only((i) => onShow(items[i]));
         if (walk.length && !(items[inv.picked] && onWalk(items[inv.picked]))) { inv.picked = walk.find((i) => items[i].rule.weight === 3) ?? walk[0]; rewalk(); }
         chart.pick(inv.picked, false);
@@ -1319,7 +1337,7 @@ window.Explorer = (() => {
       const near = el("section", { className: "inv-near", ariaLabel: "Findings in view, in time order", hidden: true });
       let inView = null, nearTimer = 0, drawn = false;
       // Up close: the findings in view and, from a collection, everything else its evidence saw, in the order it happened.
-      const kinds = source.events ? records.filter((k) => k !== "mft" && k !== "sigma") : [];
+      const kinds = source.events ? records.filter((k) => k !== "mft" && k !== "sigma" && k !== "lists") : [];
       inv.q = inv.q || "";
       // SRUM counts every program every hour, which buries the rest, so it is only listed when it is asked for.
       const wantedKinds = () => (inv.near === "findings" ? [] : inv.from.size ? kinds.filter((k) => inv.from.has(k)) : kinds.filter((k) => k !== "srum"));
@@ -1350,6 +1368,7 @@ window.Explorer = (() => {
         data.off && data.off.length ? el("p", { className: "notice" }, `Switched off in Settings, so not shown: ${data.off.join(", ")}. `, el("button", { type: "button", onclick: () => settings(source.lists, relist) }, "Settings")) : "",
         // What the rules somebody added could and could not do, so that no finding from them is not read as nothing there.
         data.mine ? el("p", { className: "notice mine-said" }, `Your rules: ${data.mine.said}${data.mine.stopped ? " They were stopped part-way, so this is not finished." : ""}${data.mine.unread ? " A log could not be read for them." : ""} `, el("button", { type: "button", onclick: () => source.rules.open() }, "Your rules")) : "",
+        data.theirs ? el("p", { className: "notice mine-said" }, `Your threat lists: ${data.theirs.said}${data.theirs.stopped ? " They were stopped part-way, so this is not finished." : ""} `, el("button", { type: "button", onclick: () => source.threats.open() }, "Your threat lists")) : "",
         data.partial ? el("p", { className: "notice" }, "This listing holds only the records Chainsaw flagged, so most of what Investigate looks for will not be in it.") : "", ...missing];
       const summary = () => el("p", {}, `${plural(data.findings.length - ordinary, "finding")}${ordinary ? `, and ${num(ordinary)} more that ${ordinary === 1 ? "looks" : "look"} ordinary,` : ""} from ${plural(known.size, "kind")} of file, out of ${plural(data.examined, "file")} looked at${data.gone ? ", " + num(data.gone) + " of them deleted records" : ""}. ${data.utc ? "Times are UTC" + own + "." : "Times are as the listing gives them."}${records.length > 1 ? ` The buttons ${ordered ? "above" : "below"} choose which records to look at${data.utc ? "" : "; their times are UTC" + own}.` : ""}`, explain("timestamps"));
       const layout = () => el("div", { className: "inv-layout" }, el("div", { className: "inv-main" }, simple ? days : finding), list);
@@ -1363,14 +1382,15 @@ window.Explorer = (() => {
       else if (ordered) {
         const told = [summary(), has.srum ? el("p", { className: "small" }, "SRUM's hourly counts are left out of the records between findings, because they bury the rest. Press SRUM to see them.") : "", about];
         app.classList.add("in-order");
-        ui = inOrder({ data, items, questions, label, ordinary, files, isRelevant, isAside, onShow, choose, finding, list, picker, dater, crumbs, range, openedButton, keepButton, stageBox, kinds, SOURCES, warnings, firsts, firstTimes, setDates, openRecord,
+        ui = inOrder({ data, items, questions, label, ordinary, files, isRelevant, isAside, onShow, choose, finding, list, picker, stager, dater, crumbs, range, openedButton, keepButton, stageBox, kinds, SOURCES, warnings, firsts, firstTimes, setDates, openRecord,
           walk: () => walk, sources: () => (inv.from.size ? kinds.filter((k) => inv.from.has(k)) : kinds.filter((k) => k !== "srum")), about: el("div", { className: "ti-about small" }, ...told) });
         main.replaceChildren(ui.root);
       }
-      else main.replaceChildren(top, summary(), ...warnings, firsts, picker, dater, line, table, layout(), about);
+      else main.replaceChildren(top, summary(), ...warnings, firsts, picker, stager, dater, line, table, layout(), about);
       // Every finding is outside the chosen dates: there is nothing to draw, but the way back is still there.
       if (!items.length) {
         paintPicker();
+        paintStages();
         paintDates();
         paintHead();
         line?.remove();
@@ -1598,7 +1618,7 @@ window.Explorer = (() => {
           bin ? el("p", { className: "small" }, `This is where the file was before it was deleted. Its record in the Recycle Bin is ${f.binned}, and the file itself is the $R file beside it.`) : "",
           event && event.saved ? el("p", { className: "small" }, "Settings keep no date for this. The time here is when the file was last saved, so the change was made at some point before.") : "",
           f.files > 1 ? el("p", { className: "small" }, `The newest of ${num(f.files)} files of this kind${f.first && f.first !== f.when ? ". The oldest is from " + clock(f.first) : ""}.`) : "",
-          f.names && f.names.length ? el("details", { className: "finding-names" }, el("summary", {}, event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
+          f.names && f.names.length ? el("details", { className: "finding-names", open: !!f.theirs && !r.many }, el("summary", {}, f.theirs && !r.many ? "Where this case has it" : event ? "Name each one" : `Name the other ${num(f.files - 1)}`), el("ul", {}, ...f.names.map((n) => el("li", {}, n))), !event && f.files - 1 > f.names.length ? el("p", { className: "small" }, `And ${num(f.files - 1 - f.names.length)} more.`) : "") : "",
           more > data.catalogue.cap && !r.many ? el("p", { className: "small finding-cap" }, r.id === "ev-net-outside"
             ? `Only the first ${num(data.catalogue.cap)} of ${num(more)} are shown (administrator rights first, then most failures); ${num(more - data.catalogue.cap)} ${more - data.catalogue.cap === 1 ? "is" : "are"} not shown.`
             : `Only the newest ${num(data.catalogue.cap)} of ${num(more)} are shown.`) : "",
@@ -1619,13 +1639,21 @@ window.Explorer = (() => {
               // The numbers reports and other tools use for the same step. An intruder is only one way to get there.
               r.attack && r.attack.length ? el("section", { className: "attack" }, el("h4", {}, "If an intruder did it, in ATT&CK"), el("ul", {}, ...r.attack.map(([number, name]) => el("li", {},
                 el("a", { href: `https://attack.mitre.org/techniques/${number.replace(".", "/")}/`, target: "_blank", rel: "noopener noreferrer" }, number), " " + name)))) : "",
+              lookUp(f),
               yourself(f, r))),
           el("div", { className: "finding-buttons" }, mark, onLine, f.folder_seq >= 0 ? el("button", { type: "button", className: "link", onclick: () => openFolder(f.folder_seq) }, "Show its folder in Triage") : ""));
         if (simple) foldUp();
         if (expert) {
-          finding.querySelector(".finding-q").append(el("span", { className: "rule-id" }, ...(r.mine ? ["From your rules"] : ["Rule ", el("code", {}, r.id)])));
+          finding.querySelector(".finding-q").append(el("span", { className: "rule-id" }, ...(r.mine ? ["From your rules"] : r.theirs ? ["From your threat lists"] : ["Rule ", el("code", {}, r.id)])));
           for (const fold of finding.querySelectorAll("details")) fold.open = true;
         }
+      }
+      // Who may know more about what a finding names. The source is asked, and the answer goes on the card if it is still there.
+      function lookUp(f) {
+        if (!source.about || !window.RespondView) return "";
+        const place = el("div", {});
+        source.about({ finding: f.id }).then((got) => { const part = place.isConnected && window.RespondView.lookUp(got, { tool: hasKit ? openTool : null }); if (part) place.replaceWith(part); else place.remove(); }, () => place.remove());
+        return place;
       }
       // What a rule somebody added says about itself. All of it is text from the rule file: shown as text, and only a web
       // address is made a link.
@@ -1983,9 +2011,11 @@ window.Explorer = (() => {
         if (!simple) return;
         const said = inv.from.size ? `Only findings in these records are shown: ${[...inv.from].map((k) => RECORDS[k]).join(", ")}.` : "";
         const narrowed = [within ? `Only findings with a record from ${inv.dates.from ? V.sayTime(V.timeOf(inv.dates.from), false) : "the start"} to ${inv.dates.to ? V.sayTime(V.timeOf(inv.dates.to), false) : "the end"} are shown.` : "", said,
+          stageNow || inv.stage ? `Only what would be \u201c${stages.find(([id]) => id === inv.stage)?.[1] || ""}\u201d, if an intruder did it, is shown.` : "",
           inv.relevant ? "Only the findings you marked relevant are shown." : ""].filter(Boolean);
         const clear = narrowed.length ? el("p", { className: "notice" }, narrowed.join(" ") + " ", el("button", { type: "button", onclick: () => {
           inv.from.clear();
+          inv.stage = "";
           inv.relevant = false;
           if (inv.dates) setDates(null, ".inv-days button");
           else refilter();
@@ -2108,6 +2138,7 @@ window.Explorer = (() => {
       }
 
       paintPicker();
+      paintStages();
       paintDates();
       paintFinding();
       paintList();
@@ -2216,7 +2247,8 @@ window.Explorer = (() => {
           : ["below", "Below", "A finding opens under its own line and moves the rest down. Press the line again to close it."]));
       });
       opens.prepend(el("small", {}, "Open"));
-      const filters = drop("ti-filters", "Filters", ctx.picker, ctx.dater, source.rules ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.rules.open() }, "Your rules"), el("small", {}, " Your own Sigma rules, run over the event logs.")) : "",
+      const filters = drop("ti-filters", "Filters", ctx.picker, ctx.stager, ctx.dater, source.rules ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.rules.open() }, "Your rules"), el("small", {}, " Your own Sigma rules, run over the event logs.")) : "",
+        source.threats ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => source.threats.open() }, "Your threat lists"), el("small", {}, " Bad addresses, sites and file hashes, held against every record.")) : "",
         ctx.about);
       // The checklist drops down, or stays on the right of the list when somebody pins it and there is room for it.
       const roomy = matchMedia("(min-width:1200px)"), pinned = () => laid.checks && roomy.matches && !!chart;
@@ -2272,7 +2304,7 @@ window.Explorer = (() => {
       function counts() {
         const on = items.filter(onShow), strong = files(on.filter((it) => it.rule.weight === 3)), kinds = new Set(on.map((it) => it.rule.id));
         count.replaceChildren(el("b", {}, plural(files(on), "finding")), el("small", {}, [strong ? `${num(strong)} to look at first` : "", ctx.ordinary && !inv.calm ? `${num(ctx.ordinary)} ordinary left out` : ""].filter(Boolean).join(" \u00b7 ")));
-        const set = inv.from.size + (inv.dates ? 1 : 0) + (inv.calm ? 1 : 0) + (inv.aside ? 1 : 0) + (inv.relevant ? 1 : 0);
+        const set = inv.from.size + (inv.stage ? 1 : 0) + (inv.dates ? 1 : 0) + (inv.calm ? 1 : 0) + (inv.aside ? 1 : 0) + (inv.relevant ? 1 : 0);
         filters.badge.textContent = set ? String(set) : "";
         filters.b.classList.toggle("set", !!set);
         checks.badge.textContent = `${num([...kinds].filter((k) => data.checked[k]).length)}/${num(kinds.size)}`;
@@ -2640,7 +2672,7 @@ window.Explorer = (() => {
       const data = await findings();
       if (!data.ready) return say(data.why);
       const kept = { ...inv };
-      Object.assign(inv, { from: new Set(), dates: null, calm: false, relevant: false, aside: true, view: "time", zoom: "all", q: "", open: true, fresh: false });
+      Object.assign(inv, { from: new Set(), dates: null, stage: "", calm: false, relevant: false, aside: true, view: "time", zoom: "all", q: "", open: true, fresh: false });
       arrange(data);
       const narrow = matchMedia("(max-width:760px)").matches;
       const steps = lesson.walk.map((w) => {
@@ -2680,8 +2712,31 @@ window.Explorer = (() => {
       kit = window.Toolkit.page({ node: kit, V, source, state: at().tk || {}, explain, say,
         go: (tk, replace) => go({ place: "toolkit", folder: at().folder, tk }, replace),
         findFile: ({ name }) => find({ q: name }, 0),
+        // What can be done with a whole list, beside its name.
+        extras: { indicators: [source.indicators && window.RespondView ? ["Share what to look for", shareBox] : null, source.threats ? ["Check against a threat list", () => source.threats.open()] : null].filter(Boolean) },
         showTime, readAs: source.readAs });
       if (kit !== was || main.firstChild !== kit || main.childNodes.length > 1) main.replaceChildren(kit);
+    }
+
+    // ------------------------------------------------------------- respond
+
+    // What to do about it, which respondview.js draws. It counts what Investigate shows with no filter but the dates.
+    const planned = { open: new Set() };
+    const shareBox = guard(async () => window.RespondView.share({ ask: source.indicators, scope: await scope(), say }));
+    // The findings of one stage, or of one kind of record, with every other filter off.
+    const openOnly = (stage, from = []) => {
+      Object.assign(inv, { stage, from: new Set(from), calm: false, relevant: false, aside: false, q: "", open: false, fresh: false, view: "time", zoom: "all" });
+      return go({ place: "investigate", folder: at().folder, peek: true });
+    };
+    async function respondPage(mine) {
+      const got = await source.respond({ scope: await scope() }), data = await findings();
+      if (mine !== turn) return;
+      const back = () => openFolder(at().folder);
+      if (!got.ready) return main.replaceChildren(el("div", { className: "results-top" }, el("h2", {}, "Respond"), el("button", { type: "button", onclick: back }, icon("close"), "Back to Triage")), el("p", { className: "notice" }, got.why));
+      main.replaceChildren(window.RespondView.page({ got, state: planned, note, explain, say, back, checked: () => data.checked,
+        check: async (id, on) => { data.checked = (await source.check({ rule: id, on })).checked; readChoices(); },
+        open: openFound, stage: (id) => openOnly(id), share: source.indicators ? shareBox : null, tool: hasKit ? openTool : null,
+        lists: source.threats ? () => source.threats.open() : null, evidence: source.evidence ? () => go({ place: "evidence", folder: at().folder }) : null }));
     }
 
     // ------------------------------------------------------------ AI review
@@ -2696,6 +2751,7 @@ window.Explorer = (() => {
       if (f.calm) inv.calm = true;
       if (data.aside[key]) inv.aside = true;
       inv.relevant = false;
+      inv.stage = "";
       inv.from.clear();
       if (!data.items.some((it) => it.f === f)) { inv.dates = null; arrange(data); }
       inv.picked = Math.max(0, data.items.findIndex((it) => it.f === f && !it.run));
@@ -2988,7 +3044,7 @@ window.Explorer = (() => {
     // A click-through. Each step rings one part of the page and says what it is for. The page
     // [kit
     // stays live underneath, so the part can be tried on the spot. "page" is the file browser,
-    // and "steps", where there is evidence, goes through the five steps, opening each one.
+    // and "steps", where there is evidence, goes through the steps along the top, opening each one.
     // kit]
     // pii: // stays live underneath, so the part can be tried on the spot.
     let endTour = null, offer = null;
@@ -2997,7 +3053,7 @@ window.Explorer = (() => {
       if (wasOffered() || endTour || offer) return;
       const answer = (start) => { markOffered(); offer.remove(); offer = null; if (start) startTour(); };
       offer = el("div", { className: "tour-offer", role: "region", ariaLabel: "Tour of this page" },
-        el("b", {}, "New here?"), el("p", {}, /*[kit*/source.evidence ? "A short tutorial goes through the five steps, from what was collected to the report. You can also start it from Help."/*kit]*/
+        el("b", {}, "New here?"), el("p", {}, /*[kit*/source.evidence ? "A short tutorial goes through the steps, from what was collected to the report. You can also start it from Help."/*kit]*/
           /*[kit*/: /*kit]*/"A short tour shows what each part of this page is for. You can also start it from Help."),
         el("div", { className: "tour-buttons" }, el("button", { type: "button", onclick: () => answer(false) }, "Skip"),
           el("button", { type: "button", className: "main-button", onclick: () => answer(true) }, /*[kit*/source.evidence ? "Start the tutorial" : /*kit]*/"Take the tour")));
@@ -3019,9 +3075,9 @@ window.Explorer = (() => {
       const before = { ...panes }, wasOpen = app.classList.contains("side-open");
       const showSide = (open) => { app.classList.toggle("side-open", open); paintPanes(); };
       // [kit
-      // The five steps move about, so where someone was, or ``after``, is opened at the end.
+      // The steps move about, so where someone was, or ``after``, is opened at the end.
       const five = which === "steps" || !!given, home = five ? after || at() : null;
-      // The five steps talk about the time line and the Toolkit, so they are shown in Analyst.
+      // The steps talk about the time line and the Toolkit, so they are shown in Analyst.
       if (five && depth !== "analyst") { depth = "analyst"; inv.quick = true; paintViews(); await guard(repaint)(); }
       // kit]
       // [kit
@@ -3038,14 +3094,15 @@ window.Explorer = (() => {
       // kit]
       // [kit
       const steps = given ? given.steps : five ? [
-        { place: "evidence", part: () => modes, title: "Five steps, left to right", text: "They go from what was collected to a finished report. Work through them in order, or jump to the one you need. Nothing here changes the files you opened." },
+        { place: "evidence", part: () => modes, title: hasPlan ? "Six steps, left to right" : "Five steps, left to right", text: "They go from what was collected to a finished report. Work through them in order, or jump to the one you need. Nothing here changes the files you opened." },
         { place: "evidence", part: inside(".ev.kinds"), title: "1. Evidence: what you have", text: "Each record the machine kept, the question it answers, and whether it was read. Press ? beside one for what it is and how to look at it yourself. Anything missing says where to find it." },
         { place: "folder", part: () => main, title: "2. Triage: what was on the machine", text: "The files, laid out like a normal file window, with the folders likely to hold personal data marked. Use it to see what somebody could have taken. For a closer look at this page, choose Take the tour in Help." },
         { place: "investigate", part: inside(".inv-stage"), title: "3. Investigate: what happened, in order", text: "Each mark is something that was found, on a row for the question it answers. Scroll to zoom in, drag to move along, and click a mark to open it." },
         { place: "investigate", show: "finding", part: inside("section.finding"), title: "Read one finding", text: "What every record says about it, what that shows and what it cannot. It is a lead, not proof, so it also says how to check it by hand. Then press Relevant or Not relevant." },
         { place: "investigate", show: "list", part: inside(".inv-list"), title: "Work down the checklist", text: "Start with Look at first, and tick each kind as you finish it. Save review keeps your ticks, marks and notes in one small file." },
         { place: "toolkit", off: !hasKit, part: () => main, title: "4. Toolkit: look at the records yourself", text: "Every record that was read, as a table to search, sort and filter. Use it to see what else happened around the same time." },
-        { place: "report", off: !report, part: inside(".report-sheet"), title: "5. Report: take it away", text: "The case report, with what you marked relevant first. Download it here with the time line and the findings. It holds names from the machine, so check it before you send it." },
+        { place: "respond", off: !hasPlan, part: inside(".respond"), title: "5. Respond: what to do about it", text: "How far it got, and what to do about it in order, each step with the findings it is there for. Share what to look for gives the addresses and files to search for on your other machines." },
+        { place: "report", off: !report, part: inside(".report-sheet"), title: hasPlan ? "6. Report: take it away" : "5. Report: take it away", text: "The case report, with what you marked relevant first. Download it here with the time line and the findings. It holds names from the machine, so check it before you send it." },
         { place: report ? "report" : "investigate", part: () => [...app.querySelectorAll(".titlebar > button")].find((b) => b.textContent.includes("Home")) || help, title: "Now your own", text: "Home goes to the start page. The collector there puts a machine\u2019s records into one zip: drop that zip on the page. This tutorial stays in Help." },
       ].filter((s) => !s.off) : [
       // kit]
@@ -3343,13 +3400,19 @@ window.Explorer = (() => {
     })();
     // [kit
     const refresh = () => guard(async () => { found = null; signs = null; inv.zoom = ""; flagged.clear(); await plant(); await readBar(); await show(true); noteSigns(); })();
+    // What Investigate is limited to, for the report and the plan: the chosen dates, and where each finding in them is put.
+    async function scope() {
+      if (!inv.dates || !source.findings) return null;
+      const data = await findings();
+      return data.ready ? { ...inv.dates, at: Object.fromEntries(data.items.filter((it) => !it.run).map((it) => [it.f.id, it.t === null ? "" : new Date(it.t).toISOString().slice(0, 19).replace("T", " ")])) } : null;
+    }
     // kit]
     // pii: const refresh = () => guard(async () => { await plant(); await readBar(); await show(true); })();
     return {
       // The numbers have changed, such as the status filter: read them again and stay here.
       refresh,
       // [kit
-      // Rules somebody added have been run or taken off: the findings are read again, and the one that was open stays.
+      // Rules or threat lists somebody added have been run or taken off: the findings are read again, and the one that was open stays.
       async rulesChanged() {
         if (!source.findings) return;
         const was = found && await found.catch(() => null), key = was && was.ready && was.items[inv.picked] ? was.items[inv.picked].f.key : null;
@@ -3360,7 +3423,7 @@ window.Explorer = (() => {
         if (data.ready) { const at_ = data.items.findIndex((it) => it.f.key === key); inv.picked = at_ >= 0 ? at_ : Math.max(0, data.items.findIndex((it) => it.rule.weight === 3 && !it.f.calm)); }
         if (!app.isConnected || !here) return; // still opening: the first place painted reads them
         paintBars();
-        if (["investigate", "report", "evidence", "folder", "find"].includes(at().place)) await guard(repaint)();
+        if (["investigate", "respond", "report", "evidence", "folder", "find"].includes(at().place)) await guard(repaint)();
       },
       // kit]
       // [kit
@@ -3368,6 +3431,9 @@ window.Explorer = (() => {
       relist,
       // The line that says an AI review is running opens its page.
       openAi,
+      // What to look for elsewhere, to copy or save, and what the threat lists somebody added found here.
+      share: () => shareBox(),
+      showLists: () => openOnly("", ["lists"]),
       // For a saved review: the chosen dates, and drawing everything again once one is put back. Dates chosen here stay.
       dates: () => inv.dates,
       restored: (dates) => { if (dates && !inv.dates) { inv.dates = dates; inv.zoom = "all"; } readChoices(); return refresh(); },
@@ -3376,12 +3442,7 @@ window.Explorer = (() => {
       // pii: restored: () => { readChoices(); return refresh(); },
       // The files on show, for the download.
       // [kit
-      // What Investigate is limited to, for the report: the chosen dates, and where each finding in them is put.
-      async scope() {
-        if (!inv.dates || !source.findings) return null;
-        const data = await findings();
-        return data.ready ? { ...inv.dates, at: Object.fromEntries(data.items.filter((it) => !it.run).map((it) => [it.f.id, it.t === null ? "" : new Date(it.t).toISOString().slice(0, 19).replace("T", " ")])) } : null;
-      },
+      scope,
       // The times to look at first, for the report, as Investigate has them with every record shown.
       async first() {
         if (!source.findings) return [];
@@ -3422,7 +3483,8 @@ window.Explorer = (() => {
     for (const b of boxes.values()) b.onchange = save;
     all.onchange = () => { for (const r of others) boxes.get(r.id).checked = all.checked; save(); };
     const mitre = rows.find((r) => r.id === "attack");
-    box.append(el("h2", {}, "Settings"), lists.rules ? el("p", {}, el("button", { type: "button", onclick: () => { box.close(); lists.rules(); } }, "Your rules"), " Run your own Sigma rules over a case's event logs.") : "", el("p", {}, "Which public threat lists to use. They are built into Trawl, so nothing is fetched. A change counts at once, and switching a list on again brings everything back."),
+    box.append(el("h2", {}, "Settings"), lists.rules ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => { box.close(); lists.rules(); } }, "Your rules"), " Run your own Sigma rules over a case's event logs.") : "",
+      lists.threats ? el("p", {}, el("button", { type: "button", className: "link", onclick: () => { box.close(); lists.threats(); } }, "Your threat lists"), " Hold bad addresses, sites and file hashes against a case's records.") : "", el("p", {}, "Which public threat lists to use. They are built into Trawl, so nothing is fetched. A change counts at once, and switching a list on again brings everything back."),
       mitre ? row(boxes.get("attack"), mitre.name, mitre.what) : "",
       row(all, "The other lists", "All of the ones below at once."),
       el("div", { className: "lists-each" }, ...others.map((r) => row(boxes.get(r.id), r.name, r.what))), said,

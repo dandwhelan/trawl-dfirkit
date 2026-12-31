@@ -21,6 +21,10 @@ LISTS = (
     ("drivers", "Known bad drivers, by hash",
      "On the website, the drivers in Amcache and Sysmon's log are compared with the hashes LOLDrivers lists. Off, a bad "
      "driver is only found by its name."),
+    ("holes", "Programs with holes that are known to be used",
+     "On the website, the versions of installed programs are held against CISA's catalogue of holes that attackers have "
+     "used. Off, nothing is said of an old version. Which versions have each hole is from the National Vulnerability "
+     "Database: this product uses the NVD API but is not endorsed or certified by the NVD."),
     ("remote", "Ordinary remote access software",
      f"The quiet findings that name {len(remote.TOOLS)} programs IT teams use, from LOLRMM. The remote tools intruders "
      "are known for are always looked for."),
@@ -45,6 +49,7 @@ RULES = {
         "ev-esxi-guard-off", "ev-esxi-open", "ev-esxi-list", "ev-nix-typed",
     ),
     "drivers": ("ev-driver-harmful", "ev-driver-weak"),
+    "holes": ("ev-hole-inside", "ev-hole-reach", "ev-hole-open"),
     "remote": ("remote-other", "pf-remote-other", "ev-remote-other"),
 }
 _KEY = "threat_lists_off"

@@ -22,7 +22,9 @@ Only looking for personal data on a drive or share? [Trawl PII Check](https://gi
 - **Triage**: a file browser that marks where personal data is likely to be, for when you need to know what somebody could have taken; see [Whole-drive listings](#whole-drive-listings)
 - **Investigate**: signs of an intrusion on one time line, with a checklist, dates, and marks for what is relevant and what is not; see [Investigate](#investigate)
 - **Your rules**: run your own Sigma rules over a case's Windows event logs, in the browser; see [Your own Sigma rules](#your-own-sigma-rules)
+- **Your threat lists**: hold lists of bad addresses, sites and file hashes against everything a case's records name; see [Your own threat lists](#your-own-threat-lists)
 - **Toolkit**: each kind of record as a tool of its own, on a shared line of days, with the [JWDFIR field notes](https://jwdfir.com/field-notes/) and an event code look-up beside them
+- **Respond**: how far a break-in got, what to do about it, and what to look for on other machines; see [Respond](#respond)
 - **Report**: a case report, a time line and the findings, to save from the browser
 - **AI export**: the case as plain text, to copy or save and give to an AI assistant, with names swapped for stand-ins; see [AI export](#ai-export)
 - **Collector**: a PowerShell script and a small Go program that gather those records from a Windows machine into one zip, and list what is still set to run on it; see [`collector/`](collector/README.md)
@@ -94,8 +96,8 @@ there.
 
 ![The Evidence page: one question for each kind of record, and what was read](screenshots/evidence.jpg)
 
-The five steps run across the top: **Evidence**, **Triage**, **Investigate**,
-**Toolkit** and **Report**. Evidence asks one question for each kind of record ("How much
+The six steps run across the top: **Evidence**, **Triage**, **Investigate**,
+**Toolkit**, **Respond** and **Report**. Evidence asks one question for each kind of record ("How much
 data each program sent"), says what was read, and marks what is missing as
 **Not here** with where to find it. When the file list shows the machine never
 had it (an empty Recycle Bin, a server's logs on a laptop) it says **None to
@@ -134,8 +136,8 @@ opened, in any tab, for seven days. Press one to go back to where you left it.
 What you ticked and marked comes back too. What you typed, into a search or as a
 note, is not kept on the list: Save review keeps your notes.
 
-Your own Sigma rules are the one thing kept with what is in it, and only when you tick
-"Keep these rules in this browser".
+Your own Sigma rules and threat lists are the only things kept with what is in them, and
+only when you tick "Keep these rules in this browser" or "Keep these lists in this browser".
 
 **Clear what Trawl keeps**, in the Help menu and on the start page, shows what is
 on this computer and deletes it. In the browser-only version that is the list
@@ -196,11 +198,17 @@ The reason has to fit the whole path and the program's own name: a file called
   get. Buttons open the same records in the Toolkit.
 
   ![One finding: figures, what happened in order, and the questions answered or open](screenshots/finding.jpg)
-- **Report** shows the case report as it will be saved, beside four
+- **Look it up**, under a finding, has links to sites that know more about what it
+  names: a file hash or an address, who owns the address and whether it scans
+  everybody, how a site looked, what an event number means, how a part of Windows
+  is misused, which ransomware it is. Trawl asks nobody by itself. The site you
+  open sees what you look up, so leave it when that has to stay secret.
+- **Report** shows the case report as it will be saved, beside the
   downloads: the report (one HTML page to keep or print: in short, what was
-  read, the stronger findings in the order they happened, and every finding
-  under its question with what it shows, what it cannot show and what to do
-  next), the time line as a CSV in the columns Timesketch reads (`datetime`,
+  read, how far it got, the stronger findings in the order they happened, every
+  finding under its question with what it shows, what it cannot show and what to
+  do next, then the steps to take and what to look for on other machines), the
+  time line as a CSV in the columns Timesketch reads (`datetime`,
   `timestamp_desc`, `message`), the findings with the checklist, and the
   offline copy.
 
@@ -326,6 +334,9 @@ HijackLibs and the Ransomware Tool Matrix in December 2026. It now also finds:
   that are thrown away
 - **Protection and records switched off**: by a command or a setting, by a driver
   Windows objected to, and what Defender stopped by behaviour
+- **Programs with known holes**: 37 programs, such as WinRAR, 7-Zip, Veeam, MOVEit and
+  ScreenConnect's server, by the version Windows says is installed. The 83 holes are ones
+  that CISA says attackers have used
 
 **ATT&CK.** Each finding gives the technique it would be a sign of if an intruder
 did it. The case report has a table of them, and the findings CSV a column. A
@@ -336,6 +347,12 @@ The Report page also saves an **ATT&CK layer**, a small file that opens in MITRE
 techniques the findings point to. The colour is how strong the strongest finding is,
 not how likely it is that an intruder did it. It holds no names from the case, only the
 kinds of finding, how many and their days.
+
+**Holes.** An old version does not show that anybody used the hole in it. A server program
+that can be reached over the network is worth a look, one that needs somebody to open a file
+is only named, and an installer that came with a back door is to look at first. Exchange,
+SharePoint and others are not looked at, because Windows shows one version for many patch
+levels of them. The list is from 30 December 2026 and only changes with Trawl.
 
 **Settings** switches MITRE ATT&CK off and on, and the other public lists together or
 one by one. It is on the start page and at the top of an open case, and on the Settings
@@ -512,6 +529,71 @@ answers only the rules it has the logs for. Measured in December 2026:
 | [Hayabusa rules](https://github.com/Yamato-Security/hayabusa-rules), widest and noisiest, overlaps SigmaHQ | DRL 1.1 | 7.3 MB | 4,956 of 5,045 |
 
 The Detection Rule License (DRL) 1.1 asks that rule authors are named, which Trawl does.
+
+### Your own threat lists
+
+The website can hold lists of bad addresses, sites, web addresses, email addresses and file
+hashes against everything the records of a case name. Press **Your threat lists** in Settings
+or on Investigate, where the Analyst view has it under **Filters**, and add text, CSV, STIX or
+MISP files, or a zip of them. Add them there and not by dropping them on the page: a file
+dropped there is taken for evidence. A list is read inside the tab and sent nowhere.
+
+- Each thing on a list is one finding, which says which list has it and what the list says of
+  it. It shows in all three views, the report, the CSV files and the AI export. Trawl's own
+  findings do not change.
+- A site on a list also finds the names under it, and a range of addresses finds each one in
+  it. One page of a site says less than the whole site, so it is told more weakly. Addresses
+  that only tried to get in are one weak finding together.
+- Microsoft's sites, public name servers and private addresses are passed over, also when a
+  list has them.
+- Windows keeps few hashes: Amcache has the SHA-1 of programs, and Sysmon and Defender have
+  some. So no match says little.
+- Lists are kept in the tab, unless you tick "Keep these lists in this browser".
+
+**Find a threat list**, beside Add a list, says where to get one: the report on the ransomware
+or group you are dealing with first, then Unit 42, Cisco Talos, ESET, Sophos, Zscaler,
+Volexity, signature-base, abuse.ch, Spamhaus, IPsum and Tor's exits, each with its licence and
+what it is good for. Trawl comes with none of them and downloads none.
+
+## Respond
+
+The fifth step, on the website only, turns the findings into what to do. It is worked out from
+the findings that stand: one you mark **Not relevant** stops counting, and one you mark
+**Relevant** counts as one to look at first.
+
+![The Respond page: how far it got, what to do in order, and who and what is involved](screenshots/respond.jpg)
+
+**How far it got** puts the findings in the order MITRE's ATT&CK has the stages of a break-in,
+from getting in to doing damage, with the first day of each. A filled circle has a finding to
+look at first. Press one to see its findings on Investigate. "Nothing found" does not show that
+nothing happened there.
+
+**What to do about it** has up to 20 steps in the order they usually go: first and fast, keep
+what shows it, find out how far it went, clean up, get going again, and tell who has to know. A
+step is there when findings call for it. It says which, names the accounts, machines, addresses
+and start-up entries it is about, and links to guidance by CISA, the NCSC, Microsoft, NIST and
+others. Tick a step when it is done. The ticks stay with the case, go in **Save review** and show
+in the report.
+
+The steps are picked by rule and not by somebody who knows your network, so leave out what does
+not fit. IT support leaves the same records as somebody who should not be there. When remote
+control programs are all there is to look at first, the page asks whose they were instead of
+telling you to take the machine off the network.
+
+**Share what to look for** gives the addresses, sites and file hashes that the stronger findings
+name, to look for on other machines or to block: as text to paste, a spreadsheet, STIX 2.1, a
+MISP event, or a hunting query for Microsoft Defender and Sentinel, with a
+[Traffic Light Protocol](https://www.first.org/tlp/) mark where the format has a place for one.
+What very many machines have, such as Microsoft's sites, is left out and counted, and so are
+your organisation's own names and the mail addresses of its accounts. Private addresses and
+addresses that only tried to get in are never in it.
+The spreadsheet, STIX and MISP also say when each was seen, in UTC. Where a log does not say its
+time zone they say so, because its times can be hours out.
+Look each one up before you block it: many sites can share an address. The MISP and hunting files
+follow those products' own descriptions and have not been tried in them.
+
+**Addresses, sites and hashes** in the Toolkit lists all of them, the ordinary ones too, with the
+strongest finding that names each.
 
 ## AI review
 
@@ -720,9 +802,9 @@ There are three ways. None of them sends anything anywhere.
 ## The tutorial and Help
 
 **How it works**, at the top of the start page, says it in three steps: collect
-from the machine, drop it on the page, work through the five steps. **Show me on
-a made-up break-in** then goes through Evidence, Triage, Investigate, Toolkit and
-Report, ringing the part to look at and saying what it is for. **Skip** ends it at
+from the machine, drop it on the page, work through the six steps. **Show me on
+a made-up break-in** then goes through Evidence, Triage, Investigate, Toolkit, Respond
+and Report, ringing the part to look at and saying what it is for. **Skip** ends it at
 any point. The first case somebody opens offers the same tutorial, once per
 browser.
 
@@ -1298,5 +1380,8 @@ what was taken from the threat lists and how to go through them again.
 | [awesome-lists](https://github.com/mthcht/awesome-lists) by mthcht | MIT | Tool names, ransomware notes and endings, Defender's rule numbers |
 | [LOLBAS](https://github.com/LOLBAS-Project/LOLBAS) and [HijackLibs](https://github.com/wietze/HijackLibs) | GPL-3.0: read, not copied | Which parts of Windows are misused |
 | [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) | MIT | A second source for names |
+| [CISA's Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | CC0 1.0 | Which holes attackers have used, since when, and whether ransomware did |
+| [National Vulnerability Database](https://nvd.nist.gov) | Free to use. This product uses the NVD API but is not endorsed or certified by the NVD | Which versions of a program have each of those holes |
+| [Awesome Incident Response](https://github.com/meirwah/awesome-incident-response) | Apache-2.0: read, not copied | Ideas for the Respond page, and which plans and sites to link |
 | [CISA advisories](https://www.cisa.gov/news-events/cybersecurity-advisories) and [The DFIR Report](https://thedfirreport.com) | Read, not copied | Which tools were seen in real cases |
 | Incident reports by [Huntress](https://www.huntress.com/blog), Cisco Talos, Google, Rapid7, Microsoft, Group-IB, Unit 42 and Arctic Wolf | Read, not copied | Which commands intruders used. [THREAT-DATA.md](THREAT-DATA.md) has the list |

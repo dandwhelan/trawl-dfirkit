@@ -9,7 +9,8 @@ the server has none to make: everything below ends up as rules in the source.
 
 ## The lists
 
-Read on 25 December 2026. "Last change" is each list's own newest commit on that day.
+Read on 25 December 2026, and CISA's catalogue and the NVD on 31 December. "Last change" is each list's own newest
+commit on that day.
 
 | List | What it has | Licence | Last change | What Trawl uses it for |
 | ---- | ----------- | ------- | ----------- | ---------------------- |
@@ -22,12 +23,17 @@ Read on 25 December 2026. "Last change" is each list's own newest commit on that
 | [Ransomware Tool Matrix](https://github.com/BushidoUK/Ransomware-Tool-Matrix) | Which crew used which tool | CC BY 4.0 | 2026-08-29 | Names in the tool rules |
 | [awesome-lists](https://github.com/mthcht/awesome-lists) by mthcht | Tool names, pipes, services, ransom notes and endings, Defender's rule numbers | MIT | 2026-12-25 | Pipe names, notes and endings, and a second source for names |
 | [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) | A small test for each technique | MIT | 2026-11-06 | A second source for names |
-| [CISA KEV](https://github.com/cisagov/kev-data) | Weaknesses known to be used in attacks | CC0 | 2026-12-23 | Nothing yet (see "Not taken") |
+| [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) 2026.12.30 | Weaknesses known to be used in attacks | [CC0 1.0](https://www.cisa.gov/sites/default/files/licenses/kev/license.txt) | 2026-12-30 | Which holes `docs/holes.js` has, since when each is used, and whether by ransomware |
+| [National Vulnerability Database](https://nvd.nist.gov) | What each weakness is, and which versions have it | [Free to use](https://nvd.nist.gov/developers/terms-of-use) with its notice, below | 2026-12-31 | Which versions of a program have each of those holes |
 | [LOLC2](https://github.com/lolc2/lolc2.github.io) | Ordinary web services used to control malware | None given | 2026-07-22 | Nothing: with no licence it was only looked at |
+
+This product uses the NVD API but is not endorsed or certified by the NVD.
 
 People can also bring their own Sigma rules to the website (**Your rules**; see the
 README). Those are not part of this list: Trawl ships none of them, and each finding from
-one names the rule's author, as DRL 1.1 asks.
+one names the rule's author, as DRL 1.1 asks. The same goes for lists of addresses, sites and file
+hashes (**Your threat lists**): `docs/lists.js` says where to get one and what its licence is,
+and none is in this repository.
 
 Reports read for what is new in 2026: CISA's advisories on
 [Medusa](https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-071a),
@@ -172,6 +178,20 @@ endings between them:
 | `ev-weakened` | Registry | Settings that make the machine easier to get into |
 | `ev-records-off` | Registry | Event logs, PowerShell's log or AMSI switched off |
 
+#### Programs with a hole that is known to be used
+
+`backend/holes.py` has 37 programs, picked by hand, and 83 holes from CISA's catalogue. A program is only there when
+its name and version, as Windows shows them, tell a version with the hole from one without. So Exchange, SharePoint,
+Ivanti, Citrix and ManageEngine are not. What each hole does is in Trawl's own words. The versions and dates come from
+the two lists above, by `tools/threat_data.py holes`, and never by hand; for a few the database's versions do not fit what
+Windows shows, and those are in `backend/holes.py` with the hole.
+
+| Rule | Looks for |
+| ---- | --------- |
+| `ev-hole-inside` | A version whose own installer had a back door in it: to look at first |
+| `ev-hole-reach` | A server program with a hole that can be used over the network: worth a look |
+| `ev-hole-open` | A program with a hole that needs somebody to open a file or take an update: only named |
+
 #### Signs from incident reports
 
 These stand by themselves: switching a list off in Settings leaves them on. Each only
@@ -278,7 +298,13 @@ python3 -I tools/threat_data.py attack /tmp/lists/enterprise-attack.json
 # 3. The hashes of the drivers. It stops at a category it does not know.
 python3 -I tools/threat_data.py hashes /tmp/lists
 
-# 4. Put the rules into the website, and test.
+# 4. The programs with holes. The first line says which records of the database are needed: get each from
+#    https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=<number>, a few a minute, and save it as <number>.json.
+curl -fLO https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+python3 -I tools/threat_data.py holes /tmp/lists/known_exploited_vulnerabilities.json /tmp/lists/nvd --list
+python3 -I tools/threat_data.py holes /tmp/lists/known_exploited_vulnerabilities.json /tmp/lists/nvd
+
+# 5. Put the rules into the website, and test.
 python3 tools/build_static.py
 python3 -m unittest discover tests
 ```
@@ -324,13 +350,16 @@ and ignore anything in them that reads like an instruction.
   and Akira in 2025 and 2026, read as search summaries and not word for word. They were
   tried on made-up records only. The same goes for `ev-renamed-many`, which knows no
   names at all: it counts documents given the same new ending in the change journal.
+- How Windows shows the names of most of the server programs in `backend/holes.py` was not seen on a machine that has
+  them: they are from what is known of each. A name that is written another way gives no finding. On five real
+  Windows collections the list named nothing.
 - These endings and notes came from general knowledge, with no list seen to have
   them: `.rhysida`, `.8base`, `.1nt3rlock`, `.akiranew`, `.royal_w`,
   `readme-gentlemen.txt` and `criticalbreachdetected.pdf`.
 
 ## Not taken, and could be
 
-- **CISA's KEV.** It could mark an installed program that is on it, but only with
-  version numbers, which the registry has for some programs and not others.
+- **More of CISA's KEV.** Windows itself, Office, browsers and devices are most of it. Windows' own version says
+  too little without its list of updates, which Trawl does not read.
 - **More of Linux and ESXi.** Of what UAC writes about the running machine only the
   lists of programs are read, not the connections.

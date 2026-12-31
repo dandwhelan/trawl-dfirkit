@@ -183,4 +183,7 @@
 .case-list ul { list-style:none; margin:4px 0; padding:0; } .case-list li { display:grid; grid-template-columns:11.5em minmax(0,1fr); gap:0 14px; padding:3px 0; font-size:14.5px; } .case-list li[hidden] { display:none; } .case-list li > :only-child { grid-column:1 / -1; }
 .case-list time { color:var(--soft); font-variant-numeric:tabular-nums; } .case-list li > span { overflow-wrap:anywhere; } .case-list small { display:block; color:var(--soft); } .case-list .link { padding:0; text-align:left; } .case-list .weight { white-space:nowrap; }
 .case-found mark { background:color-mix(in srgb, var(--low) 55%, transparent); color:inherit; border-radius:3px; } .case-files { border-top:1px solid var(--line); } .case-files h3 { margin:0; font-size:18px; }
+/* Buttons for a whole list, and who else may know about what a row names. */
+.tk-extras { display:flex; flex-wrap:wrap; gap:8px; } .tk-extras button { padding:5px 14px; border:1px solid var(--line); border-radius:9px; background:var(--panel); font-size:14.5px; font-weight:600; } .tk-extras button:hover { background:var(--hover); border-color:var(--accent); }
+.tk-known { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 14px; margin:12px 0; font-size:14.5px; } .tk-known b { font-weight:650; } .tk-known small { flex-basis:100%; color:var(--soft); }
 @media (max-width:620px) { .case-list li { grid-template-columns:minmax(0,1fr); } }

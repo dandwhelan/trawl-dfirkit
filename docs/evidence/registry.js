@@ -801,7 +801,7 @@
         const v = h.values(k), name = h.text(v, "DisplayName"), version = h.text(v, "DisplayVersion"), maker = h.text(v, "Publisher"), day = /^(\d{4})(\d\d)(\d\d)$/.exec(h.text(v, "InstallDate"));
         if (!name) continue;
         const said = [name + (version && !name.includes(version) ? " " + version : ""), maker && "by " + maker, day && `install date ${day[1]}-${day[2]}-${day[3]}`].filter(Boolean).join(", ");
-        x.event({ t: k.t, kind: "installed", what: "Program installed or updated", who: x.who, path: h.text(v, "InstallLocation"), detail: said + ". The time is when its uninstall key last changed", from: x.from(k), ...(h.int(v, "SystemComponent") === 1 ? { hidden: true } : {}) });
+        x.event({ t: k.t, kind: "installed", what: "Program installed or updated", who: x.who, path: h.text(v, "InstallLocation"), detail: said + ". The time is when its uninstall key last changed", from: x.from(k), product: name, version, maker, ...(h.int(v, "SystemComponent") === 1 ? { hidden: true } : {}) });
       }
     }
     // USB drives recorded by Windows Portable Devices: FriendlyName is the volume label or drive letter.
@@ -1330,7 +1330,7 @@
         if (!name) continue;
         const said = [name + (version && !name.includes(version) ? " " + version : ""), maker && "by " + maker, source && "found as " + source].filter(Boolean).join(", ");
         x.event({ t: day || k.t, kind: "installed", what: day ? "Program installed" : "Program listed as installed", path: h.text(v, "RootDirPath"),
-          detail: said + (day ? ". The time is the install date Windows worked out, taken as UTC" : ". No install date was kept, so the time is when Windows listed it"), from: x.from(k) });
+          detail: said + (day ? ". The time is the install date Windows worked out, taken as UTC" : ". No install date was kept, so the time is when Windows listed it"), from: x.from(k), product: name, version, maker });
       }
     }
 

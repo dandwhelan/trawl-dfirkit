@@ -64,7 +64,9 @@ only about files somebody dropped by themselves or asked to have read.
 
 A line of such a log is counted and is no event of its own: an event is one matter, with `count`, `first`, `host` (the address
 it is about), `sign` and `level` (`low`, `medium` or `high`). The result's `seen` has every address that is not private,
-`{ ip, n, first, last, allowed, refused, sent, received, note }`. The worker holds those against every other record.
+`{ ip, n, first, last, allowed, refused, sent, received, note }`. The worker holds those against every other record. When a log
+does not say its time zone, a note of the reader has the words "hours away from UTC", as all of them do: the worker goes by those
+words, because it moves the times of events and not the ones in `seen`.
 
 A damaged file must never hang or crash the tab: check every offset and length
 against the bytes there are, guard every loop, and throw `new Error("plain
@@ -98,6 +100,8 @@ Every part but `what` may be left out.
   file or program it is about, exactly as recorded (the worker tidies drive
   letters, quotes and `%SystemRoot%`); for a command line give the whole
   command in `command` as well. `detail` is one short line of the rest.
+  An `installed` event also has `product`, `version` and `maker` as Windows shows them, for the list of
+  programs with known holes.
   `ref` is a number the record itself gives several events of one matter, such as
   Defender's number for one detection, so that they can be told as one.
 - **program**, what a record says about one program:

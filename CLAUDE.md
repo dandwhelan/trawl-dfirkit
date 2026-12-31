@@ -373,6 +373,7 @@ Frontend (`frontend/src/`):
   `RULE_LEARN` says which card a file rule gets and `SRC_LEARN` which a source
   gets; an event rule names its own (`learn`). "Check this yourself" under a
   finding is `yourself()`, made from the same words.
+- The steps across the top are Evidence, Triage, Investigate, Toolkit, Respond and Report (`mode` in `web/explorer.js`); Simple has no Toolkit.
 - The website can be kept on a computer and used with no internet (never call this an
   "offline copy", which is the HTML file of one listing). `docs/sw.js` keeps the files;
   `docs/install.js` has the line at the foot of the start page (`#keep`; a new version is said at the top), and `app.js` tells it
@@ -553,6 +554,23 @@ Frontend (`frontend/src/`):
 - The rule packs under Your rules are `docs/packs.js`, one entry each. A pack's rules are never bundled, copied
   into the repository or downloaded by the page. Its counts come from reading the downloaded zip with `SIGMA.read`
   and counting the Windows rules that compile; put the month in `measured` and keep the README's table the same.
+- Addresses, sites and hashes are `docs/intel.js` (`TRAWL_INTEL`, one function whose text `docs/app.js` puts in the worker): it finds
+  them in text, says which mean nothing by themselves (`quiet`), writes them (`write`: text, CSV, STIX, MISP, KQL), reads lists
+  (`held`) and makes the look-up links (`sites`). It asks no site anything. In the worker `things()` has each one with the findings that name it, and
+  `indicators` what may be handed out: never this network's own names or the mail addresses of its accounts (`ours`), a private address,
+  one that only tried to get in, or the hash of a part of Windows. A new site needs an address tried with a harmless value, and goes nowhere without a press.
+- Lists somebody added ("lists somebody added" in the worker, `docs/lists.js` for the dialog, `Remember.lists` when kept) make the `list-*` findings, with
+  `theirs: true`, after all of Trawl's own, whose numbers and keys must not move. All of a list is a stranger's text: `el()` or `esc()`, and through `standIns` in what an
+  AI is given. No list is copied into the repository or fetched by the page.
+- The Respond page is `respond` in the worker (the plan), `docs/respond.js` (its words and links) and `docs/respondview.js` (the page, the box that
+  shares, the look-up box on a card). The case report prints the same plan from the same place. A step is there because of rules it names in `on`. Its id is
+  kept as `plan-<id>` with a case and in saved reviews: never change one or give it to another step. What is marked not relevant counts for nothing,
+  what is marked relevant counts most (a mark is kept under the key as text: ask `isMarked`). Remote support is strong only within a week of something
+  else that is, and alone gives a question and no plan (`only`): try the "quiet" and "helpdesk" stories after any change.
+  `tests/test_respond.py` runs made-up break-ins and single records (`tests/worker_respond.js`).
+- Programs with known holes are `backend/holes.py`, picked by hand, and `docs/holes.js`, written by `tools/threat_data.py holes` and never by hand. A
+  program goes in only when the name and version Windows shows tell a version with the hole from one without. The registry reader gives `product`,
+  `version` and `maker` on `installed` events for it. An old version is never told as a break-in.
 - Commands are read by the regular expressions above `EV_RULES`. `ev-proxy`
   (`PROXIES`) and `ev-blind-command` (`BLINDS`) take only what `fresh(e)` lets
   through: a command an older rule already has stays with it, so its `key` does not
@@ -738,7 +756,8 @@ Frontend (`frontend/src/`):
   sign-ins (`vpn`) have rules that need `dnslog` and `vpnlog`. The same questions can be in the system log (`system`: `messages`, `syslog`, `daemon.log`),
   which is read for what has no other place, and never for `rising`. A tunnel is known by what only it asks (`HELLO`, `CAT2`, `ONLY_TUNNELS`) or by iodine's own lines. A rule's `and` is a second kind of record it cannot do without: `ev-web-far-in`
   joins the web server's log to the sign-ins by address (`wentFurther`), only for an account that had never come from there before.
-  A time nobody could turn into UTC is marked `loose`, and nothing may call it UTC. The hiding patterns are the text reader's (tested), with
+  A time nobody could turn into UTC is marked `loose`, and nothing may call it UTC: a new list, form or download has to look at
+  it. An address in `seen` is `loose` when its reader's note has the words "hours away from UTC". The hiding patterns are the text reader's (tested), with
   `MORE_HIDE` for Linux.
 - A program is known by what it is told, not by its name: `ANY_NAME` with `WITH_SHELL` in `docs/evidence/linux.js` is netcat called anything.
   `rising` there says when somebody was root and the log has nothing that made them so. It only speaks when the start of the machine is

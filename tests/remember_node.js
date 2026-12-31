@@ -70,5 +70,13 @@ const folder = (name, ...inside) => ({ kind: "directory", name, async *entries()
     out.wiped[settings] = { gone: await context.window.Remember.wipe(settings), databases: gone, session: [...session.keys()], local: [...local.keys()] };
   }
   out.wipedOff = await open("off").Remember.wipe(true);
+  // The last of them does not go.
+  {
+    const box = { getItem: () => null, setItem: () => {}, removeItem: () => {} }, asked = [];
+    const context = { window: {}, setTimeout, clearTimeout, sessionStorage: box, localStorage: box,
+      indexedDB: { deleteDatabase: (name) => { const going = {}, n = asked.push(name); setTimeout(() => (n === asked.length ? going.onerror() : going.onsuccess()), 0); return going; } } };
+    vm.runInNewContext(source, context);
+    out.wipedStuck = await context.window.Remember.wipe(false);
+  }
   console.log(JSON.stringify(out));
 })();
