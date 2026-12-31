@@ -8,7 +8,7 @@ window.LearnView = (() => {
     return m ? Date.parse(m[1] + "T" + (m[2] || "00:00") + "Z") : null;
   };
   // What a finding says, for a step that names one among several of a rule.
-  const said = (f) => [f.name, f.folder, f.event?.what, f.event?.who, f.event?.detail, f.event?.command, ...(f.names || [])].filter(Boolean).join(" ").toLowerCase();
+  const said = (f) => [f.name, f.folder, f.machine, f.event?.what, f.event?.who, f.event?.detail, f.event?.command, ...(f.names || [])].filter(Boolean).join(" ").toLowerCase();
   // The finding a step or question is about: of its rule, not one that looks ordinary, nearest its time, or else the
   // first in time. ``t`` is the time of the record that matched. The tests use this too.
   function pick(findings, step) {

@@ -68,6 +68,21 @@ it is about), `sign` and `level` (`low`, `medium` or `high`). The result's `seen
 does not say its time zone, a note of the reader has the words "hours away from UTC", as all of them do: the worker goes by those
 words, because it moves the times of events and not the ones in `seen`.
 
+## An event log under another name
+
+Every Windows event says which log and which computer it is from, so `evtx.js` goes by that and not by what the file is called.
+`about(start, blocks)` is given the first 69,632 bytes (the header and one block) and, to be surer, some blocks of 65,536 from
+further on. It returns `{ records, logs, known, computers, sent }`, or `null` when this is no event log: `known` is whether the reader
+looks for something in one of `logs`, and `sent` whether other computers sent their events here. `read` has more to say of such a file:
+
+- `logs`, each with how many events, `known` and `sent`; `counts` has the log's name as its third part.
+- `own`: the file is the log Windows wrote, and no copy that was saved from it. Every event still has the number it was given.
+- `spans`: for each log and computer the first and last number and time, so that the worker can tell a computer that was renamed.
+
+`where.apart` says that the file's name does not tell whose log it is, or which: `from` then names the log ("dc01.evtx (Security), event
+4624"), unless the file has Windows' own name for it. `where.numbered` says that another file can have the same events. With either, each event has its log's name in `channel`. The
+number in `record` is the event's own, which it keeps in every copy.
+
 A damaged file must never hang or crash the tab: check every offset and length
 against the bytes there are, guard every loop, and throw `new Error("plain
 sentence")` only when nothing can be read. Use `DataView`, typed arrays and

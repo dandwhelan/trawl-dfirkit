@@ -579,7 +579,8 @@ Frontend (`frontend/src/`):
   rule that matched, `hunt-<number>`, after all of Trawl's own, whose numbers and keys must not move; a rule its tool calls low is only counted. A result about
   an event that one of Trawl's findings rests on (`tellOf`: by the event's number and `record`, else its second) has that finding in `again`. It is no second
   sign, so it counts for nothing where findings are added up (`toldTwice`), and it is `calm` only when Trawl's own is as strong. A file is held against the file
-  findings by its path, and only when the result's computer is this one or is not said (`others`, on both). A new count or page has to look at `again`.
+  findings by its path, and only when the result's computer is this one or is not said (`others`, on both). When another computer's log is in the case too, a
+  result about that one is only held against what is that one's (`E.brought.other`), and `hunt.on` has the names. A new count or page has to look at `again`.
   THOR's times mostly have no zone: they are `loose`, and never turned into UTC with the machine's zone, because THOR may have been told to use UTC. All of it is a stranger's
   text: `el()` or `esc()`, titles with `titled(r)`, names through `standIns`. No rule and no real result of these tools goes in the repository. A new tool goes in
   the same reader. `tests/test_evidence_hunt.py` has the reader (`evidence_hunt.js`) and whole cases (`evidence_hunt_case.js`).
@@ -611,7 +612,22 @@ Frontend (`frontend/src/`):
   ending while the journal is read, and `sayEndings` makes one event for each ending that came in a run. No list of
   endings is in it, only the usual ones that are left out (`USUAL_ENDING`).
 - An event log's name is asked for with `logName`, which takes off what Windows adds when it puts a full log aside
-  (`Archive-Security-<time>.evtx`). Only the newest `MOST_PUT_ASIDE` of those are read, and the others are said.
+  (`Archive-Security-<time>.evtx`). Only the newest `MOST_PUT_ASIDE` of those are read, of each machine whose name stands in front,
+  and the others are said.
+- Which log a file is comes from what is in it ("event logs by what is in them" in the worker). Names Windows itself gives are
+  taken at their word (`LOGS_READ`, `NAMED_BY_WINDOWS`), so the hundreds of logs of a machine stay closed. For any other name
+  `tellLogs` has the reader look at the start of the file, and at a few blocks more (`about`), and `s.log` says what came of it.
+  A log the reader learns to read needs its name in `LOGS_HERE` or `LOGS_READ` too. When there is nothing
+  to read in any of them, `noLogIn` says why.
+- Whose events those are is `E.brought` ("whose events are in the logs that were known by what is in them"), which only a case with
+  such a log has, so all others are as they always were. An event of another computer has `machine`: it is in the finding's key
+  (`onIt`), and whatever shows it says "On X" (`saidOn`, `onThat`). Its files are never joined to this drive's. A log under Windows' own name is
+  this machine's in Windows' own folder, or beside the file list or another record of it. Anywhere else (a folder for each computer) `askWhose`
+  looks at the start of one log in each folder, and when they name more than one computer those logs are asked too. Whatever counts or joins events
+  has to keep them apart too, or a sign-in on one computer explains the tries on another. Two names are one computer only when a
+  file shows it, by numbers that go on under the new name: a wrong computer is worse than two names. A key never has the file's own name
+  (`readIn`), an event in two files is known by its number (`oncePerEvent`, `EventRecordID`), and the order of the files changes
+  nothing. `tests/test_log_names.py` has all of it: add a case there first.
 - What the registry reader says Windows loads into itself (`load-point`,
   `print-monitor`) leaves out Windows' own entries by name. `PACKAGES` there and
   `known.packages` in `collector/persist.json` must be the same (`tests/test_signs.py`).

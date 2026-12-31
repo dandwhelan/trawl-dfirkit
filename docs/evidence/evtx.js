@@ -9,6 +9,7 @@
 //   TRAWL_READERS.evtx().read(bytes, where)        the result, or null when the bytes are not an event log
 //   TRAWL_READERS.evtx().open(where)               { push(bytes), end() } for a log too large to hold whole
 //   TRAWL_READERS.evtx().look(bytes, where)        { view(ask) } to page through every event of any log, or null
+//   TRAWL_READERS.evtx().about(start, blocks)      which logs and computers a file has, from its header and a few blocks, or null
 //
 // The first two take a function as a last argument, which is then given every event with all its values. The
 // tests use it; without it only the events in TABLE below have their values read, which is much faster.
@@ -20,11 +21,14 @@
 (function (root) {
   "use strict";
   function reader() {
-    const CHUNK = 65536, KEEP = 200000, DEEP = 64, VALUES = 16384;
+    const CHUNK = 65536, KEEP = 200000, DEEP = 64, VALUES = 16384, MOST_COMPUTERS = 20000, MOST_SPANS = 50000;
     // The most steps and bytes of values one event may take, and one block: a damaged event can ask for the
     // same value over and over. An honest event takes under 100,000 and an honest block not much more.
     const WORK = 1000000, BLOCK = 4000000;
     const OPEN = 1, CLOSE = 2, EMPTY = 3, END = 4, TEXT = 5, ATTR = 6, SUB = 7;
+    // A computer that sends its events to another adds a third part to each, with the event put into words and its log, level and
+    // provider over again. Only the words are kept, for look(): the rest would read as the event's own values.
+    const SENT = "RenderingInfo";
     const ENTITY = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
     const BAD = new Error("This event cannot be read."); // never leaves the reader: the event is counted and left out
     const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
@@ -40,6 +44,7 @@
     const flat = (s) => String(s || "").replace(/\s+/g, " ").trim();
     const subject = (d) => account(d.SubjectDomainName, d.SubjectUserName);
     const address = (ip) => (has(ip) ? String(ip).replace(/^::ffff:/i, "") : "");
+    const hostOf = (computer) => String(computer || "").toLowerCase().split(".")[0]; // one computer writes its name with its domain and without
 
     // ---- what must not be shown (evtx.js and links.js have the same lines, and a test compares them)
     // A command or a script can have a password, key, token or cookie in it. Each pattern finds one kind of
@@ -168,6 +173,7 @@
       "0xc0000133": "the clocks are too far apart", "0xc000015b": "the account may not sign in this way", "0xc0000192": "the Netlogon service was not running",
       "0xc0000193": "the account has expired", "0xc0000224": "the password must be changed first", "0xc0000234": "the account is locked out",
       "0xc0000413": "stopped by the authentication firewall" };
+    const writtenAt = (e) => ({ computer: e.computer, channel: e.channel }); // for what is told later than the event it is from
     const from = (d) => { const ip = address(d.IpAddress); return [ip && "from " + ip, has(d.WorkstationName) && "workstation " + d.WorkstationName]; };
     const PRIVATE_IP = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0$|::1$|fe80:|f[cd][0-9a-f]{2}:)/i;
     const MOST_DOLLAR = 5000;
@@ -179,7 +185,7 @@
         if (type === 3 && memory && memory.dollarLogons) {
           const ip = address(d.IpAddress);
           if (ip && !PRIVATE_IP.test(ip)) {
-            const ev = { what: "Signed in over the network", who: account(d.TargetDomainName, name), detail: line(...from(d), d.ElevatedToken === "%%1842" && "with administrator rights"), computer: e.computer };
+            const ev = { what: "Signed in over the network", who: account(d.TargetDomainName, name), detail: line(...from(d), d.ElevatedToken === "%%1842" && "with administrator rights"), ...writtenAt(e) };
             if (memory.createdUsers.has(name.toLowerCase())) return ev;
             if (memory.dollarLogons.length < MOST_DOLLAR) memory.dollarLogons.push([e.t, name.toLowerCase(), ev, e.id, e.record]);
             else memory.dollarDropped = (memory.dollarDropped || 0) + 1;
@@ -244,16 +250,17 @@
 
     // Remote Desktop sessions. A session at the computer itself has the address LOCAL and is not one of these;
     // a sign-out has no address, so it is only told when the same log showed where the session came from.
-    const remote = (d) => (has(d.Address) && !/^local$/i.test(d.Address) ? d.Address : "");
+    // Every computer has a session 2, so in a log that several sent theirs to the number says nothing without the computer.
+    const remote = (d) => (has(d.Address) && !/^local$/i.test(d.Address) ? d.Address : ""), seat = (d, e) => hostOf(e.computer) + "|" + d.SessionID;
     const session = (what, starts) => (d, e, m) => {
       const where = remote(d);
-      if (starts) { if (where) { if (m.sessions.size > 5000) m.sessions.clear(); m.sessions.set(d.SessionID, where); } else m.sessions.delete(d.SessionID); }
+      if (starts) { if (where) { if (m.sessions.size > 5000) m.sessions.clear(); m.sessions.set(seat(d, e), where); } else m.sessions.delete(seat(d, e)); }
       return where ? { what, who: d.User || "", detail: line("from " + where, has(d.SessionID) && "session " + d.SessionID) } : null;
     };
     function sessionOver(d, e, m) {
-      const where = m.sessions.get(d.SessionID);
+      const where = m.sessions.get(seat(d, e));
       if (!where) return null;
-      m.sessions.delete(d.SessionID);
+      m.sessions.delete(seat(d, e));
       return { what: "Remote Desktop session signed out", who: d.User || "", detail: line("from " + where, "session " + d.SessionID) };
     }
     // 1149 is written when the connection is let in, which on some set-ups is before the password is checked.
@@ -268,7 +275,8 @@
       let b = m.blocks.get(d.ScriptBlockId);
       if (!b) {
         if (m.blocks.size >= 2000) { const first = m.blocks.keys().next().value; m.late.push(m.blocks.get(first).done()); m.blocks.delete(first); }
-        b = { t: e.t, who: owner(e.sid), path, parts: [], records: [], got: 0, kept: 0, done() { return [this.t, "powershell", { ...scriptRan({ path: this.path, text: this.parts.sort((x, y) => x[0] - y[0]).map((x) => x[1]).join("") }, this.who), records: this.records }, 4104, this.records[0]]; } };
+        b = { t: e.t, who: owner(e.sid), at: writtenAt(e), path, parts: [], records: [], got: 0, kept: 0,
+          done() { return [this.t, "powershell", { ...scriptRan({ path: this.path, text: this.parts.sort((x, y) => x[0] - y[0]).map((x) => x[1]).join("") }, this.who), ...this.at, records: this.records }, 4104, this.records[0]]; } };
         m.blocks.set(d.ScriptBlockId, b);
       }
       b.got++;
@@ -292,7 +300,7 @@
       const command = field.HostApplication || "";
       if (!command) return null;
       const id = field.HostId || command, engine = field.EngineVersion, version = field.HostVersion;
-      const made = { what: "PowerShell started", who: owner(e.sid), ...started(command),
+      const made = { what: "PowerShell started", who: owner(e.sid), ...writtenAt(e), ...started(command),
         detail: list(field.HostName, version && "version " + version, engine && engine !== version && "engine version " + engine) };
       if (!made.command) made.command = command;
       if (e.id === 400) { m.hosts.delete(id); if (m.ready.size > 20000) m.ready.clear(); m.ready.add(id); return made; }
@@ -467,13 +475,14 @@
     const tampered = (d) => ({ what: "A running program's code was swapped", who: d.User || "", path: d.Image || "", detail: d.Type || "" });
     // Sysmon writes the hash of the whole file beside a program or driver that starts, and a file that is made or deleted. Each
     // file is noted once for each of these, however often it happened, for the worker to hold against its list of known drivers.
+    // In a log that several computers can have written, it is noted for each of them.
     const HASHED = { 1: ["started", "Image"], 6: ["loaded", "ImageLoaded"], 23: ["deleted", "TargetFilename"], 26: ["deleted", "TargetFilename"], 29: ["made", "TargetFilename"] }, MOST_HASHED = 100000;
     const hashed = (d, e, memory) => {
       const [how, at] = HASHED[e.id], sha1 = (/(?:^|,)\s?SHA1=([0-9a-f]{40})(?![0-9a-f])/i.exec(String(d.Hashes || "").slice(0, 400)) || [])[1], path = String(d[at] || "").slice(0, 2000);
       if (!memory.hashes || !sha1 || !has(path) || !(e.t > 0)) return null;
-      const key = [how, sha1, path].join("|").toLowerCase(), one = memory.hashes.get(key);
+      const key = [how, sha1, path, memory.apart ? e.computer : ""].join("|").toLowerCase(), one = memory.hashes.get(key);
       if (one) { one.count++; one.first = Math.min(one.first, e.t); one.last = Math.max(one.last, e.t); }
-      else if (memory.hashes.size < MOST_HASHED) memory.hashes.set(key, { sha1: sha1.toLowerCase(), path, how, who: String(d.User || "").slice(0, 300), first: e.t, last: e.t, count: 1, id: e.id,
+      else if (memory.hashes.size < MOST_HASHED) memory.hashes.set(key, { sha1: sha1.toLowerCase(), path, how, computer: e.computer, channel: e.channel, who: String(d.User || "").slice(0, 300), first: e.t, last: e.t, count: 1, id: e.id,
         detail: how === "loaded" ? (d.Signed === "false" ? "not signed" : has(d.Signature) ? "signed by " + flat(d.Signature).slice(0, 100) : "") : how !== "started" && has(d.Image) ? "by " + flat(d.Image).slice(0, 200) : "" });
       else memory.unhashed = true;
       return null; // not a line on the time line by itself
@@ -678,21 +687,22 @@
     // each, when given, gets every event with its values. note, when given, gets every event as it was before its
     // values were read, and nothing else is made of it: that is how look() finds its way round a log.
     function log(where, each, note) {
-      const fileName = (where && where.name) || "the event log";
+      const fileName = (where && where.name) || "the event log", apart = !!(where && where.apart), numbered = apart || !!(where && where.numbered); // apart: the name does not say whose log it is, or which. numbered: another file can have the same events
       const carry = new Uint8Array(CHUNK), codes = new Uint16Array(32);
       const names = new Map(), templates = new Map();              // of the block being read, by where they are in it
       const vAt = new Int32Array(VALUES), vLen = new Int32Array(VALUES), vType = new Uint8Array(VALUES); // the values an event gives its template
       const el = new Array(DEEP + 1), as = new Array(DEEP + 1), body = new Array(DEEP + 1), many = new Array(DEEP + 1), kids = new Uint8Array(DEEP + 1);
-      const ids = new Map(), channels = new Map(), origins = new Map(), machines = new Set(), met = new Map(), events = [];
-      const memory = { sessions: new Map(), blocks: new Map(), hosts: new Map(), ready: new Set(), late: [], hashes: new Map(), createdUsers: new Set(), dollarLogons: [] }; // what one event needs to know of another
+      const channels = new Map(), spans = new Map(), origins = new Map(), machines = new Set(), met = new Map(), events = []; // channels: how often each has each event number
+      const memory = { sessions: new Map(), blocks: new Map(), hosts: new Map(), ready: new Set(), late: [], hashes: new Map(), createdUsers: new Set(), dollarLogons: [], apart }; // what one event needs to know of another
       let b = carry, size = 0;                                       // the block being read and how much of it there is
       let stage = 0, need = 44, have = 0, headSize = 4096;           // 0 the header, 1 the blocks, 2 not an event log
       let records = 0, oldest = 0, newest = 0, damaged = 0, unread = 0, cut = false, dropped = 0;
       let spent = 0, compiled = 0;                                   // the work done on the block being read, and the bytes of templates read
-      let lastChannel = null, lastRows = null;
+      let lastChannel = null, lastRows = null, span = null, ids = null;
+      let sent = false, own = true;                                  // events were sent here from another computer, with their words; every event has the number it was given when it was written
       let blockAt = 0, loaded = -1, everything = false, sys = null;  // where the block is in the file; for again(): the block it has open, read every value, and the System part
       // The event being read.
-      let rProvider, rChannel, rComputer, rSid, rId, rLevel, rT, rFrac, pairs, depth, part, attr, attrText, attrGone, stop, work;
+      let rProvider, rChannel, rComputer, rSid, rId, rNumber, rLevel, rT, rFrac, rWords, pairs, depth, part, attr, attrText, attrGone, stop, work;
 
       const u16 = (o) => b[o] | b[o + 1] << 8;
       const u32 = (o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
@@ -834,6 +844,7 @@
               q += 8;
               if (at === q) q = pastName(q);
               ops.push(OPEN, name(at), dep === 0xffff ? -1 : dep);
+              if (open < 2 && ops[ops.length - 2] === SENT) sent = true;
               p = token & 0x40 ? q + 4 : q; // then how long its attributes are, which the tokens say too
               if (++open > DEEP) throw BAD;
               break;
@@ -938,6 +949,7 @@
         if (sys !== null) sys.push(attr === null ? e : e + " " + attr, s === null ? text(type, at, len) : s);
         if (attr === null) {
           if (e === "EventID") rId = s === null ? whole(type, at, len) : parseInt(s, 10);
+          else if (e === "EventRecordID") rNumber = s === null ? whole(type, at, len) : parseInt(s, 10);
           else if (e === "Channel") rChannel = s === null ? text(type, at, len) : s;
           else if (e === "Computer") rComputer = s === null ? text(type, at, len) : s;
           else if (e === "Level") rLevel = s === null ? whole(type, at, len) : parseInt(s, 10);
@@ -950,7 +962,7 @@
       }
       function attrEnd() {
         if (attr === null) return;
-        if (pairs !== null && part > 1 && depth > 2 && !attrGone) {
+        if (pairs !== null && part > 1 && part < 5 && depth > 2 && !attrGone) {
           if (attr === "Name" && el[depth] === "Data") as[depth] = attrText;
           else if (attr !== "xmlns" && !attr.startsWith("xmlns:")) pairs.push(attr, attrText);
         }
@@ -959,7 +971,8 @@
       // An element has ended. One with no elements inside it is a value: <Data Name="x">, or <x> in UserData.
       function close() {
         if (depth <= 0) return;
-        if (pairs !== null && part > 1 && depth > 2 && !kids[depth]) {
+        if (part === 5) { if (depth === 3 && el[3] === "Message") rWords = body[3]; }
+        else if (pairs !== null && part > 1 && depth > 2 && !kids[depth]) {
           const nm = as[depth] !== null ? as[depth] : el[depth] === "Data" ? null : el[depth], list = many[depth];
           if (list !== null && list.length) for (let i = 0; i < list.length; i++) pairs.push(nm, list[i]); // Windows writes the element once for each
           else if (part === 2 || depth > 3 || body[depth] !== "") pairs.push(nm, body[depth]);
@@ -987,7 +1000,8 @@
               const dep = ops[i + 2], nm = ops[i + 1];
               if (dep >= 0 && dep < n && vType[base + dep] === 0 && depth > 0) { i = past(ops, i); break; } // Windows leaves out an element whose value is not there
               if (depth === 1) {
-                part = nm === "System" ? 1 : nm === "EventData" ? 2 : nm === "UserData" ? 3 : 4;
+                if (nm === SENT && !everything) { i = past(ops, i); break; }
+                part = nm === "System" ? 1 : nm === "EventData" ? 2 : nm === "UserData" ? 3 : nm === SENT ? 5 : 4;
                 if (part !== 1 && !wanted()) return;
               }
               if (++depth > DEEP) throw BAD;
@@ -1023,10 +1037,15 @@
         }
       }
 
-      const origin = (id) => origins.get(id) || origins.set(id, fileName + ", event " + id).get(id);
-      // ``nth`` is the number Windows gave the event in its log, by which another tool names it too.
+      // The file and the event's number, and which log it is where the file's name does not say so.
+      const called = fileName.toLowerCase().replace("%254", "%4"), says = (channel) => called === channel.toLowerCase().replace(/\//g, "%4") + ".evtx";
+      const origin = (id, channel) => {
+        const at = apart ? id + channel : id;
+        return origins.get(at) || origins.set(at, fileName + (apart && channel && !says(channel) ? " (" + logName(channel).replace(/ event log$/, "") + ")" : "") + ", event " + id).get(at);
+      };
+      // ``nth`` is the number Windows gave the event in its log. Another tool names it by that too, and it stays the same in a copy.
       function add(t, kind, made, id, nth) {
-        const e = { t, kind, what: made.what, who: String(made.who || "").slice(0, 300), path: String(made.path || "").slice(0, 2000), detail: flat(hide(made.detail)).slice(0, 300), from: origin(id) };
+        const e = { t, kind, what: made.what, who: String(made.who || "").slice(0, 300), path: String(made.path || "").slice(0, 2000), detail: flat(hide(made.detail)).slice(0, 300), from: origin(id, made.channel || rChannel) };
         if (made.ref) e.ref = String(made.ref).slice(0, 60);
         if (made.records && made.records.length > 1) e.record = made.records; else if (nth) e.record = nth;
         if (made.command) {
@@ -1036,6 +1055,7 @@
         }
         // A log can have the events of several computers, sent to it or from before the machine was renamed.
         if (machines.size > 1) e.computer = made.computer || rComputer;
+        if (numbered) e.channel = made.channel || rChannel;
         events.push(e);
         if (events.length >= KEEP * 2) trim();
       }
@@ -1045,8 +1065,8 @@
       }
       // One event: "**", its length, its number, when it was written, binary XML, its length again.
       function parse(p, len) {
-        rProvider = rChannel = rComputer = rSid = "";
-        rId = -1; rLevel = 0; rT = 0; rFrac = 0;
+        rProvider = rChannel = rComputer = rSid = rWords = "";
+        rId = -1; rNumber = 0; rLevel = 0; rT = 0; rFrac = 0;
         pairs = null; depth = 0; part = 0; attr = null; stop = false; work = 0;
         fragment(p + 24, p + len - 4, 0, 0);
         if (!(rId >= 0)) throw BAD;
@@ -1060,17 +1080,33 @@
         const old = met.get(sid);
         if (old ? rT >= old.t : met.size < 5000 || /-500$/.test(sid)) met.set(sid, { name: name.slice(0, 80), t: rT });
       }
+      // How often each log has each event number, and which of a log's records each computer wrote. In a computer that was given
+      // another name the numbers go on from one name to the next, and two computers have numbers of their own.
+      function tally(nth) {
+        if (span === null || span.computer !== rComputer || span.channel !== rChannel) {
+          const key = rChannel + "\n" + rComputer;
+          span = spans.get(key) || { channel: rChannel, computer: rComputer, first: nth, last: nth, from: rT, to: rT };
+          if (spans.size < MOST_SPANS) spans.set(key, span);
+          ids = channels.get(rChannel) || new Map();
+          if (channels.size < 500) channels.set(rChannel, ids);
+        }
+        if (nth < span.first) span.first = nth;
+        if (nth > span.last) span.last = nth;
+        if (rT) { if (!span.from || rT < span.from) span.from = rT; if (rT > span.to) span.to = rT; }
+        ids.set(rId, (ids.get(rId) || 0) + 1);
+      }
       function record(p, len) {
         parse(p, len);
         records++;
-        ids.set(rId, (ids.get(rId) || 0) + 1);
-        if (channels.size < 500 || channels.has(rChannel)) channels.set(rChannel, (channels.get(rChannel) || 0) + 1);
+        if (rNumber !== number(p)) own = false; // a copy that somebody saved, and a log that events are sent to, are numbered anew
+        if (!rNumber) rNumber = number(p);
+        tally(rNumber);
         if (rT) { if (!oldest || rT < oldest) oldest = rT; if (rT > newest) newest = rT; }
-        if (rComputer && machines.size < 100) machines.add(rComputer);
-        if (note) { note({ at: blockAt + p, size: len, id: rId, t: rT, frac: rFrac, level: rLevel, provider: rProvider, channel: rChannel, computer: rComputer, record: number(p), values: pairs }); return; }
+        if (rComputer && machines.size < MOST_COMPUTERS) machines.add(rComputer);
+        if (note) { note({ at: blockAt + p, size: len, id: rId, t: rT, frac: rFrac, level: rLevel, provider: rProvider, channel: rChannel, computer: rComputer, record: rNumber, values: pairs }); return; }
         const list = rows(rChannel, rId);
         if (!list && !each) return;
-        const e = { provider: rProvider, id: rId, t: rT, channel: rChannel, computer: rComputer, sid: rSid, record: number(p), data: named(pairs || []) };
+        const e = { provider: rProvider, id: rId, t: rT, channel: rChannel, computer: rComputer, sid: rSid, record: rNumber, data: named(pairs || []) };
         if (rChannel === "Security" && NAMED.has(rId)) meet(rId === 4624 ? e.data.TargetUserSid : e.data.TargetSid, e.data.TargetUserName);
         if (rChannel === "Security" && rId === 4720 && has(e.data.TargetUserName) && /\$$/.test(e.data.TargetUserName)) memory.createdUsers.add(e.data.TargetUserName.toLowerCase());
         if (each) each(Object.assign({ level: rLevel, frac: rFrac, values: pairs || [] }, e));
@@ -1159,9 +1195,10 @@
         memory.blocks.clear(); memory.hosts.clear();
         trim();
         if (machines.size > 1) { const [first] = machines; for (const e of events) if (!e.computer) e.computer = first; }
+        const logs = [...channels].map(([name, by]) => [name, [...by.values()].reduce((n, x) => n + x, 0)]);
         let channel = "", most = 0;
-        for (const [name, n] of channels) if (n > most) { most = n; channel = name; }
-        const notes = [];
+        for (const [name, n] of logs) if (n > most) { most = n; channel = name; }
+        const notes = [], several = logs.filter(([name]) => name).length > 1;
         if (!records) notes.push("The log has no events in it.");
         if (cut) notes.push("The file ends part-way through, so the events after that are missing.");
         if (damaged) notes.push(damaged === 1 ? "1 block of the log is damaged and was skipped." : count(damaged) + " blocks of the log are damaged and were skipped.");
@@ -1169,11 +1206,12 @@
         if (memory.unhashed) notes.push("The log has the hashes of more than " + count(MOST_HASHED) + " files. The ones after that were not compared with the list of known drivers.");
         if (memory.dollarDropped) notes.push("The log has more than " + count(MOST_DOLLAR) + " network sign-ins from internet addresses for names ending in $. The " + count(memory.dollarDropped) + " after that were not checked as user accounts.");
         if (dropped) notes.push(count(dropped) + " older events were left out of the time line. The newest " + count(KEEP) + " are kept.");
-        return { what: logName(channel || (records ? "" : String(fileName).replace(/\.evtx$/i, "").replace(/%4/g, "/").replace(/^the event log$/, ""))),
-          records, from: oldest, to: newest, notes, events, computers: [...machines],
+        if (several) notes.push("It has events of " + count(logs.length) + " logs: " + logs.sort((x, y) => y[1] - x[1]).slice(0, 8).map(([name]) => logName(name).replace(/ event log$/, "")).join(", ") + (logs.length > 8 ? " and " + count(logs.length - 8) + " more" : "") + ".");
+        return { what: sent ? "Forwarded events" : several ? "Events of several logs" : logName(channel || (records ? "" : String(fileName).replace(/\.evtx$/i, "").replace(/%4/g, "/").replace(/^the event log$/, ""))),
+          records, from: oldest, to: newest, notes, events, computers: [...machines], logs, known: logs.some(([name]) => BY_CHANNEL.has(name.toLowerCase())), sent, own: own && !sent, spans: [...spans.values()],
           ...(met.size ? { accounts: [...met].map(([sid, a]) => ({ sid, name: a.name, t: a.t })) } : {}),
-          counts: [...ids].sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, 40),
-          ...(memory.hashes.size ? { hashes: [...memory.hashes.values()].map(({ id, ...one }) => ({ ...one, from: origin(id) })) } : {}) };
+          counts: [...channels].flatMap(([name, by]) => [...by].map(([id, n]) => [id, n, name])).sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, several ? 400 : 40),
+          ...(memory.hashes.size ? { hashes: [...memory.hashes.values()].map(({ id, channel, ...one }) => ({ ...one, from: origin(id, channel) })) } : {}) };
       }
 
       // One event once more, from the whole file: every value, and with whole its System part too. A damaged one
@@ -1186,7 +1224,7 @@
         everything = true; sys = whole ? [] : null;
         try { parse(p, len); } catch (e) { bad = true; }
         everything = false;
-        return { provider: rProvider, id: rId, t: rT, channel: rChannel, computer: rComputer, sid: rSid, level: rLevel, record: number(p), values: pairs || [], sys: sys || [], bad, work };
+        return { provider: rProvider, id: rId, t: rT, channel: rChannel, computer: rComputer, sid: rSid, level: rLevel, record: rNumber || number(p), values: pairs || [], words: rWords, sys: sys || [], bad, work };
       }
 
       return { push, end, again };
@@ -1209,6 +1247,17 @@
       const log = open(where, each);
       log.push(bytes);
       return log.end();
+    }
+
+    // Which logs and computers a file has, from its header with the first block of events, and other blocks when somebody wants to
+    // be surer. ``known`` says whether TABLE looks for something in one of its logs. A log says its own name in every event, so this
+    // holds whatever the file is called.
+    function about(start, blocks = []) {
+      const { push, end } = log(null, null, () => {});
+      push(start);
+      for (const block of blocks) push(block);
+      const got = end();
+      return got && { records: got.records, logs: got.logs.map(([name]) => name), known: got.known, computers: got.computers, sent: got.sent };
     }
 
     // ---- opening one log
@@ -1400,6 +1449,7 @@
           more.push({ label: name, value: long(meaning(name, v)), ...(CODE.test(name) ? { type: "code" } : {}) });
           if (said.decoded && !decoded.has(said.decoded)) { decoded.add(said.decoded); more.push({ label: "Decoded", value: long(said.decoded), type: "code" }); }
         }
+        if (e.words) more.push({ label: "In words, as the computer that sent it put it", value: long(plainly(e.words).text) });
         if (parts) {
           const have = new Set(parts.map((x) => x.n)), missing = [];
           for (let k = 1; k <= parts.total && missing.length < 20; k++) if (!have.has(k)) missing.push(k);
@@ -1444,6 +1494,7 @@
           if (pieces.has(row)) { if (inText("ScriptBlockText", joinScript(row))) { hits[row] = 1; continue; } }
           const v = e.values;
           for (let i = 1; i < v.length; i += 2) if (inText(v[i - 1], v[i])) { hits[row] = 1; break; }
+          if (!hits[row] && inText("", e.words)) hits[row] = 1;
           if (!hits[row] && ((e.sid && (e.sid.toLowerCase().includes(q) || owner(e.sid).toLowerCase().includes(q))) || String(e.record) === q || (severalPlaces && e.channel.toLowerCase().includes(q)) || (severalComputers && e.computer.toLowerCase().includes(q)))) hits[row] = 1;
         }
         lastQ = q; lastHits = hits;
@@ -1520,7 +1571,7 @@
         command: said.text.slice(0, 1200), decoded: said.decoded.slice(0, 1200), detail: flat(summary(safe, who)).slice(0, 400), people, computers: computers.filter(has) };
     }
 
-    return { read, open, look, tell };
+    return { read, open, look, tell, about };
   }
   (root.TRAWL_READERS || (root.TRAWL_READERS = {})).evtx = reader;
 })(typeof window !== "undefined" ? window : globalThis);

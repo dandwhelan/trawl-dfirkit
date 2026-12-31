@@ -186,7 +186,7 @@ def values_of(xml: str) -> list:
     if "<!DOCTYPE" in xml or "<!ENTITY" in xml:
         raise ValueError("An event's XML declares something")
     for part in ElementTree.fromstring(xml):
-        if plain(part.tag) != "System":
+        if plain(part.tag) not in ("System", "RenderingInfo"):  # the second is an event in words, from the computer that sent it
             for kid in part:
                 walk(kid, plain(part.tag), 3)
     return out
@@ -280,7 +280,7 @@ class EvtxTests(unittest.TestCase):
 
     def test_checksums(self):
         logs = [DATA / "types.evtx", *sorted(self.folder.glob("*.evtx"))]
-        self.assertEqual(len(logs), 14)
+        self.assertEqual(len(logs), 16)
         for path in logs:
             b = path.read_bytes()
             blocks = (len(b) - 4096) // 65536
@@ -360,24 +360,65 @@ class EvtxTests(unittest.TestCase):
             log = self.out["logs"][name]
             self.assertEqual((log["what"], log["records"], log["notes"]), (what, records, []), name)
             self.assertEqual((log["from"], log["to"]), (T, T + (records - 1) * 60), name)
-            self.assertEqual(log["counts"][0], commonest, name)
-            self.assertEqual(sum(n for _, n in log["counts"]), records, name)
+            channel = name[:-5].replace("%4", "/")
+            self.assertEqual(log["counts"][0], [*commonest, channel], name)
+            self.assertEqual(sum(row[1] for row in log["counts"]), records, name)
+            self.assertEqual((log["logs"], log["known"], log["sent"], log["own"]), ([[channel, records]], True, False, True), name)
+            self.assertEqual(log["spans"], [{"channel": channel, "computer": "FS01.example.test", "first": 1, "last": records, "from": T, "to": log["to"]}], name)
         # an event with no row is counted and nothing more
-        self.assertIn([4672, 1], self.out["logs"]["Security.evtx"]["counts"])
+        self.assertIn([4672, 1, "Security"], self.out["logs"]["Security.evtx"]["counts"])
         types = self.out["types"]["result"]
         self.assertEqual((types["what"], types["records"], types["events"], types["notes"]), ("Application event log", 59, 0, []))
         self.assertEqual((types["from"], types["to"]), (T, T + 145))
         self.assertEqual(len(types["counts"]), 40)  # the commonest 40, and no more
-        empty = {"what": "Security event log", "records": 0, "from": 0, "to": 0, "notes": ["The log has no events in it."], "events": [], "computers": [], "counts": []}
+        empty = {"what": "Security event log", "records": 0, "from": 0, "to": 0, "notes": ["The log has no events in it."], "events": [], "computers": [], "counts": [], "logs": [], "known": False, "sent": False, "own": True, "spans": []}
         self.assertEqual(self.out["cut"]["empty"], empty)
         self.assertEqual(self.out["cut"]["headerOnly"], empty)
+
+    def test_events_that_others_sent(self):
+        # Each keeps the log, the computer and the number it had where it was written. The log counts from 1 beside that.
+        got, fs, dc, ws = self.out["sent"]["result"], "FS01.example.test", "DC01.example.test", "WS07"
+        self.assertEqual((got["what"], got["records"], got["computers"]), ("Forwarded events", 4, [fs, dc, ws]))
+        self.assertEqual((got["logs"], got["known"], got["sent"], got["own"]), ([["Security", 2], ["System", 1], ["Windows PowerShell", 1]], True, True, False))
+        self.assertEqual(got["notes"], ["It has events of 3 logs: Security, System, Windows PowerShell."])
+        self.assertEqual(got["counts"], [[400, 1, "Windows PowerShell"], [1102, 1, "Security"], [4624, 1, "Security"], [7045, 1, "System"]])
+        self.assertEqual([(s["channel"], s["computer"], s["first"], s["last"]) for s in got["spans"]], [("Security", fs, 5001, 5001), ("System", dc, 77, 77), ("Windows PowerShell", ws, 9, 9), ("Security", dc, 5001, 5001)])
+        self.assertEqual([(e["kind"], e["what"], e["who"], e["path"], e.get("command"), e["computer"], e["detail"]) for e in got["events"]], [
+            ("logon", "Signed in by Remote Desktop", "FS01\\j.example", "", None, fs, "From 203.0.113.7, with administrator rights"),
+            ("service-installed", "Service installed", SID, "C:\\ProgramData\\up.exe", "C:\\ProgramData\\up.exe -s", dc, "Updater, runs as LocalSystem, auto start, user mode service"),
+            ("powershell", "PowerShell started", "", "powershell.exe", "powershell.exe -File C:\\Scripts\\daily.ps1", ws, "ConsoleHost"),
+            ("log-cleared", "Security log cleared", "EXAMPLE\\s.sample", "", None, dc, "")])
+
+    def test_says_which_log_and_which_record(self):
+        # Only when it is asked: the name of the file says which log it is, or another file can have the same event.
+        rows = [("FS01.example.test", "Security", 5001, 4624), ("DC01.example.test", "System", 77, 7045), ("WS07", "Windows PowerShell", 9, 400), ("DC01.example.test", "Security", 5001, 1102)]
+        self.assertEqual(self.out["sent"]["apart"], [[f"ForwardedEvents.evtx ({log}), event {number}", on, log, nth] for on, log, nth, number in rows])
+        self.assertEqual(self.out["sent"]["numbered"], [[f"ForwardedEvents.evtx, event {number}", on, log, nth] for on, log, nth, number in rows])
+
+    def test_a_log_saved_from_another(self):
+        # Windows numbers its events from 1 again, and each keeps the number it had. That tells it from the log itself.
+        self.assertEqual(self.out["saved"], {"own": False, "numbers": list(range(31, 41)), "spans": [{"channel": "Security", "computer": "FS01.example.test", "first": 31, "last": 40, "from": T + 30, "to": T + 39}]})
+
+    def test_what_the_other_computer_said_in_words(self):
+        self.assertEqual(self.out["sent"]["words"], ["An account was successfully signed in.\r\n\r\n\tName:\t<j.example> & \"co\"", "A service was installed in the system.", "Engine state is changed from None to Available.", "The audit log was cleared."])
+
+    def test_which_log_a_file_is(self):
+        about, one = self.out["about"], {"computers": ["FS01.example.test"], "sent": False}
+        self.assertEqual(about["sent"], {"records": 4, "logs": ["Security", "System", "Windows PowerShell"], "known": True, "computers": ["FS01.example.test", "DC01.example.test", "WS07"], "sent": True})
+        self.assertEqual(about["security"], {"records": 32, "logs": ["Security"], "known": True, **one})
+        self.assertEqual(about["unknown"], {"records": 1, "logs": ["Example-Company-Printer/Operational"], "known": False, "computers": ["WS07"], "sent": False})
+        # the first block is of a log nobody asks about, and one further on is not
+        self.assertEqual(about["more"], {"records": 33, "logs": ["Security", "Example-Company-Printer/Operational"], "known": True, "computers": ["WS07", "FS01.example.test"], "sent": False})
+        self.assertEqual(about["empty"], {"records": 0, "logs": [], "known": False, "computers": [], "sent": False})
+        self.assertEqual((about["no"], about["text"], about["none"]), (None, None, None))
 
     # ---- large logs, and damaged ones
 
     def test_several_blocks(self):
         several = self.out["several"]
         self.assertEqual(several["size"], 4096 + 13 * 65536)
-        self.assertEqual(several["result"], {"what": "Security event log", "records": 1500, "from": T, "to": T + 1499, "notes": [], "events": 1500, "computers": ["FS01.example.test"], "counts": [[4688, 1500]]})
+        self.assertEqual(several["result"], {"what": "Security event log", "records": 1500, "from": T, "to": T + 1499, "notes": [], "events": 1500, "computers": ["FS01.example.test"], "counts": [[4688, 1500, "Security"]],
+                                             "logs": [["Security", 1500]], "known": True, "sent": False, "own": True, "spans": [{"channel": "Security", "computer": "FS01.example.test", "first": 1, "last": 1500, "from": T, "to": T + 1499}]})
         self.assertEqual(several["first"], {"t": T, "kind": "process", "what": "Program started", "who": "FS01\\user0", "path": "C:\\Windows\\System32\\prog0.exe",
                                             "detail": "Started by C:\\Windows\\explorer.exe", "from": "Security.evtx, event 4688", "command": "prog0.exe ", "record": 1})
         self.assertEqual(several["last"]["path"], "C:\\Windows\\System32\\prog1499.exe")

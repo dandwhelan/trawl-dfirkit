@@ -182,6 +182,18 @@ function severalBlocks(count, from, id) {
   return { channel: "Security", computer: "FS01.example.test", events };
 }
 
+// ---- what a machine keeps that others send their events to: three computers, four logs
+function forwarded() {
+  const from = (computer, channel, record, sent, ev) => ({ computer, channel, record, sent, ...ev });
+  return { channel: "ForwardedEvents", computer: "WEC01.example.test", events: [
+    from("FS01.example.test", "Security", 5001, "An account was successfully signed in.\r\n\r\n\tName:\t<j.example> & \"co\"", { id: 4624, t: T, provider: AUDIT, level: 0, version: 2, task: 12544, keywords: 0x8020000000000000n, sid: "S-1-5-18",
+      data: { TargetUserName: "j.example", TargetDomainName: "FS01", TargetLogonId: hex(0x3e9), LogonType: 10, IpAddress: "203.0.113.7", ElevatedToken: "%%1842" } }),
+    from("DC01.example.test", "System", 77, "A service was installed in the system.", { id: 7045, t: T + 60, provider: "Service Control Manager", sid: SID, data: { ServiceName: "Updater", ImagePath: "C:\\ProgramData\\up.exe -s", ServiceType: "user mode service", StartType: "auto start", AccountName: "LocalSystem" } }),
+    from("WS07", "Windows PowerShell", 9, "Engine state is changed from None to Available.", { id: 400, t: T + 90, provider: "PowerShell", data: ["Available", "None", "\tHostName=ConsoleHost\r\n\tHostApplication=powershell.exe -File C:\\Scripts\\daily.ps1"] }),
+    from("DC01.example.test", "Security", 5001, "The audit log was cleared.", { id: 1102, t: T + 120, provider: "Microsoft-Windows-Eventlog", user: "LogFileCleared", xmlns: "http://manifests.microsoft.com/win/2004/08/windows/eventlog", data: { SubjectUserName: "s.sample", SubjectDomainName: "EXAMPLE" } }),
+  ] };
+}
+
 // ---- helpers
 const everything = (bytes, where) => { const records = []; const result = reader.read(bytes, where, (r) => records.push(r)); return { result, records }; };
 // One event as a row: the same things, in the same order, as the Python test gets from Windows.
@@ -218,6 +230,22 @@ for (const [name, spec] of Object.entries(LOGS)) {
 const several = maker.log(severalBlocks(1500, T)), whole = JSON.stringify(reader.read(several, { name: "Security.evtx" }));
 fs.writeFileSync(path.join(folder, "several.evtx"), several);
 out.read["several.evtx"] = everything(several, {}).records.map(row);
+// Three computers' events in one log, and what is asked of a log before it is read.
+{
+  const name = "ForwardedEvents.evtx", bytes = maker.log(forwarded()), all = everything(bytes, { name }), log = reader.look(bytes, { name }), view = log.view({ desc: false });
+  fs.writeFileSync(path.join(folder, name), bytes);
+  out.read[name] = all.records.map(row);
+  out.sent = { result: all.result, apart: reader.read(bytes, { name, apart: true }).events.map((e) => [e.from, e.computer, e.channel, e.record]), numbered: reader.read(bytes, { name, numbered: true }).events.map((e) => [e.from, e.computer, e.channel, e.record]),
+    words: view.rows.map((r) => (r.more.find((m) => /^In words/.test(m.label)) || {}).value), told: view.rows.map((r) => r.more.map((m) => m.label)) };
+  // Somebody saved the last events of a log to a file of their own.
+  const saved = maker.log({ ...severalBlocks(40, T), saved: true, events: severalBlocks(40, T).events.slice(30).map((e, i) => ({ ...e, record: 31 + i })) }), some = everything(saved, { name: "saved.evtx" });
+  fs.writeFileSync(path.join(folder, "saved.evtx"), saved);
+  out.read["saved.evtx"] = some.records.map(row);
+  out.saved = { own: some.result.own, spans: some.result.spans, numbers: some.records.map((r) => r.record) };
+  const start = (spec) => maker.log(spec).subarray(0, 4096 + 65536), one = LOGS["Security.evtx"], quiet = { channel: "Example-Company-Printer/Operational", computer: "WS07", events: [{ id: 5, t: T, provider: "Example", data: { a: "b" } }] };
+  out.about = { sent: reader.about(start(forwarded())), security: reader.about(start(one)), unknown: reader.about(start(quiet)), more: reader.about(start(quiet), [maker.log(one).subarray(4096, 4096 + 65536)]), empty: reader.about(maker.log({ channel: "Security", events: [] })),
+    no: reader.about(new Uint8Array(70000)), text: reader.about(Buffer.from("This is a letter and no log. ".repeat(3000))), none: reader.about(new Uint8Array(0)) };
+}
 out.several = { size: several.length, result: { ...JSON.parse(whole), events: JSON.parse(whole).events.length }, first: JSON.parse(whole).events[0], last: JSON.parse(whole).events[1499] };
 out.pieces = {};
 for (const size of [1, 7, 512, 4096, 65535, 65536, 65537, 100000, 0]) {

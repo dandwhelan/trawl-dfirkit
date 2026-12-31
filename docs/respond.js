@@ -5,7 +5,8 @@
 //   always   it is there whenever anything is marked "Look at first"
 //   needs    how strong one of its findings has to be: 2 (Worth a look) unless it says 3
 //   none     what is said when there are strong findings and none of the step's own
-//   list     what the worker lists under it: accounts, hosts, things, holes, stay, sent, personal, before
+//   list     what the worker lists under it: accounts, hosts, things, holes, stay, sent, personal, before, cut
+//   each     its title when the logs of other computers are in the case and have findings of their own
 // The ids are kept with a case (as "plan-" + id) and in saved reviews, so never change one. Every address here was opened
 // in December 2026. Nothing is fetched: a link opens a page when somebody presses it.
 "use strict";
@@ -19,7 +20,7 @@ window.TRAWL_RESPOND = (() => {
   return {
     phases: [["now", "First, and fast"], ["keep", "Keep what shows it"], ["far", "Find out how far it went"], ["clean", "Clean up"], ["back", "Get going again"], ["tell", "Tell who has to know"]],
     steps: [
-      { id: "isolate", phase: "now", always: true, title: "Take this machine off the network, and leave it switched on",
+      { id: "isolate", phase: "now", always: true, list: "cut", title: "Take this machine off the network, and leave it switched on", each: "Take each of these machines off the network, and leave it switched on",
         say: ["Pull the cable, switch off its Wi-Fi, or put it on a network of its own. What is only in its memory, such as keys and programs that were never saved, is gone once it is switched off.",
           "If files are being encrypted now and you cannot cut it off, switch it off. For a virtual machine, cut its network in the hypervisor and take a snapshot with its memory."], links: [CISA, NCSC] },
       { id: "block", phase: "now", list: "things", title: "Block these addresses, sites and files everywhere else",
@@ -47,7 +48,7 @@ window.TRAWL_RESPOND = (() => {
           "Take the oldest of them, and look at what happened just before. If it was a password, ask where else that password is used."],
         none: ["Nothing Trawl found says how they got in. Ask for the VPN's, the firewall's and the mail filter's logs for the days before the first strong finding, and look at the machine that connected to this one.",
           "Until you know, take it that the way in is still open."], links: [KEV] },
-      { id: "others", phase: "far", list: "hosts", on: "psexec-key tool-psexec rdp-cache ev-rdp-in ev-rdp-out ev-admin-share ev-control-pipe ev-remote-output ev-sent-here ev-attack-service ev-remote-shell-* ev-task-psexec ev-sensor-inside ev-fw-scan gpo-tasks sysvol-program ev-gpo ev-mapped domain-map tool-scan", title: "Look at the machines this one talked to",
+      { id: "others", phase: "far", list: "hosts", on: "psexec-key tool-psexec rdp-cache ev-rdp-in ev-rdp-out ev-admin-share ev-control-pipe ev-remote-output ev-sent-here ev-attack-service ev-remote-shell-* ev-task-psexec ev-sensor-inside ev-fw-scan gpo-tasks sysvol-program ev-gpo ev-mapped domain-map tool-scan", title: "Look at the machines this one talked to", each: "Look at the other machines too",
         say: ["Collect from the machine they came from and from the ones they went to, and open each in Trawl. Start with the domain controllers, the file servers and the backup server.",
           "Look for the same accounts, files and addresses there, at the same times."], links: [] },
       { id: "left", phase: "far", list: "sent", on: "rclone pf-transfer tool-transfer transfer-config staged-archive pf-archive public-list ev-sent* ev-transfer-setup ev-remote-files ev-remote-saved ev-visit-share ev-gather-command ev-web-big ev-dns-out ev-nix-sent ev-fw-big ev-sensor-dns ev-sensor-big ev-cloud-mail-taken ev-cloud-bulk ev-cloud-forwarding ev-usb list-out", title: "Work out what was taken",

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-8m3AVohLKRCbjipVfZrBdERhFtLdh3QOROyH2s12wfc=' 'sha256-GvC1GdJQduKqa1aDQFvDhseEfvg+4GPQ6sBw5JRXuaA=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-t8BT/vRGwW9YVdjRxQH1Q/vfPz65R5xz0LVtg8vE4ys=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-JDVmCcKggUVFKTqzAgkDuwT3mSoLC2MSQz1v/bIJ9fk='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-8m3AVohLKRCbjipVfZrBdERhFtLdh3QOROyH2s12wfc=' 'sha256-ke0MkeUrWNvnMMkx8knoSzQJH86SKzDg2FvZ9ThadiI=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-T9BMNf9ADVLV/JZhkQBbcWNaSp5GA3qnAnH4Y5kNX8w=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-JDVmCcKggUVFKTqzAgkDuwT3mSoLC2MSQz1v/bIJ9fk='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -3095,7 +3095,7 @@ window.Explorer = (() => {
     function arrange(data) {
       const rules = new Map(data.catalogue.rules.map((r) => [r.id, r])), order = new Map(data.catalogue.questions.map((q, i) => [q.id, i])), span = spanOf(inv.dates);
       // A file that two rules found has the records of both.
-      const byPath = new Map(), pathOf = (f) => (f.event || !f.name ? "" : (f.folder + "\\" + f.name).toLowerCase());
+      const byPath = new Map(), pathOf = (f) => (f.event || !f.name ? "" : (f.folder + "\\" + f.name + "|" + (f.machine || "")).toLowerCase());
       for (const f of data.findings) { const p = pathOf(f); if (p) byPath.set(p, [...(byPath.get(p) || []), ...timesOf(f)]); }
       if (!data.newest) data.newest = data.findings.reduce((n, f) => timesOf(f).reduce((m, t) => (t > m && t < Date.now() + 864e5 ? t : m), n), 0);
       const items = [];
@@ -3141,7 +3141,7 @@ window.Explorer = (() => {
     function tally(data) {
       const strong = data.items.filter((it) => !it.run && (data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !it.f.again && !data.aside[it.f.key])));
       flagged.clear();
-      for (const it of strong) if (!it.f.gone && it.f.name && !it.f.event) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it);
+      for (const it of strong) if (!it.f.gone && it.f.name && !it.f.event && !it.f.machine) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it);
       signs = strong.length;
     }
     function findings() {
@@ -3183,7 +3183,9 @@ window.Explorer = (() => {
       const has = data.evidence || {};
       // What a mark is called when it is not a file: what happened, and to whom.
       const label = (it) => it.f.name || (it.f.event ? it.f.event.what + (it.f.event.who ? ", " + it.f.event.who : "") : "");
-      const seenIn = (f) => (f.event ? f.event.by : f.source === "record" ? "Not in the file list" : f.source === "journal" ? "Only in the change journal" : f.source === "bin" ? "Recycle Bin record" : f.gone ? "Deleted record" : "");
+      // The computer, when it is another than the one in hand: a log can have the events of many.
+      const onOther = (f) => f.machine || (f.hunt && f.hunt.on && f.hunt.on.length === 1 && f.hunt.on[0]) || (f.event && f.event.src === "logs" && f.event.machine) || "";
+      const seenIn = (f) => (f.event ? f.event.by + (onOther(f) ? " on " + onOther(f) : "") : f.machine ? "On " + f.machine : f.source === "record" ? "Not in the file list" : f.source === "journal" ? "Only in the change journal" : f.source === "bin" ? "Recycle Bin record" : f.gone ? "Deleted record" : "");
       // With Prefetch read, a mark on the time line is a finding or one run of a program.
       const marks = items.some((it) => it.run) ? "marks" : "findings";
       // What is on show: findings from the chosen records, without the ones that look ordinary unless asked for.
@@ -3364,7 +3366,7 @@ window.Explorer = (() => {
       else if (ordered) {
         const told = [summary(), has.srum ? el("p", { className: "small" }, "SRUM's hourly counts are left out of the records between findings, because they bury the rest. Press SRUM to see them.") : "", about];
         app.classList.add("in-order");
-        ui = inOrder({ data, items, questions, label, ordinary, twice, files, isRelevant, isAside, onShow, choose, finding, list, picker, stager, dater, crumbs, range, openedButton, keepButton, stageBox, kinds, SOURCES, warnings, firsts, firstTimes, setDates, openRecord,
+        ui = inOrder({ data, items, questions, label, onOther, ordinary, twice, files, isRelevant, isAside, onShow, choose, finding, list, picker, stager, dater, crumbs, range, openedButton, keepButton, stageBox, kinds, SOURCES, warnings, firsts, firstTimes, setDates, openRecord,
           walk: () => walk, sources: () => (inv.from.size ? kinds.filter((k) => inv.from.has(k)) : kinds.filter((k) => k !== "srum")), about: el("div", { className: "ti-about small" }, ...told) });
         main.replaceChildren(ui.root);
       }
@@ -3594,7 +3596,8 @@ window.Explorer = (() => {
           event && event.decoded && event.decoded !== event.command ? el("div", {}, el("p", { className: "small" }, "The same command, decoded:"), el("pre", { className: "cmd" }, event.decoded)) : "",
           f.hunt ? el("ul", { className: "finding-why" }, ...f.hunt.says.map((x) => el("li", {}, x))) : "",
           f.calm ? el("p", { className: "finding-calm" }, el("b", {}, f.again ? "Told already. " : "Looks ordinary. "), f.calm) : "",
-          record ? el("p", { className: "small" }, "The file list does not have this file. The records below still name it, which is how a tool that was deleted is often found.") : "",
+          f.machine ? el("p", { className: "small" }, `This is about a file on ${f.machine}, another computer whose events are in this case, so the file list here says nothing about it.`)
+            : record ? el("p", { className: "small" }, "The file list does not have this file. The records below still name it, which is how a tool that was deleted is often found.") : "",
           journal ? el("p", { className: "small" }, f.log && f.log.known ? "The file list no longer has this file. The change journal keeps names for longer than the drive does, but not sizes."
             : has.paths ? "The file list no longer has this file or its folder. The change journal keeps names for longer than the drive does, but not sizes."
               : "The file list has no file of this name. The journal gives a folder as a record number, and only a $MFT read with it says which folder that is.") : "",
@@ -3724,7 +3727,7 @@ window.Explorer = (() => {
       // story is all of them together, whichever one is open.
       function wholeOf(f) {
         if (f.event || !f.name) return f;
-        const path = (x) => (x.folder + "\\" + x.name).toLowerCase(), mine = path(f), twins = data.findings.filter((x) => x !== f && !x.event && x.name && path(x) === mine);
+        const path = (x) => (x.folder + "\\" + x.name + "|" + (x.machine || "")).toLowerCase(), mine = path(f), twins = data.findings.filter((x) => x !== f && !x.event && x.name && path(x) === mine);
         if (!twins.length) return f;
         const both = [f, ...twins], sign = (x) => [x.t, x.by, x.what, x.who, x.detail].join("|"), seen = new Set(), said = [];
         for (const x of both) for (const row of x.said || []) if (!seen.has(sign(row))) { seen.add(sign(row)); said.push(row); }
@@ -3792,7 +3795,7 @@ window.Explorer = (() => {
       // The questions a finding raises. Each is answered from a record that was read, or left open with the
       // file that would answer it, so a person knows what to go and get.
       function asksOf(f) {
-        if (!source.evidence || f.event) return [];
+        if (!source.evidence || f.event || f.machine) return []; // nothing collected from this machine answers for another
         const said = f.said || [], name = f.name || "", program = /\.(exe|com|scr|dll|bat|cmd|ps1|msi)$/i.test(name), fetched = program || /\.(zip|7z|rar|iso|img)$/i.test(name);
         const asks = [], ask = (q, answer, open, get) => asks.push({ q, answer, open, get });
         if (program) {
@@ -4090,7 +4093,7 @@ window.Explorer = (() => {
         const markWords = (f) => [isRelevant(f) ? "Relevant" : "", isAside(f) ? "Not relevant" : "", f.calm ? (f.again ? "Told already" : "Ordinary") : f.again ? "No second sign" : ""].filter(Boolean).join(", ");
         const COLUMNS = [["when", "Time", (it) => (it.f.when || "").slice(0, 19).replace("T", " ") + (it.f.when && it.f.event && it.f.event.loose ? " local" : "")], ["weight", "Strength", (it) => WEIGHTS[it.rule.weight]], ["title", "Title", (it) => it.rule.title],
           ["what", "File or command", (it) => (it.f.event && it.f.event.command) || (it.f.name ? (it.f.folder ? it.f.folder + "\\" : "") + it.f.name : label(it))], ["who", "Account", (it) => accounts(it.f)],
-          ["record", "Record", (it) => { const f = it.f, seen_ = [...seenBy(f)].map((k) => RECORDS[k] || k).join(", "); return f.event && f.event.by && f.event.by !== seen_ ? `${seen_}: ${f.event.by}` : seen_; }],
+          ["record", "Record", (it) => { const f = it.f, seen_ = [...seenBy(f)].map((k) => RECORDS[k] || k).join(", "); return (f.event && f.event.by && f.event.by !== seen_ ? `${seen_}: ${f.event.by}` : seen_) + (onOther(f) ? ", on " + onOther(f) : ""); }],
           ["attack", "ATT&CK", (it) => (rules.get(it.f.rule).attack || []).map(([number]) => number).join(" ")], ["rule", "Rule", (it) => (it.f.mine ? "Your rule" : it.f.hunt ? `${it.f.hunt.tool}'s rule` : it.f.rule)], ["mark", "Mark", (it) => markWords(it.f)]];
         if (!inv.sort || !COLUMNS.some(([k]) => k === inv.sort.by)) inv.sort = { by: "when", desc: false };
         const filter_ = el("input", { type: "search", placeholder: "Filter the table", ariaLabel: "Filter the table of findings", value: inv.tq || "", oninput: () => { inv.tq = filter_.value; inv.rows = TABLE_ROWS; box.fill(); } });
@@ -4185,7 +4188,7 @@ window.Explorer = (() => {
     // in a panel beside the list (``laid.opens``), and a second press on its line closes it again. ``ctx`` is what
     // investigate() has: the findings, the card, the filters and the checklist. Nothing is worked out differently here.
     function inOrder(ctx) {
-      const HOUR = 36e5, DAY = 864e5, { data, items, questions, label, files, isRelevant, isAside, onShow, choose, finding, stageBox } = ctx;
+      const HOUR = 36e5, DAY = 864e5, { data, items, questions, label, onOther, files, isRelevant, isAside, onShow, choose, finding, stageBox } = ctx;
       const root = el("div", { className: "ti" }), pane = el("div", { className: "ti-pane ti-left", tabIndex: 0, role: "region", ariaLabel: "Findings in the order they happened" });
       const look = { lane: laid.lane || 20, flat: laid.flat, flags: [] };
       let chart = null, box = null, rows = null, quietly = false, moved = false;
@@ -4302,7 +4305,7 @@ window.Explorer = (() => {
         else if (inv.open && !e.target.closest("input, dialog")) hide();
       });
 
-      const passes = (it) => onShow(it) && (!inv.q || [it.rule.title, label(it), it.f.event ? it.f.event.detail : "", it.f.event ? it.f.event.command : "", it.f.folder].filter(Boolean).join("\n").toLowerCase().includes(inv.q.toLowerCase()));
+      const passes = (it) => onShow(it) && (!inv.q || [it.rule.title, label(it), it.f.event ? it.f.event.detail : "", it.f.event ? it.f.event.command : "", it.f.folder, onOther(it.f)].filter(Boolean).join("\n").toLowerCase().includes(inv.q.toLowerCase()));
       function counts() {
         const on = items.filter(onShow), strong = files(on.filter((it) => it.rule.weight === 3)), kinds = new Set(on.map((it) => it.rule.id));
         count.replaceChildren(el("b", {}, plural(files(on), "finding")), el("small", {}, [strong ? `${num(strong)} to look at first` : "", (ctx.ordinary || ctx.twice) && !inv.calm ? `${[ctx.ordinary ? `${num(ctx.ordinary)} ordinary` : "", ctx.twice ? `${num(ctx.twice)} told already` : ""].filter(Boolean).join(" and ")} left out` : ""].filter(Boolean).join(" \u00b7 ")));
@@ -4383,7 +4386,7 @@ window.Explorer = (() => {
         const out = [];
         for (const it of some) {
           const last = out[out.length - 1];
-          if (last && last.it.rule.id === it.rule.id && it.t !== null && last.to !== null && it.t - last.to < 18e5) { last.at.push(it.index); last.all.push(it); last.to = it.t; }
+          if (last && last.it.rule.id === it.rule.id && onOther(last.it.f) === onOther(it.f) && it.t !== null && last.to !== null && it.t - last.to < 18e5) { last.at.push(it.index); last.all.push(it); last.to = it.t; }
           else out.push({ it, at: [it.index], all: [it], t: it.t, to: it.t });
         }
         return out;
@@ -4392,7 +4395,7 @@ window.Explorer = (() => {
       function row(g) {
         const { it, all } = g, f = it.f, w = it.rule.weight, names = [...new Set(all.map(label))].filter(Boolean);
         const says = [names.slice(0, 2).join(", ") + (names.length > 2 ? ` and ${num(names.length - 2)} more` : ""), f.event && f.name ? f.event.who : "", f.event ? f.event.command : ""].filter(Boolean).join(" \u00b7 ");
-        const tags = [f.hunt ? f.hunt.tool : "", all.some((x) => isRelevant(x.f)) ? "Relevant" : "", all.every((x) => isAside(x.f)) ? "Not relevant" : "", f.calm ? (f.again ? "Told already" : "Ordinary") : f.again ? "No second sign" : "", f.gone ? "Deleted" : "", f.event && f.event.loose ? "Local time" : ""].filter(Boolean);
+        const tags = [onOther(f) ? "On " + onOther(f) : "", f.hunt ? f.hunt.tool : "", all.some((x) => isRelevant(x.f)) ? "Relevant" : "", all.every((x) => isAside(x.f)) ? "Not relevant" : "", f.calm ? (f.again ? "Told already" : "Ordinary") : f.again ? "No second sign" : "", f.gone ? "Deleted" : "", f.event && f.event.loose ? "Local time" : ""].filter(Boolean);
         const b = el("button", { type: "button", ariaExpanded: "false", onclick: () => press(g, li) }, el("span", { className: "when" }, it.t === null ? "" : clockAt(it.t)), el("i", { className: "dot q" + it.q, title: questions[it.q].title }),
           el("span", { className: "what" }, el("span", { className: "sr" }, questions[it.q].title + ": "), el("b", {}, it.rule.title), all.length > 1 ? el("em", {}, `\u00d7${num(all.length)}`) : "", el("small", {}, says)),
           el("span", { className: "tags" }, ...tags.map((t) => el("span", { className: "gone-tag" }, t)), w === 3 ? el("span", { className: "weight w3" }, WEIGHTS[3]) : ""));
@@ -4780,7 +4783,7 @@ window.Explorer = (() => {
       ["registry", "Settings, devices and things set to start", "Registry hives", "C:\\Windows\\System32\\config, and NTUSER.DAT and UsrClass.dat in each profile", "USB drives, programs set to start by themselves, which account ran what, Remote Desktop use and the folders someone browsed."],
       ["srum", "How much data each program sent", "SRUM", "C:\\Windows\\System32\\sru\\SRUDB.dat", "How much data each program sent and received, hour by hour, for the last month or two."],
       ["ual", "Who reached this server, and from where", "User Access Logging", "C:\\Windows\\System32\\LogFiles\\Sum, on Windows Server only", "Each account and address that used the server's roles, with the first day, the last day and a count, kept for up to two years."],
-      ["logs", "Sign-ins, services and cleared logs", "Event logs", "C:\\Windows\\System32\\winevt\\Logs", "Who signed in and from where, new services, tasks and accounts, PowerShell scripts, and logs being cleared."],
+      ["logs", "Sign-ins, services and cleared logs", "Event logs", "C:\\Windows\\System32\\winevt\\Logs. A log saved under another name works too, and so does the Forwarded Events log, which can hold those of many computers", "Who signed in and from where, new services, tasks and accounts, PowerShell scripts, and logs being cleared."],
       ["links", "Files and drives that were opened", "Shortcuts and jump lists", "Recent, in each profile", "Which files, folders and drives were opened, including ones on USB drives and network shares."],
       ["tasks", "What is set to run by itself", "Scheduled tasks", "C:\\Windows\\System32\\Tasks", "What is set to run by itself, the command it runs and who set it up."],
       ["wmi", "What WMI is told to run", "WMI store", "C:\\Windows\\System32\\wbem\\Repository\\OBJECTS.DATA", "Subscriptions: a command or script that runs whenever something set happens. They are in none of the usual start-up lists."],
@@ -7298,7 +7301,7 @@ window.JEB_WORKER = function jebWorker() {
   }
 
   // [kit
-  const nothingIn = (sources) => new ListingError(`These ${sources.length.toLocaleString("en-GB")} files have nothing among them that Trawl reads: no $MFT, change journal, event log or Prefetch file of Windows, no log of Linux, ESXi, a web server, a firewall, a storage box or a cloud service, and no other log with times in it. Open one listing at a time, or a collection.`);
+  const nothingIn = (sources) => (sources.every((s) => s.kind === "logs") ? noLogIn(sources) : new ListingError(`${sources.length > 1 ? `These ${sources.length.toLocaleString("en-GB")} files have nothing among them` : "This file has nothing in it"} that Trawl reads: no $MFT, change journal, event log or Prefetch file of Windows, no log of Linux, ESXi, a web server, a firewall, a storage box or a cloud service, and no other log with times in it. Open one listing at a time, or a collection.`));
   // Somebody who copies a server's logs often hands over "log\secure" and not "var\log\secure", or a few files in a folder with a name of
   // its own. What such a file would be called on the machine, or "" when it is not in a folder of logs.
   const LOG_FOLDER = /^(?:.*\\)?logs?\\(?=(?:(?:audit|httpd|apache2|nginx|named|bind9?|openvpn|pihole|journal\\[^\\]+)\\)?[^\\]+$)/i;
@@ -7940,11 +7943,192 @@ window.JEB_WORKER = function jebWorker() {
   // Which kind of record something came from, for the filters on Investigate. Amcache is a registry hive with a name of its own.
   const chipOf = (e) => (e.src === "registry" && (e.by === "amcache" || /^amcache/i.test(e.from)) ? "amcache" : e.src);
   const MOST_ADDRESSES = 300000, MOST_WHOLE = 768 * 1024 ** 2, MOST_EVENTS = 600000, SAID_A_FINDING = 40, MOST_SMALL = { links: 6000, tasks: 3000, history: 200, browser: 400, tools: 4000, linux: 2000, weblog: 4000, defender: 4000, wmi: 8, cloud: 2000, firewall: 2000, device: 500, nas: 2000, antivirus: 3000, sensor: 3000, hunt: 2000, anylog: 500 };
-  // The logs with something Trawl looks for. The rest are counted and left alone.
-  const LOGS_READ = /^(?:security|system|application|windows powershell|msexchange management|microsoft-windows-(?:backup|(?:powershell|terminalservices-(?:localsessionmanager|remoteconnectionmanager|rdpclient|gateway)|windows defender|taskscheduler|bits-client|sysmon|wmi-activity|winrm|codeintegrity)(?:%4|%254|-)operational|windows firewall with advanced security(?:%4|%254|-)firewall|dnsserver(?:%4|%254|-)audit))\.evtx$/;
+  // The logs with something Trawl looks for, by the name Windows gives their files. The rest are counted and left alone.
+  const LOGS_HERE = "microsoft-windows-(?:backup|(?:powershell|terminalservices-(?:localsessionmanager|remoteconnectionmanager|rdpclient|gateway)|windows defender|taskscheduler|bits-client|sysmon|wmi-activity|winrm|codeintegrity)(?:%4|%254|-)operational|windows firewall with advanced security(?:%4|%254|-)firewall|dnsserver(?:%4|%254|-)audit)|powershellcore(?:%4|%254|-)operational";
+  const LOGS_READ = new RegExp("^(?:security|system|application|windows powershell|msexchange management|" + LOGS_HERE + ")\\.evtx$");
   // A log that filled up and was put aside whole is Archive-Security-2026-03-14-02-10-33-512.evtx. A busy server can have hundreds, so only the newest are read.
   const PUT_ASIDE = /^archive-(.+?)-\d{4}(?:-\d\d){5}-\d{3}(?=\.evtx$)/, MOST_PUT_ASIDE = 40;
   const logName = (name) => name.toLowerCase().replace(PUT_ASIDE, "$1");
+  const SET_ASIDE = /^(|.*[^a-z0-9])archive-.+?-\d{4}(?:-\d\d){5}-\d{3}\.evtx$/; // with the words in front of it, when somebody put the machine there
+  // Whether an event log is read: by its name, or else by what its start says (``s.log``, see "event logs by what is in them").
+  const isRead = (s) => LOGS_READ.test(logName(s.name)) || !!(s.log && s.log.read);
+
+  // ---- event logs by what is in them
+  // People give a log they save a name of their own, most often with the machine in front, and a machine that others send their
+  // events to keeps all of those in one, ForwardedEvents. Every event says which log it is from, so the start of the file says what
+  // its name does not. Windows' own names are taken at their word, so the hundreds of logs a machine has are not opened for this.
+  const SENT_HERE = /^forwardedevents\.evtx$/, NAMED_BY_WINDOWS = /^microsoft-.*%(?:25)?4.*\.evtx$/, ONE_OF_OURS = new RegExp(LOGS_HERE), LOG_HEAD = 4096, LOG_BLOCK = 65536, LOG_LOOKS = 8;
+  const isEventLog = (b) => b.length >= 8 && [0x45, 0x6c, 0x66, 0x46, 0x69, 0x6c, 0x65, 0].every((x, i) => b[i] === x); // "ElfFile"
+  // Parts of a file, each as [from, to]. A file that is not packed is only read there.
+  async function partsOf(s, places) {
+    const blob = s.zip ? null : !s.gzip && !s.squeeze && s.file;
+    if (blob) return Promise.all(places.map(([from, to]) => bytesOf(blob.slice(from, to))));
+    const out = places.map(([from, to]) => new Uint8Array(to - from)), end = Math.max(...places.map(([, to]) => to)), next = await openSource(s, () => {}, Infinity);
+    let at = 0;
+    for (let chunk; at < end && (chunk = await next()); at += chunk.length) places.forEach(([from, to], i) => {
+      const a = Math.max(at, from), b = Math.min(at + chunk.length, to);
+      if (b > a) out[i].set(chunk.subarray(a - at, b - at), a - from);
+    });
+    return out.map((x, i) => x.subarray(0, Math.max(0, at - places[i][0])));
+  }
+  async function tellLogs(sources, told) {
+    const about = READERS.evtx && READERS.evtx.about;
+    for (const s of about ? sources : []) {
+      // A copy can have something after its ending (security.evtx.bak), or none at all when it was dropped by itself.
+      const name = logName(s.name), alone = sources.length === 1, loose = s.kind === "other" && (alone || /\.evtx\b/i.test(s.name));
+      if (!s.size || s.still || !(s.zip || s.file) || !(s.kind === "logs" ? !LOGS_READ.test(name) : loose)) continue;
+      if (SENT_HERE.test(name)) { s.log = { read: true, logs: [], sent: true }; continue; }
+      if (NAMED_BY_WINDOWS.test(name) && !ONE_OF_OURS.test(name) && !alone) continue;
+      told("Looking at which event logs these are");
+      try {
+        const [start] = await partsOf(s, [[0, LOG_HEAD + LOG_BLOCK]]);
+        if (!isEventLog(start)) { s.none = s.kind === "logs"; continue; }
+        let got = about(start);
+        // The first block is all of one log. When that is one Trawl looks for nothing in, and the file is not called what it is
+        // called, others can come after it: a few blocks from all over the file are looked at too.
+        const own = got.logs.length === 1 && got.logs[0].toLowerCase().replace(/\//g, "%4") + ".evtx" === name.replace("%254", "%4");
+        const blocks = Math.min(start[42] + start[43] * 256, s.gzip || s.squeeze ? Infinity : Math.floor((s.size - LOG_HEAD) / LOG_BLOCK)), looks = Math.min(LOG_LOOKS, blocks - 1);
+        if (!got.known && !own && !got.sent && got.logs.length < 2 && looks > 0) {
+          const places = [...new Set(Array.from({ length: looks }, (_, i) => Math.max(1, Math.round((i + 1) * (blocks - 1) / looks))))];
+          got = about(start, await partsOf(s, places.map((n) => [LOG_HEAD + n * LOG_BLOCK, LOG_HEAD + (n + 1) * LOG_BLOCK])));
+        }
+        s.kind = "logs";
+        s.blank = !got.records;
+        s.log = { read: got.known || got.sent || got.logs.length > 1, logs: got.logs, computers: got.computers };
+      } catch (e) { if (e instanceof RangeError) throw e; } // it is said when it is read or opened
+    }
+  }
+  // Why nothing came of an event log: it is an empty file, no event log at all, one with no events, or one Trawl looks for nothing in.
+  const whyNone = (s) => (!s.size ? "bytes" : s.none ? "sense" : s.blank ? "events" : s.log && s.log.logs.length ? "use" : "");
+  // Event logs, and nothing in them that Trawl reads: what they are, so that nobody goes looking for a mistake.
+  function noLogIn(sources) {
+    const by = new Map(), count = (n) => n.toLocaleString("en-GB"), n = sources.length, file = sources[0].name;
+    for (const s of sources) pushTo(by, whyNone(s), s);
+    const names = [...new Set((by.get("use") || []).flatMap((s) => s.log.logs))], these = names.slice(0, 4).map((x) => x.slice(0, 120)).join(", ") + (names.length > 4 ? " and others" : "");
+    const reads = " It reads Security, System, Application, PowerShell, Remote Desktop, Defender, Task Scheduler, Sysmon and some others.";
+    const ONE = { bytes: `${file} is empty.`, sense: `${file} is not an event log, although its name says so. It may be damaged, or packed by another program.`, events: `${file} is an event log, but it has no events in it that can be read.`,
+      use: (names.length > 1 ? `${file} has events of ${count(names.length)} logs (${these}), and Trawl looks for nothing in them.` : `${file} is the event log "${these}", and Trawl looks for nothing in that one.`) + reads, "": `Nothing could be read from ${file}. It may be damaged, or packed by another program.` };
+    const ALL = { bytes: `These ${count(n)} files are empty.`, sense: `None of these ${count(n)} files is an event log, although their names say so. They may be damaged, or packed by another program.`, events: `These ${count(n)} event logs have no events in them that can be read.`,
+      use: `Trawl looks for nothing in these ${count(n)} event logs (${these}).${reads}`, "": `Nothing could be read from these ${count(n)} event logs. They may be damaged, or packed by another program.` };
+    const PART = { use: ["is an event log it looks for nothing in", "are event logs it looks for nothing in", ` (${these})`], events: ["is an event log with no events", "are event logs with no events", ""], sense: ["is not an event log, although its name says so", "are not event logs, although their names say so", ""],
+      bytes: ["is empty", "are empty", ""], "": ["could not be read", "could not be read", ""] };
+    return new ListingError(n === 1 ? ONE[whyNone(sources[0])] : by.size === 1 ? ALL[whyNone(sources[0])]
+      : `Trawl found nothing to read in these ${count(n)} files. ${Object.keys(PART).filter((k) => by.has(k)).map((k) => { const m = by.get(k).length; return `${count(m)} ${PART[k][m > 1 ? 1 : 0]}${PART[k][2]}.`; }).join(" ")}${names.length ? reads : ""}`);
+  }
+
+  // ---- whose events are in the logs that were known by what is in them
+  // Such a log can be from any computer, and one that others send their events to is from many. What another computer did is no part
+  // of what happened on this one. So its events get ``machine``, as the lines of a log server do, which keeps their findings apart.
+  //
+  // A log that goes by Windows' own name is from the machine in hand when it is in Windows' own folder, or beside the file list or
+  // another record of that machine. Anywhere else somebody may have made a folder for each computer, or put another one's log with
+  // a case. So when the logs of a case name more than one computer, those are asked whose they are too. An ordinary collection has
+  // all its logs in one folder, and nothing is looked at for this.
+  const folderIn = (s) => s.path.replaceAll("\\", "/").replace(/[^/]*$/, "").toLowerCase();
+  async function askWhose(sources, index, told) {
+    const about = READERS.evtx && READERS.evtx.about, OWN = /windows\/system32\/winevt\/logs\/$/, own = (s) => OWN.test(folderIn(s)), top = (s) => folderIn(s).replace(OWN, "");
+    const logs = about ? sources.filter((s) => s.kind === "logs" && !s.log && s.size && (s.zip || s.file) && LOGS_READ.test(logName(s.name))) : [], others = sources.filter((s) => s.log && s.log.read), folders = new Map(), met = new Set();
+    for (const s of logs) pushTo(folders, folderIn(s), s);
+    if (!logs.length || folders.size + others.length < 2) return;
+    const records = new Set(sources.filter((s) => s === index || s.kind === "index" || (s.kind !== "logs" && WINDOWS_KEEPS.includes(s.kind))).map(folderIn)), beside = (s) => !own(s) && records.has(folderIn(s));
+    // The drives that have a Windows folder of logs. This machine's is the one with its other records, or the only one.
+    const drives = [...new Set(logs.filter(own).map(top))];
+    let ours = drives.filter((d) => [...records].some((f) => f.startsWith(d)));
+    if (!ours.length && drives.length === 1 && !logs.some(beside)) ours = drives;
+    const open = logs.filter((s) => !(own(s) ? ours.some((d) => top(s).startsWith(d)) : !drives.length && beside(s)));
+    if (!open.length) return;
+    for (const s of others) for (const c of s.log.sent ? [""] : s.log.computers) met.add(shortName(c));
+    for (const list of folders.values()) for (const s of list) {
+      told("Looking at whose event logs these are");
+      let names = [];
+      try { const [start] = await partsOf(s, [[0, LOG_HEAD + LOG_BLOCK]]); if (isEventLog(start)) names = about(start).computers; } catch (e) { if (e instanceof RangeError) throw e; }
+      for (const c of names) met.add(shortName(c));
+      if (names.length) break;
+    }
+    if (met.size > 1) for (const s of open) s.log = { read: true, logs: [], computers: [] };
+  }
+  //
+  // E.brought is there when a case has such logs. ``of`` has their events, each with its file, ``spans`` which records of a log each
+  // computer wrote, and ``names`` the computers in the other logs. whoseLogs adds the rest: ``one`` is the computer that all of them
+  // are from, when nothing else says which machine this is, ``word`` what a finding's key has for a computer, ``place`` which
+  // computer an event was written on, ``isIt`` whether a name is one that computer had, ``mine`` whether it is one this machine
+  // had, ``idOf`` the same words for every name of one computer, and ``other`` what another computer is called here.
+  const MOST_COMPUTERS = 20000, pushTo = (map, key, one) => { const l = map.get(key); if (l) l.push(one); else map.set(key, [one]); };
+  const brings = (sources) => (sources.some((s) => s.log && s.log.read) ? { of: new Map(), spans: [], names: new Set(), told: new Set(), one: "", word: new Map(), place: () => "", isIt: () => false, mine: () => false, idOf: () => "", other: () => "" } : null);
+  // The other computer a Windows event is from, if it is from another. A Linux or virus protection event says so in its own words.
+  const awayOn = (e) => (e.src === "logs" && e.machine) || "", saidOn = (e, words) => (awayOn(e) ? `On ${e.machine}${words ? ". " + words : ""}` : words);
+  const onIt = (e) => (e.machine ? " | on " + (awayOn(e) && E.brought.word.get(e.machine) || e.machine) : "");
+  // The same for a finding: an event's words say it already, and a file's path does not.
+  const awayOf = (f) => f.machine || (f.hunt ? (onAll(f).length === 1 ? onAll(f)[0] : "") : f.event ? awayOn(f.event) : ""), onThat = (f) => (f.machine ? " on " + f.machine : "");
+  // What another tool found can be on several. Nothing said, or this machine, is "".
+  const onAll = (f) => (f.hunt ? (f.hunt.on && f.hunt.on.length ? f.hunt.on : [""]) : [awayOf(f)]);
+  function whoseLogs() {
+    const X = E.more, B = E.brought;
+    if (!B) return;
+    // Names that are one computer are joined: each leads to another of them, and the last one stands for all.
+    const up = new Map(), add = (name) => { const n = name.toLowerCase(); if (!up.has(n)) up.set(n, n); return n; };
+    const top = (name) => { const n = add(name); let t = n; while (up.get(t) !== t) t = up.get(t); up.set(n, t); return t; }, join = (a, b) => { const x = top(a), y = top(b); if (x !== y) up.set(x, y); };
+    const says = X.machine.filter((m) => m.label === "Computer name").map((m) => m.value), files = new Map(), full = new Map(), all = new Map(), same = new Map();
+    for (const name of [...says, ...X.selves, ...B.names]) add(name);
+    for (const s of B.spans) if (s.computer) { add(s.computer); B.told.add(s.computer); pushTo(files, s.at, s); }
+    // A computer that is given another name goes on counting its records under the new one. That is not asked of a log that others
+    // sent theirs to, where the numbers of two can meet by chance.
+    for (const list of files.values()) {
+      if (list[0].own) for (const s of list) join(s.computer, list[0].computer); // as Windows wrote it, so all of it is from one computer
+      if (list[0].own || list[0].sent) continue;
+      const began = new Map(), ended = new Map();
+      for (const s of list) { pushTo(began, s.channel + "\n" + s.first, s); pushTo(ended, s.channel + "\n" + (s.last + 1), s); }
+      for (const [at, [was, ...others]] of ended) { const next = began.get(at) || []; if (!others.length && next.length === 1 && next[0].from >= was.to) join(was.computer, next[0].computer); }
+    }
+    // A name with its domain and the same one without it are one, unless two computers have that name.
+    for (const n of [...up.keys()]) if (n.includes(".")) { const at = shortName(n), t = top(n); full.set(at, full.has(at) && full.get(at) !== t ? "" : t); }
+    for (const n of [...up.keys()]) if (!n.includes(".") && full.get(n)) join(n, full.get(n));
+    // A computer goes by the newest of its names, with the domain when a record has it.
+    for (const s of B.spans) if (s.computer) pushTo(all, top(s.computer), s);
+    const called = new Map([...all].map(([t, list]) => {
+      const newest = shortName(list.reduce((a, b) => (b.to > a.to || (b.to === a.to && b.computer < a.computer) ? b : a)).computer);
+      return [t, list.map((s) => s.computer).filter((n) => shortName(n) === newest).reduce((a, b) => (b.length > a.length || (b.length === a.length && b < a) ? b : a))];
+    })), names = new Map([...all].map(([t, list]) => [t, new Set(list.map((s) => shortName(s.computer)))]));
+    for (const [t, name] of called) pushTo(same, shortName(name), t);
+    for (const name of called.values()) B.word.set(name, same.get(shortName(name)).length > 1 ? name.toLowerCase() : shortName(name));
+    // Which of them is this machine: the one the registry or the other logs name. When nothing does and there is only one, that one.
+    const mine = new Set([...says, ...B.names].map(top)), here = new Set([...says, ...X.selves].map(top));
+    if (!mine.size && called.size === 1) for (const [t, name] of called) { mine.add(t); B.one = name; }
+    for (const e of B.of.keys()) {
+      if (!e.computer) continue;
+      const t = top(e.computer), name = called.get(t) || e.computer;
+      if (!mine.has(t)) e.machine = name;
+      e.computer = here.has(t) ? "" : name;
+    }
+    B.place = (e) => { const t = e.computer ? top(e.computer) : ""; return here.has(t) ? "" : t; };
+    B.isIt = (e, name) => { const list = e.computer && up.has(e.computer.toLowerCase()) && names.get(top(e.computer)); return !!list && list.has(shortName(name)); };
+    B.mine = (name) => up.has(name.toLowerCase()) && mine.has(top(name));
+    B.idOf = (name) => { const n = name.toLowerCase(); return up.has(n) ? top(n) : (!n.includes(".") && full.get(n)) || ""; };
+    B.other = (name) => { const id = name && B.idOf(name); return id && !mine.has(top(id)) ? called.get(top(id)) || "" : ""; };
+  }
+  // Where an event was read, for a finding's key: a log somebody gave a name of their own is called what Windows calls it.
+  const readIn = (e) => (e.channel && E.brought && E.brought.of.has(e) ? e.from.replace(/^.*(?=, event \d+$)/, () => e.channel.replace(/\//g, "%4") + ".evtx") : e.from);
+  // The same event can be in two files: in a log, and in one that somebody saved from it or that it was sent to. It keeps its number
+  // in all of them. It counts once, and in the log with Windows' own name when it is in that. Asked when the events are in time order.
+  function oncePerEvent() {
+    const X = E.more, B = E.brought;
+    if (!B || !B.of.size) return;
+    const logs = X.events.filter((e) => e.src === "logs"), fileOf = (e) => B.of.get(e) || "", twice = new Set();
+    for (let i = 0, end; i < logs.length; i = end) {
+      let mixed = false;
+      for (end = i + 1; end < logs.length && logs[end].t === logs[i].t; end++) if (fileOf(logs[end]) !== fileOf(logs[i])) mixed = true;
+      if (!mixed) continue;
+      const same = new Map();
+      for (const e of logs.slice(i, end)) pushTo(same, [B.place(e), e.channel, e.record, e.kind].join("\n"), e);
+      for (const list of same.values()) {
+        const by = new Map();
+        for (const e of list) pushTo(by, fileOf(e), e);
+        let had = 0; // one record can say more than one thing, so as many stay as the file with most of them has
+        for (const file of [...by.keys()].sort()) { const l = by.get(file); if (file) for (const e of l.slice(0, had)) twice.add(e); had = Math.max(had, l.length); }
+      }
+    }
+    if (twice.size) X.events = X.events.filter((e) => !twice.has(e));
+  }
 
   // A path as a record gives it, as a folder and a name on the drive: no quotes, arguments, drive or device.
   const KNOWN_FOLDERS = { "{6d809377-6af0-444b-8957-a3773f02200e}": "Program Files", "{7c5a40ef-a0fb-4bfc-874a-c0f2e0b9fa8e}": "Program Files (x86)",
@@ -8015,28 +8199,33 @@ window.JEB_WORKER = function jebWorker() {
     X.known.sort((a, b) => (a.folder ? 0 : 1) - (b.folder ? 0 : 1) || first.indexOf(a.how) - first.indexOf(b.how) || b.t - a.t || side(a.said, b.said) || side(a.from, b.from));
     const where = new Map();
     for (const e of X.known) {
-      const id = [e.sha1.slice(0, 16), e.name].join("\\").toLowerCase(), folder = e.folder || where.get(id) || "";
-      if (!where.has(id)) where.set(id, folder);
+      const id = [e.sha1.slice(0, 16), e.name].join("\\").toLowerCase(), folder = e.folder || where.get(id + onIt(e)) || "";
+      if (!where.has(id + onIt(e))) where.set(id + onIt(e), folder);
       e.key = [id, folder].join("\\").toLowerCase();
-      const one = files.get(e.key);
-      if (!one) files.set(e.key, { ...e, records: [e.said] });
+      const one = files.get(e.key + onIt(e));
+      if (!one) files.set(e.key + onIt(e), { ...e, records: [e.said] });
       else if (!one.records.includes(e.said)) one.records.push(e.said);
       e.detail = sayDriver(e, [e.said]);
       // Seen many times: the first and the last are on the time line.
       if (e.t) X.events.push(e);
       if (e.began && e.began < e.t) X.events.push({ ...e, t: e.began });
     }
-    X.known = [...files.values()].map((one) => ({ ...one, detail: sayDriver(one, one.records.slice(0, 6)) })).sort((a, b) => a.t - b.t || side(a.key, b.key));
+    X.known = [...files.values()].map((one) => ({ ...one, detail: sayDriver(one, one.records.slice(0, 6)) })).sort((a, b) => a.t - b.t || side(a.key, b.key) || side(a.machine || "", b.machine || ""));
   }
 
   // Keeps what one reader said of one file.
   function take(s, got, where) {
     const X = E.more, text = (v, most) => String(v === undefined || v === null ? "" : v).slice(0, most);
     const at = ((where.folder || "") + "\\" + (where.name || s.name)).toLowerCase();
-    const names = got.computers || [], other = s.kind === "logs" && names.length && !OWN_LOGS.test(where.folder || ""); // see machineOf
+    const B = s.kind === "logs" ? E.brought : null, told = !!B && !!s.log;
+    const names = got.computers || [], other = s.kind === "logs" && names.length && (told || !OWN_LOGS.test(where.folder || "")); // see machineOf
+    const bring = (e, computer) => { e.computer = text(computer || names[0], 255); B.of.set(e, s.path); };
+    if (s.kind === "logs") { s.blank = !got.records; if (s.log) s.log.logs = (got.logs || []).map(([name]) => name); }
+    if (told) for (const x of got.spans || []) B.spans.push({ ...x, computer: text(x.computer, 255), at: s.path, sent: got.sent || !!s.log.sent, own: got.own });
+    else if (B) for (const name of names) B.names.add(text(name, 255));
     const wrapped = s.wrap ? [`These lines were in the field "${s.wrap.field}" of an export from a log system. The other fields of the export are not shown.`] : [];
     X.files.push({ at, kind: s.kind, path: s.path, name: s.name, what: text(got.what || s.name, 120), records: got.records || 0, from: got.from || 0, to: got.to || 0,
-      notes: [...wrapped, ...(got.notes || [])].slice(0, 8).map((n) => text(n, 400)), counts: (got.counts || []).slice(0, 40), events: (got.events || []).length });
+      notes: [...wrapped, ...(got.notes || [])].slice(0, 8).map((n) => text(n, 400)), counts: (got.counts || []).slice(0, 400), events: (got.events || []).length, ...(got.known === false ? { known: false } : {}) });
     if (got.task) {
       const x = got.task, p = tidy(x.program, s.user);
       E.tasks.set(at, { t: where.modified || 0, src: "tasks", kind: "task", what: "Scheduled task", who: text(x.author, 120), runsAs: text(x.runsAs, 120), task: text(x.name, 200), folder: p ? p.folder : "", name: p ? p.name : "", command: text(x.command, 4000), decoded: "", host: "", handler: !!x.handler,
@@ -8044,7 +8233,7 @@ window.JEB_WORKER = function jebWorker() {
     }
     // What another tool found is no record of this machine, and the computers in it can be anybody's.
     if (got.hunt) X.hunts.push({ ...got.hunt, path: s.path, name: s.name, computers: got.computers || [] });
-    else for (const name of got.computers || []) if (X.computers.size < 500) X.computers.add(text(name, 255));
+    else for (const name of got.computers || []) if (X.computers.size < (told ? MOST_COMPUTERS : 500)) X.computers.add(text(name, 255));
     if (s.kind === "logs" && !other) for (const name of names) if (X.selves.size < 500) X.selves.add(shortName(text(name, 255))); // what this machine was called before, too
     for (const name of got.portable || []) if (X.portable.size < 2000) { const clean = text(name, 255).trim().toLowerCase().replace(/\\+$/, ""); if (clean) X.portable.add(clean); }
     for (const a of got.accounts || []) {
@@ -8074,9 +8263,10 @@ window.JEB_WORKER = function jebWorker() {
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "", bare: !!p && p.bare,
         detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), ref: text(e.ref, 60), ...(other ? { computer: text(e.computer || names[0], 255) } : s.kind === "linux" && e.computer ? { computer: text(e.computer, 255) } : {}), ...(e.hidden === true ? { hidden: true } : {}), ...(e.record ? { record: e.record } : {}), ...(e.url ? { link: text(e.url, 500) } : {}), ...(e.version ? { product: text(e.product, 200), version: text(e.version, 60), maker: text(e.maker, 100) } : {}), began: e.first > 0 ? Math.floor(e.first) : 0,
-        ...(e.apart >= 0 ? { apart: e.apart } : {}),
+        ...(e.apart >= 0 ? { apart: e.apart } : {}), ...(B && e.channel ? { channel: text(e.channel, 255) } : {}),
         ...((s.kind === "links" || s.kind === "browser") && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
         ...(s.kind === "weblog" || FROM_AFAR.has(s.kind) ? { path: e.at || s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0, ...(s.kind === "antivirus" ? { machine: text(e.machine, 100), threat: text(e.name, 200), done: text(e.done, 10), hash: text(e.hash, 64) } : {}) } : s.kind === "linux" ? { path: s.path, ...(e.machine ? { machine: text(e.machine, 100) } : {}), sign: text(e.sign, 30), ...(e.page ? { page: text(e.page, 300) } : {}) } : {}) });
+      if (told) bring(X.events[X.events.length - 1], e.computer);
     }
     // Each address a log has, so that every other record can be held against it. An event is moved to UTC once the machine's zone
     // is known, and these times are not: in a log that does not say its zone they stay what its own clock said.
@@ -8098,8 +8288,9 @@ window.JEB_WORKER = function jebWorker() {
         sent: g.sent > 0 ? g.sent : 0, received: g.received > 0 ? g.received : 0 });
     }
     for (const one of got.hashes || []) {
-      const p = one && tidy(one.path, s.user);
+      const p = one && tidy(one.path, s.user), had = X.known.length;
       if (p && p.name) holdUp(text(one.sha1, 40), one.how, p, { first: one.first, last: one.last, count: one.count, src: s.kind, who: text(one.who, 120), from: text(one.from, 200), detail: text(one.detail, 300) });
+      if (told && X.known.length > had) bring(X.known[had], one.computer);
     }
   }
 
@@ -8198,6 +8389,7 @@ window.JEB_WORKER = function jebWorker() {
     const X = E.more;
     rootStarts();
     hiddenFile();
+    whoseLogs();
     // The key of a finding is made from its events' words, and must stay what it was before the logs were asked for
     // names. So what they changed is kept in ``was``.
     const named = (it) => {
@@ -8246,7 +8438,8 @@ window.JEB_WORKER = function jebWorker() {
     X.files.sort((a, b) => READ_ORDER.indexOf(a.kind) - READ_ORDER.indexOf(b.kind) || hive(a) - hive(b) || side(a.at, b.at));
     X.machine.sort((a, b) => hive(a) - hive(b) || side(a.at, b.at) || a.i - b.i);
     for (const x of [...X.files, ...X.machine]) { delete x.at; delete x.i; }
-    X.events.sort((a, b) => a.t - b.t || side(a.kind, b.kind) || side(a.what, b.what) || side(a.name, b.name) || side(a.who, b.who) || side(a.detail, b.detail) || side(a.src, b.src) || side(a.from, b.from) || side(a.path || "", b.path || ""));
+    X.events.sort((a, b) => a.t - b.t || side(a.kind, b.kind) || side(a.what, b.what) || side(a.name, b.name) || side(a.who, b.who) || side(a.detail, b.detail) || side(a.src, b.src) || side(a.from, b.from) || side(a.path || "", b.path || "") || side(a.machine || "", b.machine || ""));
+    oncePerEvent();
     joinLinux();
     ownFinds();
     joinTwice();
@@ -8271,14 +8464,14 @@ window.JEB_WORKER = function jebWorker() {
   const SQL_KINDS = /^(?:sql-|logon-failed$)/, isSqlLog = (e) => e.src === "tools" && SQL_KINDS.test(e.kind);
   function joinTwice() {
     const X = E.more, told = new Map(), made = [], one = (e) => e.ref.toLowerCase() + e.what;
-    for (const e of X.events) if (e.src === "logs") { if (e.kind === "defender-found" && e.ref) told.set(one(e), e); else if (e.kind === "wmi") made.push(e); }
+    for (const e of X.events) if (e.src === "logs" && !e.machine) { if (e.kind === "defender-found" && e.ref) told.set(one(e), e); else if (e.kind === "wmi") made.push(e); }
     if (told.size) X.events = X.events.filter((e) => {
       const said = e.src === "defender" && told.get(one(e)), hash = said && /SHA-256 [0-9a-f]{64}/.exec(e.detail);
       if (hash && !said.detail.includes(hash[0])) { said.was = { detail: said.detail, ...said.was }; said.detail += ", " + hash[0]; } // the log does not have the file's hash
       return !said;
     });
     // SQL Server writes its lines in a log of its own and in the Application log, to the second.
-    const own = X.events.some(isSqlLog) && new Set(X.events.filter((e) => e.src === "logs" && SQL_KINDS.test(e.kind) && /SQL Server/.test(e.what)).map((e) => e.t + e.what + e.who));
+    const own = X.events.some(isSqlLog) && new Set(X.events.filter((e) => e.src === "logs" && !e.machine && SQL_KINDS.test(e.kind) && /SQL Server/.test(e.what)).map((e) => e.t + e.what + e.who));
     if (own && own.size) X.events = X.events.filter((e) => !(isSqlLog(e) && [-1, 0, 1].some((d) => own.has(e.t + d + e.what + e.who))));
     for (const e of X.events) if (e.src === "wmi" && e.ref) { const same = made.find((x) => x.detail.includes('"' + e.ref + '"')); if (same) e.twin = (same.command || same.detail).slice(0, 160); }
   }
@@ -8405,8 +8598,8 @@ window.JEB_WORKER = function jebWorker() {
     const m = new Map();
     for (const e of events) {
       if (e.src !== "logs" || e.kind !== "logon-failed") continue;
-      const ip = addressOf(e.detail).toLowerCase();
-      if (ip) m.set(ip, (m.get(ip) || 0) + 1);
+      const ip = addressOf(e.detail).toLowerCase() + onIt(e);
+      if (ip !== onIt(e)) m.set(ip, (m.get(ip) || 0) + 1);
     }
     return m;
   }
@@ -8420,16 +8613,21 @@ window.JEB_WORKER = function jebWorker() {
     const pairs = new Map();
     for (const e of events) {
       if (!netOutside(e)) continue;
-      const k = netOutsideKey(e), ip = addressOf(e.detail).toLowerCase();
+      const k = netOutsideKey(e) + onIt(e), ip = addressOf(e.detail).toLowerCase() + onIt(e);
       let info = pairs.get(k);
-      if (!info) pairs.set(k, info = { elevated: false, admin: false, dollar: false, failed: (failedMap && failedMap.get(ip)) || 0 });
+      if (!info) pairs.set(k, info = { on: e.machine || "", elevated: false, admin: false, dollar: false, failed: (failedMap && failedMap.get(ip)) || 0 });
       if (netElevated(e)) info.elevated = true;
       if (isBuiltInAdmin(e)) info.admin = true;
       if (netCreatedDollar(e)) info.dollar = true;
     }
-    const priority = new Set();
-    for (const [k, info] of pairs) if (info.elevated || info.admin || info.dollar || info.failed >= 10) priority.add(k);
-    return { split: pairs.size > 10, priority, info: pairs, otherPairs: pairs.size - priority.size };
+    // Counted for each machine: ``apart`` is whether this pair has a finding of its own there, and ``others`` how many have not.
+    const priority = new Set(), on = new Map(), at = (machine) => on.get(machine) || { n: 0, others: 0 };
+    for (const [k, info] of pairs) {
+      const worth = info.elevated || info.admin || info.dollar || info.failed >= 10, here = at(info.on);
+      if (worth) priority.add(k);
+      on.set(info.on, { n: here.n + 1, others: here.others + (worth ? 0 : 1) });
+    }
+    return { info: pairs, apart: (e) => at(e.machine || "").n <= 10 || priority.has(netOutsideKey(e) + onIt(e)), others: (e) => at(e.machine || "").others };
   }
   const ODD_PLACE = /^(?:users\\|programdata\\|windows\\temp(?:\\|$)|windows\\tasks(?:\\|$)|temp(?:\\|$)|perflogs(?:\\|$)|\$recycle\.bin\\|\\\\)/i;
   const SCRIPTED = /\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|curl|msiexec)(?:\.exe)?\b/i;
@@ -8478,7 +8676,7 @@ window.JEB_WORKER = function jebWorker() {
   const usualService = (e) => !!e.name && !oddService(e) && USUAL_SERVICE.test(e.folder + "\\") && !TOOL_NAMES.test((e.folder + " " + e.name + " " + e.detail).replace(/[_.\-]+/g, " "));
   // An auto-start LocalSystem service whose binary the change journal saw moved or renamed out of Downloads, Temp or a user folder.
   const movedService = (e) => {
-    if (e.kind !== "service-installed" || !E.journal || !E.journal.moved) return null;
+    if (e.kind !== "service-installed" || e.machine || !E.journal || !E.journal.moved) return null;
     if (!/\bruns as (?:localsystem|system|nt authority\\system)\b/i.test(e.detail) || !/\b(?:auto start|starts with windows)\b/i.test(e.detail)) return null;
     return E.journal.moved.get(((e.folder ? e.folder + "\\" : "") + e.name).toLowerCase()) || null;
   };
@@ -8538,7 +8736,7 @@ window.JEB_WORKER = function jebWorker() {
   const bySetup = (e) => {
     const by = /^(?:[^\\]+\\)?(MINWINPC|WIN-[A-Z0-9]{11})\$$/.exec(e.who || ""), m = E.more.machine.find((x) => x.label === "Computer name");
     const name = m ? m.value : "", day = installDay();
-    return by && name && name.toUpperCase() !== by[1] && Math.abs(e.t - day) <= 86400
+    return by && !e.machine && name && name.toUpperCase() !== by[1] && Math.abs(e.t - day) <= 86400
       ? "Windows' own setup did this, on the day it was installed and under the name it uses until the machine has one. The first person's account is made this way too." : "";
   };
   // Once the machine has its name, setup goes on under it for a few minutes and makes the last of its accounts: the first
@@ -8548,7 +8746,7 @@ window.JEB_WORKER = function jebWorker() {
   let setupEnd = null;
   const CLOCK_MOVE = /^From (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) to (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)/;
   const movedBackTo = (t) => E.more.events.some((x) => {
-    const m = x.kind === "clock" && CLOCK_MOVE.exec(x.detail), [was, now] = m ? [m[1], m[2]].map((s) => Date.parse(s.replace(" ", "T") + "Z") / 1000) : [0, 0];
+    const m = x.kind === "clock" && !x.machine && CLOCK_MOVE.exec(x.detail), [was, now] = m ? [m[1], m[2]].map((s) => Date.parse(s.replace(" ", "T") + "Z") / 1000) : [0, 0];
     return !!m && was > t + 900 && now <= t + 900;
   });
   const setupsOwn = (e, it) => {
@@ -8558,7 +8756,7 @@ window.JEB_WORKER = function jebWorker() {
     return e.kind === "account" && ((id[1] === "500" && e.what === "Account password reset") || (/^50[0134]$/.test(id[1]) && e.what === "Account disabled"));
   };
   const lateSetup = (e) => {
-    if (e.src !== "logs" || !/\$$/.test(e.who || "")) return "";
+    if (e.src !== "logs" || e.machine || !/\$$/.test(e.who || "")) return "";
     if (setupEnd === null) {
       setupEnd = E.more.events.reduce((t, x) => (x.src === "logs" && (x.kind === "account" || x.kind === "group") && x.t > t && bySetup(x) ? x.t : t), 0);
       if (setupEnd && movedBackTo(setupEnd)) setupEnd = 0;
@@ -8616,7 +8814,7 @@ window.JEB_WORKER = function jebWorker() {
       const ci = accountIn(c);
       if (!ci) continue;
       const sid = sidOf(ci), name = bareAccount(ci.name), who = (c.who || "").toLowerCase();
-      if (name === "krbtgt") krbtgt.push(c.t);
+      if (name === "krbtgt") krbtgt.push(c);
       const entry = { e: c, t: c.t, who, sid, name };
       if (sid) { let l = bySid.get(sid); if (!l) bySid.set(sid, l = []); l.push(entry); }
       else if (name) { let l = noSid.get(name); if (!l) noSid.set(name, l = []); l.push(entry); }
@@ -8634,14 +8832,14 @@ window.JEB_WORKER = function jebWorker() {
     return { bySid, byName, noSid, krbtgt, one, cameIn, service };
   }
   // Active Directory promotes a new domain as ANONYMOUS LOGON, creating krbtgt and filling the built-in groups within seconds.
-  const nearKrbtgt = (t) => (createdIdx || buildCreatedIndex(E.more.events)).krbtgt.some((k) => Math.abs(t - k) <= 600);
+  const nearKrbtgt = (e) => (createdIdx || buildCreatedIndex(E.more.events)).krbtgt.some((k) => Math.abs(e.t - k.t) <= 600 && onIt(e) === onIt(k));
   const byDomainSetup = (e) => {
     if (e.src !== "logs" || (e.kind !== "account" && e.kind !== "group") || !/^(?:NT AUTHORITY\\)?ANONYMOUS LOGON$/i.test(e.who || "")) return "";
-    return nearKrbtgt(e.t) ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
+    return nearKrbtgt(e) ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
   };
   const anonPwByDomainSetup = (g) => {
     const items = g.all || [g.e];
-    return items.every((e) => e.src === "logs" && e.kind === "anon-computer-pw" && nearKrbtgt(e.t))
+    return items.every((e) => e.src === "logs" && e.kind === "anon-computer-pw" && nearKrbtgt(e))
       ? "Active Directory did this as ANONYMOUS LOGON within minutes of creating krbtgt when the domain was first set up." : "";
   };
   // Windows 7's own built-in Active Setup entry for shell32.dll. Every event in the group must match both key and command.
@@ -8657,12 +8855,12 @@ window.JEB_WORKER = function jebWorker() {
   const win7DefenderStop = (g) => {
     if (!isWin7()) return "";
     const items = g.all || [g.e];
-    const ok = items.every((e) => e.kind === "service-stopped" && e.what === "Protection service stopped" && /^windows defender$/i.test(e.detail) && /\bevent 7036\b/i.test(e.from) && E.more.events.some((p) => p.kind === "power" && p.what === "Computer shut down" && Math.abs(e.t - p.t) <= 10));
+    const ok = items.every((e) => !e.machine && e.kind === "service-stopped" && e.what === "Protection service stopped" && /^windows defender$/i.test(e.detail) && /\bevent 7036\b/i.test(e.from) && E.more.events.some((p) => p.kind === "power" && !p.machine && p.what === "Computer shut down" && Math.abs(e.t - p.t) <= 10));
     return ok ? "On Windows 7, Windows Defender stops like this during a normal shutdown." : "";
   };
   // Windows removes its temporary setup account, defaultuser0, after the first sign-in on the day it was installed.
   const defaultUserRemoved = (e) => {
-    if (e.src !== "logs") return "";
+    if (e.src !== "logs" || e.machine) return "";
     const it = accountIn(e);
     if (!it || !/^(?:[^\\]+\\)?defaultuser0$/i.test(it.name)) return "";
     if (!((e.kind === "account" && (e.what === "Account deleted" || e.what === "Account disabled")) || (e.kind === "group" && it.how === "removed from"))) return "";
@@ -8680,7 +8878,7 @@ window.JEB_WORKER = function jebWorker() {
     const lists = sid ? [idx.bySid.get(sid), idx.noSid.get(name)] : [idx.byName.get(name)];
     for (const list of lists) {
       if (!list) continue;
-      for (const c of list) if (Math.abs(e.t - c.t) <= 60 && c.who === who) return c.e;
+      for (const c of list) if (Math.abs(e.t - c.t) <= 60 && c.who === who && onIt(c.e) === onIt(e)) return c.e;
     }
     return null;
   };
@@ -9129,7 +9327,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "Someone emptied an event log. Windows writes one last record of it: which log, when, and the account that did it.",
       cannot: "What the log held before. Some set-up and test tools clear logs too.",
       next: "Note the account and the minute. Zoom the time line in on it and read what the change journal and Prefetch have just before.",
-      pick: (e) => e.kind === "log-cleared" && (e.from + " " + e.who) },
+      pick: (e) => e.kind === "log-cleared" && (readIn(e) + " " + e.who) },
     { id: "ev-web-shell", question: "persist", weight: 3, needs: "weblog", learn: "weblog", title: "A page on the web server was used like a web shell",
       shows: "The web server's log has requests to a script page that behave like someone giving orders through it: sent data again and again, by one or two addresses, with hardly any ordinary visitors. An intruder leaves a page like this to come back through.",
       cannot: "What was sent to it. Web logs keep the page and the address, not what was typed. An upload form or a program's own page can look alike.",
@@ -9501,8 +9699,7 @@ window.JEB_WORKER = function jebWorker() {
       next: "Check whether the account should sign in from that address, and look for failed sign-ins before it and Remote Desktop or file-share use right after.",
       pick: (e) => {
         if (!netOutside(e)) return "";
-        const k = netOutsideKey(e);
-        return (!netOutsideIdx || !netOutsideIdx.split || netOutsideIdx.priority.has(k)) ? k : "";
+        return !netOutsideIdx || netOutsideIdx.apart(e) ? netOutsideKey(e) : "";
       },
       lead: netElevated,
       sort: (a, b) => {
@@ -9514,7 +9711,7 @@ window.JEB_WORKER = function jebWorker() {
       },
       capNote: (hidden) => `${hidden.toLocaleString("en-GB")} more qualifying ${hidden === 1 ? "pair is" : "pairs are"} not shown.`,
       told: (e) => {
-        const ip = addressOf(e.detail), n = failedByIp ? (failedByIp.get(ip.toLowerCase()) || 0) : 0;
+        const ip = addressOf(e.detail), n = failedByIp ? (failedByIp.get(ip.toLowerCase() + onIt(e)) || 0) : 0;
         if (!n) return null;
         const tail = `The same address also had ${n.toLocaleString("en-GB")} failed ${n === 1 ? "sign-in" : "sign-ins"}.`;
         return { detail: e.detail ? `${e.detail.replace(/\.$/, "")}. ${tail}` : tail };
@@ -9523,10 +9720,10 @@ window.JEB_WORKER = function jebWorker() {
       shows: "More than ten account and internet address pairs completed Windows network sign-ins (event 4624, logon type 3). Pairs without administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address are grouped here.",
       cannot: "Whether every account was expected to connect from those addresses. Pairs with administrator rights, the built-in Administrator, newly created $ accounts or ten or more failed sign-ins from the same address stay separate above.",
       next: "Open Sign-ins and accounts in the Toolkit to review the full list of accounts and addresses, especially outside normal hours.",
-      pick: (e) => (!netOutside(e) || !netOutsideIdx || !netOutsideIdx.split || netOutsideIdx.priority.has(netOutsideKey(e))) ? "" : "many",
+      pick: (e) => (!netOutside(e) || !netOutsideIdx || netOutsideIdx.apart(e)) ? "" : "many",
       many: "network sign-ins from internet addresses", names: true,
-      by: () => {
-        const p = netOutsideIdx ? netOutsideIdx.otherPairs : 0;
+      by: (g) => {
+        const p = netOutsideIdx ? netOutsideIdx.others(g.e) : 0;
         return p ? `${p.toLocaleString("en-GB")} other account and address ${p === 1 ? "pair" : "pairs"} grouped here. ` : "";
       },
       told: (e) => ({ detail: `1 other account and address pair grouped here. ${e.detail}` }) },
@@ -9599,7 +9796,7 @@ window.JEB_WORKER = function jebWorker() {
       shows: "A scheduled task is set up to run PsExec (or PAExec) against one or more other computers, or a list of computers. Any password in the command is hidden.",
       cannot: "Whether it succeeded or who placed the file there. IT staff occasionally schedule PsExec tasks too.",
       next: "Check who registered the task and which computers it targets. Inspect those computers for PSEXESVC and the program the task pushed.",
-      pick: (e) => taskPsexec(e) && ((e.from || "").split(",")[0] + " " + (e.detail || "").split(";")[0]).toLowerCase() },
+      pick: (e) => taskPsexec(e) && (readIn(e).split(",")[0] + " " + (e.detail || "").split(";")[0]).toLowerCase() },
     { id: "ev-task-hidden", question: "persist", weight: 3, needs: "logs tasks", learn: "tasks", title: "A task hidden among Windows' own runs something Windows did not bring",
       shows: "The task is in the folder where Windows keeps its own, under \\Microsoft\\Windows, but it runs something from a folder for data, from the web, or with a program Windows does not have. Intruders put theirs there because nobody reads that long list.",
       cannot: "That it is harmful. A few companies put their own tasks there.",
@@ -10788,7 +10985,7 @@ window.JEB_WORKER = function jebWorker() {
         if (e.src === "linux" && (!nix || e.again)) continue;
         let key = r.pick(e.was ? { ...e, ...e.was, self: e } : e); // self: for a rule that asks which event this is
         if (!key) continue;
-        if (e.machine && !r.across) key += " | on " + e.machine; // of a log server, which has many machines
+        if (e.machine && !r.across) key += onIt(e); // of a log server or an event collector, which have many machines
         let g = groups.get(key);
         if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, apart: 0, e, head: null, who: new Set() });
         g.n++; g.sent += e.sent; g.received += e.received; g.apart += e.apart === undefined ? e.sent : e.apart;
@@ -10832,8 +11029,8 @@ window.JEB_WORKER = function jebWorker() {
         if (g.made) L.behind.set(startId + found.length, g.made);
         if (g.met) L.met.push({ id: startId + found.length, rule: r.id, lines: g.met });
         const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (more ? (/[.]$/.test(e.detail) ? "" : ".") + more : "");
-        const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
-        found.push({ id: startId + found.length, key: as ? findingKey(as[0], as[1] + (e.machine ? " | on " + e.machine : "")) : findingKey(r.keyed || r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
+        const detail = (r.across ? (x, words) => words : saidOn)(e, over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail);
+        found.push({ id: startId + found.length, key: as ? findingKey(as[0], as[1] + onIt(e)) : findingKey(r.keyed || r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
           calm: r.calm ? r.calm(g) : "", when: stampOf(g.head ? e.t : g.last), files: 1, first: g.n > 1 || ((r.byHash || FROM_AFAR.has(e.src)) && g.first < g.last) ? stampOf(g.first) : "", names: many && g.each ? g.each.reverse() : [], source: "event",
           event: { by: SAID_BY[e.src], src: chipOf(e), open: wayTo(r, g, e, many), what: told.what || what, who: told.who || who, detail, from: e.from, command: many ? "" : e.command.slice(0, 1200), decoded: many ? "" : (e.decoded || "").slice(0, 1200), n: g.n, sent: g.sent, received: g.received, loose: !!e.loose, ...(e.machine ? { machine: e.machine } : {}),
             ...((e.src === "weblog" || FROM_AFAR.has(e.src)) && !many ? { host: e.host, times: e.times } : {}) },
@@ -10910,7 +11107,7 @@ window.JEB_WORKER = function jebWorker() {
   function saidRows(row) {
     const out = [];
     for (const it of row.said) {
-      if (it.kind !== undefined) out.push({ by: SAID_BY[it.src], src: chipOf(it), kind: it.kind, t: stampOf(it.t), what: it.what, who: it.who, detail: it.detail, from: it.from, command: (it.command || "").slice(0, 400) });
+      if (it.kind !== undefined) out.push({ by: SAID_BY[it.src], src: chipOf(it), kind: it.kind, t: stampOf(it.t), what: it.what, who: it.who, detail: saidOn(it, it.detail), from: it.from, command: (it.command || "").slice(0, 400) });
       else {
         const parts = [];
         if (it.count) parts.push(`${it.count.toLocaleString("en-GB")} ${it.count === 1 ? "time" : "times"}`);
@@ -10927,7 +11124,7 @@ window.JEB_WORKER = function jebWorker() {
   // ---- reading a collection
   // Whether a collected file is one Trawl reads, besides the file list.
   const willRead = (s) => s.kind === "journal" || s.kind === "prefetch" || s.kind === "bin" ||
-    (!!READERS[READER_OF[s.kind]] && (s.kind !== "logs" || LOGS_READ.test(logName(s.name))));
+    (!!READERS[READER_OF[s.kind]] && (s.kind !== "logs" || isRead(s)));
 
   // UAC keeps the environment of every program that was running, one small file each, with its command beside it. They
   // are read as one. An environment can hold passwords, so the reader takes a few names from it and nothing opens one.
@@ -10967,6 +11164,8 @@ window.JEB_WORKER = function jebWorker() {
     if (wal && wal.size && wal.size <= KEEP_SMALL) { try { where.wal = await wholeOf(wal, KEEP_SMALL, onRead); } catch (e) { if (e instanceof RangeError) throw e; } }
     if (s.as) where.as = s.as;
     if (s.central) where.central = true;
+    if (s.log) where.apart = true; // an event log that can be from more than one computer
+    if (s.kind === "logs" && E.brought) where.numbered = true;
     if (s.kind === "linux" && OF_PROGRAM.test(s.path)) await programsOf(s, where);
     if (s.kind === "linux" && READERS.linux.beside) for (const name of READERS.linux.beside(s.name)) {
       const up = name.startsWith("..\\"), folder = up ? s.folder.slice(0, Math.max(0, s.folder.lastIndexOf("\\"))) : s.folder, low = (up ? name.slice(3) : name).toLowerCase(), it = E.byPlace.get(((folder ? folder + "\\" : "") + low).toLowerCase());
@@ -11135,9 +11334,10 @@ window.JEB_WORKER = function jebWorker() {
     const sayOver = () => { for (const k of Object.keys(given)) if (given[k] > MOST_SMALL[k]) L.warnings.push(`${(given[k] - MOST_SMALL[k]).toLocaleString("en-GB")} files were not read (${KIND_NAMES[k] || k}): Trawl reads ${MOST_SMALL[k].toLocaleString("en-GB")} of that kind at once. The Toolkit lists them under Files that were not read. Open them by themselves to read them.`); };
     let saying = "";
     const told = new Set(); // the collections whose programs were read
-    // By the time in their names, the newest first. All but the first few are left.
-    const aside = new Set(sources.filter((s) => s.kind === "logs" && s.size && PUT_ASIDE.test(s.name.toLowerCase()) && LOGS_READ.test(logName(s.name)))
-      .map((s) => [s.name.slice(-28), s]).sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0)).slice(MOST_PUT_ASIDE).map(([, s]) => s));
+    // By the time in their names, the newest first. All but the first few are left, of each machine when its name stands in front.
+    const aside = new Set(), full = new Map();
+    for (const s of sources) if (s.kind === "logs" && s.size && isRead(s)) { const m = SET_ASIDE.exec(s.name.toLowerCase()), of = m && (s.log ? "told " + folderIn(s) : "") + m[1]; if (m) { const l = full.get(of); if (l) l.push(s); else full.set(of, [s]); } }
+    for (const l of full.values()) for (const [, s] of l.map((s) => [s.name.slice(-28), s]).sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0)).slice(MOST_PUT_ASIDE)) aside.add(s);
     // A log can hold more than one kind of thing: a Linux machine that is a firewall writes what it let through and refused among
     // everything else, and a log server gets the lines of firewalls, sensors and Linux machines in one file. While a file is read
     // by one reader, these words say which others have to read it as well.
@@ -11159,7 +11359,7 @@ window.JEB_WORKER = function jebWorker() {
       }
       for (const s of sources) {
         if (s.kind !== kind || !s.size || joined.has(s)) continue;
-        if (kind === "logs" && !LOGS_READ.test(logName(s.name))) continue;
+        if (kind === "logs" && !isRead(s)) continue;
         if (aside.has(s)) { failed(s, new ListingError(`Not read: Windows put this log aside when it was full, and only the ${MOST_PUT_ASIDE} newest of those are read.`)); continue; }
         const program = kind === "linux" && OF_PROGRAM.exec(s.path);
         if (program) { const base = s.path.slice(0, program.index); count(kind).read++; s.read = true; if (told.has(base)) continue; told.add(base); count(kind).read--; }
@@ -11190,7 +11390,7 @@ window.JEB_WORKER = function jebWorker() {
           }
           // A name can be wrong about what is in the file. Before nothing is said of it, what is in it is asked.
           if (RETOLD.has(kind) && !s.chosen && !program && (kind !== "linux" || !s.folder) && again.length < 200 && !holds(got)) { again.push([s, got, where]); continue; }
-          if (!got) { if (s.chosen) failed(s, new ListingError(`It is not ${READ_AS[kind]} that Trawl knows.`)); continue; }
+          if (!got) { if (s.chosen) failed(s, new ListingError(`It is not ${READ_AS[kind]} that Trawl knows.`)); s.none = kind === "logs"; continue; }
           take(s, got, where);
           s.read = true;
           count(kind).read++;
@@ -11251,7 +11451,7 @@ window.JEB_WORKER = function jebWorker() {
     const sameName = (rule, low) => {
       if (!named) {
         named = new Map();
-        for (const row of L.spots.values()) { const k = row.rule + "|" + row.name.toLowerCase(); if (!named.has(k)) named.set(k, []); named.get(k).push(row); }
+        for (const row of L.spots.values()) if (!row.machine) { const k = row.rule + "|" + row.name.toLowerCase(); if (!named.has(k)) named.set(k, []); named.get(k).push(row); }
       }
       return named.get(rule + "|" + low) || [];
     };
@@ -11296,7 +11496,8 @@ window.JEB_WORKER = function jebWorker() {
     };
     const note = (item) => {
       if (!item.name) return;
-      const low = item.name.toLowerCase(), f = item.folder.startsWith("\\\\") ? -1 : folderId(item.folder), folder = f >= 0 ? L.paths[f] : item.folder, path = folder.toLowerCase();
+      // A file on another computer is not the one that this drive has under the same path.
+      const away = awayOn(item), low = item.name.toLowerCase(), f = away || item.folder.startsWith("\\\\") ? -1 : folderId(item.folder), folder = f >= 0 ? L.paths[f] : item.folder, path = folder.toLowerCase();
       const hits = rulesFor(f, folder, low);
       if (!hits) return;
       for (const i of hits) {
@@ -11305,14 +11506,14 @@ window.JEB_WORKER = function jebWorker() {
         // One finding stands for every copy of a note, so an opening of one is an event of its own (ev-note-opened).
         if (r.id === "ransom-note" && item.kind === "opened") item.ransom = true;
         if (r.many) continue;
-        const key = i + "|" + path + "\\" + low;
+        const key = i + "|" + path + "\\" + low + (away && onIt(item));
         let rows = [L.spots.get(key + "|0"), L.spots.get(key + "|1"), L.spots.get(key + "|j"), L.spots.get(key + "|x")].filter(Boolean);
-        if (!rows.length && !folder) rows = sameName(i, low);
+        if (!rows.length && !folder && !away) rows = sameName(i, low);
         // A driver has a finding of its own already, by its hash. One by its name too is only shown while that list is off.
         const byHash = !!(item.driver && item.listed);
         if (!byHash) for (const row of rows) if (row.byHash) row.byHash = false;
         if (!rows.length) {
-          const row = { ...blank, rule: i, f, folder: copy(folder), name: copy(item.name), gone: 0, at: "", source: "record", said: [], byHash };
+          const row = { ...blank, rule: i, f, folder: copy(folder), name: copy(item.name), gone: 0, at: "", source: "record", said: [], byHash, ...(away ? { machine: away, on: onIt(item) } : {}) };
           L.spots.set(key + "|x", row);
           rows = [row];
         }
@@ -11328,11 +11529,11 @@ window.JEB_WORKER = function jebWorker() {
     const quiet = new Map();
     for (const row of L.spots.values()) {
       if (A.rules[row.rule].id !== "remote-other" || row.source === "bin" || rootOf(row.folder)) continue; // not a file in a copy of another drive
-      const tool = remoteOf(row.folder + "\\" + row.name);
+      const tool = remoteOf(row.folder + "\\" + row.name) + (row.on || "");
       quiet.set(tool, [...(quiet.get(tool) || []), row]);
     }
     if (quiet.size) for (const e of X.events) {
-      const rows = quiet.get(remoteName(e));
+      const rows = quiet.get(remoteName(e) + (awayOn(e) && onIt(e)));
       if (!rows) continue;
       e.placed = true;
       for (const row of rows) if (!(row.said || (row.said = [])).includes(e)) { if (row.said.length < SAID_A_FINDING) row.said.push(e); else row.saidMore = (row.saidMore || 0) + 1; }
@@ -11349,6 +11550,8 @@ window.JEB_WORKER = function jebWorker() {
   // What Investigate is told about one finding from the evidence.
   function attach(row, r) {
     row.source = r.source || "";
+    // Nothing that was collected from this machine is about a file on another one.
+    if (r.machine) { row.machine = r.machine; row.said = saidRows(r); if (r.saidMore) row.saidMore = r.saidMore; return; }
     if (r.binned) row.binned = r.binned;
     const held = E.byPlace.get((r.folder + "\\" + r.name).toLowerCase());
     if (held && opens(held)) row.open = held.path;
@@ -11463,8 +11666,8 @@ window.JEB_WORKER = function jebWorker() {
     for (let i = eventAt(from); i < ev.length && ev[i].t <= to; i++) {
       const e = ev[i], chip = chipOf(e);
       if (!want(chip)) continue;
-      if (low && !e.name.toLowerCase().includes(low) && !e.who.toLowerCase().includes(low) && !e.detail.toLowerCase().includes(low) && !e.what.toLowerCase().includes(low)) continue;
-      others.push({ t: e.t, source: chip, what: e.what, name: e.name, other: "", folder: e.folder, known: true, who: e.who, detail: e.detail, from: e.from, tool: toolOf(e) });
+      if (low && !e.name.toLowerCase().includes(low) && !e.who.toLowerCase().includes(low) && !e.detail.toLowerCase().includes(low) && !e.what.toLowerCase().includes(low) && !awayOn(e).toLowerCase().includes(low)) continue;
+      others.push({ t: e.t, source: chip, what: e.what, name: e.name, other: "", folder: e.folder, known: true, who: e.who, detail: saidOn(e, e.detail), from: e.from, tool: toolOf(e) });
     }
     total += others.length;
     for (const row of others) if (row.t <= upTo) rows.push(row);
@@ -11534,14 +11737,16 @@ window.JEB_WORKER = function jebWorker() {
   // A table of events. ``wanted`` picks them; ``extra`` adds columns before the last one.
   const eventCells = {
     t: ["t", "When", "time", (e) => e.t], what: ["what", "What happened", "text", (e) => e.what], file: ["file", "File or program", "path", (e) => whole(e.folder, e.name)],
-    who: ["who", "Account", "text", (e) => e.who], detail: ["detail", "More", "text", (e) => e.detail], command: ["command", "Command", "code", (e) => e.decoded || e.command || e.detail],
+    who: ["who", "Account", "text", (e) => e.who], detail: ["detail", "More", "text", (e) => saidOn(e, e.detail)], command: ["command", "Command", "code", (e) => e.decoded || e.command || e.detail],
     host: ["host", "Other end", "text", (e) => e.host || addressOf(e.detail)],
   };
   const eventFacets = { what: ["what", "What happened", (e) => e.what], who: ["who", "Account", (e) => e.who], from: ["from", "Read from", (e) => e.from.split(/,| \(/)[0]] };
   const pathAnd = (folder, name) => (folder && name ? folder + "\\" + name : folder || name);
-  const eventText = (e) => [e.what, pathAnd(e.folder, e.name), e.who, e.detail, e.command, e.decoded, e.host].join("\n");
-  const eventTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.events.filter(wanted), cols, facets, time: (e) => e.t, sort: "t", text: eventText,
-    more: (e) => [{ label: "Command", value: e.command, type: "code" }, { label: "Decoded", value: e.decoded, type: "code" }, { label: "Other end", value: e.host }, { label: "Sent", value: e.sent, type: "size" }, { label: "Received", value: e.received, type: "size" },
+  const eventText = (e) => [e.what, pathAnd(e.folder, e.name), e.who, saidOn(e, e.detail), e.command, e.decoded, e.host].join("\n");
+  // Whose log a row is in, where a case has the logs of several computers.
+  const byComputer = () => (E.brought ? [["on", "Computer", (e) => machineOf(e) || "Not said"]] : []);
+  const eventTable = (wanted, cols, facets, more = {}) => ({ rows: E.more.events.filter(wanted), cols, facets: [...facets, ...byComputer()], time: (e) => e.t, sort: "t", text: eventText,
+    more: (e) => [...(awayOn(e) ? [{ label: "On", value: e.machine }] : []), { label: "Command", value: e.command, type: "code" }, { label: "Decoded", value: e.decoded, type: "code" }, { label: "Other end", value: e.host }, { label: "Sent", value: e.sent, type: "size" }, { label: "Received", value: e.received, type: "size" },
       { label: "First", value: e.began, type: "time" }, { label: "Read in", value: e.from }],
     way: (e) => ({ folder: e.folder, name: e.name, t: e.t, ...(e.path && E.byPath.has(e.path) ? { open: e.path } : {}) }), ...more });
   const programCells = {
@@ -11582,7 +11787,10 @@ window.JEB_WORKER = function jebWorker() {
   const shortName = (name) => (/^[\d.]+$|:/.test(name) ? name : name.replace(/\..*$/, "")).toLowerCase();
   // The machine this collection is from: what it says itself, or what its logs say when they all name the same one.
   function thisMachine() {
-    if (E.self === undefined) { const own = E.more.machine.find((m) => m.label === "Computer name"); E.self = own ? own.value : E.more.computers.size === 1 ? [...E.more.computers][0] : ""; }
+    if (E.self === undefined) {
+      const own = E.more.machine.find((m) => m.label === "Computer name"), B = E.brought, names = [...E.more.computers].filter((n) => !B || !B.told.has(n) || B.names.has(n));
+      E.self = own ? own.value : names.length === 1 ? names[0] : names.length || !B ? "" : B.one;
+    }
     return E.self;
   }
   // The machine a row was written on. A log server has many. An event log that was handed over by itself can be from any, and
@@ -11614,7 +11822,7 @@ window.JEB_WORKER = function jebWorker() {
     const sits = !asked && !out && AT_IT.test(e.what); // whoever sat at the machine: only an address says that they did not, because the name beside it is the machine's own, or the one it had before
     const port = (v) => v.replace(/^\[([\da-f:.]+)\](?::\d{1,5})?$/i, "$1").replace(/^([^:]+):\d{1,5}$/, "$1"); // a connection can be saved with one
     const other = port(link || (asked ? to.replace(/^[a-z][\w-]{1,20}\//i, "").replace(/\$$/, "") : e.kind === "server-access" ? e.host : gate ? from || addressOf(said) : sits ? addressOf(e.host) || addressOf(said) : e.host || addressOf(said) || (out ? to : from || name || word(/^Tries came from \\*(\S{1,100})/))));
-    const self = (v) => LOOPBACK.test(v) || /^localhost$/i.test(v) || (!!at && shortName(v) === at) || (!e.machine && !e.computer && E.more.selves.has(shortName(v))), end = (way, v, says = "") => ({ way, other: v, name: says, as, failed });
+    const self = (v) => LOOPBACK.test(v) || /^localhost$/i.test(v) || (!!at && shortName(v) === at) || (!e.machine && !e.computer && E.more.selves.has(shortName(v))) || (!!E.brought && E.brought.isIt(e, v)), end = (way, v, says = "") => ({ way, other: v, name: says, as, failed });
     if (!other || SCREEN.test(other)) return other || asked || AT_IT.test(e.what) ? [end("here", "", name)] : NOWHERE; // the name is for standIns alone
     // A session over the network from the machine itself is what a tunnel looks like, so that one is drawn.
     if (self(other) && !(LOOPBACK.test(other) && OVER_IT.test(e.what))) return [end("here", other, name)];
@@ -11825,14 +12033,14 @@ window.JEB_WORKER = function jebWorker() {
   const HELD_FILES = { "a-linux-bash-history": /history$/i, "a-linux-auth-log": /^Sign-in log/, "a-linux-sudo-log": /^Sign-in log/, "a-linux-auditd": /^Linux audit log/, "a-esxi-shell-log": /^ESXi shell/, "a-esxi-auth-log": /^ESXi sign-in/, "a-esxi-hostd-log": /^ESXi host log/, "a-esxi-vobd-log": /^ESXi events/ };
   const topicOf = (at) => NOTES.topics[at] || at, platformOf = (at) => NOTES.platforms[at.split("/")[0]] || at.split("/")[0];
   const heldOf = (r) => { if (HELD_FILES[r.id]) return E ? E.more.files.reduce((n, f) => n + (f.kind === "linux" && HELD_FILES[r.id].test(f.what) ? f.records : 0), 0) : 0; if (r.id === "a-win-mft") return E && L && L.dirs && L.dirs.f.length ? L.examined : 0; const t = E && HELD[r.id] && TOOLKIT.find((x) => x.id === HELD[r.id]); return t ? t.n() : 0; };
-  // How often an event is in the collected logs. The reference names a log as Event Viewer does; its file has "%4" for "/".
+  // How often an event is in the collected logs, whatever their files are called.
   const eventsOf = (r) => {
     if (!E || r[0] !== EVENT_CODE) return 0;
     if (!E.eventCounts) {
       E.eventCounts = new Map();
-      for (const f of E.more.files) if (f.kind === "logs") for (const [id, c] of f.counts || []) { const k = logName(f.name).replace(/\.evtx$/, "").replace(/^microsoft-windows-/, "") + "|" + id; E.eventCounts.set(k, (E.eventCounts.get(k) || 0) + c); }
+      for (const f of E.more.files) if (f.kind === "logs") for (const [id, c, log] of f.counts || []) { const k = (log || logName(f.name).replace(/\.evtx$/, "").replace(/%(?:25)?4/g, "/")).toLowerCase().replace(/^microsoft-windows-/, "") + "|" + id; E.eventCounts.set(k, (E.eventCounts.get(k) || 0) + c); }
     }
-    return E.eventCounts.get(r[4].toLowerCase().replace("/", "%4") + "|" + r[1]) || 0;
+    return E.eventCounts.get(r[4].toLowerCase() + "|" + r[1]) || 0;
   };
   const WEIGHT_OF = { high: "Look at first", medium: "Worth a look" };
   // Any log that was read, with what is known of each. Opening one shows its lines.
@@ -11863,7 +12071,7 @@ window.JEB_WORKER = function jebWorker() {
     for (const s of E.sources) {
       if (s.read || !s.size || s === E.list || s.kind === "index" || s.still || (!E.index && s.listing) || SECRET.test(s.name) || OF_PROGRAM.test(s.path) || (s.kind === "other" && /^(?:collection\.json|hashes\.\w+)$/i.test(s.name))) continue;
       const archive = s.kind === "other" && PACKED_UP.test(s.name), like = archive ? "An archive" : s.guess ? "A log" : s.kind !== "other" ? KIND_NAMES[s.kind] : MAY_BE_LOG.test(s.name) && !/^[^.]+$/.test(s.name) ? "Text, perhaps" : "Something else";
-      const why = failed.get(s.path) || (s.over ? `Trawl reads ${s.over.toLocaleString("en-GB")} files of this kind at once, and this one came after them. Nobody looked into it.` : !s.zip && !s.file ? "It was too large to keep from the archive. Unpack the archive first, then add this file." : archive ? "Trawl does not look into it by itself." : s.guess ? "Trawl does not know which program wrote it." : s.kind === "logs" ? "Trawl looks for nothing in this log. It can be opened." : s.kind !== "other" ? "Nothing in it was what its name says." : "Trawl does not know this kind of file.");
+      const why = failed.get(s.path) || (s.over ? `Trawl reads ${s.over.toLocaleString("en-GB")} files of this kind at once, and this one came after them. Nobody looked into it.` : !s.zip && !s.file ? "It was too large to keep from the archive. Unpack the archive first, then add this file." : archive ? "Trawl does not look into it by itself." : s.guess ? "Trawl does not know which program wrote it." : s.kind === "logs" ? (s.none ? "It is not an event log, although its name says so." : s.blank ? "It is an event log with no events in it." : `Trawl looks for nothing in this log${s.log ? ` (${s.log.logs[0].slice(0, 120)})` : ""}. It can be opened.`) : s.kind !== "other" ? "Nothing in it was what its name says." : "Trawl does not know this kind of file.");
       const mark = markOf(s.path), can = !!(s.zip || s.file), acts = !can ? [] : archive ? [{ words: "Look inside", open: mark }] : s.kind === "other" || s.chosen || FROM_AFAR.has(s.kind) || s.kind === "linux" || s.kind === "weblog" ? [{ words: "Read it as a log", as: "anylog", mark }, ...["firewall", "sensor", "antivirus", "nas", "cloud", "device", "linux", "weblog"].filter((k) => READERS[k]).map((as) => ({ words: READ_AS[as][0].toUpperCase() + READ_AS[as].slice(1), as, mark, more: true }))] : [];
       out.push({ s, like, why, acts, order: s.guess ? 0 : archive ? 1 : failed.has(s.path) ? 2 : s.kind !== "other" && s.kind !== "logs" ? 3 : like === "Text, perhaps" ? 4 : 5 });
     }
@@ -11950,7 +12158,7 @@ window.JEB_WORKER = function jebWorker() {
         facets: [["tool", "Tool", (x) => x.one.tool], ["level", "Level", (x) => x.one.level || "Not said"], ["rule", "Rule", (x) => x.one.title], ["computer", "Computer", ({ r }) => (r ? r.computer : "")], ["where", "Seen in", ({ r }) => (r ? huntWhere(r) : "")], ["told", "In Trawl", ({ r }) => (!r ? "" : !r.told ? "No" : /^In Trawl/.test(r.told) ? "In its lists" : "In a finding")]],
         more: ({ one, r, n }) => [...(r ? [{ label: "What it says", value: r.detail }, { label: "Path", value: r.path }, { label: "Other files it names", value: r.paths.filter((x) => x !== r.path).join("\n") }, { label: "Hash", value: r.hash }, { label: "Score", value: r.score, type: "number" }, { label: "Which time", value: r.t && r.how ? r.how + (r.loose ? ", in local time" : "") : "" }, { label: "Came across on", value: r.seen }, { label: "Other rules it matched, too low to list", value: r.also.join("\n") }] : [{ label: "Times", value: n, type: "number" }, { label: "First", value: one.first, type: "time" }]),
           { label: "The rule's author", value: one.author }, { label: "The rule's own description", value: one.about }, { label: "Rule file", value: one.file }, { label: "Rule number", value: one.id }, { label: "Reference", value: one.refs.join("\n") }, { label: "Read in", value: r ? `${r.of.name}, ${r.at}` : "" }],
-        way: ({ one, r, t }) => ({ t, loose: !!(t && (r || one).loose), ...(r ? { folder: r.folder, name: r.name, ...(E.byPath.has(r.of.path) ? { open: r.of.path } : {}) } : {}) }),
+        way: ({ one, r, t }) => ({ t, loose: !!(t && (r || one).loose), ...(r ? { ...(E.brought && E.brought.other(r.computer) ? {} : { folder: r.folder, name: r.name }), ...(E.byPath.has(r.of.path) ? { open: r.of.path } : {}) } : {}) }),
         notes: [...(hunted().rules.some((x) => x.loose) ? ["Rows marked \"local time\" do not say which time zone they are in, so they can be hours away from UTC. The others are UTC."] : []), "Trawl did not write these rules and has not checked them.", ...(L.hunts ? L.hunts.said : [])] }) },
     { id: "starts", group: "Set to start", name: "Starts by itself", what: "Services, sign-in programs, start-up shortcuts, scheduled tasks and WMI subscriptions, in one list.", unit: "entries", learn: "autostart", made: "registry hives or scheduled tasks", kinds: ["tasks"],
       n: () => startRows().length, table: () => ({ rows: startRows(), sort: "t", time: (r) => r.t, text: (r) => [r.kind, r.name, r.command, r.path, r.who, r.detail].join("\n"), cols: [["t", "Set up or changed", "time", (r) => r.t], ["kind", "Kind", "text", (r) => r.kind], ["name", "Name", "text", (r) => r.name], ["command", "Runs", "code", (r) => r.command || r.path], ["who", "As", "text", (r) => r.who]],
@@ -12132,7 +12340,7 @@ window.JEB_WORKER = function jebWorker() {
       return { t: r.t || 0, ...(r.loose ? { loose: true } : {}), title: title.length > 220 ? (has(title.slice(0, 220)) || !has(title) ? title.slice(0, 219) + "\u2026" : near(title)) : title, near: where ? near(where) : "" };
     });
     const whole = findings(), rules = new Map(whole.ready ? whole.catalogue.rules.map((r) => [r.id, r]) : []);
-    const textOf = (f) => { const e = f.event || {}; return [titled(rules.get(f.rule)), pathAnd(f.folder, f.name), ...(f.names || []), e.what, e.who, e.detail, e.command, e.decoded, e.host, ...(f.said || []).flatMap((x) => [x.who, x.detail, x.command])].filter((x) => typeof x === "string" && x).join("\n"); };
+    const textOf = (f) => { const e = f.event || {}; return [titled(rules.get(f.rule)), pathAnd(f.folder, f.name), f.machine, ...(f.names || []), e.what, e.who, e.detail, e.command, e.decoded, e.host, ...(f.said || []).flatMap((x) => [x.who, x.detail, x.command])].filter((x) => typeof x === "string" && x).join("\n"); };
     const found = whole.ready ? whole.findings.filter((f) => has(textOf(f))) : [], rank = (f) => (whole.aside[f.key] ? 20 : f.calm ? 10 : 0) - rules.get(f.rule).weight;
     found.sort((a, b) => rank(a) - rank(b) || (a.when < b.when ? 1 : a.when > b.when ? -1 : 0));
     // Many lists are made of the same events, so whether one has the words is only worked out once.
@@ -12157,7 +12365,7 @@ window.JEB_WORKER = function jebWorker() {
       }
     } finally { if (E) E.open = held; }
     return { ready: true, q, missed, findings: { total: found.length, rows: found.slice(0, FOUND).map((f) => ({ key: f.key, title: titled(rules.get(f.rule)), weight: rules.get(f.rule).weight, calm: !!f.calm, again: !!f.again, aside: !!whole.aside[f.key], when: f.when, ...(f.event && f.event.loose ? { loose: true } : {}),
-      what: ((e) => [e ? e.what : "", pathAnd(f.folder, f.name), e ? e.who : ""].filter(Boolean).join(" \u00b7 ").slice(0, 300))(f.event) })) }, lists };
+      what: ((e) => [e ? e.what : "", pathAnd(f.folder, f.name) + onThat(f), e ? e.who : ""].filter(Boolean).join(" \u00b7 ").slice(0, 300))(f.event) })) }, lists };
   }
 
   // ---- opening one file
@@ -12308,13 +12516,18 @@ window.JEB_WORKER = function jebWorker() {
     }
     // [kit
     placeLogs(sources);
-    await tellApart(sources, (what) => { if (performance.now() - told > 150) { told = performance.now(); self.postMessage({ type: "progress", fraction: soFar, files: 0, what }); } });
+    const looking = (what) => { if (performance.now() - told > 150) { told = performance.now(); self.postMessage({ type: "progress", fraction: soFar, files: 0, what }); } };
+    await tellLogs(sources, looking);
+    await tellApart(sources, looking);
     // kit]
     // [kit
     // One file that is not evidence is a listing, as before. Anything more is a collection.
     // kit]
     // pii: // One file is the listing. In a zip or a folder it has to be found.
     const plain = sources.length === 1 /*[kit*/&& !willRead(sources[0])/*kit]*/;
+    // [kit
+    if (plain && sources[0].kind === "logs") throw noLogIn(sources);
+    // kit]
     let index = plain ? sources[0] : null/*[kit*/, several = false/*kit]*/;
     if (!plain) {
       // [kit
@@ -12373,11 +12586,13 @@ window.JEB_WORKER = function jebWorker() {
     let format = "collection";
     // [kit
     // The one loose table among evidence is only taken to be the file list. When it is a note or something else, the rest still opens.
-    const guessed = index, spare = !plain && !!index && index.kind === "other" && sources.some((s) => s !== index && s.kind !== "index" && willRead(s));
+    const guessed = index, spare = !plain && !!index && index.kind === "other" && sources.some((s) => s !== index && s.kind !== "index" && (willRead(s) || s.kind === "logs"));
+    let refused = null;
     if (spare) {
       try { format = await readListing(index, includeDeleted, onRead); checked = extra; }
       catch (e) {
         if (!(e instanceof ListingError) || L.names.length) throw e;
+        if (index.listing && index.size) refused = e; // nearly a list of files, and what it says is how to make a better one
         index = null; format = "collection";
         E.failed.push({ path: guessed.path, why: "Not read: Trawl does not know this kind of file." });
       }
@@ -12399,7 +12614,13 @@ window.JEB_WORKER = function jebWorker() {
     if (E) {
       E.index = index ? format : "";
       E.list = index;
-      await readEvidence(sources.filter((s) => s !== index), onRead, (text) => { what = text; posted = 0; onRead(0); }, index && index.kind === "index" ? index.drive : "");
+      const say = (text) => { what = text; posted = 0; onRead(0); };
+      await askWhose(sources, index, say);
+      E.brought = brings(sources);
+      await readEvidence(sources.filter((s) => s !== index), onRead, say, index && index.kind === "index" ? index.drive : "");
+      // Event logs, with at most a note beside them, and not one event of a log that Trawl reads.
+      const logs = sources.filter((s) => s.kind === "logs");
+      if (!index && logs.length && (guessed || logs.length === sources.length) && [...E.kinds].every(([kind, k]) => kind === "logs" || !k.read) && !E.more.files.some((f) => f.records && f.known !== false)) throw refused || noLogIn(logs);
       // Known by their names alone, and nothing in them was what the name said: an empty page would read as "nothing happened".
       if (!index && E.failed.every((f) => guessed && f.path === guessed.path) && sources.every((s) => (s.as || !s.folder || s.kind === "other") && !s.tar) && [...E.kinds.values()].every((k) => !k.read)) throw nothingIn(sources);
     }
@@ -12940,10 +13161,14 @@ window.JEB_WORKER = function jebWorker() {
   // The folder that things unpacked together share: the program's own folder, as near as the path shows it.
   const packOf = (folder) => { const parts = folder.toLowerCase().replace(/^[a-z]:\\/, "").split("\\"); return parts.slice(0, parts[0] === "programdata" ? (["microsoft", "package cache"].includes(parts[1]) ? 3 : 2) : ["programs", "temp", "packages", "microsoft"].includes(parts[4]) ? 6 : 5).join("\\"); };
   function groupsOf(rule, rows) {
-    if (rule.many) return [rows];
+    if (rule.many) { // one finding, and one more for each other computer that has any
+      const each = new Map([["", []]]);
+      for (const r of rows) pushTo(each, r.on || "", r);
+      return [...each.values()].filter((l) => l.length);
+    }
     if (!rule.pack) return rows.map((r) => [r]);
     const packs = new Map(), of = [];
-    rows.forEach((r, n) => { const p = packOf(r.folder); if (!packs.has(p)) packs.set(p, []); packs.get(p).push([n, secondsOf(r.born)]); });
+    rows.forEach((r, n) => { const p = packOf(r.folder) + (r.on || ""); if (!packs.has(p)) packs.set(p, []); packs.get(p).push([n, secondsOf(r.born)]); });
     for (const pack of packs.values()) {
       let group = null, last = 0;
       for (const [n, at] of pack.sort((a, b) => a[1] - b[1])) {
@@ -13190,16 +13415,16 @@ window.JEB_WORKER = function jebWorker() {
         shows: "An event in the logs matched a rule you added. Trawl did not write the rule and has not checked it.",
         cannot: "That anything bad happened. A match is only what the rule asks for, and a rule can be wrong or too wide.",
         next: "Read the events it matched, and the rule's own notes on false alarms." });
-      const listed = h.listed.map((e) => ({ t: e.t, x: tell(e), from: e.log.name + ", event " + e.id }));
+      const listed = h.listed.map((e) => { const x = tell(e), on = x.computers[0]; return { t: e.t, x, from: e.log.name + ", event " + e.id, on: on && E.brought && !E.brought.mine(on) ? on : "" }; });
       for (const { x } of listed) { for (const p of x.people) people.add(p); for (const c of x.computers) computers.add(c); }
-      const words = ({ x, from }) => [from + ": " + x.what, x.who ? "(" + x.who + ")" : "", x.command || x.detail].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 500);
+      const words = ({ x, from, on }) => [from + (on ? " on " + on : "") + ": " + x.what, x.who ? "(" + x.who + ")" : "", x.command || x.detail].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 500);
       const newest = listed[0] || { x: { what: "", who: "", path: "", command: "", decoded: "", detail: "" }, from: "" }, x = newest.x, cut = x.path.lastIndexOf("\\");
       const fid = startId + found.length;
       lines.set(fid, listed.map((one) => [one.t, words(one), one.from]));
       totals[id] = 1;
       found.push({ id: fid, key: findingKey("sigma", S.keys[i]), rule: id, mine: true, calm: "", folder: cut > 0 ? x.path.slice(0, cut) : "", name: cut > 0 ? x.path.slice(cut + 1) : "", size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
         when: stampOf(h.last), files: 1, first: h.n > 1 ? stampOf(h.first) : "", names: h.n > 1 ? listed.map((one) => [stampOf(one.t), words(one)].filter(Boolean).join("  ")) : [], source: "event",
-        logs: [...h.logs], event: { by: "Your rule", src: "logs", open: null, what: "A rule of yours matched", who: x.who, detail: [x.what, x.detail].filter(Boolean).join(": "), from: newest.from, command: x.command, decoded: x.decoded, n: h.n, sent: 0, received: 0, loose: false } });
+        logs: [...h.logs], event: { by: "Your rule", src: "logs", open: null, what: "A rule of yours matched", who: x.who, detail: (newest.on ? `On ${newest.on}. ` : "") + [x.what, x.detail].filter(Boolean).join(": "), from: newest.from, command: x.command, decoded: x.decoded, n: h.n, sent: 0, received: 0, loose: false, ...(newest.on ? { machine: newest.on } : {}) } });
       if (L.tells) for (const e of h.listed) tellOf(`${e.id}|${e.record}|${e.t}`, found[found.length - 1]);
     }
     return { found, totals, rules, lines, people, computers };
@@ -13471,7 +13696,7 @@ window.JEB_WORKER = function jebWorker() {
       const w = h.x.ways, id = /^(?:sha|md5)/.test(h.x.kind) ? "list-file" : (w.has("out") || w.has("in") || w.has("named")) && !h.sure ? "list-page" : w.has("out") ? "list-out" : w.has("in") ? "list-in" : w.has("named") ? "list-named" : w.has("met") ? "list-met" : "list-tried";
       groups.get(id).push(h);
     }
-    const line = ({ way, e }) => [stampBy(e.t || e.last || e.first || 0, e), [chipOf(e) === "amcache" ? "Amcache" : SAID_BY[e.src] || "", e.what || (e.facts ? "has this hash for" : ""), pathAnd(e.folder || "", e.name || ""), e.who ? "(" + e.who + ")" : "", (e.command || e.detail || "").slice(0, 200)].filter(Boolean).join(" ").replace(/\s+/g, " ")].filter(Boolean).join("  ");
+    const line = ({ way, e }) => [stampBy(e.t || e.last || e.first || 0, e), [chipOf(e) === "amcache" ? "Amcache" : SAID_BY[e.src] || "", e.what || (e.facts ? "has this hash for" : ""), pathAnd(e.folder || "", e.name || ""), e.who ? "(" + e.who + ")" : "", saidOn(e, (e.command || e.detail || "").slice(0, 200))].filter(Boolean).join(" ").replace(/\s+/g, " ")].filter(Boolean).join("  ");
     // The words are a stranger's, so they stand in quotation marks wherever they are printed. A list that only has the thing itself says nothing of it.
     const same = (h, words) => words.toLowerCase().replace(/^hxxp/, "http").replace(/\[\.\]/g, ".").replace(/^["'\s]+|["'\s,;]+$/g, "") === h.x.value.toLowerCase();
     const sayList = (h) => h.says.map((s) => (same(h, s.words) ? `${s.list} has it and says no more` : `${s.list}: \u201c${s.words.replace(/[\u201c\u201d]/g, "'")}\u201d`) + (s.how ? " (" + s.how.replace(/\.$/, "") + ")" : "")).join("; ");
@@ -13594,11 +13819,14 @@ window.JEB_WORKER = function jebWorker() {
     if (!E || !E.more.hunts.length) return out;
     const H = hunted(), own = new Set(), num = (v) => v.toLocaleString("en-GB"), weightOf = (f) => ruleOf.get(f.rule).weight, stands = (f) => !f.calm && weightOf(f) > 1;
     for (const m of E.more.machine) if (m.label === "Computer name") own.add(machineName(m.value));
-    if (!own.size) for (const c of E.more.computers) own.add(machineName(c));
+    if (!own.size) for (const c of E.more.computers) if (!E.brought || E.brought.mine(c)) own.add(machineName(c));
+    // The logs of other computers can be in the case too (E.brought). A result about one of those is held against what that one
+    // wrote and the files that names, and against nothing of this machine.
+    const other = (r) => (E.brought ? E.brought.other(r.computer) : ""), sameOne = (r, e) => !r.computer || other(r) === awayOn(e);
     const here = (r) => !r.computer || !own.size || own.has(machineName(r.computer));
     const fleet = !own.size && new Set([...H.computers].map(machineName)).size > 1; // of several machines, and which one this is nobody knows
     const byFile = new Map(), numbered = new Map(), seconds = new Map(), put = (map, key, v) => { const list = map.get(key); if (!list) map.set(key, [v]); else if (list.length < 20 && !list.includes(v)) list.push(v); };
-    for (const f of others) if (!f.event && f.name) for (const key of [pathKey(f.folder, f.name), ...f.names.map((x) => pathKey("", x))]) put(byFile, key, f);
+    for (const f of others) if (!f.event && f.name) for (const key of [pathKey(f.folder, f.name), ...f.names.map((x) => pathKey("", x))]) put(byFile, (f.machine || "") + "|" + key, f);
     if (H.rules.some((one) => one.results.some((r) => r.event))) for (const e of E.more.events) {
       const no = e.src === "logs" && /, event (\d+)$/.exec(e.from);
       if (!no) continue;
@@ -13608,11 +13836,11 @@ window.JEB_WORKER = function jebWorker() {
     // Trawl's own record of what a result is about, and the findings that rest on it.
     const numbersOf = (r) => (r.events.length ? r.events : r.event ? [[r.event, r.record, r.t]] : []);
     const eventsOf = (r) => numbersOf(r).flatMap(([no, nth, t]) => {
-      const all = nth ? (numbered.get(no + "|" + nth) || []).filter((e) => !t || oneTime(e.t, t, r.loose)) : t && !r.loose ? seconds.get(no + "|" + t) || [] : [];
+      const all = (nth ? (numbered.get(no + "|" + nth) || []).filter((e) => !t || oneTime(e.t, t, r.loose)) : t && !r.loose ? seconds.get(no + "|" + t) || [] : []).filter((e) => sameOne(r, e));
       return nth || all.length === 1 ? all : []; // with no number, only when nothing else can be meant
     });
     const tellers = (r, mine) => [...mine.flatMap((e) => L.tells.get(e) || []), ...numbersOf(r).flatMap(([no, nth, t]) => (nth && L.tells.get(`${no}|${nth}|${t}`)) || [])];
-    const filesAt = (path) => { const p = tidy(path, ""); return (p && p.name && byFile.get(pathKey(p.folder, p.name))) || []; };
+    const filesAt = (path, on) => { const p = tidy(path, ""); return (p && p.name && byFile.get(on + "|" + pathKey(p.folder, p.name))) || []; };
     // By what an earlier result of theirs is known, so that two rules on one event are not two signs.
     const told = new Map(), keysOf = (r) => [r, r.event && (r.record || r.t) ? `e|${r.event}|${r.record}|${r.t}` : ofFile(r) ? `f|${machineName(r.computer)}|${pathKey(r.folder, r.name)}` : ""].filter(Boolean);
     const quote = (f) => `\u201c${(f.hunt ? ruleOf.get(f.rule).title : titled(ruleOf.get(f.rule))).replace(/[\u201c\u201d]/g, "'")}\u201d`;
@@ -13625,9 +13853,9 @@ window.JEB_WORKER = function jebWorker() {
       // ``all`` is whether every result was told before, ``held`` whether Trawl's own findings do that, ``least`` how strongly.
       let listed = 0, least = 3, all = one.results.length > 0 && one.results.length === one.n, held = all;
       for (const r of one.results) {
-        const mine = eventsOf(r), home = here(r), at = home && r.name ? byFile.get(pathKey(r.folder, r.name)) || [] : [];
+        const mine = eventsOf(r), home = here(r), on = other(r), at = (home || on) && r.name ? byFile.get(on + "|" + pathKey(r.folder, r.name)) || [] : [];
         // An event about a file is on that file's finding, where Trawl has the event.
-        const hits = [...new Set([...tellers(r, mine), ...(mine.length ? at : [])])], named = home ? r.paths.flatMap(filesAt) : [];
+        const hits = [...new Set([...tellers(r, mine), ...(mine.length ? at : [])])], named = home || on ? r.paths.flatMap((x) => filesAt(x, on)) : [];
         if (r.computer) { where.add(r.computer); if (!home) away.add(r.computer); }
         if (hits.length) { cover.event++; for (const f of hits) same.set(f, "event"); }
         else if (mine.some((e) => !e.again)) listed++;
@@ -13668,7 +13896,7 @@ window.JEB_WORKER = function jebWorker() {
       out.rules.push(rule);
       ruleOf.set(rule.id, rule);
       out.totals[rule.id] = 1;
-      const f = { id: others.length + 1 + out.found.length, key, rule: rule.id, hunt: { tool: one.tool, level: one.level, says }, calm: fold ? sames.join(" ") : "", ...(all && by.size ? { again: [...by] } : {}), folder: x.folder, name: x.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
+      const f = { id: others.length + 1 + out.found.length, key, rule: rule.id, hunt: { tool: one.tool, level: one.level, says, ...(E.brought ? { on: [...new Set(one.results.map(other))] } : {}) }, calm: fold ? sames.join(" ") : "", ...(all && by.size ? { again: [...by] } : {}), folder: x.folder, name: x.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
         when: stampOf(one.last), files: 1, first: one.first && one.first < one.last ? stampOf(one.first) : "", names: one.n > 1 ? one.results.slice(0, MOST_LISTED).map((r) => [stampBy(r.t, r), sayHunt(r, where.size > 1)].filter(Boolean).join("  ")) : [], source: "event",
         event: { by: one.tool, src: "hunt", open: { tool: "hunts", filters: { tool: [one.tool], rule: [one.title] } }, what: `A rule of ${one.tool} matched`, who: x.who, detail: [one.loose && one.last ? "Local time, not UTC" : "", x.detail].filter(Boolean).join(". "), from: x.of.name ? `${x.of.name}, ${x.at}` : "", command: x.command.slice(0, 1200), decoded: "", n: one.n, sent: 0, received: 0, loose: one.loose } };
       out.found.push(f);
@@ -13746,7 +13974,7 @@ window.JEB_WORKER = function jebWorker() {
           }
           if (r.web) row.said = [sayMark(r), ...(row.said || [])];
           if (INTEL && (r.said || r.web)) L.behind.set(row.id, [...(r.said || []).slice(0, MOST_BEHIND), ...(r.web ? [{ src: "mft", kind: "download", what: "", link: Object.values(r.web).filter((x) => typeof x === "string").join(" ") }] : [])]);
-          row.key = findingKey(row.rule, row.folder, row.name, row.source ? "" : row.when, row.gone);
+          row.key = findingKey(row.rule, row.folder, row.name, row.source ? "" : row.when, row.gone, ...(r.on ? [r.on] : []));
           found.push(row);
           if (L.tells) for (const e of r.said || []) tellOf(e, row);
         }
@@ -13862,33 +14090,37 @@ window.JEB_WORKER = function jebWorker() {
       if (first && (!x.first || first < x.first)) x.first = first;
       if (last > x.last) { x.last = last; x.loose = !!(f.event && f.event.loose); }
     };
-    const own = new Set(E ? [...E.more.computers].flatMap((c) => [c.toLowerCase(), c.toLowerCase().split(".")[0]]) : []);
+    const own = new Set(E ? [...E.more.computers].filter((c) => !E.brought || E.brought.mine(c)).flatMap((c) => [c.toLowerCase(), c.toLowerCase().split(".")[0]]) : []), idOf = (host) => (E && E.brought && E.brought.idOf(host)) || host.toLowerCase();
     for (const f of real) {
+      for (const name of onAll(f)) if (name) meet(machines, idOf(name), name, f, "Its own log has findings");
       for (const who of [f.event ? f.event.who : "", ...(f.said || []).map((x) => x.who)]) for (const one of String(who || "").split(/,\s+/)) {
         const name = one.trim(), base = name.slice(name.lastIndexOf("\\") + 1).replace(/@.*$/, "");
         if (base && !/\$$/.test(base) && !NO_ACCOUNT.test(base) && !GROUP_NAMES.has(base.toLowerCase()) && !/^S-1-/.test(base) && !/[:()]| and \d/.test(name) && !/\baccount names\b/.test(who)) meet(people, base.toLowerCase(), name, f);
       }
       for (const e of L.behind.get(f.id) || []) {
         const host = String(e.host || "").replace(/^\\+/, "").replace(/^\[|\]$/g, ""), low = host.toLowerCase(), base = low.split(".")[0];
-        if (!host || !/^[\w.:-]{2,253}$/.test(host) || own.has(low) || (/[a-z]/.test(base) && own.has(base)) || /^(?:127\.|::1$|0\.0\.0\.0|localhost$|-$|local$)/i.test(low)) continue;
+        if (!host || !/^[\w.:-]{2,253}$/.test(host) || own.has(low) || (awayOn(e) && E.brought.isIt(e, host)) || (/[a-z]/.test(base) && own.has(base)) || /^(?:127\.|::1$|0\.0\.0\.0|localhost$|-$|local$)/i.test(low)) continue;
         // A public address or a site is an indicator, and in that list.
         if (/^[\d.]+$/.test(host) || host.includes(":") ? !(PRIVATE.test(host) || MESH.test(host)) : host.includes(".") && !ours(low)) continue;
-        meet(machines, low, host, f, wayOf(e) === "out" ? "This machine went to it" : "It came from there");
+        meet(machines, idOf(host), host, f, wayOf(e) === "out" ? `${awayOn(e) || "This machine"} went to it` : "It came from there");
       }
     }
-    const listed = (map) => [...map.values()].sort((a, b) => b.top - a.top || b.n - a.n || (a.name < b.name ? -1 : 1)).map(({ of, how, ...x }) => ({ ...x, how: [...how].join(", and ").replace(/, and T/, ", and t").replace(/, and I/, ", and i") }));
+    const listed = (map) => [...map.values()].sort((a, b) => b.top - a.top || b.n - a.n || (a.name < b.name ? -1 : 1)).map(({ of, how, ...x }) => ({ ...x, how: [...how].join(", and ").replace(/, and This /g, ", and this ").replace(/, and It(s?) /g, ", and it$1 ") }));
     const who = listed(people), hosts = listed(machines), dated = strong.map((f) => [f.first && when(f) ? f.first : when(f), f.rule]).filter(([t]) => t).sort((a, b) => (a[0] < b[0] ? -1 : 1));
     // A tool can carry the date it was made on, so the break-in is taken to begin where three kinds of strong finding come within two weeks.
     const begin = (dated.find(([t], i) => { const kinds = new Set(); for (let j = i; j < dated.length && secondsOf(dated[j][0]) - secondsOf(t) < 14 * 86400; j++) if (kinds.add(dated[j][1]).size > 2) return true; return false; }) || (!only && dated[0]) || [""])[0];
     const things = INTEL && E ? indicators({ scope }) : { rows: [], total: 0, kinds: [], only: 0, quiet: 0, more: 0 };
     // What was done and to what, with the first thing its record says: the task's or the service's name, or the group.
     const row = (f) => {
-      const e = f.event, path = f.name ? pathAnd(f.folder, f.name) : "", about = path || (e && e.who) || "";
-      return { name: e ? e.what + (about ? ": " + about : "") : path, note: [e ? e.detail.split(/[.;] |\. ?$/)[0].slice(0, 160) : titled(rules.get(f.rule)), stamp(f)].filter(Boolean).join(". "), key: f.key };
+      const e = f.event, path = f.name ? pathAnd(f.folder, f.name) : "", about = path || (e && e.who) || "", on = awayOf(f) && "On " + awayOf(f);
+      return { name: e ? e.what + (about ? ": " + about : "") : path, note: [on, e ? (on && e.detail.startsWith(on) ? e.detail.slice(on.length + 2) : e.detail).split(/[.;] |\. ?$/)[0].slice(0, 160) : titled(rules.get(f.rule)), stamp(f)].filter(Boolean).join(". "), key: f.key };
     };
     let high = 0, medium = 0;
     if (L.real) for (let i = 0; i < L.count; i++) { const v = L.real.severity.a[i]; if (v === 3) high++; else if (v === 2) medium++; }
+    // Other computers' own logs can be in the case. Then the strong findings can be on several, and those are named.
+    const apart = strong.some((f) => onAll(f).some(Boolean));
     const LISTS = {
+      cut: () => { const on = new Map(); for (const f of apart ? strong : []) for (const name of onAll(f)) pushTo(on, name, f); return [...on].sort(([a, x], [b, y]) => !!a - !!b || y.length - x.length || (a < b ? -1 : 1)).map(([name, all]) => ({ name: name || "This machine", note: `${all.length.toLocaleString("en-GB")} ${all.length === 1 ? "finding" : "findings"} to look at first`, key: [...all].sort(newest)[0].key })); },
       accounts: () => who.filter((x) => x.top >= 3 && !NO_PASSWORD.test(x.name)).map((x) => ({ name: x.name, note: `${x.n} ${x.n === 1 ? "finding" : "findings"}${x.last ? ", last " + x.last + (x.loose ? LOCAL_TIME : "") : ""}`, key: x.key })),
       hosts: () => hosts.map((x) => ({ name: x.name, note: [x.how, x.last && "last " + x.last + (x.loose ? LOCAL_TIME : "")].filter(Boolean).join(". "), key: x.key })),
       things: () => things.rows.map((x) => ({ name: x.file || x.value, note: `${x.file ? INTEL.nameOf(x.kind) + " " + x.value : x.way}. ${x.why}`, key: x.key })),
@@ -13909,7 +14141,7 @@ window.JEB_WORKER = function jebWorker() {
       const kinds = new Map();
       for (const f of x.list === "stay" && !x.on ? real.filter((f) => all.some((a) => a.key === f.key)) : [...mine].sort(newest)) { const id = f.rule; if (!kinds.has(id)) kinds.set(id, { title: titled(rules.get(id)), n: 0, key: f.key, weight: rank(f) }); kinds.get(id).n++; }
       const because = [...kinds.values()].sort((a, b) => b.weight - a.weight || b.n - a.n);
-      steps.push({ id: x.id, phase: x.phase, title: x.title, say: late ? x.none : x.say, late, links: x.links, because: because.slice(0, 6), kinds: because.length, list: x.list || "", items: all.slice(0, MOST_NAMED), more: Math.max(0, all.length - MOST_NAMED), done: L.checked.get("plan-" + x.id) || "" });
+      steps.push({ id: x.id, phase: x.phase, title: (apart && x.each) || x.title, say: late ? x.none : x.say, late, links: x.links, because: because.slice(0, 6), kinds: because.length, list: x.list || "", items: all.slice(0, MOST_NAMED), more: Math.max(0, all.length - MOST_NAMED), done: L.checked.get("plan-" + x.id) || "" });
     }
     const all = live.filter((f) => marked(f) >= 3).sort(newest);
     return { ready: true, off: whole.off, findings: live.length, strong: all.length, within: begin ? strong.filter((f) => when(f) >= begin).length : 0, first: begin, last: begin ? dated[dated.length - 1][0] : "",
@@ -13945,7 +14177,7 @@ window.JEB_WORKER = function jebWorker() {
       const e = f.event, ext = /\bID ([a-p]{32})\b/.exec(e.detail), nix = e.src === "linux" || (e.src === "weblog" && onNix());
       if (ext) put("The extension", "extension", ext[1]);
       for (const name of INTEL.programsIn(e.command + "\n" + e.decoded, nix).slice(0, 3)) put(name, nix ? "unix" : "misused", name);
-      const number = e.src === "logs" && /^(?:archive-)?security\b/i.test(e.from.slice(e.from.lastIndexOf("/") + 1)) ? /\bevent (\d{4})\b/i.exec(e.from) : null;
+      const number = e.src === "logs" && /^(?:archive-)?security\b|\(Security\), event \d+$/i.test(e.from.slice(e.from.lastIndexOf("/") + 1)) ? /\bevent (\d{4})\b/i.exec(e.from) : null;
       if (number) put("Event " + number[1], "event", number[1]);
     }
     return out;
@@ -14021,7 +14253,7 @@ window.JEB_WORKER = function jebWorker() {
         for (const f of got.findings) {
           const r = rules.get(f.rule), kept = got.relevant[f.key], away = got.aside[f.key];
           write([questions.get(r.question), titled(r), strength[r.weight], got.checked[r.id] ? "Yes" : "", kept ? "Relevant" : away ? "Not relevant" : "", (kept || away || ["", ""])[1], scope ? (scope.at[f.id] === undefined ? "No" : "Yes") : "", f.folder, f.name, f.tool || "", f.source === "journal" ? "" : f.size, f.when, f.created, f.modified, f.accessed,
-            f.source === "bin" ? "In the Recycle Bin" : f.source === "record" ? "Not in the file list" : f.gone ? "Deleted" : "", where(f) + (f.log && !f.source ? ", change journal" : "") + (f.ran ? ", Prefetch" : ""),
+            f.source === "bin" ? "In the Recycle Bin" : f.machine ? "On " + f.machine : f.source === "record" ? "Not in the file list" : f.gone ? "Deleted" : "", where(f) + (f.log && !f.source ? ", change journal" : "") + (f.ran ? ", Prefetch" : ""),
             f.ran ? f.ran.count : "", f.ran ? f.ran.runs.join("; ") : "", f.log ? f.log.events.map(([t, what, other]) => t + " " + what + (other ? " (" + other + ")" : "")).join("; ") : "",
             [f.event ? [f.event.what, f.event.who ? "(" + f.event.who + ")" : "", f.event.detail, f.event.n > 1 ? `${f.event.n} times, first ${f.first}` : "", alsoIn(f)].filter(Boolean).join(" ") : f.said ? f.said.map(told).join("; ") : "", ...huntWords(f)].filter(Boolean).join(" "),
             f.event ? f.event.from : f.said ? [...new Set(f.said.map((x) => x.from).filter(Boolean))].slice(0, 6).join("; ") : "",
@@ -14046,7 +14278,7 @@ window.JEB_WORKER = function jebWorker() {
             const t = secondsOf(stamp);
             if (!t || seen.has(stamp)) continue;
             seen.add(stamp);
-            rest.push([t, [iso(stamp, f.source ? "Z" : zone), words, r.title + ": " + path + (f.gone && !f.source ? " (deleted record)" : ""), where(f), f.folder, f.name, r.title, strength[r.weight]]]);
+            rest.push([t, [iso(stamp, f.source ? "Z" : zone), words, r.title + ": " + path + onThat(f) + (f.gone && !f.source ? " (deleted record)" : ""), where(f), f.folder, f.name, r.title, strength[r.weight]]]);
           }
         }
         if (E) {
@@ -14058,7 +14290,7 @@ window.JEB_WORKER = function jebWorker() {
           const single = EV_RULES.filter((r) => !r.keep);
           for (const e of E.more.events) {
             const r = single.find((x) => x.pick(e));
-            rest.push([e.t, [iso(stampOf(e.t), e.loose ? "" : "Z"), e.what, [e.what + (e.name ? ": " + (e.folder ? e.folder + "\\" : "") + e.name : ""), e.who ? "(" + e.who + ")" : "", e.detail, e.from ? "[" + e.from + "]" : ""].filter(Boolean).join(" "),
+            rest.push([e.t, [iso(stampOf(e.t), e.loose ? "" : "Z"), e.what, [e.what + (e.name ? ": " + (e.folder ? e.folder + "\\" : "") + e.name : ""), e.who ? "(" + e.who + ")" : "", saidOn(e, e.detail), e.from ? "[" + e.from + "]" : ""].filter(Boolean).join(" "),
               SAID_BY[e.src], e.folder, e.name, r ? r.title : "", r ? strength[r.weight] : ""]]);
           }
         }
@@ -14234,7 +14466,7 @@ window.JEB_WORKER = function jebWorker() {
     const named_ = (r) => (r.mine ? `a rule the investigator added, titled ${quoted(r.mine.title)} by ${r.mine.author ? quoted(r.mine.author, 80) : "no named author"}` : r.hunt ? `a rule of ${r.hunt.tool}, titled ${quoted(r.title)} by ${r.hunt.author ? quoted(r.hunt.author, 80) : "no named author"}` : r.title);
     const kept = (f) => !!whole.relevant[f.key], given = whole.findings.filter((f) => !whole.aside[f.key] && (!scope || kept(f) || scope.at[f.id] !== undefined));
     const plain = given.filter((f) => f.calm && !kept(f)), live = given.filter((f) => !f.calm || kept(f));
-    const pathOf = (f) => (f.folder ? f.folder + "\\" : "") + f.name, named = (f) => pathOf(f) + (f.tool ? " (" + f.tool + ")" : ""), inDates = (stamp) => !scope || ((!scope.from || stamp.slice(0, 10) >= scope.from) && (!scope.to || stamp.slice(0, 10) <= scope.to));
+    const pathOf = (f) => (f.folder ? f.folder + "\\" : "") + f.name + onThat(f), named = (f) => pathOf(f) + (f.tool ? " (" + f.tool + ")" : ""), inDates = (stamp) => !scope || ((!scope.from || stamp.slice(0, 10) >= scope.from) && (!scope.to || stamp.slice(0, 10) <= scope.to));
 
     // ---- the time line: every moment a finding has in any record, each said once
     const moments = new Map();
@@ -14498,7 +14730,7 @@ window.JEB_WORKER = function jebWorker() {
   const findingRef = (f, r) => aiRef("F", f.key, () => ({ go: { type: "finding", key: f.key }, label: aiPlain((r.mine ? r.mine.title : r.title) + ": " + (f.event ? f.event.what + (f.event.who ? ", " + f.event.who : "") : f.name)), f: f.key }));
   function findingLine(f, whole, rules) {
     const r = rules.get(f.rule), say = AI.say, e = f.event, mark = whole.relevant[f.key], away = whole.aside[f.key];
-    return [`[${findingRef(f, r)}] ${f.when || "no date"}`, AI_STRENGTH[r.weight], aiRuleTitle(r), say(e ? e.what + (f.name ? ": " + pathed(f.folder, f.name) : "") : pathed(f.folder, f.name) + (f.tool ? " (" + f.tool + ")" : ""), 260),
+    return [`[${findingRef(f, r)}] ${f.when || "no date"}`, AI_STRENGTH[r.weight], aiRuleTitle(r), say(e ? e.what + (f.name ? ": " + pathed(f.folder, f.name) : "") : pathed(f.folder, f.name) + onThat(f) + (f.tool ? " (" + f.tool + ")" : ""), 260),
       e && e.who ? "account " + say(e.who, 80) : "", e ? say(e.detail, 260) : "", e && e.n > 1 ? `${aiNum(e.n)} times, first ${f.first}` : f.files > 1 ? `the newest of ${aiNum(f.files)} files` : "", "seen in " + aiSeen(f), f.gone ? "deleted" : "",
       ordinary(f) ? "looks ordinary: " + say(f.calm, 200) : "", f.again ? "no second sign: another finding has the same event" : "", mark ? "the person marked it relevant" + (mark[1] ? ", with the note: " + say(mark[1], 200) : "") : "", away ? "the person marked it not relevant" + (away[1] ? ", because: " + say(away[1], 200) : "") : ""].filter(Boolean).join(" | ");
   }
@@ -14530,7 +14762,7 @@ window.JEB_WORKER = function jebWorker() {
     return end && String(text).trim().length <= 10 ? t + 86399 : end && String(text).trim().length <= 16 ? t + 59 : t;
   };
   const aiFind = (contains) => (contains ? realText(contains).trim().toLowerCase() : "");
-  const findingText = (f, rules) => [pathed(f.folder, f.name), f.tool, rules.get(f.rule).title, f.calm, ...(f.names || []), f.event ? [f.event.what, f.event.who, f.event.detail, f.event.command, f.event.decoded, f.event.host].join("\n") : "",
+  const findingText = (f, rules) => [pathed(f.folder, f.name), f.machine, f.tool, rules.get(f.rule).title, f.calm, ...(f.names || []), f.event ? [f.event.what, f.event.who, f.event.detail, f.event.command, f.event.decoded, f.event.host].join("\n") : "",
     ...(f.said || []).map((x) => [x.what, x.who, x.detail, x.command].join("\n"))].join("\n").toLowerCase();
 
   function findingsTool({ question, strength, contains, from, to, skip }) {
@@ -14577,7 +14809,7 @@ window.JEB_WORKER = function jebWorker() {
     steps.sort((a, b) => (a[0] && b[0] ? (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0) : a[0] ? -1 : b[0] ? 1 : 0));
     const attack = attackIn(r);
     const head = [findingLine(f, whole, rules), "Question: " + (q ? q.ask : r.question),
-      !f.event && f.name ? "Path: " + say(pathed(f.folder, f.name), 500) + (f.size ? `, ${sizeText(f.size)}` : "") : "",
+      !f.event && f.name ? "Path: " + say(pathed(f.folder, f.name) + onThat(f), 500) + (f.size ? `, ${sizeText(f.size)}` : "") : "",
       f.names && f.names.length ? "Also: " + f.names.slice(0, 12).map((x) => say(x, 200)).join("; ") : "",
       huntWords(f).length ? "Said of it: " + say(huntWords(f).join(" "), 900) : "",
       "What the records say, in time order:"].filter(Boolean).join("\n"), tail = ["What it shows: " + say(r.shows, 900), ...(r.mine && r.mine.description ? ["The rule writer's description, their words and not Trawl's: " + say(r.mine.description, 400)] : []), ...(r.hunt && r.hunt.about ? ["The rule writer's description, their words and not Trawl's: " + say(r.hunt.about, 400)] : []), "What it cannot show: " + say(r.cannot, 900), "What to do next: " + say(r.next, 900),
@@ -14597,7 +14829,7 @@ window.JEB_WORKER = function jebWorker() {
   };
   const eventLine = (e, short = false) => {
     const say = AI.say;
-    return [`[${eventRef(e)}] ${stampOf(e.t)}${e.loose ? " (machine's local time)" : ""}`, say(e.what, 160), say(pathed(e.folder, e.name), 220), e.who ? "account " + say(e.who, 80) : "", say(e.detail, 300),
+    return [`[${eventRef(e)}] ${stampOf(e.t)}${e.loose ? " (machine's local time)" : ""}`, say(e.what, 160), say(pathed(e.folder, e.name), 220), e.who ? "account " + say(e.who, 80) : "", say(saidOn(e, e.detail), 300),
       e.command ? "command: " + say(e.command, 500) : "", e.decoded ? "decoded: " + say(e.decoded, 500) : "", e.host ? "other end " + say(e.host, 80) : "", ...(short ? [SAID_BY[e.src]] : [e.sent ? "sent " + sizeText(e.sent) : "", e.from ? "source " + say(e.from, 120) : SAID_BY[e.src]])].filter(Boolean).join(" | ");
   };
 
@@ -14627,7 +14859,7 @@ window.JEB_WORKER = function jebWorker() {
     const ev = E.more.events;
     for (let i = eventAt(a); i < ev.length && ev[i].t <= b; i++) {
       const e = ev[i];
-      if (want(chipOf(e)) && has(e.name, e.folder, e.who, e.detail, e.what, e.command, e.decoded, e.host)) others.push({ t: e.t, e });
+      if (want(chipOf(e)) && has(e.name, e.folder, e.who, e.detail, e.what, e.command, e.decoded, e.host, awayOn(e))) others.push({ t: e.t, e });
     }
     total += others.length;
     for (const row of others) if (row.t <= upTo) rows.push(row);
@@ -14807,11 +15039,11 @@ window.JEB_WORKER = function jebWorker() {
     if (f.log) for (const [t, what] of f.log.events.slice(0, 4)) add(t, "change journal", what.toLowerCase());
     if (f.ran) for (const t of f.ran.runs.slice(0, 2)) add(t, "Prefetch", "ran");
     // That it still ran on a later day says that nobody took it off.
-    const later = f.name && f.when && RUNS.test(f.name + " ") ? lastRan().get(pathed(f.folder, f.name).toLowerCase()) : 0;
+    const later = f.name && f.when && !awayOf(f) && RUNS.test(f.name + " ") ? lastRan().get(pathed(f.folder, f.name).toLowerCase()) : 0;
     if (later && stampOf(later).slice(0, 10) > day) lines.push({ t: stampOf(later), most: -1, text: `- ${stampOf(later)} ran again on a later day, the last time that is known` });
     for (const x of (f.said || []).slice(0, 40)) add(x.t, x.by, say(x.what, 80), say(x.who, 60), say(x.detail, 160), say(x.command, 400));
     const best = [...lines].sort((a, b) => a.most - b.most).slice(0, 5), mark = whole.relevant[f.key];
-    const head = `[${findingRef(f, r)}] ${f.when || "no date"} | ${aiRuleTitle(r)}${f.name ? " | " + say(pathed(f.folder, f.name), 220) : ""}${f.event && f.event.n > 1 ? ` | ${aiNum(f.event.n)} times, first ${f.first}` : ""}${mark ? " | the person marked it relevant" + (mark[1] ? ": " + say(mark[1], 120) : "") : ""}`;
+    const head = `[${findingRef(f, r)}] ${f.when || "no date"} | ${aiRuleTitle(r)}${f.name ? " | " + say(pathed(f.folder, f.name) + onThat(f), 220) : ""}${f.event && f.event.n > 1 ? ` | ${aiNum(f.event.n)} times, first ${f.first}` : ""}${mark ? " | the person marked it relevant" + (mark[1] ? ": " + say(mark[1], 120) : "") : ""}`;
     const text = [head, ...lines.filter((l) => best.includes(l)).map((l) => l.text), "It cannot show: " + say(r.cannot, 200)].join("\n");
     return text.length > most ? text.slice(0, most - 1) + "\u2026" : text;
   }
@@ -14820,7 +15052,7 @@ window.JEB_WORKER = function jebWorker() {
     if (AI.ran) return AI.ran;
     const last = new Map(), put = (path, t) => { const k = path.toLowerCase(); if (!(last.get(k) >= t)) last.set(k, t); };
     if (E) {
-      for (const e of E.more.events) if (e.name && (e.kind === "process" || e.kind === "ran")) put(pathed(e.folder, e.name), e.t);
+      for (const e of E.more.events) if (e.name && !awayOn(e) && (e.kind === "process" || e.kind === "ran")) put(pathed(e.folder, e.name), e.t);
       for (const pf of E.prefetch) if (pf.path) for (const t of pf.runs) put(pf.path, t);
     }
     return (AI.ran = last);
@@ -14834,7 +15066,7 @@ window.JEB_WORKER = function jebWorker() {
     const times = step.found.map((f) => secondsOf(f.when)).filter(Boolean).sort((a, b) => a - b);
     if (!E || !times.length) return [];
     const ev = E.more.events, a = times[0] - BESIDE.before, b = times[times.length - 1] + BESIDE.after, name = (e) => (e.name || "").toLowerCase();
-    const key = (e) => {
+    const key = (e) => { const k = keyOf(e); return k && awayOn(e) ? k + onIt(e) : k; }, keyOf = (e) => {
       if (e.kind === "logon") { const from = ABROAD.exec(e.detail || ""); return from && !/^(?:127\.|::1$)/.test(from[1]) ? `logon ${e.who.toLowerCase()} ${from[1]}` : ""; }
       if (e.kind === "visit" || e.kind === "search") return e.host ? "at " + e.host.toLowerCase() : "";
       if (e.kind === "dns" || e.kind === "connection") return "to " + name(e) + " " + (e.detail || "").toLowerCase();
@@ -14869,22 +15101,23 @@ window.JEB_WORKER = function jebWorker() {
   function aroundRemote(live, rules, whole, most) {
     if (!E || most < 1) return [];
     const ev = E.more.events, days = new Map(), out = [], name = (e) => (e.name || "").toLowerCase();
-    const subject = (e) => (e.kind === "visit" ? "at " + (e.host || "").toLowerCase() : name(e)), seen = (k, t) => { const d = days.get(k); if (!d) days.set(k, new Set([Math.floor(t / 86400)])); else if (d.size < 3) d.add(Math.floor(t / 86400)); };
+    const about = (e) => (e.kind === "visit" ? "at " + (e.host || "").toLowerCase() : name(e)), subject = (e) => { const k = about(e); return k && awayOn(e) ? k + onIt(e) : k; }, seen = (k, t) => { const d = days.get(k); if (!d) days.set(k, new Set([Math.floor(t / 86400)])); else if (d.size < 3) d.add(Math.floor(t / 86400)); };
     for (const e of ev) if (AROUND.kinds.includes(e.kind)) seen(subject(e), e.t);
     for (const pf of E.prefetch) for (const t of pf.runs) seen(pf.exe.toLowerCase(), t);
-    const tools = live.filter((f) => rules.get(f.rule).question === "remote").map((f) => [f, (f.event ? [f.when] : f.ran ? f.ran.runs : []).map(secondsOf).filter(Boolean)]);
+    const tools = live.filter((f) => rules.get(f.rule).question === "remote").map((f) => [f, (f.event ? [f.when] : f.ran ? f.ran.runs : []).map(secondsOf).filter(Boolean), awayOf(f)]);
     // The tool's own files and its installing are in the findings already.
     const own = tools.map(([f]) => (f.name || f.folder ? pathed(f.folder, f.name).toLowerCase() : "")).filter(Boolean), itself = (path) => own.some((p) => path === p || path.startsWith(p + "\\"));
-    const sessions = [...new Set(tools.flatMap((x) => x[1]))].filter((t) => inScope({ when: stampOf(t) }, whole)).sort((a, b) => b - a), windows = [];
-    for (const t of sessions) {
+    // Each session with the computer it was on, "" for this one.
+    const sessions = [...new Set(tools.flatMap((x) => x[1].map((t) => t + "|" + x[2])))].map((x) => [+x.slice(0, x.indexOf("|")), x.slice(x.indexOf("|") + 1)]).filter(([t]) => inScope({ when: stampOf(t) }, whole)).sort((a, b) => b[0] - a[0] || (a[1] < b[1] ? -1 : 1)), windows = [];
+    for (const [t, on] of sessions) {
       if (out.length >= Math.min(AROUND.steps, most) || windows.length > 20) break;
       const a = t - AROUND.before, b = t + AROUND.after, rows = new Map(), files = [];
-      if (windows.some((w) => t >= w[0] && t <= w[1])) continue;
-      windows.push([a, b]);
+      if (windows.some((w) => t >= w[0] && t <= w[1] && w[2] === on)) continue;
+      windows.push([a, b, on]);
       const put = (key, rank, at, line) => { const had = rows.get(key); if (!had) rows.set(key, { rank, t: at, line, n: 1 }); else { if (key.startsWith("dns ")) had.n++; if (rank < had.rank) Object.assign(had, { rank, t: at, line }); } };
       for (let i = eventAt(a); i < ev.length && ev[i].t <= b; i++) {
         const e = ev[i];
-        if (!AROUND.kinds.includes(e.kind) || !inScope({ when: stampOf(e.t) }, whole)) continue;
+        if (!AROUND.kinds.includes(e.kind) || awayOn(e) !== on || !inScope({ when: stampOf(e.t) }, whole)) continue;
         if (e.kind === "network-use") { if (e.sent >= AROUND.sent) put("sent " + name(e), 0, e.t, () => eventLine(e, true)); continue; }
         if (!subject(e) || (e.name && itself(pathed(e.folder, e.name).toLowerCase())) || (e.kind === "visit" && e.host === ASSIST_HOST) || days.get(subject(e)).size > 2) continue;
         // One line for each program that ran, the one with its command if there is one, and one for each page or file.
@@ -14892,7 +15125,7 @@ window.JEB_WORKER = function jebWorker() {
         put(ran ? "ran " + name(e) : e.kind + " " + (e.kind === "dns" ? name(e) : (e.host || "") + (e.detail || "") + e.name), ran && !e.command ? 1 : 0, e.t, () => eventLine(e, true));
       }
       // Programs and scripts that were put on the drive or taken off it, without what Windows does in its own folders.
-      journalRows(a, b, "", 4000, (at, what, file, other, folder, known) => {
+      if (!on) journalRows(a, b, "", 4000, (at, what, file, other, folder, known) => {
         const said = sayWhat(what), low = file.toLowerCase();
         if (what & FOLDER || files.length > 200 || !["Created", "Deleted"].includes(said) || !RUNS.test(file + " ") || /^windows(?:\\|$)/i.test(folder) || itself(pathed(folder, file).toLowerCase()) || !inScope({ when: stampOf(at) }, whole)) return;
         files.push([low, said, at, () => journalLine(at, said, file, other, folder, known)]);
@@ -14901,7 +15134,7 @@ window.JEB_WORKER = function jebWorker() {
       const kept = [...rows.values()].sort((x, y) => x.rank - y.rank || x.t - y.t).slice(0, AROUND.most).sort((x, y) => x.t - y.t);
       if (kept.length < 2) continue;
       const when = stampOf(t).slice(0, 16);
-      out.push({ id: "around" + out.length, name: "What was new around a remote session, " + when, found: tools.filter((x) => x[1].some((s) => s >= a && s <= b)).map((x) => x[0]), about: "What was new on the machine around then, without what is there on most days:", around: kept.length,
+      out.push({ id: "around" + out.length, name: "What was new around a remote session, " + when, found: tools.filter((x) => x[2] === on && x[1].some((s) => s >= a && s <= b)).map((x) => x[0]), about: "What was new on the machine around then, without what is there on most days:", around: kept.length,
         extra: kept.map((r) => () => r.line() + (r.n > 1 ? ` | ${r.n} times` : "")),
         ask: `A remote access tool was used or installed on this machine around ${when}. What was done around that time, by which account, and does it look like ordinary support or like somebody who should not have been there?` });
     }
@@ -15301,7 +15534,7 @@ window.JEB_WORKER = function jebWorker() {
     const path = (f) => (f.folder ? f.folder + "\\" : "") + f.name;
     const state = (f) => (f.event ? f.event.by : f.source === "record" ? "Not in the file list" : f.source === "journal" ? "Only in the change journal" : f.source === "bin" ? "Recycle Bin record" : f.gone ? "Deleted record" : "");
     const technique = ([number, name]) => "<a href=\"https://attack.mitre.org/techniques/" + number.replace(".", "/") + "/\" rel=\"noopener noreferrer\">" + number + "</a> " + esc(name);
-    const what = (f) => (f.name ? path(f) : "") + (f.tool ? " (" + f.tool + ")" : "") + (f.event ? (f.name ? ". " : "") + f.event.what + (f.event.who ? ", " + f.event.who : "") + (f.event.detail ? ", " + f.event.detail : "") + (f.crossed ? ". " + alsoIn(f) : "") : "");
+    const what = (f) => (f.name ? path(f) + onThat(f) : "") + (f.tool ? " (" + f.tool + ")" : "") + (f.event ? (f.name ? ". " : "") + f.event.what + (f.event.who ? ", " + f.event.who : "") + (f.event.detail ? ", " + f.event.detail : "") + (f.crossed ? ". " + alsoIn(f) : "") : "");
 
     put("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n",
       "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Trawl case report: ", esc(name), "</title>\n<style>\n",

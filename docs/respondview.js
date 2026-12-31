@@ -84,7 +84,7 @@ window.RespondView = (() => {
     li.append(el("label", { className: "rs-tick" }, tick), box);
     return li;
   }
-  const itemsSaid = (x) => { const n = x.items.length + x.more; return { things: `${num(n)} to look for`, accounts: plural(n, "account"), hosts: plural(n, "machine"), stay: `${num(n)} set to stay`, holes: plural(n, "program") }[x.list] || x.items[0].name; };
+  const itemsSaid = (x) => { const n = x.items.length + x.more; return { things: `${num(n)} to look for`, accounts: plural(n, "account"), hosts: plural(n, "machine"), cut: plural(n, "machine"), stay: `${num(n)} set to stay`, holes: plural(n, "program") }[x.list] || x.items[0].name; };
 
   // Accounts or machines, with the finding that says most of each.
   function involved(name, rows, all, ctx) {
