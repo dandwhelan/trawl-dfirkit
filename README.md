@@ -187,6 +187,18 @@ address, an account, a program, part of a command or a whole path. The results
 are grouped by where they came from, and each group opens its own list with the
 same search. It does not look inside documents.
 
+**The map of sign-ins** is a second way to see the Toolkit's "Sign-ins and
+accounts": which machines and addresses signed in to this one, with which account,
+and where somebody went on to from here. What has a finding to look at first is
+red, an account that never got in is a broken line, and what is ordinary or only
+knocked is joined, with its number: 640 addresses that tried passwords are one
+circle. An account written with its domain and without it is one line, unless two
+have that name. Press a machine or a line to see its records under the map. It has
+what this machine's records say. Where somebody went after the next machine is in
+that machine's records.
+
+![The map of sign-ins: in from the internet as support, and on to two more machines](screenshots/sign-in-map.jpg)
+
 ![The Toolkit: every kind of record on the same 42 days](screenshots/toolkit.jpg)
 
 ![One tool: every program with a Prefetch file, by when it last ran](screenshots/toolkit-prefetch.jpg)

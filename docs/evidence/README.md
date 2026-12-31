@@ -123,6 +123,8 @@ Every part but `what` may be left out.
   them for one event made of several. The results of other tools are held against it.
   `ref` is a number the record itself gives several events of one matter, such as
   Defender's number for one detection, so that they can be told as one.
+  `computer` is the machine that wrote the event, given only when one log has the
+  events of several: the map of sign-ins goes by it.
 - **program**, what a record says about one program:
   `{ path, by, who, first, last, count, facts: [{ label, value }], from }`.
   `by` is the record's id (`userassist`, `bam`, `amcache`, `srum`). `first` and

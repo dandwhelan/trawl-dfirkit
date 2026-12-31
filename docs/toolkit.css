@@ -187,3 +187,20 @@
 .tk-extras { display:flex; flex-wrap:wrap; gap:8px; } .tk-extras button { padding:5px 14px; border:1px solid var(--line); border-radius:9px; background:var(--panel); font-size:14.5px; font-weight:600; } .tk-extras button:hover { background:var(--hover); border-color:var(--accent); }
 .tk-known { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 14px; margin:12px 0; font-size:14.5px; } .tk-known b { font-weight:650; } .tk-known small { flex-basis:100%; color:var(--soft); }
 @media (max-width:620px) { .case-list li { grid-template-columns:minmax(0,1fr); } }
+
+/* The map of sign-ins, which signmap.js draws: the list as a picture. The alarm colour is only for what has a finding to look at first, and that finding is
+   named beside it, so nothing is said by colour alone. */
+.tk-view .results-top .tk-ways { align-self:center; } .tk-view .results-top .tk-ways button { margin:0; padding:3px 13px; border-radius:7px; } .tk-view .results-top .tk-ways [aria-pressed=true]:hover { background:var(--accent); }
+.sm { margin-top:12px; } .sm-say { margin:0 0 12px; max-width:86ch; font-size:16px; } .sm-say b { overflow-wrap:anywhere; }
+.sm-map { display:block; max-width:100%; --c:var(--soft); user-select:none; -webkit-user-select:none; } .sm-map .first { --c:var(--high); } .sm-map .worth { --c:var(--medium); }
+.sm-map text { fill:var(--soft); font-size:12.5px; } .sm-map .sm-name { fill:var(--ink); font-size:14px; font-weight:600; } .sm-map .sm-who { fill:var(--ink); font-size:13.5px; font-weight:600; } .sm-map .sm-title { fill:var(--ink); font-size:15px; font-weight:650; } .sm-map .sm-told { fill:var(--ink); }
+.sm-path, .sm-stop, .sm-trunk, .sm-rule { fill:none; stroke:var(--c); stroke-width:1.7; } .first .sm-path { stroke-width:2.5; } .sm-out .sm-path { stroke-dasharray:3 5; } .sm-stop { stroke-width:2.2; } .sm-trunk { stroke:var(--none); } .sm-rule { stroke:var(--line); stroke-width:1; }
+.sm-head { fill:var(--c); } .sm-tip { fill:var(--none); } .sm-back { fill:var(--panel); } .sm-dot { fill:var(--panel); stroke:var(--c); stroke-width:1.7; } .first .sm-dot { stroke-width:2.5; }
+.sm-sign path { fill:none; stroke:var(--ink); stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; } .sm-flag path { fill:var(--c); stroke:var(--c); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; }
+.sm-hit { fill:transparent; stroke:transparent; stroke-width:1.5; } .sm-map [role=button] { cursor:pointer; } .sm-map [role=button]:focus { outline:0; } .sm-map [role=button]:hover .sm-hit { fill:var(--hover); } .sm-map [aria-pressed=true] .sm-hit { fill:var(--pick); }
+.sm-machine .sm-hit { fill:var(--side); stroke:var(--line); } .sm-map [role=button]:focus-visible .sm-hit { stroke:var(--accent); stroke-width:2; }
+.sm-chosen :is(.sm-line, .sm-end, .sm-thread):not(.on) { opacity:.36; } .sm-map .near .sm-path { stroke-width:3.2; } .sm-map .near .sm-who { text-decoration:underline; }
+.sm-now { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 16px; margin:14px 0 0; padding:10px 14px; border:1px solid var(--line); border-radius:10px; background:var(--side); } .sm-now[hidden] { display:none; } .sm-now h3 { margin:0; font-size:16px; overflow-wrap:anywhere; } .sm-now p { margin:0; color:var(--soft); }
+.sm-now .link { padding:0; } .sm-off { display:inline-flex; align-items:center; gap:6px; margin-left:auto; padding:4px 10px; border-radius:8px; font-size:14.5px; } .sm-off:hover { background:var(--hover); }
+.sm-foot { margin:10px 0 0; max-width:100ch; color:var(--soft); font-size:14px; } .sm-foot p { margin:0 0 6px; } .sm-foot .link { padding:0; font-size:inherit; } .sm-keys { display:flex; flex-wrap:wrap; gap:4px 20px; margin:12px 0 0; color:var(--soft); font-size:14px; } .sm-key { display:inline-flex; align-items:center; gap:8px; }
+@media (prefers-reduced-motion:no-preference) { .sm-map :is(.sm-line, .sm-end, .sm-thread) { transition:opacity .18s; } }
