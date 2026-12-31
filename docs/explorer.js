@@ -2856,7 +2856,7 @@ window.Explorer = (() => {
       const targets = window.TRAWL_TARGETS;
       if (!targets) return "";
       const by = new Map(((own && own.looked) || []).map((x) => [x.id, x])), items = targets.reduce((n, g) => n + g.items.length, 0);
-      const came = (x) => (!x ? "" : x.skipped ? "Not asked for" : x.copied ? `${plural(x.copied, "file")}, ${size(x.bytes)}` : x.unreadable ? "Could not look" : x.found ? `${num(x.found)} seen, not copied` : "None there");
+      const came = (x) => (!x ? "" : x.skipped ? (x.skipped.startsWith("only ") ? "Not by this tool" : "Not asked for") : x.copied ? `${plural(x.copied, "file")}, ${size(x.bytes)}` : x.unreadable ? "Could not look" : x.found ? `${num(x.found)} seen, not copied` : "None there");
       return el("section", { className: "ev picks" }, el("h3", {}, "Everything the collector picks up"),
         el("p", {}, `${num(items)} kinds of record, in ${num(targets.length)} groups. It never takes documents, saved passwords, cookies or keys.${by.size ? " Beside each is what it found on this machine." : ""}`),
         el("div", { className: "picks-groups" }, ...targets.map((g) => el("details", {}, el("summary", {}, el("b", {}, g.name), " ", el("small", {}, g.question)),
@@ -2905,10 +2905,16 @@ window.Explorer = (() => {
         if (k === "linux" && windows && !(there && there.n)) return { none: true, words: `Only Linux and ESXi keep these, and this machine has ${windows}.` };
         if (NIX_ONLY && !(there && there.n) && WINDOWS_KEEPS.includes(k)) return { none: true, words: "Only Windows keeps this, and this is a Linux or ESXi machine." };
         if (NIX_ONLY && k === "live") return { none: true, words: "Only Trawl's own collector writes this, and it runs on Windows." };
+        // The collector can run THOR once the zip is finished, and says there what came of it.
+        if (k === "hunt" && own) {
+          const wrong = own.errors.find((x) => x.step === "thor");
+          if (wrong) return { none: false, words: `The collector was told to run THOR. ${wrong.message}` };
+          if (own.notes.some((x) => x.startsWith("THOR was asked for too"))) return { none: false, words: "The collector was to run THOR after this zip was saved, and the result is not in here. It can be in a newer zip or in a folder beside this one." };
+        }
         if (there && there.n) return { none: false, words: `The drive has ${plural(there.n, "file")} of this kind that ${there.n === 1 ? "was" : "were"} not collected, such as ${there.first}.` };
         if (looked.length && looked.every((x) => !x.found && !x.unreadable && !x.skipped)) return { none: true, words: k === "bin" ? "The collector looked, and the Recycle Bin was empty." : "The collector looked, and there were none on this machine." };
         if (looked.some((x) => x.unreadable)) return { none: false, words: "The collector could not look in every place this is kept. Run it as an administrator." };
-        if (looked.length && looked.every((x) => x.skipped)) return { none: false, words: `The collector was not asked for this: ${looked[0].skipped}.` };
+        if (looked.length && looked.every((x) => x.skipped)) return { none: false, words: `The collector did not look for this: ${looked[0].skipped}.` };
         if (there) return { none: true, words: k === "bin" ? "The Recycle Bin was empty: the file list has no deleted-file records in it." : "There are none on this drive: the file list has no such files." };
         return null;
       };

@@ -37,6 +37,12 @@
       "do": "collect", "program": "-drive D -out C:\\Users\\pat\\Downloads", "script": "-Drive D -Out C:\\Users\\pat\\Downloads" },
     { "name": "only the list", "admin": true, "answers": ["5"], "do": "list" },
     { "name": "Q at a yes or no", "admin": true, "answers": ["2", "Q"], "do": "stop" },
-    { "name": "the answers end", "admin": true, "answers": ["1"], "do": "stop" }
+    { "name": "the answers end", "admin": true, "answers": ["1"], "do": "stop" },
+    { "name": "THOR is there, and it is wanted", "admin": true, "only": "C", "thor": "C:\\Users\\pat\\Downloads\\thor10.7lite-win-pack\\thor10.7lite-win-pack\\thor64-lite.exe", "answers": ["", "y", "", ""],
+      "do": "collect", "program": "-thor -out C:\\Users\\pat\\Downloads", "script": "-Thor -Out C:\\Users\\pat\\Downloads" },
+    { "name": "THOR is wanted, then not, and then only a quick look", "admin": true, "only": "C", "thor": "D:\\ir\\thor\\thor64.exe", "answers": ["2", "y", "yes", "", "b", "1", "", "", "b", "3", "", "y"],
+      "do": "collect", "program": "-live-only -out C:\\Users\\pat\\Downloads", "script": "-LiveOnly -Out C:\\Users\\pat\\Downloads" },
+    { "name": "THOR is there, and cannot be used", "admin": true, "only": "C", "noThor": "there are several here and it is not clear which to run, so leave only one: D:\\ir\\a\\thor64.exe, D:\\ir\\b\\thor64.exe", "answers": ["", "", ""],
+      "do": "collect", "program": "-out C:\\Users\\pat\\Downloads", "script": "-Out C:\\Users\\pat\\Downloads" }
   ]
 }

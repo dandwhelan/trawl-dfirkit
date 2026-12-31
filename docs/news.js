@@ -8,6 +8,7 @@
 window.TRAWL_NEWS = [
   { date: "2026-12-31", items: [
     { kind: "new", name: "Results of Hayabusa, Chainsaw and THOR", words: "Drop what one of these tools found with the collection, and its matches stand beside Trawl's own findings. When Trawl has the same event, it says so and does not count it twice." },
+    { kind: "new", name: "THOR with the collector", words: "From its next version, the collector can run your own copy of the THOR scanner once everything is saved, and add what it finds to the same zip. Only if you ask for it." },
     { kind: "new", name: "A map of sign-ins", words: "Sign-ins and accounts in the Toolkit is now also a map: who came in from where, with which account, and where they went on to. Press a machine or a line to see its records." },
     { kind: "better", name: "More ways on to other machines", words: "Sign-ins and accounts now also lists other people's credentials that were used, and machines that were opened from a Remote Desktop shortcut or jump list." },
     { kind: "fixed", name: "A computer's name in the AI export", words: "With names hidden, the AI export could still show part of the name of another computer that had signed in. It now gets a stand-in like the others." },
@@ -19,6 +20,7 @@ window.TRAWL_NEWS = [
     { kind: "new", name: "Look it up", words: "A finding now links to sites that know more about its address, site, file hash, program or event number. Nothing is sent until you press one." },
     { kind: "new", name: "Every address, site and hash", words: "A new list in the Toolkit has every address, site and file hash the records name, with the strongest finding that names each." },
     { kind: "better", name: "A report that says what to do", words: "The case report now also has how far it got, the steps to take, with the ones you ticked, and what to look for on other machines." },
+    { kind: "fixed", name: "What the PowerShell script looked for", words: "Evidence now says what that collector looked for and did not find, as it did for the program. It used to say that a drive had no change journal, which the script cannot read." },
     { kind: "fixed", name: "The AI export box", words: "Its two choices, Hide names and How much, were squeezed into a narrow column. They have room again." },
     { kind: "fixed", name: "Long menus on a small window", words: "The last lines of the Download menu were below the edge of a small window. The menu now scrolls by itself." },
     { kind: "fixed", name: "Times that are not UTC", words: "A list you open or save in the Toolkit no longer says UTC over times from a log that does not say its time zone." },

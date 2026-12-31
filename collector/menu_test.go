@@ -38,6 +38,7 @@ func TestMenu(t *testing.T) {
 		}
 		Cases []struct {
 			Name, Safe, Only, System, Do, Program string
+			Thor, NoThor                          string
 			Admin                                 bool
 			Answers                               []string
 		}
@@ -75,7 +76,7 @@ func TestMenu(t *testing.T) {
 		in := &answers{left: c.Answers, seen: &all}
 		m := menu{in: bufio.NewReader(in), out: &all, menuFor: menuFor{Host: "HOST", Admin: c.Admin, Safe: c.Safe, System: c.System, Drives: drives,
 			NoAdmin: []string{"(what this tool misses then)"}, Folder: `C:\Users\pat\Downloads`, Look: look,
-			Command: func(Asked) string { return "(the switches)" }, NoIndex: func(Drive) string { return "" }}}
+			Command: func(Asked) string { return "(the switches)" }, NoIndex: func(Drive) string { return "" }, Thor: c.Thor, NoThor: c.NoThor}}
 		got := m.run()
 		if got.Do != c.Do || len(in.left) > 0 {
 			t.Errorf("%s: %s, with %d answers left; want %s", c.Name, got.Do, len(in.left), c.Do)

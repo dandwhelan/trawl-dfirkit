@@ -88,6 +88,11 @@ jobs:
           try { $names = @($open.Entries | ForEach-Object { $_.FullName }) } finally { $open.Dispose() }
           foreach ($need in 'collection.json', 'Live/persistence.csv') { if ($names -notcontains $need) { throw "$need is not in the zip." } }
           "{0} files in the zip, {1} lines in the list" -f $names.Count, @(Get-Content $list[0]).Count
+      # THOR itself belongs to somebody else, so this is a made-up one.
+      - name: The program, from start to end with -thor
+        env:
+          TRAWL_TEST_WHOLE: "1"
+        run: go test -count=1 -v -run TestRunThor .
       - name: The program, on every drive
         shell: pwsh
         run: |

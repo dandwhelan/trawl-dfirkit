@@ -421,6 +421,31 @@ class CaseTests(unittest.TestCase):
         self.assertEqual({row["title"]: row.get("loose", False) for row in found["findings"]["rows"]}, {"Example_Remote_Tool (THOR's rule, by B. Writer)": True, "PsExec or a tool like it": False})
         self.assertEqual({one["name"]: [row.get("loose", False) for row in one["rows"]] for one in found["lists"]}["What other tools found"], [True])
 
+    def test_thors_files_in_a_zip_of_the_collector_are_read_and_nothing_counts_twice(self):
+        for tool, got in case("collector").items():
+            with self.subTest(tool=tool):
+                got = got["there"]
+                self.assertEqual((got["hunt"]["files"], got["hunt"]["read"], got["failed"]), (2, 2, []))
+                self.assertEqual(sorted(got["files"]), ["WKS-7_files_md5s.csv", "WKS-7_thor_2026-03-07_0800.txt"])
+                self.assertEqual(sorted(got["found"]), [["Example: service seen by THOR", 1], ["Example_Loader", 1], ["Example_Remote_Tool", 1]])
+
+    def test_the_page_can_say_what_the_collector_says_of_thor(self):
+        both, words = case("collector"), {name: (REPO / name).read_text(encoding="utf-8") for name in ("web/explorer.js", "collector/thor.go", "collector/Collect-Trawl.ps1")}
+        start = re.search(r'k === "hunt" && own.*?startsWith\("([^"]+)"\)', words["web/explorer.js"], re.S).group(1)
+        self.assertEqual(sorted(both), ["Collect-Trawl.ps1", "trawl-collect"])
+        for tool, got in both.items():  # the script and the program write the same record under their own names
+            with self.subTest(tool=tool):
+                self.assertEqual((got["later"]["found"], got["later"]["hunt"]["files"], got["failed"]["hunt"]["files"]), ([], 0, 0))
+                self.assertEqual((got["later"]["tool"], got["later"]["looked"]), (tool, [["journal", "only made up"]]))
+                self.assertTrue(got["later"]["notes"][0].startswith(start))
+                self.assertEqual(got["failed"]["errors"][0]["step"], "thor")
+        self.assertIn("ToolName = 'Collect-Trawl.ps1'", words["collector/Collect-Trawl.ps1"])
+        self.assertIn('thorLater  = "' + start, words["collector/thor.go"])
+        self.assertIn("$script:ThorLater = '" + start, words["collector/Collect-Trawl.ps1"])
+        self.assertIn('x.step === "thor"', words["web/explorer.js"])
+        self.assertIn('man.AddError("thor", ', words["collector/thor.go"])
+        self.assertIn("Add-CollectionError 'thor' ", words["collector/Collect-Trawl.ps1"])
+
 
 if __name__ == "__main__":
     unittest.main()

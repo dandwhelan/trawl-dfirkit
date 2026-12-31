@@ -152,5 +152,19 @@ const parts = {
     return { title: all.title, total: all.total, columns: all.columns.map((c) => c.label), filters: all.filters.map((f) => [f.id, f.options.map((o) => [o.value, o.n])]), rows: all.rows.map((r) => r.cells), local: all.rows.map((r) => [r.cells[1], r.loose]), more: all.rows[0].more.map((m) => m.label), notes: all.notes, n: kit.n, files: kit.files.map((f) => f.name),
       thor: await by({ tool: ["THOR"] }), one: await by({ tool: ["Hayabusa"], rule: ["Example: the log was cleared"] }), evidence: (await ask("evidence")).kinds };
   },
+  // A zip of Trawl's own collector: with THOR's files in it, and with no more than what it says of THOR.
+  async collector() {
+    const looked = [{ id: "journal", found: 0, copied: 0, bytes: 0, skipped: "only made up" }], out = {};
+    const zip = (tool, notes, errors) => [...MACHINE, file("collection.json", JSON.stringify({ tool, version: "0.9.0", startedUtc: "2026-03-07T07:00:00Z", endedUtc: "2026-03-07T07:04:00Z", notes, errors, files: [], looked, notCollected: [] }))];
+    const look = async (files) => {
+      await open(files);
+      const { kinds, more, collector, failed } = await ask("evidence"), { theirs, title } = await told();
+      return { hunt: kinds.hunt || null, files: more.files.filter((f) => f.kind === "hunt").map((f) => f.name), tool: collector.tool, looked: collector.looked.map((x) => [x.id, x.skipped]), notes: collector.notes, errors: collector.errors, failed, found: theirs.map((f) => [title(f), f.event.n]) };
+    };
+    const LOG = "THOR/WKS-7_thor_2026-03-07_0800", named = THOR.filter((x) => x.file);
+    for (const tool of ["trawl-collect", "Collect-Trawl.ps1"]) out[tool] = { there: await look([...zip(tool, ["After the collection THOR ran: made up."], []), file("THOR/WKS-7_files_md5s.csv", make.flagged(named)), file(LOG + ".html", "<!DOCTYPE html><title>made up</title>"), file(LOG + ".txt", make.thor(THOR, { form: "rfc3339" }))]),
+      later: await look(zip(tool, ["THOR was asked for too. It starts later."], [])), failed: await look(zip(tool, [], [{ step: "thor", target: "C:\\t\\thor64.exe", message: "THOR ended with code 1 and wrote nothing." }])) };
+    return out;
+  },
 };
 parts[part]().then((out) => process.stdout.write(JSON.stringify(out), () => process.exit(0)), stop);
