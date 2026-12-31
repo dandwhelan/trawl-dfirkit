@@ -6,11 +6,12 @@
 "use strict";
 
 window.TRAWL_NEWS = [
-  { date: "2026-12-31", items: [
+  { date: "2026-12-31", collector: "0.10.0", items: [
+    { kind: "new", name: "Collector 0.10.0", words: "Ready to download. It can run the THOR scanner for you when it is done. Without THOR it collects the same as 0.9.0, so there is no need to replace that one." },
     { kind: "new", name: "Event logs under any name", words: "A Windows event log is now read whatever its file is called, such as dc01-security.evtx. A log Trawl looks for nothing in says so when you drop it by itself." },
     { kind: "new", name: "Event logs of several computers", words: "Trawl reads ForwardedEvents, the log of a Windows event collector, and logs in a folder for each computer. Findings say which computer they are about, and the map of sign-ins has a part for each." },
     { kind: "new", name: "Results of Hayabusa, Chainsaw and THOR", words: "Drop what one of these tools found with the collection, and its matches stand beside Trawl's own findings. When Trawl has the same event, it says so and does not count it twice." },
-    { kind: "new", name: "THOR with the collector", words: "From its next version, the collector can run your own copy of the THOR scanner once everything is saved, and add what it finds to the same zip. Only if you ask for it." },
+    { kind: "new", name: "THOR with the collector", words: "From version 0.10.0, the collector can run your own copy of the THOR scanner once everything is saved, and add what it finds to the same zip. Only if you ask for it." },
     { kind: "new", name: "A map of sign-ins", words: "Sign-ins and accounts in the Toolkit is now also a map: who came in from where, with which account, and where they went on to. Press a machine or a line to see its records." },
     { kind: "better", name: "More ways on to other machines", words: "Sign-ins and accounts now also lists other people's credentials that were used, and machines that were opened from a Remote Desktop shortcut or jump list." },
     { kind: "fixed", name: "A computer's name in the AI export", words: "With names hidden, the AI export could still show part of the name of another computer that had signed in. It now gets a stand-in like the others." },
