@@ -870,12 +870,15 @@ Set up in `release.yml`, for every pull request: the tests with Go 1.20, and on
 Windows Server 2022 the script, its tests and both `old-servers` programs from start
 to end, with a real PowerShell 2.0 on .NET 2.0 for the script. Also the program on three
 drives as an administrator, two of them made for it: one NTFS, one FAT32. All of it
-passed on 25 December 2026, on the code of 0.5.0 before it had that number. 0.6.0,
-0.7.0 and 0.8.0 are the same collector with another number, and 0.9.0 is that one with
-three more places to look in. No version is published before the same tests have passed
-on it. On that day the script, as an administrator and without its file listing, took 524
-files, among them the system registry and SRUM, which Windows keeps locked. It noted three
-problems, all about reading Defender's state.
+passed on 25 December 2026, on the code of 0.5.0 before it had that number. That day the
+script, as an administrator and without its file listing, took 524 files, among them the
+system registry and SRUM, which Windows keeps locked. It noted three problems, all about
+reading Defender's state.
+
+0.6.0, 0.7.0 and 0.8.0 are the same collector with another number, 0.9.0 is that one with
+three more places to look in, and 0.10.0 only adds `-thor`. For that, the program is also
+run from start to end on Windows Server 2025 with the made-up THOR. No version is
+published before all these tests have passed on it.
 
 Not tested:
 
@@ -908,6 +911,7 @@ Not tested:
 - Windows 10, and Windows in another language.
   The arm64 build is only built, not run. The newer 386 build was only run for the live
   data, on 64-bit Windows 11.
-- Drives with 4K sectors, BitLocker, very large `$MFT`s, zips over 4 GB.
+- Drives with 4K sectors, BitLocker, very large `$MFT`s, and a zip of over 4 GB from a
+  real machine.
 
 Try it on a test machine before you rely on it in an incident.

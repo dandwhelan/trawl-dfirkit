@@ -1310,13 +1310,21 @@ else {
         $script:Asked = $yes
         function Get-Answers([string]$System, $Drives, $Scanner) {
             $script:Shown = $Scanner.Path
+            $script:ShownHeld = $Scanner.Held
             return @{ Do = 'collect'; What = 'everything'; Drives = $system; Out = $script:Out; LiveOnly = $false; Secrets = $false; Settings = $false; Screens = $false; Content = $false; WebDays = 60; WebMaxMB = 2048; Thor = $script:Asked }
         }
         $r = Start-ThorRun ('thor-asked-' + $yes)
         Check ('THOR: the questions offer it, and it runs only after a yes ({0})' -f $yes) ($r.Code -eq 0 -and $script:Shown -ceq ($script:ThorDir + '\thor\thor64-lite.exe') -and $r.Names.Contains('THOR/') -eq $yes -and $r.Is.parameters.commandLine.Contains(' -Thor') -eq $yes -and ($r.Is.parameters.thor -eq $true) -eq $yes)
-        $free = $true
-        try { [System.IO.File]::Open($script:Shown, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None).Dispose() } catch { $free = $false }
-        Check 'THOR: and it is let go of' $free
+        # Closed by the script itself, and then free. Windows or a scanner can have a
+        # program that just ran open for a moment, so that is waited for.
+        $closed = -not $script:ShownHeld.CanRead
+        $free = $false
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        while (-not $free -and $watch.Elapsed.TotalSeconds -lt 30) {
+            try { [System.IO.File]::Open($script:Shown, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None).Dispose(); $free = $true }
+            catch { [System.Threading.Thread]::Sleep(50) }
+        }
+        Check ('THOR: and it is let go of ({0}: closed {1}, free {2})' -f $yes, $closed, $free) ($closed -and $free)
     }
     $script:Menu = $false
 
