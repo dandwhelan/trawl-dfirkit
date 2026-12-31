@@ -20,8 +20,16 @@
 // uint32, int64, uint64, float, double, bool, binary, guid ("{...}"), size, filetime and systemtime (Unix
 // seconds), sid ("S-1-5-..."), hex32, hex64. A list as the value writes several of that kind (Windows
 // reads them all but several SIDs). null writes a value that is not there. An event may also give guid
-// (its provider's), version, task, opcode, keywords, qualifiers, pid, tid, computer (when it is not the
-// log's) and record (its number, which otherwise counts up from 1). An event has to fit in one 64 KB block.
+// (its provider's), version, task, opcode, keywords, qualifiers, pid, tid, computer and channel (when they
+// are not the log's) and record (its number, which otherwise counts up from 1). An event has to fit in one
+// 64 KB block.
+//
+// sent: "An account was signed in." makes it an event that another computer sent here, as Windows keeps those
+// in ForwardedEvents: all of it as text, with no template, and with a third part that has the event in words.
+// It keeps its own channel, computer and record number, and this log counts up from 1 beside that.
+//
+// saved: true, beside events, makes the log one that somebody saved from another: it counts its events from 1 again,
+// and each keeps the record number it had.
 //
 // For anything else an event can give its own part as xml, in place of data:
 //   xml: ["UserData", {}, ["Thing", { kind: "R&D" }, { type: "uint32", value: 5 }, " said", ["Inner", {}]]]
@@ -246,17 +254,31 @@
           sub(17, 0x21, true);
         });
       }
+      // An event that another computer sent here, written out as text from its first element to its last.
+      const LEVELS = ["Information", "Critical", "Error", "Warning", "Information", "Verbose"];
+      function asSent(ev, number) {
+        const leaf = (tag, v) => [tag, {}, String(v)], or = (v, other) => (v === undefined ? other : v), level = or(ev.level, 4), log = ev.channel || channel;
+        const words = (v) => (v === null || v === undefined ? "" : typeof v === "object" ? words(v.value) : String(v));
+        const inWords = (node) => (Array.isArray(node) ? [node[0], Object.fromEntries(Object.entries(node[1] || {}).map(([k, v]) => [k, words(v)])), ...node.slice(2).map(inWords)] : words(node));
+        return plan(["Event", { xmlns: "http://schemas.microsoft.com/win/2004/08/events/event" },
+          ["System", {}, ["Provider", { Name: ev.provider || "" }], leaf("EventID", ev.id), leaf("Version", ev.version || 0), leaf("Level", level), leaf("Task", ev.task || 0), leaf("Opcode", ev.opcode || 0),
+            leaf("Keywords", "0x" + BigInt(or(ev.keywords, 0x8000000000000000n)).toString(16)), ["TimeCreated", { SystemTime: new Date(ev.t * 1000).toISOString().replace("Z", "0000Z") }], leaf("EventRecordID", number), ["Correlation", {}],
+            ["Execution", { ProcessID: String(or(ev.pid, 4)), ThreadID: String(or(ev.tid, 8)) }], leaf("Channel", log), leaf("Computer", ev.computer || computer), ["Security", ev.sid ? { UserID: ev.sid } : {}]],
+          Array.isArray(ev.data) ? ["EventData", {}, ...ev.data.map((v) => leaf("Data", v))] : inWords(own(ev)),
+          ["RenderingInfo", { Culture: "en-US" }, leaf("Message", ev.sent), leaf("Level", LEVELS[level] || LEVELS[0]), leaf("Task", "Made up"), leaf("Opcode", "Info"), leaf("Channel", log), leaf("Provider", ev.provider || ""), ["Keywords", {}, leaf("Keyword", "Made up")]]], []);
+      }
       // One event: "**", its length, its number, when it was written, binary XML, zeros to a multiple of 8, its length again.
       function record(ev, number) {
-        const start = p, values = [], part = plan(own(ev), values), as = (type, v) => ({ type, bytes: one(type, v) }), none = value(null), at = ev.computer || computer;
+        const start = p, values = [], sent = ev.sent === undefined ? null : asSent(ev, ev.record === undefined ? number : ev.record), part = sent || plan(own(ev), values), as = (type, v) => ({ type, bytes: one(type, v) }), none = value(null), at = ev.computer || computer;
         if (ev.plain && values.length) throw new Error("An event's own part with no template cannot have values.");
-        bare = false;
+        bare = !!sent;
         bytes([0x2a, 0x2a, 0, 0]); u32(0); bytes(le(number, 8)); bytes(le(ticks(ev.t), 8));
         fragmentStart();
-        instance("system\n" + at, () => system(at), [
+        if (sent) sent.write();
+        else instance("system\n" + at, () => system(at), [
           as(4, ev.level === undefined ? 4 : ev.level), as(4, ev.opcode || 0), as(6, ev.task || 0), as(6, ev.id), ev.qualifiers === undefined ? none : as(6, ev.qualifiers),
           as(21, ev.keywords === undefined ? 0x8000000000000000n : ev.keywords), as(17, ev.t), none, as(8, ev.pid === undefined ? 4 : ev.pid), as(8, ev.tid === undefined ? 8 : ev.tid),
-          as(10, number), as(4, ev.version || 0), ev.sid ? as(19, ev.sid) : none, none, as(1, ev.provider || ""), ev.guid ? as(15, ev.guid) : none, as(1, ev.channel || channel),
+          as(10, ev.record === undefined ? number : ev.record), as(4, ev.version || 0), ev.sid ? as(19, ev.sid) : none, none, as(1, ev.provider || ""), ev.guid ? as(15, ev.guid) : none, as(1, ev.channel || channel),
           { type: 0x21, write: () => { fragmentStart(); bare = !!ev.plain; if (bare) part.write(); else instance(part.key, part.write, values); bare = false; u8(0); } }]);
         u8(0);
         while ((p - start + 4) % 8) u8(0);
@@ -268,7 +290,7 @@
 
       newChunk();
       for (const ev of events) {
-        const number = ev.record === undefined ? next : ev.record;
+        const number = ev.record === undefined || ev.sent !== undefined || spec.saved ? next : ev.record;
         for (let tries = 0; ; tries++) {
           const start = p, kept = [new Map(names), new Map(templates), b.slice(128, 512)];
           try { record(ev, number); break; } catch (e) {

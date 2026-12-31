@@ -225,7 +225,7 @@
       what: "Event logs are Windows' diary of things that happen, such as sign-ins, errors and new services.",
       why: "They give a time and details for each event, often including the account involved.",
       cannot: "Logs have a size limit, so new events push out old ones, and they can be cleared. Many useful events are only recorded if auditing is turned on.",
-      where: "C:\\Windows\\System32\\winevt\\Logs\\*.evtx",
+      where: "C:\\Windows\\System32\\winevt\\Logs\\*.evtx. A log saved under another name is known by what is in it. ForwardedEvents.evtx has the events that other computers sent to this one",
       look: "Open a log in Windows' Event Viewer, or parse the folder with Eric Zimmerman's EvtxECmd. First check the oldest and newest event, so you know the period covered.",
       more: [["EvtxECmd", "https://github.com/EricZimmerman/evtx"], ["Event logs, on ForensicsWiki", "https://forensics.wiki/windows_xml_event_log_%28evtx%29/"], ["The event log format", "https://github.com/libyal/libevtx/blob/main/documentation/Windows%20XML%20Event%20Log%20(EVTX).asciidoc"]]
     },

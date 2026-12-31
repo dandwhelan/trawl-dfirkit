@@ -1116,7 +1116,7 @@ window.Explorer = (() => {
     function arrange(data) {
       const rules = new Map(data.catalogue.rules.map((r) => [r.id, r])), order = new Map(data.catalogue.questions.map((q, i) => [q.id, i])), span = spanOf(inv.dates);
       // A file that two rules found has the records of both.
-      const byPath = new Map(), pathOf = (f) => (f.event || !f.name ? "" : (f.folder + "\\" + f.name).toLowerCase());
+      const byPath = new Map(), pathOf = (f) => (f.event || !f.name ? "" : (f.folder + "\\" + f.name + "|" + (f.machine || "")).toLowerCase());
       for (const f of data.findings) { const p = pathOf(f); if (p) byPath.set(p, [...(byPath.get(p) || []), ...timesOf(f)]); }
       if (!data.newest) data.newest = data.findings.reduce((n, f) => timesOf(f).reduce((m, t) => (t > m && t < Date.now() + 864e5 ? t : m), n), 0);
       const items = [];
@@ -1162,7 +1162,7 @@ window.Explorer = (() => {
     function tally(data) {
       const strong = data.items.filter((it) => !it.run && (data.relevant[it.f.key] || (it.rule.weight >= 2 && !it.f.calm && !data.aside[it.f.key])));
       flagged.clear();
-      for (const it of strong) if (!it.f.gone && it.f.name && !it.f.event) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it);
+      for (const it of strong) if (!it.f.gone && it.f.name && !it.f.event && !it.f.machine) flagged.set(((it.f.folder ? it.f.folder + "\\" : "") + it.f.name).toLowerCase(), it);
       signs = strong.length;
     }
     function findings() {
@@ -1204,7 +1204,9 @@ window.Explorer = (() => {
       const has = data.evidence || {};
       // What a mark is called when it is not a file: what happened, and to whom.
       const label = (it) => it.f.name || (it.f.event ? it.f.event.what + (it.f.event.who ? ", " + it.f.event.who : "") : "");
-      const seenIn = (f) => (f.event ? f.event.by : f.source === "record" ? "Not in the file list" : f.source === "journal" ? "Only in the change journal" : f.source === "bin" ? "Recycle Bin record" : f.gone ? "Deleted record" : "");
+      // The computer, when it is another than the one in hand: a log can have the events of many.
+      const onOther = (f) => f.machine || (f.event && f.event.src === "logs" && f.event.machine) || "";
+      const seenIn = (f) => (f.event ? f.event.by + (onOther(f) ? " on " + onOther(f) : "") : f.machine ? "On " + f.machine : f.source === "record" ? "Not in the file list" : f.source === "journal" ? "Only in the change journal" : f.source === "bin" ? "Recycle Bin record" : f.gone ? "Deleted record" : "");
       // With Prefetch read, a mark on the time line is a finding or one run of a program.
       const marks = items.some((it) => it.run) ? "marks" : "findings";
       // What is on show: findings from the chosen records, without the ones that look ordinary unless asked for.
@@ -1382,7 +1384,7 @@ window.Explorer = (() => {
       else if (ordered) {
         const told = [summary(), has.srum ? el("p", { className: "small" }, "SRUM's hourly counts are left out of the records between findings, because they bury the rest. Press SRUM to see them.") : "", about];
         app.classList.add("in-order");
-        ui = inOrder({ data, items, questions, label, ordinary, files, isRelevant, isAside, onShow, choose, finding, list, picker, stager, dater, crumbs, range, openedButton, keepButton, stageBox, kinds, SOURCES, warnings, firsts, firstTimes, setDates, openRecord,
+        ui = inOrder({ data, items, questions, label, onOther, ordinary, files, isRelevant, isAside, onShow, choose, finding, list, picker, stager, dater, crumbs, range, openedButton, keepButton, stageBox, kinds, SOURCES, warnings, firsts, firstTimes, setDates, openRecord,
           walk: () => walk, sources: () => (inv.from.size ? kinds.filter((k) => inv.from.has(k)) : kinds.filter((k) => k !== "srum")), about: el("div", { className: "ti-about small" }, ...told) });
         main.replaceChildren(ui.root);
       }
@@ -1611,7 +1613,8 @@ window.Explorer = (() => {
           event && event.command ? el("pre", { className: "cmd" }, event.command) : "",
           event && event.decoded && event.decoded !== event.command ? el("div", {}, el("p", { className: "small" }, "The same command, decoded:"), el("pre", { className: "cmd" }, event.decoded)) : "",
           f.calm ? el("p", { className: "finding-calm" }, el("b", {}, "Looks ordinary. "), f.calm) : "",
-          record ? el("p", { className: "small" }, "The file list does not have this file. The records below still name it, which is how a tool that was deleted is often found.") : "",
+          f.machine ? el("p", { className: "small" }, `This is about a file on ${f.machine}, another computer whose events are in this case, so the file list here says nothing about it.`)
+            : record ? el("p", { className: "small" }, "The file list does not have this file. The records below still name it, which is how a tool that was deleted is often found.") : "",
           journal ? el("p", { className: "small" }, f.log && f.log.known ? "The file list no longer has this file. The change journal keeps names for longer than the drive does, but not sizes."
             : has.paths ? "The file list no longer has this file or its folder. The change journal keeps names for longer than the drive does, but not sizes."
               : "The file list has no file of this name. The journal gives a folder as a record number, and only a $MFT read with it says which folder that is.") : "",
@@ -1723,7 +1726,7 @@ window.Explorer = (() => {
       // story is all of them together, whichever one is open.
       function wholeOf(f) {
         if (f.event || !f.name) return f;
-        const path = (x) => (x.folder + "\\" + x.name).toLowerCase(), mine = path(f), twins = data.findings.filter((x) => x !== f && !x.event && x.name && path(x) === mine);
+        const path = (x) => (x.folder + "\\" + x.name + "|" + (x.machine || "")).toLowerCase(), mine = path(f), twins = data.findings.filter((x) => x !== f && !x.event && x.name && path(x) === mine);
         if (!twins.length) return f;
         const both = [f, ...twins], sign = (x) => [x.t, x.by, x.what, x.who, x.detail].join("|"), seen = new Set(), said = [];
         for (const x of both) for (const row of x.said || []) if (!seen.has(sign(row))) { seen.add(sign(row)); said.push(row); }
@@ -1791,7 +1794,7 @@ window.Explorer = (() => {
       // The questions a finding raises. Each is answered from a record that was read, or left open with the
       // file that would answer it, so a person knows what to go and get.
       function asksOf(f) {
-        if (!source.evidence || f.event) return [];
+        if (!source.evidence || f.event || f.machine) return []; // nothing collected from this machine answers for another
         const said = f.said || [], name = f.name || "", program = /\.(exe|com|scr|dll|bat|cmd|ps1|msi)$/i.test(name), fetched = program || /\.(zip|7z|rar|iso|img)$/i.test(name);
         const asks = [], ask = (q, answer, open, get) => asks.push({ q, answer, open, get });
         if (program) {
@@ -2088,7 +2091,7 @@ window.Explorer = (() => {
         const markWords = (f) => [isRelevant(f) ? "Relevant" : "", isAside(f) ? "Not relevant" : "", f.calm ? "Ordinary" : ""].filter(Boolean).join(", ");
         const COLUMNS = [["when", "Time", (it) => (it.f.when || "").slice(0, 19).replace("T", " ") + (it.f.when && it.f.event && it.f.event.loose ? " local" : "")], ["weight", "Strength", (it) => WEIGHTS[it.rule.weight]], ["title", "Title", (it) => it.rule.title],
           ["what", "File or command", (it) => (it.f.event && it.f.event.command) || (it.f.name ? (it.f.folder ? it.f.folder + "\\" : "") + it.f.name : label(it))], ["who", "Account", (it) => accounts(it.f)],
-          ["record", "Record", (it) => { const f = it.f, seen_ = [...seenBy(f)].map((k) => RECORDS[k] || k).join(", "); return f.event && f.event.by && f.event.by !== seen_ ? `${seen_}: ${f.event.by}` : seen_; }],
+          ["record", "Record", (it) => { const f = it.f, seen_ = [...seenBy(f)].map((k) => RECORDS[k] || k).join(", "); return (f.event && f.event.by && f.event.by !== seen_ ? `${seen_}: ${f.event.by}` : seen_) + (onOther(f) ? ", on " + onOther(f) : ""); }],
           ["attack", "ATT&CK", (it) => (rules.get(it.f.rule).attack || []).map(([number]) => number).join(" ")], ["rule", "Rule", (it) => (it.f.mine ? "Your rule" : it.f.rule)], ["mark", "Mark", (it) => markWords(it.f)]];
         if (!inv.sort || !COLUMNS.some(([k]) => k === inv.sort.by)) inv.sort = { by: "when", desc: false };
         const filter_ = el("input", { type: "search", placeholder: "Filter the table", ariaLabel: "Filter the table of findings", value: inv.tq || "", oninput: () => { inv.tq = filter_.value; inv.rows = TABLE_ROWS; box.fill(); } });
@@ -2183,7 +2186,7 @@ window.Explorer = (() => {
     // in a panel beside the list (``laid.opens``), and a second press on its line closes it again. ``ctx`` is what
     // investigate() has: the findings, the card, the filters and the checklist. Nothing is worked out differently here.
     function inOrder(ctx) {
-      const HOUR = 36e5, DAY = 864e5, { data, items, questions, label, files, isRelevant, isAside, onShow, choose, finding, stageBox } = ctx;
+      const HOUR = 36e5, DAY = 864e5, { data, items, questions, label, onOther, files, isRelevant, isAside, onShow, choose, finding, stageBox } = ctx;
       const root = el("div", { className: "ti" }), pane = el("div", { className: "ti-pane ti-left", tabIndex: 0, role: "region", ariaLabel: "Findings in the order they happened" });
       const look = { lane: laid.lane || 20, flat: laid.flat, flags: [] };
       let chart = null, box = null, rows = null, quietly = false, moved = false;
@@ -2300,7 +2303,7 @@ window.Explorer = (() => {
         else if (inv.open && !e.target.closest("input, dialog")) hide();
       });
 
-      const passes = (it) => onShow(it) && (!inv.q || [it.rule.title, label(it), it.f.event ? it.f.event.detail : "", it.f.event ? it.f.event.command : "", it.f.folder].filter(Boolean).join("\n").toLowerCase().includes(inv.q.toLowerCase()));
+      const passes = (it) => onShow(it) && (!inv.q || [it.rule.title, label(it), it.f.event ? it.f.event.detail : "", it.f.event ? it.f.event.command : "", it.f.folder, onOther(it.f)].filter(Boolean).join("\n").toLowerCase().includes(inv.q.toLowerCase()));
       function counts() {
         const on = items.filter(onShow), strong = files(on.filter((it) => it.rule.weight === 3)), kinds = new Set(on.map((it) => it.rule.id));
         count.replaceChildren(el("b", {}, plural(files(on), "finding")), el("small", {}, [strong ? `${num(strong)} to look at first` : "", ctx.ordinary && !inv.calm ? `${num(ctx.ordinary)} ordinary left out` : ""].filter(Boolean).join(" \u00b7 ")));
@@ -2381,7 +2384,7 @@ window.Explorer = (() => {
         const out = [];
         for (const it of some) {
           const last = out[out.length - 1];
-          if (last && last.it.rule.id === it.rule.id && it.t !== null && last.to !== null && it.t - last.to < 18e5) { last.at.push(it.index); last.all.push(it); last.to = it.t; }
+          if (last && last.it.rule.id === it.rule.id && onOther(last.it.f) === onOther(it.f) && it.t !== null && last.to !== null && it.t - last.to < 18e5) { last.at.push(it.index); last.all.push(it); last.to = it.t; }
           else out.push({ it, at: [it.index], all: [it], t: it.t, to: it.t });
         }
         return out;
@@ -2390,7 +2393,7 @@ window.Explorer = (() => {
       function row(g) {
         const { it, all } = g, f = it.f, w = it.rule.weight, names = [...new Set(all.map(label))].filter(Boolean);
         const says = [names.slice(0, 2).join(", ") + (names.length > 2 ? ` and ${num(names.length - 2)} more` : ""), f.event && f.name ? f.event.who : "", f.event ? f.event.command : ""].filter(Boolean).join(" \u00b7 ");
-        const tags = [all.some((x) => isRelevant(x.f)) ? "Relevant" : "", all.every((x) => isAside(x.f)) ? "Not relevant" : "", f.calm ? "Ordinary" : "", f.gone ? "Deleted" : "", f.event && f.event.loose ? "Local time" : ""].filter(Boolean);
+        const tags = [onOther(f) ? "On " + onOther(f) : "", all.some((x) => isRelevant(x.f)) ? "Relevant" : "", all.every((x) => isAside(x.f)) ? "Not relevant" : "", f.calm ? "Ordinary" : "", f.gone ? "Deleted" : "", f.event && f.event.loose ? "Local time" : ""].filter(Boolean);
         const b = el("button", { type: "button", ariaExpanded: "false", onclick: () => press(g, li) }, el("span", { className: "when" }, it.t === null ? "" : clockAt(it.t)), el("i", { className: "dot q" + it.q, title: questions[it.q].title }),
           el("span", { className: "what" }, el("span", { className: "sr" }, questions[it.q].title + ": "), el("b", {}, it.rule.title), all.length > 1 ? el("em", {}, `\u00d7${num(all.length)}`) : "", el("small", {}, says)),
           el("span", { className: "tags" }, ...tags.map((t) => el("span", { className: "gone-tag" }, t)), w === 3 ? el("span", { className: "weight w3" }, WEIGHTS[3]) : ""));
@@ -2778,7 +2781,7 @@ window.Explorer = (() => {
       ["registry", "Settings, devices and things set to start", "Registry hives", "C:\\Windows\\System32\\config, and NTUSER.DAT and UsrClass.dat in each profile", "USB drives, programs set to start by themselves, which account ran what, Remote Desktop use and the folders someone browsed."],
       ["srum", "How much data each program sent", "SRUM", "C:\\Windows\\System32\\sru\\SRUDB.dat", "How much data each program sent and received, hour by hour, for the last month or two."],
       ["ual", "Who reached this server, and from where", "User Access Logging", "C:\\Windows\\System32\\LogFiles\\Sum, on Windows Server only", "Each account and address that used the server's roles, with the first day, the last day and a count, kept for up to two years."],
-      ["logs", "Sign-ins, services and cleared logs", "Event logs", "C:\\Windows\\System32\\winevt\\Logs", "Who signed in and from where, new services, tasks and accounts, PowerShell scripts, and logs being cleared."],
+      ["logs", "Sign-ins, services and cleared logs", "Event logs", "C:\\Windows\\System32\\winevt\\Logs. A log saved under another name works too, and so does the Forwarded Events log, which can hold those of many computers", "Who signed in and from where, new services, tasks and accounts, PowerShell scripts, and logs being cleared."],
       ["links", "Files and drives that were opened", "Shortcuts and jump lists", "Recent, in each profile", "Which files, folders and drives were opened, including ones on USB drives and network shares."],
       ["tasks", "What is set to run by itself", "Scheduled tasks", "C:\\Windows\\System32\\Tasks", "What is set to run by itself, the command it runs and who set it up."],
       ["wmi", "What WMI is told to run", "WMI store", "C:\\Windows\\System32\\wbem\\Repository\\OBJECTS.DATA", "Subscriptions: a command or script that runs whenever something set happens. They are in none of the usual start-up lists."],

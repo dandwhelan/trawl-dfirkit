@@ -44,7 +44,7 @@ inside the tab, beside the file list:
 | Registry hives | `SYSTEM`, `SOFTWARE`, `SAM`, `Amcache.hve`, and `NTUSER.DAT` and `UsrClass.dat` in each profile | Services, USB drives, programs set to start by themselves, which account ran what (UserAssist, BAM, ShimCache, Amcache), Remote Desktop use, folders opened (shellbags), file dialog history, typed addresses, ports passed on to other machines, Office documents whose macros were allowed, the time zone, and saved PuTTY and WinSCP connections |
 | SRUM | `C:\Windows\System32\sru\SRUDB.dat` | How much data each program sent and received, hour by hour, and under which account |
 | User Access Logging | `C:\Windows\System32\LogFiles\Sum\*.mdb`, on Windows Server only | Each account and address that used the server's roles, such as file sharing, with the first day, the last day and a count, kept for up to two years |
-| Event logs | `C:\Windows\System32\winevt\Logs\*.evtx` | Sign-ins and failed sign-ins, new accounts, services and tasks, PowerShell scripts, Remote Desktop, Defender finding or being turned off, BITS downloads, logs being cleared, and the signs listed under [Signs from the JWDFIR field notes](#signs-from-the-jwdfir-field-notes) |
+| Event logs | `C:\Windows\System32\winevt\Logs\*.evtx`, or saved under any other name | Sign-ins and failed sign-ins, new accounts, services and tasks, PowerShell scripts, Remote Desktop, Defender finding or being turned off, BITS downloads, logs being cleared, and the signs listed under [Signs from the JWDFIR field notes](#signs-from-the-jwdfir-field-notes) |
 | Shortcuts and jump lists | `Recent` in each profile | Files, folders and drives that were opened, including ones on USB drives and network shares |
 | Scheduled tasks | `C:\Windows\System32\Tasks` | What is set to run by itself, its command, and who set it up |
 | PowerShell history | `ConsoleHost_history.txt` in each profile | The commands each account typed |
@@ -58,6 +58,12 @@ inside the tab, beside the file list:
 | SQL Server's log | `ERRORLOG` and the older `ERRORLOG.1` to `ERRORLOG.6` in the server's `Log` folder | Failed sign-ins with their address, and `xp_cmdshell` and the like being switched on, for as long as the last seven starts of the server |
 | Settings files | `rclone.conf`, ScreenConnect, SimpleHelp, MeshAgent, NetSupport and RustDesk settings, `.rdp` files, SSH `known_hosts` and `authorized_keys`, FileZilla and WinSCP, `hosts` | Where a tool was set up to send to or who controls it, and saved connections |
 | Windows' own text logs | `setupapi.dev.log`, the PCA lists in `C:\Windows\appcompat\pca`, Defender's `MPLog`, `pfirewall.log`, crash reports, PowerShell transcripts | USB drives being set up, programs started from the desktop, what Defender checked and found, crashes of programs from odd folders |
+
+**Event logs under any name.** A log may be called `dc01-security.evtx` or anything else: each event says which log and
+which computer it is from, and Trawl goes by that. `ForwardedEvents.evtx`, where a Windows event collector keeps what other
+computers sent it, can hold the events of many. Findings then say which computer they are about, the map of sign-ins has a
+part for each, and the lists of events in the Toolkit can be filtered by computer. An event that is in two files counts once.
+Dropped by itself, a log Trawl looks for nothing in is named and not opened.
 
 ### Logs of other machines
 
@@ -264,7 +270,7 @@ library behind it. How far each has been checked:
 | ------ | --------------- | ----------- |
 | Change journal, Prefetch, Recycle Bin | Made-up files in the real formats; the Prefetch decompressor against data Windows compressed | A collection from a live machine |
 | Registry | Windows' own offline registry library, on hives it wrote and on eight real ones, with their `.LOG` files put back: the same keys, times and values | A real `SAM`; network folders in shellbags |
-| Event logs | `Get-WinEvent`, on two real exported logs and on made-up ones: the same events | Logs from a break-in |
+| Event logs | `Get-WinEvent`, on two real exported logs and on made-up ones, one of them with the events of three computers: the same events | Logs from a break-in |
 | SRUM | Windows' own database engine: every row the same, on databases it built. One real `SRUDB.dat` reads without a fault | That real one against another tool; its log files are not read |
 | User Access Logging | Windows' own database engine: every row the same, on databases it built with the tables the public write-ups describe | A database from a real server, so the real column types and layout are unconfirmed |
 | Shortcuts, jump lists, tasks | Made-up files in the real formats | Files from a live machine |
@@ -524,7 +530,7 @@ was downloaded. A zip dropped on the page is only taken as rules when it holds n
   lack a field it asks about), no log that could answer, or could not be read or run. No match
   from the last three does not mean nothing happened.
 - Rules are kept in the tab, unless you tick "Keep these rules in this browser".
-- Only Windows event logs. Rules that count events, watch a span of time, link rules together
+- Only Windows event logs, whatever their files are called. Rules that count events, watch a span of time, link rules together
   or need your own values are not run. An offline copy and the local app do not have this.
 
 **Find a rule pack**, beside Add rules, lists these. Trawl comes with none of them and downloads none: you

@@ -602,7 +602,20 @@ Frontend (`frontend/src/`):
   ending while the journal is read, and `sayEndings` makes one event for each ending that came in a run. No list of
   endings is in it, only the usual ones that are left out (`USUAL_ENDING`).
 - An event log's name is asked for with `logName`, which takes off what Windows adds when it puts a full log aside
-  (`Archive-Security-<time>.evtx`). Only the newest `MOST_PUT_ASIDE` of those are read, and the others are said.
+  (`Archive-Security-<time>.evtx`). Only the newest `MOST_PUT_ASIDE` of those are read, of each machine whose name stands in front,
+  and the others are said.
+- Which log a file is comes from what is in it ("event logs by what is in them" in the worker). Names Windows itself gives are
+  taken at their word (`LOGS_READ`, `NAMED_BY_WINDOWS`), so the hundreds of logs of a machine stay closed. For any other name
+  `tellLogs` has the reader look at the start of the file, and at a few blocks more (`about`), and `s.log` says what came of it.
+  A log the reader learns to read needs its name in `LOGS_HERE` or `LOGS_READ` too. When there is nothing
+  to read in any of them, `noLogIn` says why.
+- Whose events those are is `E.brought` ("whose events are in the logs that were known by what is in them"), which only a case with
+  such a log has, so all others are as they always were. An event of another computer has `machine`: it is in the finding's key
+  (`onIt`), and whatever shows it says "On X" (`saidOn`, `onThat`). Its files are never joined to this drive's. Whatever counts or joins events
+  has to keep them apart too, or a sign-in on one computer explains the tries on another. Two names are one computer only when a
+  file shows it, by numbers that go on under the new name: a wrong computer is worse than two names. A key never has the file's own name
+  (`readIn`), an event in two files is known by its number (`oncePerEvent`, `EventRecordID`), and the order of the files changes
+  nothing. `tests/test_log_names.py` has all of it: add a case there first.
 - What the registry reader says Windows loads into itself (`load-point`,
   `print-monitor`) leaves out Windows' own entries by name. `PACKAGES` there and
   `known.packages` in `collector/persist.json` must be the same (`tests/test_signs.py`).
