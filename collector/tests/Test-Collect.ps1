@@ -1212,13 +1212,20 @@ $script:NoWindow = $true
 function Test-Redirected { return $script:NoWindow }
 $script:Printed = New-Object System.Text.StringBuilder
 function Write-Host($Object, $ForegroundColor, [switch]$NoNewline) { [void]$script:Printed.Append([string]$Object + "`n") }
+# What a run opened and did not close is only closed when .NET next cleans up, at a
+# time nobody knows. So it is the handle that is asked, after every run.
+$realOpen = ${function:Open-Thor}
+function Open-Thor { $script:Opened = & $realOpen; return $script:Opened }
+$script:LeftOpen = @()
 # Runs the script with -Thor on the parts above: @{ Code; Said; Zips; Names; Is; Out }, and Is is collection.json.
 function Start-ThorRun([string]$Name, [string]$How = '', [string]$Version = '') {
     $script:Out = $script:Base + '\' + $Name
     $env:MADE_UP_THOR = $How
     $env:MADE_UP_THOR_VERSION = $Version
     $script:Printed.Length = 0
+    $script:Opened = $null
     $code = @(Invoke-Main)
+    if ($null -ne $script:Opened -and $null -ne $script:Opened.Held -and $script:Opened.Held.CanRead) { $script:LeftOpen += $Name }
     $r = @{ Code = $code[$code.Count - 1]; Said = $script:Printed.ToString(); Zips = @(); Names = ''; Is = $null; Out = $script:Out }
     if ([System.IO.Directory]::Exists($script:Out)) { $r.Zips = @([System.IO.Directory]::GetFiles($script:Out, '*.zip') | Sort-Object { $_.Length }) }
     if ($r.Zips.Length -gt 0) {
@@ -1310,23 +1317,20 @@ else {
         $script:Asked = $yes
         function Get-Answers([string]$System, $Drives, $Scanner) {
             $script:Shown = $Scanner.Path
-            $script:ShownHeld = $Scanner.Held
             return @{ Do = 'collect'; What = 'everything'; Drives = $system; Out = $script:Out; LiveOnly = $false; Secrets = $false; Settings = $false; Screens = $false; Content = $false; WebDays = 60; WebMaxMB = 2048; Thor = $script:Asked }
         }
         $r = Start-ThorRun ('thor-asked-' + $yes)
         Check ('THOR: the questions offer it, and it runs only after a yes ({0})' -f $yes) ($r.Code -eq 0 -and $script:Shown -ceq ($script:ThorDir + '\thor\thor64-lite.exe') -and $r.Names.Contains('THOR/') -eq $yes -and $r.Is.parameters.commandLine.Contains(' -Thor') -eq $yes -and ($r.Is.parameters.thor -eq $true) -eq $yes)
-        # Closed by the script itself, and then free. Windows or a scanner can have a
-        # program that just ran open for a moment, so that is waited for.
-        $closed = -not $script:ShownHeld.CanRead
-        $free = $false
-        $watch = [System.Diagnostics.Stopwatch]::StartNew()
-        while (-not $free -and $watch.Elapsed.TotalSeconds -lt 30) {
-            try { [System.IO.File]::Open($script:Shown, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None).Dispose(); $free = $true }
-            catch { [System.Threading.Thread]::Sleep(50) }
-        }
-        Check ('THOR: and it is let go of ({0}: closed {1}, free {2})' -f $yes, $closed, $free) ($closed -and $free)
+        $free = $true
+        try { [System.IO.File]::Open($script:Shown, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None).Dispose() } catch { $free = $false }
+        Check 'THOR: and it is let go of' $free
     }
+    function Get-Answers([string]$System, $Drives, $Scanner) { return @{ Do = 'stop' } }
+    $r = Start-ThorRun 'thor-stopped'
+    $script:Stopped = $false
+    Check 'THOR: nor does it run when nothing was chosen' ($r.Code -eq 2 -and $script:Opened.Path -ne '' -and -not [System.IO.Directory]::Exists($r.Out))
     $script:Menu = $false
+    Check ('THOR: none of these runs left its file open (these did: {0})' -f ($script:LeftOpen -join ', ')) ($script:LeftOpen.Length -eq 0)
 
     # Ctrl+C, in hidden windows of their own.
     foreach ($c in @('window', 'ctrl+c', $txt, 'THOR             3 files, in the folder THOR of that zip', 'and ended with code 0. What it wrote is in the folder THOR. Somebody pressed Ctrl+C while it ran.'),
@@ -1363,6 +1367,7 @@ $script:NoPersist = $false
 $script:LiveOnly = $false
 ${function:Test-Redirected} = $realRedirected
 ${function:Get-Signature} = $realSignature
+${function:Open-Thor} = $realOpen
 
 $script:Given = 1
 ${function:Get-Answers} = $realAnswers
