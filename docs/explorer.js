@@ -415,7 +415,7 @@ window.Explorer = (() => {
     // [kit
     // folder numbers, beside anything typed into a search. A file open in the Toolkit is kept as a number made from
     // its path, and a filter there only when its choices are not names.
-    const KEPT = ["tool", "sort", "desc", "from", "to"], KEPT_FILTERS = ["what", "type", "place", "where", "src"];
+    const KEPT = ["tool", "sort", "desc", "from", "to", "as"], KEPT_FILTERS = ["what", "type", "place", "where", "src"];
     const plainly = (place) => {
       if (!place.tk) return place;
       const tk = Object.fromEntries(KEPT.filter((k) => place.tk[k] !== undefined).map((k) => [k, place.tk[k]]));
@@ -2741,7 +2741,7 @@ window.Explorer = (() => {
         findFile: ({ name }) => find({ q: name }, 0),
         // What can be done with a whole list, beside its name.
         extras: { indicators: [source.indicators && window.RespondView ? ["Share what to look for", shareBox] : null, source.threats ? ["Check against a threat list", () => source.threats.open()] : null].filter(Boolean) },
-        showTime, readAs: source.readAs });
+        showTime, readAs: source.readAs, finding: openFound });
       if (kit !== was || main.firstChild !== kit || main.childNodes.length > 1) main.replaceChildren(kit);
     }
 

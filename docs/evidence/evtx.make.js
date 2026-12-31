@@ -20,8 +20,8 @@
 // uint32, int64, uint64, float, double, bool, binary, guid ("{...}"), size, filetime and systemtime (Unix
 // seconds), sid ("S-1-5-..."), hex32, hex64. A list as the value writes several of that kind (Windows
 // reads them all but several SIDs). null writes a value that is not there. An event may also give guid
-// (its provider's), version, task, opcode, keywords, qualifiers, pid, tid and record (its number, which
-// otherwise counts up from 1). An event has to fit in one 64 KB block.
+// (its provider's), version, task, opcode, keywords, qualifiers, pid, tid, computer (when it is not the
+// log's) and record (its number, which otherwise counts up from 1). An event has to fit in one 64 KB block.
 //
 // For anything else an event can give its own part as xml, in place of data:
 //   xml: ["UserData", {}, ["Thing", { kind: "R&D" }, { type: "uint32", value: 5 }, " said", ["Inner", {}]]]
@@ -228,7 +228,7 @@
         return ["UserData", {}, [ev.user, ev.xmlns ? { xmlns: ev.xmlns } : {}, ...Object.keys(data).map((k) => [k, {}, held(data[k])])]];
       }
       // The same lay-out Windows uses: every event's System part from one template, with the event's own values as XML inside a value.
-      function system() {
+      function system(at) {
         const opt = (i, type) => () => sub(i, type, true), plain = (tag, i, type) => element(tag, i, [], opt(i, type));
         element("Event", 17, [["xmlns", () => text("http://schemas.microsoft.com/win/2004/08/events/event")]], () => {
           element("System", -1, [], () => {
@@ -240,7 +240,7 @@
             element("Correlation", -1, [["ActivityID", opt(7, 15)], ["RelatedActivityID", opt(13, 15)]], null);
             element("Execution", -1, [["ProcessID", opt(8, 8)], ["ThreadID", opt(9, 8)]], null);
             plain("Channel", 16, 1);
-            element("Computer", -1, [], () => text(computer));
+            element("Computer", -1, [], () => text(at));
             element("Security", -1, [["UserID", opt(12, 19)]], null);
           });
           sub(17, 0x21, true);
@@ -248,12 +248,12 @@
       }
       // One event: "**", its length, its number, when it was written, binary XML, zeros to a multiple of 8, its length again.
       function record(ev, number) {
-        const start = p, values = [], part = plan(own(ev), values), as = (type, v) => ({ type, bytes: one(type, v) }), none = value(null);
+        const start = p, values = [], part = plan(own(ev), values), as = (type, v) => ({ type, bytes: one(type, v) }), none = value(null), at = ev.computer || computer;
         if (ev.plain && values.length) throw new Error("An event's own part with no template cannot have values.");
         bare = false;
         bytes([0x2a, 0x2a, 0, 0]); u32(0); bytes(le(number, 8)); bytes(le(ticks(ev.t), 8));
         fragmentStart();
-        instance("system\n" + computer, system, [
+        instance("system\n" + at, () => system(at), [
           as(4, ev.level === undefined ? 4 : ev.level), as(4, ev.opcode || 0), as(6, ev.task || 0), as(6, ev.id), ev.qualifiers === undefined ? none : as(6, ev.qualifiers),
           as(21, ev.keywords === undefined ? 0x8000000000000000n : ev.keywords), as(17, ev.t), none, as(8, ev.pid === undefined ? 4 : ev.pid), as(8, ev.tid === undefined ? 8 : ev.tid),
           as(10, number), as(4, ev.version || 0), ev.sid ? as(19, ev.sid) : none, none, as(1, ev.provider || ""), ev.guid ? as(15, ev.guid) : none, as(1, ev.channel || channel),

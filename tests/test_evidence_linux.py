@@ -318,6 +318,13 @@ class LinuxSmallLogs(unittest.TestCase):
         self.assertEqual(3, len(self.events("pamTwice")))  # PAM and sshd both write the first
         self.assertEqual([OUT, "203.0.113.99"], [e[3] for e in self.events("pidAgain")])  # the number of a visit is used again
 
+    def test_whose_line_it_is_in_a_log_of_several_machines(self):
+        passed, new = self.out["passedOn"], self.out["newName"]
+        self.assertEqual((["web01", "db01", "web01", "db01.example.test", "web01"], ["web01", "db01", "db01.example.test"]), (passed["on"], passed["computers"]))
+        self.assertTrue(any(n.startswith("It has the lines of 2 machines, as a log server's own log does.") for n in passed["notes"]))
+        self.assertEqual(([""] * 5, []), (new["on"], new["computers"]))
+        self.assertFalse(any("machines" in n for n in new["notes"]))
+
     def test_a_name_with_an_address_in_it(self):
         self.assertEqual([("a from 10.0.0.1 port 22 ssh2", OUT), ("x 10.0.0.1 port 22", OUT)], [e[2:4] for e in self.events("named")])
         self.assertEqual([("sam@corp.local", OUT), ("a@10.0.0.1", OUT)], [e[2:4] for e in self.events("namedEsxi")])

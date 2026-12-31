@@ -777,8 +777,14 @@
       const events = keeper(), hosts = new Map(), failed = new Set(), switched = new Set(), said = new Map(), byPam = new Map(), pasted = pastes();
       const years = noYear();
       let n = 0, records = 0, bareNow = null, yearless = 0, zoned = 0, local = 0;
+      // A log server writes what other machines send it into its own auth.log. Then the lines go from one name to another and
+      // back, which a machine that was given a new name does not do.
+      let on = "", turns = 0;
+      const met = new Set(), bareName = (host) => (/^[\d.]+$/.test(host) ? host : host.replace(/\..*$/, "").toLowerCase());
+      const turn = (host) => { const from = on && bareName(on), to = bareName(host); on = host; if (from === to) return; if (met.has(to)) turns++; else if (met.size < MOST.machines) met.add(to); };
       const put = (s, e) => {
         const at = { ...e, from: `${where.name}, line ${n}` };
+        if (on) at.computer = on;
         if (s.t) at.t = s.t; else { at.t = 1; at.bare = bareNow; }
         if (!s.zoned) at.local = true;
         if (one && one.machine) { at.machine = one.machine; if (at.ref) at.ref = one.machine + " " + at.ref; }
@@ -972,7 +978,7 @@
           if (rest.includes("/etc/ld.so.preload")) preload(s, rest);
           if (!m) { if (label !== JOURNAL && label !== SYSTEM) esxi(s, "", rest); return; }
           const [, host, whole, pid = "", msg] = m, prog = whole.slice(whole.lastIndexOf("/") + 1);
-          if (host && !/^(?:info|warning|error|verbose|panic|trivia|No|Db|In|Wa|Er)$/.test(host)) { if (hosts.has(host) || hosts.size < 200) hosts.set(host, (hosts.get(host) || 0) + 1); }
+          if (host && !/^(?:info|warning|error|verbose|panic|trivia|No|Db|In|Wa|Er)$/.test(host)) { if (host !== on && host !== "localhost") turn(host); if (hosts.has(host) || hosts.size < 200) hosts.set(host, (hosts.get(host) || 0) + 1); }
           let g;
           if (label !== SYSTEM && !one) rising(s, prog, msg); // it needs every line that can make somebody root, and those are in auth.log
           if (/^sshd(?:-session|-auth)?$/i.test(prog)) ssh(s, pid, msg);
@@ -1003,7 +1009,9 @@
           };
           const shown = bare.length && !now ? listed().map((e) => ({ text: cut(`${Object.keys(MONTHS)[e.bare[1] - 1].replace(/^./, (c) => c.toUpperCase())} ${e.bare[2]} ${e.bare.slice(3).map((v) => String(v).padStart(2, "0")).join(":")}  ${e.what}${e.who ? ", " + e.who : ""}${e.command ? ": " + e.command : e.detail ? ": " + e.detail : ""}`, 499), note: e.sign ? cut(e.detail, 120) : "" })) : [];
           const events2 = done.events.filter((e) => !(e.bare && (!now || !e.t)));
-          for (const e of events2) delete e.bare;
+          const several = !one && turns > 2;
+          for (const e of events2) { delete e.bare; if (!several) delete e.computer; }
+          if (several) { out.computers = [...new Set(events2.map((e) => e.computer).filter(Boolean))].slice(0, MOST.machines); out.notes.push(`It has the lines of ${met.size} machines, as a log server's own log does. Findings are made from all of them together.`); }
           events2.sort((a, b) => a.t - b.t);
           finish(out, { events: events2, left: done.left });
           if (shown.length) { out.lists = [{ title: "Log lines with no year", who: "", from: source(where), t: 0, rows: shown }]; out.notes.push("Its lines leave the year out, and it is not known when the file was last changed, so they have no dates. They are in a list instead."); }

@@ -17,7 +17,7 @@ window.Toolkit = (() => {
   const PARTS = 8; // the most choices a filter can have and still be shown as one bar
   const LISTED = 12; // of a long list in a row's panel, before "Show all"
   const DAY = 86400;
-  const BLANK = { tool: "", path: "", at: "", q: "", filters: {}, sort: "", desc: true, from: 0, to: 0 };
+  const BLANK = { tool: "", path: "", at: "", q: "", filters: {}, sort: "", desc: true, from: 0, to: 0, as: "" }; // ``as`` is "map" for a list seen as a picture
   // The "?" card for an opened file's kind, where it has another name.
   const LEARN_OF = { history: "powershell", tools: "remote-tools" };
   // Each question keeps the colour it has on the Investigate page.
@@ -134,7 +134,7 @@ window.Toolkit = (() => {
   // ------------------------------------------------------------ what is showing
 
   const whole = (s) => ({ ...BLANK, ...(s || {}), filters: (s && s.filters) || {} });
-  const keyOf = (s) => JSON.stringify([s.tool, s.path, s.at, s.q, Object.entries(s.filters).filter(([, v]) => v && v.length).sort(([a], [b]) => (a < b ? -1 : 1)), s.sort, s.sort ? !!s.desc : true, s.from || 0, s.to || 0]);
+  const keyOf = (s) => JSON.stringify([s.tool, s.path, s.at, s.q, Object.entries(s.filters).filter(([, v]) => v && v.length).sort(([a], [b]) => (a < b ? -1 : 1)), s.sort, s.sort ? !!s.desc : true, s.from || 0, s.to || 0, s.as || ""]);
 
   // One drop-down panel is open at a time, and a click anywhere else closes it.
   let openDrop = null;
@@ -151,6 +151,8 @@ window.Toolkit = (() => {
     const crumbs = el("nav", { className: "inv-crumbs tk-crumbs", ariaLabel: "Where you are" });
     const title = el("h2", { tabIndex: -1 }), count = el("span", { role: "status" }), saveWords = el("span", {}, "Save this list");
     const save = el("button", { type: "button", onclick: () => saveList() }, icon("download"), saveWords);
+    const ways = V.choice("How to see it", [["", "List"], ["map", "Map"]], "", (as) => move({ as }));
+    ways.classList.add("tk-ways");
     const about = el("div", { className: "tk-about" });
     const search = el("input", { type: "search", spellcheck: false, autocomplete: "off" });
     const picks = el("div", { className: "tk-picks" }), order = el("label", { className: "inline tk-order" });
@@ -161,7 +163,7 @@ window.Toolkit = (() => {
     const scope = el("div", { className: "tk-scope" }, times, shares);
     const stage = el("div", { className: "tk-stage" });
     const viewer = el("section", { className: "tk-view", ariaLabel: "Records" }, el("label", { className: "tk-choose" }, el("span", {}, "Choose a tool"), picker),
-      crumbs, el("div", { className: "results-top" }, title, count, save), about, bar, chips, scope, stage);
+      crumbs, el("div", { className: "results-top" }, title, count, ways, save), about, bar, chips, scope, stage);
 
     const toolOf = (id) => (tools || []).find((t) => t.id === id);
     const scroller = () => { let n = root.parentElement; while (n && !/auto|scroll/.test(getComputedStyle(n).overflowY)) n = n.parentElement; return n || document.scrollingElement; };
@@ -214,7 +216,7 @@ window.Toolkit = (() => {
 
     const ask = (offset, limit, s = state) => {
       const o = { q: s.q, filters: s.filters, sort: s.sort, desc: !!s.desc, offset, limit };
-      return s.path ? ctx.source.look({ path: s.path, at: s.at, ...o }) : ctx.source.tool({ id: s.tool, from: s.from || undefined, to: s.to || undefined, ...o });
+      return s.path ? ctx.source.look({ path: s.path, at: s.at, ...o }) : ctx.source.tool({ id: s.tool, from: s.from || undefined, to: s.to || undefined, as: s.as || undefined, ...o });
     };
 
     // The strip of days keeps the same days however the list is narrowed, or a chosen part of it would move or go.
@@ -327,7 +329,7 @@ window.Toolkit = (() => {
       const tool = toolOf(state.tool);
       search.placeholder = search.ariaLabel = words ? "Find in this file" : state.path ? "Search in this file" : tool ? "Search these " + several(tool.unit || "row") : "Search";
     }
-    function clear() { list = reader = view = null; dropAll(); nameSearch(false); for (const n of [picks, order, hits, chips, times, shares]) n.replaceChildren(); scope.hidden = true; count.textContent = ""; save.hidden = true; }
+    function clear() { list = reader = view = null; dropAll(); nameSearch(false); for (const n of [picks, order, hits, chips, times, shares]) n.replaceChildren(); scope.hidden = true; count.textContent = ""; save.hidden = ways.hidden = true; }
     // The lanes with nothing in them yet, and a line going over them.
     const waiting = (words) => el("div", { className: "tk-wait", role: "status" }, el("p", {}, words), el("div", { ariaHidden: "true" }, el("i"), el("i"), el("i"), el("i"), el("i"), el("b")));
     function failed(e) {
@@ -530,6 +532,8 @@ window.Toolkit = (() => {
       const tool = state.path ? null : toolOf(state.tool), n = rowsIn(view), all = tool && tool.n;
       count.textContent = isText(view) ? "" : narrowed() && all > n ? `${num(n)} of ${counted(all, tool.unit)}` : !n && (view.branches || []).length ? "" : counted(n, unitNow());
       save.hidden = isText(view) || !n;
+      ways.hidden = !!state.path || !view.draws || !window.SignMap;
+      [...ways.children].forEach((b, i) => { b.ariaPressed = String((state.as === "map") === !!i); });
     }
 
     // ---------------------------------------------------------- when, and what kind
@@ -719,7 +723,8 @@ window.Toolkit = (() => {
     function paintBar() {
       const words = isText(view);
       nameSearch(words);
-      const filters = words ? [] : (view.filters || []).filter((f) => (f.options || []).length > 1 || chosenOf(f.id).length);
+      const filters = words ? [] : (view.filters || []).filter((f) => !f.quiet && ((f.options || []).length > 1 || chosenOf(f.id).length)), quiet = words ? [] : (view.filters || []).filter((f) => f.quiet);
+      for (const f of quiet) for (const o of f.options) labels.set(state.tool + "\n" + f.id + "\n" + o.value, nameOf(o)); // it has no button, only what it is called when it is in use
       for (const f of filters) seen.set(f.id, f.label);
       const wanted = words ? [] : [...seen.keys()];
       if (!words && !state.path && (state.from || state.to || (view.columns || []).some((c) => c.type === "time"))) wanted.push("\ndates");
@@ -737,15 +742,16 @@ window.Toolkit = (() => {
       // A short table needs no search box, but one that has been used must stay to be cleared.
       bar.hidden = words ? !view.text : !narrowed() && !(view.branches || []).length && (!rowsIn(view) || (!wanted.length && rowsIn(view) < 6));
       paintTimes();
-      paintShares(filters);
+      const drawn = drawnNow();
+      paintShares(drawn ? [] : filters);
       scope.hidden = !times.childElementCount && !shares.childElementCount;
-      paintChips(filters);
+      paintChips(drawn ? filters : [...filters, ...quiet]); // on the map itself, what was pressed is said under it
       paintOrder();
     }
     // What has been chosen, each one a click from being taken off. What the strip and the bar show as chosen is not said again.
     function paintChips(filters) {
       const chip = (words, off, drop) => el("button", { type: "button", className: "chip", title: "Take this filter off", onclick: () => { (drop ? drop.button : search).focus({ preventScroll: true }); off(); } }, el("span", {}, words), icon("close")), out = [];
-      const cut = shared(filters), dated = state.from || state.to;
+      const cut = drawnNow() ? "" : shared(filters.filter((f) => !f.quiet)), dated = state.from || state.to;
       for (const f of filters) {
         if (f.id === cut) continue;
         const on = chosenOf(f.id), d = drops.get(f.id);
@@ -782,6 +788,7 @@ window.Toolkit = (() => {
       }
       reader = null;
       hits.replaceChildren();
+      if (drawnNow()) return paintMap(view.map, key);
       const branches = view.branches || [], rows = view.rows || [], up = view.crumbs && view.crumbs.length > 1 ? view.crumbs[view.crumbs.length - 2] : null;
       const steps = branches.length || up ? stepList(branches, up) : "";
       if (rows.length) { list = table(rows, key); stage.replaceChildren(el("div", { className: steps ? "tk-split" : "" }, steps, list.node)); return list.fit(); }
@@ -790,6 +797,33 @@ window.Toolkit = (() => {
       const why = narrowed() ? el("div", { className: "tk-said" }, el("h3", {}, "Nothing here matches"), el("p", {}, sayNarrowed()), el("button", { type: "button", className: "tk-next", onclick: clearing }, "Show everything"))
         : branches.length ? "" : el("div", { className: "tk-said" }, ...(up ? [el("p", {}, "No values are kept at this level.")] : state.path || !toolOf(state.tool) ? [el("p", {}, "There is nothing in here.")] : [el("h3", {}, "Nothing here"), el("p", {}, whyNone(toolOf(state.tool)))]));
       stage.replaceChildren(el("div", { className: steps && why ? "tk-split" : "" }, steps, why));
+    }
+    // The list as a picture: signmap.js draws it. Pressing a part of it is a filter, and then its rows are under it.
+    let map = null;
+    const drawnNow = () => state.as === "map" && !!view.map && !!window.SignMap && view.map.blocks.length > 0;
+    function paintMap(model, key) {
+      const on = chosenOf("map"), pick = (id) => choose("map", on.length === 1 && on[0] === id ? [] : [id]), hands = { pick: (id) => map.pick(id) }, fresh = !map || map.model !== JSON.stringify(model);
+      if (fresh) { map = window.SignMap.make(model, hands); map.foot = window.SignMap.foot(model, hands); map.now = el("div", { className: "sm-now" }); }
+      map.pick = pick;
+      const was = map.pressed || "", now = on.join("\n\n"), found = on.length === 1 ? window.SignMap.find(model, on[0]) : null;
+      map.pressed = now;
+      map.press(on);
+      list = on.length ? table(view.rows || [], key) : null;
+      const said = found && window.SignMap.about(found);
+      map.now.replaceChildren(...(on.length ? [el("h3", {}, on.map((v) => labelOf("map", v)).join(", ")), el("p", {}, said || (found ? "No finding was made from these records." : ""), " ", found && found.finding && ctx.finding ? el("button", { type: "button", className: "link", onclick: () => { keep(); ctx.finding(found.finding); } }, "Open the finding") : ""),
+        el("button", { type: "button", className: "sm-off", onclick: () => pick(on[0]) }, icon("close"), "Show all")] : []));
+      map.now.hidden = !on.length;
+      // The picture stays where it stands, so that the keyboard stays on what was pressed.
+      if (stage.firstChild !== map.node) stage.replaceChildren(map.node);
+      while (stage.childNodes.length > 1) stage.lastChild.remove();
+      stage.append(map.now, list ? list.node : map.foot);
+      if (fresh || !map.drawn) { map.drawn = true; map.fit(); }
+      if (list) list.fit();
+      // On a tall map what was asked for is below the edge of the window.
+      if (now && now !== was && painted) requestAnimationFrame(() => {
+        const over = map.now.getBoundingClientRect().top - Math.min(innerHeight, scroller().getBoundingClientRect().bottom);
+        if (root.isConnected && over > -170) scroller().scrollBy({ top: over + 230, behavior: window.SignMap.still() ? "auto" : "smooth" });
+      });
     }
     // What was asked for, for when it finds nothing.
     function sayNarrowed() {

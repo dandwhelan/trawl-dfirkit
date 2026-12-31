@@ -482,7 +482,7 @@ Frontend (`frontend/src/`):
   and no frames.
 - The Toolkit is `web/toolkit.{js,css}` (the website only: `SITE` in
   `tools/build_static.py`). `Toolkit.page(ctx)` draws whatever `ctx.state` says
-  (`tool`, `path`, `at`, `q`, `filters`, `sort`, `desc`, `from`, `to`) and
+  (`tool`, `path`, `at`, `q`, `filters`, `sort`, `desc`, `from`, `to`, `as`) and
   sends every change out through `ctx.go`, so Back works. The tools are
   `TOOLKIT` in `docs/worker.js`: `n()` counts, `table()` says how to list
   (`rows`, `cols`, `facets`, `more`, `way`) and `tableView` does the searching
@@ -492,6 +492,18 @@ Frontend (`frontend/src/`):
   is sent as `tool`. One file is opened by its reader's `look(bytes, where)`;
   files that hold passwords or keys (`SECRET`) never are.
   `tests/test_toolkit.py` runs it all on a made-up break-in.
+- The map of sign-ins is a second way to see the Toolkit's list `signins` (`as: "map"`). "the map of sign-ins" in the worker makes it
+  (`signMap`) from the rows that every other filter leaves, `docs/signmap.js` draws it (`across`, or `down` on a phone) and `paintMap`
+  in `web/toolkit.js` puts it on the page. `endsOf(e)` reads what is at the other end of a row from the row's own words, and
+  `machineOf(e)` whose row it is. A new kind of sign-in goes in `SIGNED` and `MEETS`, how it came in goes in `OVER`, and a way to say
+  the other end in `readEnds`. `wholeCase` says which ways to write an account or a machine are one (`Administrator` and
+  `EXAMPLE\Administrator`), only when nothing else there has that name, and what this machine was called before (`selves`) is itself:
+  real logs have all of that. Every part has an id that is a filter of the list (`map`, which has no button), so its number has to be
+  what the list then shows. What is ordinary or only knocked is joined and counted (`ENDS_OF`, `LINES_OF`), and what has a finding to
+  look at first only when there is no room left. A line's finding is one made from its records (`L.met`, filled by `eventFindings`):
+  asking for the map changes no finding. A time that is `loose` says "own time" there, a part is known by names and so is not kept over
+  a refresh, and both ends of a row go through `standIns`. `tests/test_sign_map.py` draws every map on a stand-in page: no words over
+  others and none outside, on a phone too.
 - The top search box is `searchCase` in the worker and `caseFound` in `web/explorer.js` (the website only). It asks every
   list of `TOOLKIT` with its own `text`, so a new tool is searched by itself, and each number has to be what that list
   shows when it is opened with the same words (tested). A path is searched as one line, folder and name together

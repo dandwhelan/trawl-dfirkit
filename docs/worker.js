@@ -1680,7 +1680,7 @@ window.JEB_WORKER = function jebWorker() {
 
   const newEvidence = () => ({ kinds: new Map(), failed: [], journal: null, prefetch: [], pfByFile: new Map(), pfByExe: new Map(),
     bin: [], hits: new Map(), hitCount: new Map(), index: "", lnk: new Map(), tasks: new Map(), sources: [], byPath: new Map(), byPlace: new Map(), open: [], sent: null, starts: null, drive: null, collector: null, still: null, asRoot: [], strangers: new Map(), theirs: new Map(), saw: new Set(), beneath: null,
-    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), portable: new Set(), seen: new Map(), hunts: [], dropped: 0, zone: null, clock: null } });
+    more: { files: [], machine: [], lists: [], events: [], programs: [], known: [], hashed: 0, accounts: new Map(), logged: new Map(), computers: new Set(), selves: new Set(), portable: new Set(), seen: new Map(), hunts: [], dropped: 0, zone: null, clock: null } });
 
   // Files known by where they are. The readers in docs/evidence read these; the SECURITY hive, which holds
   // stored secrets, is left out on purpose and never read.
@@ -2487,6 +2487,7 @@ window.JEB_WORKER = function jebWorker() {
   function take(s, got, where) {
     const X = E.more, text = (v, most) => String(v === undefined || v === null ? "" : v).slice(0, most);
     const at = ((where.folder || "") + "\\" + (where.name || s.name)).toLowerCase();
+    const names = got.computers || [], other = s.kind === "logs" && names.length && !OWN_LOGS.test(where.folder || ""); // see machineOf
     const wrapped = s.wrap ? [`These lines were in the field "${s.wrap.field}" of an export from a log system. The other fields of the export are not shown.`] : [];
     X.files.push({ at, kind: s.kind, path: s.path, name: s.name, what: text(got.what || s.name, 120), records: got.records || 0, from: got.from || 0, to: got.to || 0,
       notes: [...wrapped, ...(got.notes || [])].slice(0, 8).map((n) => text(n, 400)), counts: (got.counts || []).slice(0, 40), events: (got.events || []).length });
@@ -2498,6 +2499,7 @@ window.JEB_WORKER = function jebWorker() {
     // What another tool found is no record of this machine, and the computers in it can be anybody's.
     if (got.hunt) X.hunts.push({ ...got.hunt, path: s.path, name: s.name, computers: got.computers || [] });
     else for (const name of got.computers || []) if (X.computers.size < 500) X.computers.add(text(name, 255));
+    if (s.kind === "logs" && !other) for (const name of names) if (X.selves.size < 500) X.selves.add(shortName(text(name, 255))); // what this machine was called before, too
     for (const name of got.portable || []) if (X.portable.size < 2000) { const clean = text(name, 255).trim().toLowerCase().replace(/\\+$/, ""); if (clean) X.portable.add(clean); }
     for (const a of got.accounts || []) {
       if (!a || !a.sid || !(a.name || a.folder)) continue;
@@ -2525,7 +2527,7 @@ window.JEB_WORKER = function jebWorker() {
       if (s.kind === "antivirus") { if (!e.path) e.path = e.file; if (!e.command) e.command = e.process; }
       const p = tidy(e.path, e.who && !/^S-1-/i.test(e.who) ? e.who : s.user);
       X.events.push({ t: Math.floor(e.t), src: s.kind, kind: text(e.kind, 30), what: e.kind === "browsed" && e.visit === false ? "Folder known to File Explorer (the folder's own time, not a visit)" : text(e.what, 120), who: text(e.who, 120), folder: p ? p.folder : "", name: p ? p.name : "", bare: !!p && p.bare,
-        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), ref: text(e.ref, 60), ...(e.hidden === true ? { hidden: true } : {}), ...(e.record ? { record: e.record } : {}), ...(e.url ? { link: text(e.url, 500) } : {}), ...(e.version ? { product: text(e.product, 200), version: text(e.version, 60), maker: text(e.maker, 100) } : {}), began: e.first > 0 ? Math.floor(e.first) : 0,
+        detail: text(e.detail, 400), from: text(e.from, 200), command: text(e.command, 4000), decoded: text(e.decoded, 4000), browser: text(e.browser, 40), profile: text(e.profile, 60), sent: e.sent > 0 ? e.sent : 0, received: e.received > 0 ? e.received : 0, local: !!e.local, host: text(e.host, 120), ref: text(e.ref, 60), ...(other ? { computer: text(e.computer || names[0], 255) } : s.kind === "linux" && e.computer ? { computer: text(e.computer, 255) } : {}), ...(e.hidden === true ? { hidden: true } : {}), ...(e.record ? { record: e.record } : {}), ...(e.url ? { link: text(e.url, 500) } : {}), ...(e.version ? { product: text(e.product, 200), version: text(e.version, 60), maker: text(e.maker, 100) } : {}), began: e.first > 0 ? Math.floor(e.first) : 0,
         ...(e.apart >= 0 ? { apart: e.apart } : {}),
         ...((s.kind === "links" || s.kind === "browser") && e.kind === "opened" && /^[a-z]:\\/i.test(e.path || "") ? { drive: e.path.slice(0, 2).toLowerCase() } : {}),
         ...(s.kind === "weblog" || FROM_AFAR.has(s.kind) ? { path: e.at || s.path, page: text(e.page, 300), sign: text(e.sign, 30), level: text(e.level, 10), after: e.after > 0, times: e.count > 0 ? e.count : 0, ...(s.kind === "antivirus" ? { machine: text(e.machine, 100), threat: text(e.name, 200), done: text(e.done, 10), hash: text(e.hash, 64) } : {}) } : s.kind === "linux" ? { path: s.path, ...(e.machine ? { machine: text(e.machine, 100) } : {}), sign: text(e.sign, 30), ...(e.page ? { page: text(e.page, 300) } : {}) } : {}) });
@@ -5208,6 +5210,7 @@ window.JEB_WORKER = function jebWorker() {
   // Findings that are events: the same thing happening many times is one finding.
   const MOST_BEHIND = 300; // records of one finding that are looked through for addresses, sites and hashes
   function eventFindings(startId) {
+    L.met = [];
     // A browser's settings say which extensions it has, and nothing of the pages it was on.
     const X = E.more, have = new Set([...X.files.map((f) => (/^(?:(?:secure )?preferences|extensions\.json)$/i.test(f.name) ? "extensions" : f.kind)), ...(E.journal ? ["journal"] : [])]), found = [], totals = {}, rules = [];
     // Of the browsers' histories, only the one Windows keeps itself has the files that were opened.
@@ -5243,6 +5246,7 @@ window.JEB_WORKER = function jebWorker() {
         let g = groups.get(key);
         if (!g) groups.set(key, g = { key, n: 0, first: e.t, last: e.t, sent: 0, received: 0, apart: 0, e, head: null, who: new Set() });
         g.n++; g.sent += e.sent; g.received += e.received; g.apart += e.apart === undefined ? e.sent : e.apart;
+        if (isSigned(e)) for (const x of endsOf(e)) (g.met || (g.met = new Set())).add(lineOf(e, x)); // for the map of sign-ins
         if (INTEL && (g.made || (g.made = [])).length < MOST_BEHIND) g.made.push(e);
         if (L.tells) (g.told || (g.told = [])).push(e);
         if (r.run || ((r.calm || r.sum) && !r.many && !r.total)) (g.all || (g.all = [])).push(e);
@@ -5265,6 +5269,7 @@ window.JEB_WORKER = function jebWorker() {
       kept.sort(r.sort && kept.length > R.artefacts.cap ? r.sort : (a, b) => b.last - a.last);
       if (!kept.length) continue;
       totals[r.id] = kept.length;
+      for (const g of kept.slice(R.artefacts.cap)) if (g.met) L.met.push({ id: 0, rule: r.id, lines: g.met });
       const over = r.capNote && kept.length > R.artefacts.cap ? r.capNote(kept.length - R.artefacts.cap, kept.length) : "";
       for (const g of kept.slice(0, R.artefacts.cap)) {
         const e = g.head || g.e, names = [...g.who].sort();
@@ -5279,6 +5284,7 @@ window.JEB_WORKER = function jebWorker() {
         const more = inFiles + (r.sum ? r.sum(g).replace(/^\.(?=\s)/, "") : ""); // the full stop before it is put there below
         const as = r.before && r.before(e.was ? { ...e, ...e.was, self: e } : e); // the rule and the words it had before
         if (g.made) L.behind.set(startId + found.length, g.made);
+        if (g.met) L.met.push({ id: startId + found.length, rule: r.id, lines: g.met });
         const baseDetail = told.detail ? told.detail : many ? `${r.by ? r.by(g) : ""}The newest: ${newest}. ${shownEvent.detail}` : e.detail + (more ? (/[.]$/.test(e.detail) ? "" : ".") + more : "");
         const detail = over ? (baseDetail ? `${baseDetail.replace(/\.$/, "")}. ${over}` : over) : baseDetail;
         found.push({ id: startId + found.length, key: as ? findingKey(as[0], as[1] + (e.machine ? " | on " + e.machine : "")) : findingKey(r.keyed || r.id, g.key), rule: r.id, folder: many ? "" : e.folder, name: many ? "" : e.name, size: 0, created: "", modified: "", changed: "", born: "", accessed: "", gone: 0, flags: "",
@@ -5939,22 +5945,32 @@ window.JEB_WORKER = function jebWorker() {
     for (const t of all) { if (t < from) before++; else n[Math.floor((t - from) / step)]++; }
     return { from, step, n, before };
   }
+  // A filter's value for a row can be several, such as the records an address is in. ``quiet`` is a filter that has no button of
+  // its own: it is only told of when it is in use.
+  const hasOf = (want, now) => (Array.isArray(now) ? now.some((v) => want.has(v)) : want.has(now)), addTo = (counts, now) => { for (const v of Array.isArray(now) ? now : [now]) counts.set(v, (counts.get(v) || 0) + 1); };
   function tableView(t, ask) {
     const q = withoutDrive(ask.q || "").toLowerCase(), from = ask.from || 0, to = ask.to || Infinity, offset = Math.max(0, ask.offset || 0), limit = Math.min(2000, Math.max(1, ask.limit || 200));
     const facets = (t.facets || []).map(([id, label, of, words]) => ({ id, label, of, words, want: new Set((ask.filters && ask.filters[id]) || []), counts: new Map() }));
+    // The map is drawn from the rows that every other filter leaves, so it says what pressing a part of it gives.
+    const pressed = new Set((ask.filters && ask.filters.map) || []);
+    let drawn = null;
+    if (t.draw && (ask.as === "map" || pressed.size)) {
+      drawn = t.draw(t.rows.filter((row) => (!q || t.text(row).toLowerCase().includes(q)) && facets.every((f) => !f.want.size || hasOf(f.want, f.of(row))) && !((from || to < Infinity) && t.time && (t.time(row) < from || t.time(row) > to))));
+      facets.push({ id: "map", label: "On the map", of: drawn.of, words: drawn.words, quiet: true, want: pressed, counts: new Map() });
+    }
     const found = [], times = [];
     for (const row of t.rows) {
       if (q && !t.text(row).toLowerCase().includes(q)) continue;
       // A row that fails one filter only still counts beside that filter's choices, so they say what clicking gives.
       let fails = 0, where = null;
-      for (const f of facets) { f.now = f.of(row); if (f.want.size && !f.want.has(f.now)) { fails++; where = f; if (fails > 1) break; } }
+      for (const f of facets) { f.now = f.of(row); if (f.want.size && !hasOf(f.want, f.now)) { fails++; where = f; if (fails > 1) break; } }
       if (fails > 1) continue;
       if (t.time) {
         const at = t.time(row);
         if (!fails && at > 0) times.push(at); // the strip shows every date, with the part looked at marked on it
         if ((from || to < Infinity) && (at < from || at > to)) continue;
       }
-      for (const f of facets) if (!fails || f === where) f.counts.set(f.now, (f.counts.get(f.now) || 0) + 1);
+      for (const f of facets) if (!fails || f === where) addTo(f.counts, f.now);
       if (!fails) found.push(row);
     }
     const col = t.cols.find((c) => c[0] === ask.sort) || t.cols.find((c) => c[0] === t.sort) || t.cols[0], desc = ask.sort ? !!ask.desc : t.desc !== false, dir = desc ? -1 : 1;
@@ -5962,8 +5978,9 @@ window.JEB_WORKER = function jebWorker() {
     found.sort((a, b) => { const x = keys.get(a), y = keys.get(b); return x < y ? -dir : x > y ? dir : 0; });
     return { title: t.title || "", when: spread(times), columns: t.cols.map(([id, label, type]) => ({ id, label, type })), total: found.length, sort: col[0], desc,
       rows: found.slice(offset, offset + limit).map((row) => ({ cells: t.cols.map((c) => { const v = c[3](row); return typeof v === "string" && v.length > 300 && !ask.uncut ? v.slice(0, 299) + "\u2026" : v; }), more: t.more ? t.more(row).filter((m) => m && m.value !== "" && m.value !== 0 && m.value !== undefined) : [], ...(t.way ? t.way(row) : {}) })),
-      filters: facets.map((f) => ({ id: f.id, label: f.label, options: [...f.counts].filter(([v]) => v !== "" && v !== undefined).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, MOST_OPTIONS).map(([v, n]) => ({ value: v, label: f.words ? f.words(v) : v, n })) }))
-        .filter((f) => f.options.length > 1 || facets.find((x) => x.id === f.id).want.size), notes: t.notes || [] };
+      ...(t.draw && t.drawn() ? { draws: true } : {}), ...(drawn && ask.as === "map" ? { map: drawn.shown } : {}),
+      filters: facets.map((f) => (f.quiet ? { id: f.id, label: f.label, quiet: true, options: [...f.want].map((v) => ({ value: v, label: f.words(v), n: f.counts.get(v) || 0 })) } : { id: f.id, label: f.label, options: [...f.counts].filter(([v]) => v !== "" && v !== undefined).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, MOST_OPTIONS).map(([v, n]) => ({ value: v, label: f.words ? f.words(v) : v, n })) }))
+        .filter((f) => (f.options.length > 1 && !f.quiet) || facets.find((x) => x.id === f.id).want.size), notes: t.notes || [] };
   }
   const whole = (folder, name) => (folder && name ? folder + "\\" + name : folder || name || "");
   const dayName = (t) => stampOf(t).slice(0, 10);
@@ -5992,8 +6009,262 @@ window.JEB_WORKER = function jebWorker() {
   const factOf = (g, label) => { const f = g.facts.find((x) => x.label === label); return f ? f.value : ""; };
 
   const isGuard = (e) => /^defender-/.test(e.kind);
-  const SIGNED = new Set(["logon", "logon-failed", "logoff", "rdp-in", "rdp-out", "server-access", "account", "group", "explicit-logon", "lockout", "computer-account", "ticket", "gateway", "remote-shell", "service-account", "vpn-in", "vpn-failed"]);
+  const SIGNED = new Set(["logon", "logon-failed", "logoff", "rdp-in", "rdp-out", "server-access", "account", "group", "explicit-logon", "lockout", "computer-account", "ticket", "gateway", "remote-shell", "service-account", "vpn-in", "vpn-failed", "logon-as"]);
+  // A shortcut or a jump list that starts Remote Desktop's own program says which machine it goes to.
+  const linkTo = (e) => (e.src === "links" && /^mstsc\.exe$/i.test(e.name) && (/(?:^|\s)\/v:?\s?["']?([^\s"';,]{1,253})/i.exec(e.command || e.detail) || [])[1]) || "";
+  const isSigned = (e) => SIGNED.has(e.kind) || !!linkTo(e), signedWhat = (e) => (linkTo(e) ? (e.kind === "shortcut" ? "Remote Desktop shortcut saved" : "Remote Desktop opened from a jump list or shortcut") : e.what);
   const DRIVES = new Set(["usb", "share", "share-file", "device", "volume", "mounted"]);
+
+  // ---- the map of sign-ins
+  // "Sign-ins and accounts" as a picture: which machines and addresses signed in to which, and with which account. What is at
+  // the other end of a row is in the row's own words, such as "From 10.0.0.31, workstation WS01" or "To FS02". Everything on the
+  // map that can be pressed is a filter of the list, so the number beside it is the number of rows the filter leaves.
+  // docs/signmap.js draws it.
+  const MEETS = /^(?:logon|logon-failed|rdp-in|rdp-out|server-access|lockout|ticket|gateway|remote-shell|vpn-in|vpn-failed|logon-as)$/, FAILS = /^(?:logon-failed|vpn-failed|lockout)$/, NOWHERE = [], AT_ITSELF = ["here"];
+  const SCREEN = /^(?::(?!:)|tty\w|pts\/\d|seat\d|console$|tmux\()|:S\.\d{1,4}$/i, AT_IT = /\bat the (?:keyboard|machine|desktop|screen)\b|\bunlock|scheduled task|\(su\)|^Wrong password$|^Refused to run|with other credentials|cached/i, OVER_IT = /remote desktop|\bSSH\b/i;
+  // How somebody came in, in a word: what the rows call it is longer.
+  const OVER = [[/remote desktop/i, "Remote Desktop"], [/\bSSH\b/i, "SSH"], [/\bVPN\b/i, "VPN"], [/WinRM|remoting|remote shell|PowerShell/i, "PowerShell"], [/\bTelnet\b/i, "Telnet"], [/\bFTP\b/i, "FTP"], [/SQL Server/i, "SQL Server"], [/ESXi host/i, "ESXi"], [/with other credentials/i, "With other credentials"], [/over the network|^Reached this server|NTLM|Kerberos/i, "Network"]];
+  function waysOf(lines) {
+    const said = new Set();
+    for (const l of lines) {
+      const its = OVER.filter(([rx]) => [...l.how.keys()].some((what) => rx.test(what))).map(([, name]) => name);
+      for (const name of its) if (name !== "Network" || !its.includes("SSH")) said.add(name); // Linux's own list of sign-ins has the same ones and cannot say that it was SSH
+    }
+    return OVER.map(([, name]) => name).filter((name) => said.has(name)).slice(0, 2);
+  }
+  const OWN_LOGS = /(?:^|\\)windows\\system32\\winevt\\logs$/i;
+  const shortName = (name) => (/^[\d.]+$|:/.test(name) ? name : name.replace(/\..*$/, "")).toLowerCase();
+  // The machine this collection is from: what it says itself, or what its logs say when they all name the same one.
+  function thisMachine() {
+    if (E.self === undefined) { const own = E.more.machine.find((m) => m.label === "Computer name"); E.self = own ? own.value : E.more.computers.size === 1 ? [...E.more.computers][0] : ""; }
+    return E.self;
+  }
+  // The machine a row was written on. A log server has many. An event log that was handed over by itself can be from any, and
+  // its events say which (``computer``); one in its own place is from the machine that was collected.
+  const machineOf = (e) => e.machine || e.computer || thisMachine();
+  // What was at the other end: ``way`` is "in", "out", or "here" for the machine itself, and ``as`` the account that was used
+  // over there. A gateway has one on each side.
+  function endsOf(e) {
+    if (!MEETS.test(e.kind) && !linkTo(e)) return NOWHERE;
+    // Failed sign-ins come by the hundred thousand, and most say the same.
+    const all = E.ends || (E.ends = { of: new WeakMap(), said: new Map() });
+    let ends = all.of.get(e);
+    if (ends) return ends;
+    const key = [e.src, e.kind, e.what, e.host, e.detail, e.machine || e.computer || "", linkTo(e)].join("\n");
+    ends = all.said.get(key);
+    if (!ends) {
+      ends = readEnds(e);
+      for (const x of ends) x.end = x.way + "\n" + shortName(machineOf(e)) + "\n" + x.other.toLowerCase();
+      if (all.said.size < 50000) all.said.set(key, ends);
+    }
+    all.of.set(e, ends);
+    return ends;
+  }
+  function readEnds(e) {
+    const said = e.src === "linux" ? "" : e.detail, word = (rx, text = said) => (rx.exec(text) || [])[1] || ""; // in a Linux detail an address can be part of a command
+    const from = word(/(?:^|[,.] )from \\*([^\s,]{1,253})/i), to = word(/(?:^|, )to \\*([^\s,]{1,253})/i), name = word(/\bworkstation \\*([^,]{1,100})/i) || word(/^(?:On \S+ )?From \S+ \(([^()\s]{1,100})\)/, e.detail);
+    const link = linkTo(e), asked = e.kind === "logon-as", out = !!link || asked || e.kind === "rdp-out" || (e.kind === "remote-shell" && /^To /.test(said)), gate = e.kind === "gateway" || /gateway|policy server/i.test(e.what), at = shortName(machineOf(e)), failed = FAILS.test(e.kind);
+    const as = out ? word(/\bsigning in as (.{1,200}?)\. The time is when/) || word(/^as (.{1,200}?), to /i) || word(/^To \S+ as (.{1,200})$/) : "";
+    const sits = !asked && !out && AT_IT.test(e.what); // whoever sat at the machine: only an address says that they did not, because the name beside it is the machine's own, or the one it had before
+    const port = (v) => v.replace(/^\[([\da-f:.]+)\](?::\d{1,5})?$/i, "$1").replace(/^([^:]+):\d{1,5}$/, "$1"); // a connection can be saved with one
+    const other = port(link || (asked ? to.replace(/^[a-z][\w-]{1,20}\//i, "").replace(/\$$/, "") : e.kind === "server-access" ? e.host : gate ? from || addressOf(said) : sits ? addressOf(e.host) || addressOf(said) : e.host || addressOf(said) || (out ? to : from || name || word(/^Tries came from \\*(\S{1,100})/))));
+    const self = (v) => LOOPBACK.test(v) || /^localhost$/i.test(v) || (!!at && shortName(v) === at) || (!e.machine && !e.computer && E.more.selves.has(shortName(v))), end = (way, v, says = "") => ({ way, other: v, name: says, as, failed });
+    if (!other || SCREEN.test(other)) return other || asked || AT_IT.test(e.what) ? [end("here", "", name)] : NOWHERE; // the name is for standIns alone
+    // A session over the network from the machine itself is what a tunnel looks like, so that one is drawn.
+    if (self(other) && !(LOOPBACK.test(other) && OVER_IT.test(e.what))) return [end("here", other, name)];
+    const ends = [end(out ? "out" : "in", other, !out && name !== other && !self(name) && !/^null$/i.test(name) ? name : "")];
+    if (gate && to && !self(to)) ends.push(end("out", to));
+    return ends;
+  }
+  // For the list: a gateway's row has two.
+  function otherEnds(e) {
+    const ends = endsOf(e).map((x) => x.other).filter(Boolean);
+    return ends.length > 1 ? ends : ends[0] || e.host || (e.src === "linux" ? "" : addressOf(e.detail));
+  }
+  const lineOf = (e, x) => x.end + "\n" + (e.src === "linux" ? e.who : e.who.toLowerCase());
+  // A name with its domain and the same name without it are one, unless something else has that name as well.
+  function withDomain(names) {
+    const long = new Map();
+    for (const low of names) { const cut = addressOf(low) ? 0 : low.indexOf("."); if (cut > 0) { const short = low.slice(0, cut); long.set(short, long.has(short) && long.get(short) !== low ? "" : low); } }
+    return (low) => long.get(low) || low;
+  }
+  // What is known from the whole case, whatever the list is narrowed to. A machine can be written as "HERON" and as
+  // "heron.example.test", and an account as "Administrator", "EXAMPLE\Administrator" and "EXAMPLE.TEST\Administrator":
+  // ``line`` says for each way to write them which line of the map it is, and ``low`` which machine. ``got`` is who ever got in,
+  // because an address that only knocked is something else than one that came in on another day.
+  function wholeCase() {
+    if (E.whole) return E.whole;
+    const seen = new Map(), line = new Map(), got = new Set(), here = new Map();
+    for (const e of E.more.events) for (const x of endsOf(e)) {
+      const key = lineOf(e, x), one = seen.get(key);
+      if (!one) seen.set(key, { x, who: key.slice(x.end.length + 1), in: !x.failed }); else if (!x.failed) one.in = true;
+    }
+    const apart = (who) => { const cut = who.indexOf("\\"), at = who.lastIndexOf("@"); return cut >= 0 ? [who.slice(0, cut), who.slice(cut + 1)] : at > 0 ? [who.slice(at + 1), who.slice(0, at)] : ["", who]; };
+    const low = withDomain([...seen.values()].map(({ x }) => x.other.toLowerCase())), domainOf = withDomain([...seen.values()].map(({ who }) => apart(who)[0].toLowerCase()));
+    const placed = [...seen].map(([key, { x, who, in: came }]) => {
+      const [domain, name] = apart(who), end = x.end.slice(0, x.end.length - x.other.length) + low(x.other.toLowerCase()), bare = end + "\n" + name, of = domain === "." ? "" : domainOf(domain.toLowerCase());
+      if (of) here.set(bare, here.has(bare) && here.get(bare) !== of ? "" : of);
+      return { key, end, bare, of, name, came };
+    });
+    for (const one of placed) {
+      const of = one.of || (one.name && here.get(one.bare)) || "", own = one.end + "\n" + (of ? of + "\\" : "") + one.name;
+      line.set(one.key, { key: own, end: one.end });
+      if (one.came) got.add(own).add(one.end);
+    }
+    return (E.whole = { line, low: (other) => low(other.toLowerCase()), got });
+  }
+  // The strongest finding made from the rows of each line, and the strongest that names an address in any record. One that looks
+  // ordinary, or that somebody set aside, counts for nothing.
+  function signFindings(same) {
+    const whole = findings(), best = new Map();
+    if (!whole.ready) return { best, named: () => null };
+    const rules = new Map(whole.catalogue.rules.map((r) => [r.id, r])), of = new Map(whole.findings.map((f) => [f.id, f])), by = INTEL ? namers().by : new Map();
+    const tell = (f, rule) => ({ score: f ? rankOf(f, rules) : rule.weight + 1, title: titled(rule), key: f ? f.key : 0, when: f ? f.when : "" }), beats = (a, b) => !b || a.score > b.score || (a.score === b.score && a.when > b.when);
+    for (const m of L.met) { const one = tell(of.get(m.id), rules.get(m.rule)); for (const written of m.lines) { const { key } = same.get(written) || { key: written }; if (beats(one, best.get(key))) best.set(key, one); } }
+    return { best, named: (other) => (LOOPBACK.test(other) ? [] : by.get("ip|" + other.toLowerCase()) || []).reduce((top, f) => { const one = tell(f, rules.get(f.rule)); return beats(one, top) ? one : top; }, null) };
+  }
+  // How much of it is drawn by itself. The rest is joined, and it is said how many that is. What has a finding to look at first
+  // is only joined when there is no room left.
+  const DRAWN = 12, BLOCKS = 8, LINES_OF = { first: 5, worth: 4, plain: 3, failed: 2 }, ENDS_OF = { first: DRAWN, worth: 8, plain: 6, knocked: 3 };
+  function signMap(rows) {
+    const { line: same, low: lowOf, got } = wholeCase(), { best, named } = signFindings(same), blocks = new Map(), ends = new Map(), lines = new Map(), whole = new Map(), said = new Map();
+    const blank = () => ({ n: 0, failed: 0, met: [0, 0], tried: [0, 0], loose: false }), ORDER = ["first", "worth", "plain", "failed", "knocked"];
+    const put = (s, e, failed) => {
+      const span = failed ? s.tried : s.met, from = e.began && e.began < e.t ? e.began : e.t;
+      if (failed) s.failed++; else s.n++;
+      if (!span[0] || from < span[0]) span[0] = from;
+      if (e.t > span[1]) span[1] = e.t;
+      if (e.loose) s.loose = true;
+    };
+    const join = (list) => list.reduce((s, x) => { // several into one
+      s.n += x.n; s.failed += x.failed; s.loose = s.loose || x.loose;
+      for (const k of ["met", "tried"]) if (x[k][0]) { if (!s[k][0] || x[k][0] < s[k][0]) s[k][0] = x[k][0]; if (x[k][1] > s[k][1]) s[k][1] = x[k][1]; }
+      return s;
+    }, blank());
+    let apart = 0;
+    for (const e of rows) {
+      const its = endsOf(e), at = shortName(machineOf(e));
+      if (!its.length) { apart++; continue; }
+      let block = blocks.get(at);
+      if (!block) blocks.set(at, block = { at, name: machineOf(e), here: blank(), all: blank(), in: [], out: [] });
+      if (its[0].way !== "here") put(block.all, e, its[0].failed);
+      for (const x of its) {
+        if (x.way === "here") { put(block.here, e, x.failed); continue; }
+        const { key, end: place } = same.get(lineOf(e, x)), low = lowOf(x.other);
+        let end = ends.get(place), line = lines.get(key);
+        if (x === its[0] || low !== lowOf(its[0].other)) whole.set(low, (whole.get(low) || 0) + 1);
+        if (!end) { ends.set(place, end = { key: place, low, other: x.other, forms: new Map(), names: new Map(), lines: [] }); block[x.way].push(end); }
+        if (!line) { lines.set(key, line = { key, who: e.who, forms: new Map(), how: new Map(), used: new Map(), saved: 0, ...blank() }); end.lines.push(line); }
+        end.forms.set(x.other, (end.forms.get(x.other) || 0) + 1);
+        line.forms.set(e.who, (line.forms.get(e.who) || 0) + 1);
+        put(line, e, x.failed);
+        if (x.name && end.names.size < 50) end.names.set(x.name, (end.names.get(x.name) || 0) + 1);
+        if (x.as && line.used.size < 20 && bareAccount(x.as) !== bareAccount(e.who)) line.used.set(x.as, (line.used.get(x.as) || 0) + 1);
+        const what = signedWhat(e);
+        line.how.set(what, (line.how.get(what) || 0) + 1);
+        if (/\bsaved$/.test(what)) line.saved++; // a connection kept as a file, which does not show that it was used
+      }
+    }
+    const began = (x) => x.met[0] || x.tried[0], early = (a, b) => began(a) - began(b) || (a.key < b.key ? -1 : 1), most = (map, k) => [...map].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, k).map(([v]) => v);
+    // What was written in several ways is shown in one: an account with its domain, and a machine without. The others are said.
+    const longer = (a, b) => /[\\@]/.test(b) - /[\\@]/.test(a) || a.length - b.length, others = (forms, own) => [...new Map([...forms.keys()].filter((v) => v.toLowerCase() !== own.toLowerCase()).map((v) => [v.toLowerCase(), v])).values()].slice(0, 3);
+    for (const end of ends.values()) if (end.forms.size > 1) {
+      end.other = most(end.forms, 50).sort((a, b) => a.length - b.length)[0];
+      for (const v of others(end.forms, end.other)) end.names.set(v, (end.names.get(v) || 0) + end.forms.get(v));
+    }
+    for (const line of lines.values()) {
+      if (line.forms.size > 1) line.who = most(line.forms, 50).sort(longer)[0];
+      const top = best.get(line.key), score = top ? top.score : 0;
+      Object.assign(line, { score, title: top ? top.title : "", finding: top ? top.key : 0, cls: score >= 4 ? "first" : !got.has(line.key) ? "failed" : score === 3 ? "worth" : "plain" });
+    }
+    for (const end of ends.values()) {
+      const other = named(end.other), top = end.lines.reduce((a, l) => (l.title && (!a || l.score > a.score) ? l : a), null), more = other && other.score >= 4 && (!top || other.score > top.score) ? other : null;
+      const score = more ? more.score : top ? top.score : 0;
+      Object.assign(end, join(end.lines), { score, title: more ? more.title : top ? top.title : "", finding: more ? more.key : top ? top.finding : 0, elsewhere: !!more,
+        cls: score >= 4 ? "first" : !got.has(end.key) ? "knocked" : score === 3 ? "worth" : "plain" });
+    }
+    const placeOfEnd = (v) => (LOOPBACK.test(v) ? "self" : !addressOf(v) ? "name" : MESH.test(v) ? "shared" : PRIVATE.test(v) ? "inside" : "internet");
+    // The ones that stay by themselves: the strongest, then what is on the internet, then what is seldom seen.
+    const choose = (list, room) => (list.length <= room ? list : [...list].sort((a, b) => b.score - a.score || (placeOfEnd(b.other || "x") === "internet") - (placeOfEnd(a.other || "x") === "internet") || a.n + a.failed - b.n - b.failed || early(a, b)).slice(0, Math.max(0, room))).sort(early);
+    const several = [...blocks.values()].filter((b) => b.in.length || b.out.length).length > 1, on = (block) => (several ? " on " + (block.name || "this machine") : ""), many = (n, word) => `${n.toLocaleString("en-GB")} ${word}`;
+    const facts = (s) => ({ n: s.n, failed: s.failed, met: s.met, tried: s.tried, loose: s.loose });
+    const LINE_WORDS = { first: "with a finding to look at first", worth: "with a finding worth a look", plain: "with nothing unusual", failed: "that never got in", knocked: "that only knocked" };
+    const users = (a, b) => /\$$/.test(a.who) - /\$$/.test(b.who); // a person's account before the computer's own
+    // Tries that failed and have a finding, from an address that got in as well, are why that one is worth a look.
+    const tried = (list, end) => { const top = end.cls === "worth" ? list.find((l) => l.cls === "failed" && l.score === 3) : null; return top ? { title: top.title, finding: top.finding, worth: true } : {}; };
+    const lineShown = (l, end, way, ids, block) => {
+      const id = "line\n" + l.key, who = l.who || "No account name";
+      l.ids = [id, ...ids];
+      said.set(id, `${who} ${way === "in" ? "from" : "to"} ${end.other}${on(block)}`);
+      return { id, who: l.who, cls: l.cls, title: l.title, finding: l.finding, how: most(l.how, 4), by: waysOf([l]), ...(others(l.forms, l.who).length ? { also: others(l.forms, l.who) } : {}), ...(l.used.size ? { used: most(l.used, 2) } : {}), ...(l.saved ? { saved: l.saved } : {}), ...tried([l], end), ...facts(l) };
+    };
+    const endShown = (end, way, ids, block) => {
+      const id = "end\n" + end.low, all = [id, ...ids], out = [];
+      said.set(id, end.other);
+      for (const cls of ORDER) {
+        const list = end.lines.filter((l) => l.cls === cls), room = LINES_OF[cls];
+        if (!list.length) continue;
+        const own = list.length <= room ? choose(list, room) : cls === "first" || cls === "worth" ? choose(list, room - 1) : [], rest = list.filter((l) => !own.includes(l));
+        for (const l of own.sort(users)) out.push(lineShown(l, end, way, all, block));
+        if (!rest.length) continue;
+        const some = "some\n" + cls + "\n" + end.key;
+        said.set(some, `${many(rest.length, "accounts")} ${LINE_WORDS[cls]}, ${way === "in" ? "from" : "to"} ${end.other}${on(block)}`);
+        for (const l of rest) l.ids = [some, ...all];
+        out.push({ id: some, cls, accounts: rest.length, more: own.length > 0, by: waysOf(rest), ...tried(rest, end), ...facts(join(rest)) });
+      }
+      return { id, name: end.other, says: most(end.names, 3), ...(blocks.has(shortName(end.other)) ? { here: true } : {}), where: placeOfEnd(end.other), cls: end.cls, title: end.title, finding: end.finding, elsewhere: end.elsewhere, rows: whole.get(end.low), lines: out, ...facts(end) };
+    };
+    const sideShown = (block, way, room) => {
+      const out = [], ids = several ? ["block\n" + block.at] : [];
+      let left = room;
+      for (const cls of ["first", "worth", "plain", "knocked"]) {
+        const list = block[way].filter((x) => x.cls === cls);
+        if (!list.length) continue;
+        const fits = Math.min(ENDS_OF[cls], left), own = list.length <= fits || list.length === 1 ? choose(list, list.length) : cls === "first" ? choose(list, Math.max(1, fits - 1)) : cls === "worth" ? choose(list, Math.min(4, fits - 1)) : [];
+        const rest = list.filter((x) => !own.includes(x));
+        left -= own.length;
+        for (const end of own) out.push(endShown(end, way, ids, block));
+        if (!rest.length) continue;
+        const id = ["many", cls, way, block.at].join("\n"), names = new Set(rest.flatMap((x) => x.lines.map((l) => l.who.toLowerCase())));
+        const internet = count(rest, (x) => placeOfEnd(x.other) === "internet");
+        said.set(id, `${many(rest.length, internet === rest.length ? "addresses" : "machines")} ${LINE_WORDS[cls]}${way === "out" ? ", gone to" : ""}${on(block)}`);
+        for (const end of rest) { const itself = "end\n" + end.low; said.set(itself, end.other); for (const l of end.lines) l.ids = [itself, id, ...ids]; }
+        out.push({ id, cls, machines: rest.length, more: own.length > 0, by: waysOf(rest.flatMap((x) => x.lines)), accounts: names.size, internet, busiest: rest.reduce((a, b) => (b.n + b.failed > a.n + a.failed ? b : a)).other, ...facts(join(rest)) });
+      }
+      return out;
+    };
+    // The machine with the strongest finding first, and of two alike the one it began on.
+    for (const block of blocks.values()) for (const way of ["in", "out"]) for (const x of block[way]) {
+      const rank = ORDER.indexOf(x.cls);
+      if (block.top === undefined || rank < block.top) { block.top = rank; block.start = began(x); } else if (rank === block.top && began(x) < block.start) block.start = began(x);
+    }
+    const met = [...blocks.values()].filter((b) => b.in.length || b.out.length).sort((a, b) => a.top - b.top || a.start - b.start || (a.at < b.at ? -1 : 1)), room = met.length > 3 ? 5 : met.length > 1 ? 8 : DRAWN;
+    const shown = met.slice(0, met.length > BLOCKS ? BLOCKS - 1 : BLOCKS).map((block) => {
+      if (several) said.set("block\n" + block.at, "Everything on " + (block.name || "this machine"));
+      const it = { id: several ? "block\n" + block.at : "", name: block.name, in: sideShown(block, "in", room), out: sideShown(block, "out", room) }, came = it.in.flatMap((x) => (x.lines || []).filter((l) => l.who && l.n));
+      // The same account that went on from here after it had come in. One clock that is not UTC cannot be held against one that is.
+      for (const end of it.out) for (const l of end.lines || []) {
+        const before = l.who ? came.filter((c) => bareAccount(c.who) === bareAccount(l.who) && c.met[0] <= l.met[1] && c.loose === l.loose).sort((a, b) => ORDER.indexOf(a.cls) - ORDER.indexOf(b.cls) || b.met[0] - a.met[0])[0] : null;
+        if (before) l.after = before.id;
+      }
+      return it;
+    });
+    const rest = met.slice(shown.length);
+    if (rest.length) {
+      said.set("blocks", many(rest.length, "more machines"));
+      for (const block of rest) { said.set("block\n" + block.at, "Everything on " + (block.name || "this machine")); for (const end of [...block.in, ...block.out]) { said.set("end\n" + end.low, end.other); for (const l of end.lines) l.ids = ["end\n" + end.low, "block\n" + block.at, "blocks"]; } }
+    }
+    // An address counts once, by the strongest that is known of it.
+    const here = [...blocks.values()].filter((b) => b.here.n || b.here.failed), each = new Map();
+    for (const end of ends.values()) { const rank = ORDER.indexOf(end.cls); if (!each.has(end.low) || rank < each.get(end.low)) each.set(end.low, rank); }
+    if (here.length) said.set("here", "At the machine itself");
+    return {
+      shown: { blocks: shown, more: rest.length ? { id: "blocks", machines: rest.length, ...facts(join(rest.map((b) => b.all))) } : null, here: here.length ? { id: "here", ...facts(join(here.map((b) => b.here))) } : null, apart, loose: rows.some((e) => e.loose && endsOf(e).length > 0),
+        ends: Object.fromEntries(["first", "worth", "plain", "knocked"].map((cls) => [cls, count([...each.values()], (rank) => ORDER[rank] === cls)])) },
+      of: (e) => { const its = endsOf(e), of = (x) => (x.way === "here" ? AT_ITSELF : (lines.get((same.get(lineOf(e, x)) || {}).key) || { ids: NOWHERE }).ids); return its.length > 1 ? [...new Set(its.flatMap(of))] : its.length ? of(its[0]) : NOWHERE; },
+      words: (id) => said.get(id) || "A part of the map that is not there now",
+    };
+  }
   // The tools, in the order they are shown. ``rows`` counts without building the table; ``made`` is what a collection
   // needs for it; ``kinds`` are the collected files behind it, which can each be opened.
   // The field notes, put ahead of the worker as TRAWL_NOTES by docs/app.js. HELD says which tool lists a record.
@@ -6078,7 +6349,8 @@ window.JEB_WORKER = function jebWorker() {
         facets: [["type", "Type", (r) => typeOf(r.path)], ["who", "Account", (r) => whose(r.sid) || r.sid]], more: (r) => [{ label: "Record", value: r.file }, { label: "The file itself, if it is still there", value: r.file.replace(/^\$I/i, "$R") }],
         way: (r) => { const p = cleanPath(r.path.replace(/^[a-z]:/i, "")), cut = p.lastIndexOf("\\"); return { t: r.at, folder: p.slice(0, Math.max(0, cut)), name: p.slice(cut + 1) }; } }) },
     { id: "signins", group: "Who was here", name: "Sign-ins and accounts", what: "Who signed in, from where, who failed to, and accounts that were made or changed.", unit: "events", learn: "logon", made: "Security event log or auth.log",
-      n: () => count(E.more.events, (e) => SIGNED.has(e.kind)), table: () => eventTable((e) => SIGNED.has(e.kind), [eventCells.t, eventCells.what, eventCells.who, eventCells.host, eventCells.detail], [eventFacets.what, eventFacets.who, ["host", "Other end", (e) => e.host || addressOf(e.detail)], eventFacets.from]) },
+      n: () => count(E.more.events, isSigned), table: () => eventTable(isSigned, [eventCells.t, ["what", "What happened", "text", signedWhat], eventCells.who, ["host", "Other end", "text", (e) => [].concat(otherEnds(e))[0]], eventCells.detail], [["what", "What happened", signedWhat], eventFacets.who, ["host", "Other end", otherEnds], eventFacets.from],
+        { draw: signMap, drawn: () => E.more.events.some((e) => endsOf(e).some((x) => x.way !== "here")), notes: E.more.events.some((e) => e.loose && isSigned(e)) ? [NO_ZONE] : [] }) },
     { id: "logs", group: "Who was here", name: "Event logs", what: "The records Trawl keeps from the event logs. Any log can also be opened whole from its list of files.", unit: "events", learn: "logs", made: "event logs", kinds: ["logs"],
       n: () => count(E.more.events, (e) => e.src === "logs" || isNoted(e)), table: () => eventTable((e) => e.src === "logs" || isNoted(e), [eventCells.t, eventCells.what, eventCells.file, eventCells.who, eventCells.detail], [["log", "Log", (e) => e.from.split(", ")[0].replace(/\.evtx$/i, "").replace(/%4/g, "/")], eventFacets.what, eventFacets.who]) },
     { id: "remote", group: "Who was here", name: "Remote control tools", what: "Sessions, tunnels and file transfers from the logs of AnyDesk, TeamViewer and some 20 other tools, and where copying tools were set up to send to.", unit: "records", learn: "remote-tools", made: "log from a remote control or copying tool", kinds: ["tools"],
@@ -8344,6 +8616,7 @@ window.JEB_WORKER = function jebWorker() {
       const hosts = new Set();
       for (const e of E.more.events) {
         account(e.who); if (e.host) hosts.add(e.host);
+        for (const x of endsOf(e)) { hosts.add(x.other); hosts.add(x.name); account(x.as); } // "workstation WS01", "To FS02, signing in as"
         const it = accountIn(e);
         if (it && it.raw) { add("ACCOUNT", it.name); add("ACCOUNT", it.raw); } else if (it) for (const name of it.name.split(" became ")) account(name);
         // The number a remote control program knows the other computer by: "From AnyDesk number 731900245".
