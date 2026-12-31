@@ -8,7 +8,7 @@
 // tools/build_static.py writes the list, with the SHA-256 of every file. Do not edit it by hand.
 "use strict";
 // files: start
-const VERSION = "db3edfcc1d2f7cdeefb184aff55115efba6ec09da92fc6250e7ed1c7e512f75c";
+const VERSION = "8cc217b3cff5da2ede17b50cdc31a12224d01b92bb7e9a0aa74126ca2756b9e6";
 const FILES = [
   ["index.html", "d7f7058a4252281144cd30a89e71bf362f3116172814b38cab4728fee42f6a0f"],
   ["favicon.svg", "fb682c41b451c9f17cc7aada324b56b8ce53512ecac5c3bdafd2ec3bcca4d088"],
@@ -25,7 +25,7 @@ const FILES = [
   ["analyst.css", "aa3a44c1c58855d3f8a9168e47df36d110ba8581489e3611dc48352be1b3f2dd"],
   ["look.js", "51f454cbeae0d56da593404251abd991d9b01d6f8a5c9dc3427358df0e897185"],
   ["patterns.js", "78e6839f1f2ade40c2fe07a6bcee2319ad5dffa54a1910dd69c751c4236d40d8"],
-  ["worker.js", "4ccce53889645d86d87aa595b412ae7111d041ea9b7bfa701bf6ab4400714989"],
+  ["worker.js", "4fd04c35ff400d52d5fc966191005b71635a4a9e46037aa70271f863990d5fcc"],
   ["sigma.js", "3b9243bf05c06b72cea90fbb4b3fe5f1da7be49a41294447f6af8b700ac44a4f"],
   ["packs.js", "1c54a8aea2afd6f14a518d0f7066a5a9297bb8bc70460d9aa7282e0097808283"],
   ["intel.js", "b85cad5842e4c32257f38ab7deb5d6957ee7eee736a03afb2cee297f69a3a270"],
@@ -46,7 +46,7 @@ const FILES = [
   ["hashes.js", "5831b49931deb190c084b31c19fac295f4de9dd54000c1caa576524be34924e4"],
   ["evidence/registry.js", "b7a62f51f1e1e2649ef91a19b2f5105b272e21c01759145983f460b6d64a2996"],
   ["evidence/registry.make.js", "42d9bcbc7442617b26aaa1efd143876fc3795095c664e4a6d92511e7b9120034"],
-  ["evidence/evtx.js", "55953ce6e98cac5cd7375c1d611b34c0f6bb31c35151016c77e775b7d0fafa66"],
+  ["evidence/evtx.js", "674f57badb5d6b14735f99f5e89647de92ea6130c1f988e994dd3fd32471c58d"],
   ["evidence/evtx.make.js", "f3e4355f7afb7c31eb24400fcd4a19f8318929bdfbcd05fa46cb5992ea3070e6"],
   ["evidence/srum.js", "71455414441b4ba265919a8a924acaee9638896357645d60af898df5c54e3a8a"],
   ["evidence/srum.make.js", "96cb07dc1f1d39f022d4098e69cf8f8915fd007d85631958cacf179f6b411d0b"],
@@ -77,10 +77,10 @@ const FILES = [
   ["visuals.js", "f26dc056884b29109b8e2a557d9ac174446116d2dd87740e44ec87dacd76c1f7"],
   ["remember.js", "7be5be0291b33db706c6fa686d858ac5e8ec1883c858a469bb282a0ee2d7e2b7"],
   ["install.js", "497eca09220ad5a8ee77dc4a8ea363956b43ee309963636286eda431f2130487"],
-  ["news.js", "2a65943492cc3dc13fc75f12fb8b3cf99334cd15653c2736917fd5240c223480"],
+  ["news.js", "422aec3bdc51aac992998323e38fc8043924f2b38053ad59550a3029494a545b"],
   ["app.js", "e95c58f76d07bccaa476ca2e536f51df1bde5e5b83363ef68b1a4b14c118758a"],
   ["privacy.html", "a79d5d8fadc8351164d25681b05ec0d6753532c5a11e0d58b07a90d8f5c96328"],
-  ["offline.js", "944678124710214760b49b42b19429d5e2d287ac37e2ed1c332596a0c32de6a9"],
+  ["offline.js", "d52a050eb1cf9663b6eb2857090a12317a421b76a1edfc601ad886212ea31d1e"],
   ["icons/icon-192.png", "998de2ce64fc87af470764f2e4b129766f45f3d02871ba5a28739098671945b3"],
   ["icons/icon-512.png", "19736dc3fe4ef9ff5f4ba3fca6b6f141470d82ec0d98e3bcf72d27a7b0a10a80"],
   ["licences/apache-2.0.txt", "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"]

@@ -8,7 +8,7 @@
 window.TRAWL_NEWS = [
   { date: "2026-12-31", items: [
     { kind: "new", name: "Event logs under any name", words: "A Windows event log is now read whatever its file is called, such as dc01-security.evtx. A log Trawl looks for nothing in says so when you drop it by itself." },
-    { kind: "new", name: "Logs that many computers sent", words: "Trawl reads ForwardedEvents, the log of a Windows event collector. Findings say which computer they are about, and the map of sign-ins has a part for each." },
+    { kind: "new", name: "Event logs of several computers", words: "Trawl reads ForwardedEvents, the log of a Windows event collector, and logs in a folder for each computer. Findings say which computer they are about, and the map of sign-ins has a part for each." },
     { kind: "new", name: "Results of Hayabusa, Chainsaw and THOR", words: "Drop what one of these tools found with the collection, and its matches stand beside Trawl's own findings. When Trawl has the same event, it says so and does not count it twice." },
     { kind: "new", name: "THOR with the collector", words: "From its next version, the collector can run your own copy of the THOR scanner once everything is saved, and add what it finds to the same zip. Only if you ask for it." },
     { kind: "new", name: "A map of sign-ins", words: "Sign-ins and accounts in the Toolkit is now also a map: who came in from where, with which account, and where they went on to. Press a machine or a line to see its records." },

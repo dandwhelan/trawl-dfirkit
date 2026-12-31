@@ -62,8 +62,9 @@ inside the tab, beside the file list:
 
 **Event logs under any name.** A log may be called `dc01-security.evtx` or anything else: each event says which log and
 which computer it is from, and Trawl goes by that. `ForwardedEvents.evtx`, where a Windows event collector keeps what other
-computers sent it, can hold the events of many. Findings then say which computer they are about, the map of sign-ins has a
-part for each, and the lists of events in the Toolkit can be filtered by computer. An event that is in two files counts once.
+computers sent it, can hold the events of many. So can a case with a folder for each computer, such as `DC01\Security.evtx`
+and `FS01\Security.evtx`. Findings then say which computer they are about, the map of sign-ins has a part for each, and the
+lists of events in the Toolkit can be filtered by computer. An event that is in two files counts once.
 Dropped by itself, a log Trawl looks for nothing in is named and not opened.
 
 ### Logs of other machines

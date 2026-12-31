@@ -2445,7 +2445,7 @@ window.JEB_WORKER = function jebWorker() {
         }
         s.kind = "logs";
         s.blank = !got.records;
-        s.log = { read: got.known || got.sent || got.logs.length > 1, logs: got.logs };
+        s.log = { read: got.known || got.sent || got.logs.length > 1, logs: got.logs, computers: got.computers };
       } catch (e) { if (e instanceof RangeError) throw e; } // it is said when it is read or opened
     }
   }
@@ -2470,7 +2470,34 @@ window.JEB_WORKER = function jebWorker() {
   // ---- whose events are in the logs that were known by what is in them
   // Such a log can be from any computer, and one that others send their events to is from many. What another computer did is no part
   // of what happened on this one. So its events get ``machine``, as the lines of a log server do, which keeps their findings apart.
-  // The logs that go by Windows' own names are taken to be from the machine in hand, as ever.
+  //
+  // A log that goes by Windows' own name is from the machine in hand when it is in Windows' own folder, or beside the file list or
+  // another record of that machine. Anywhere else somebody may have made a folder for each computer, or put another one's log with
+  // a case. So when the logs of a case name more than one computer, those are asked whose they are too. An ordinary collection has
+  // all its logs in one folder, and nothing is looked at for this.
+  const folderIn = (s) => s.path.replaceAll("\\", "/").replace(/[^/]*$/, "").toLowerCase();
+  async function askWhose(sources, index, told) {
+    const about = READERS.evtx && READERS.evtx.about, OWN = /windows\/system32\/winevt\/logs\/$/, own = (s) => OWN.test(folderIn(s)), top = (s) => folderIn(s).replace(OWN, "");
+    const logs = about ? sources.filter((s) => s.kind === "logs" && !s.log && s.size && (s.zip || s.file) && LOGS_READ.test(logName(s.name))) : [], others = sources.filter((s) => s.log && s.log.read), folders = new Map(), met = new Set();
+    for (const s of logs) pushTo(folders, folderIn(s), s);
+    if (!logs.length || folders.size + others.length < 2) return;
+    const records = new Set(sources.filter((s) => s === index || s.kind === "index" || (s.kind !== "logs" && WINDOWS_KEEPS.includes(s.kind))).map(folderIn)), beside = (s) => !own(s) && records.has(folderIn(s));
+    // The drives that have a Windows folder of logs. This machine's is the one with its other records, or the only one.
+    const drives = [...new Set(logs.filter(own).map(top))];
+    let ours = drives.filter((d) => [...records].some((f) => f.startsWith(d)));
+    if (!ours.length && drives.length === 1 && !logs.some(beside)) ours = drives;
+    const open = logs.filter((s) => !(own(s) ? ours.some((d) => top(s).startsWith(d)) : !drives.length && beside(s)));
+    if (!open.length) return;
+    for (const s of others) for (const c of s.log.sent ? [""] : s.log.computers) met.add(shortName(c));
+    for (const list of folders.values()) for (const s of list) {
+      told("Looking at whose event logs these are");
+      let names = [];
+      try { const [start] = await partsOf(s, [[0, LOG_HEAD + LOG_BLOCK]]); if (isEventLog(start)) names = about(start).computers; } catch (e) { if (e instanceof RangeError) throw e; }
+      for (const c of names) met.add(shortName(c));
+      if (names.length) break;
+    }
+    if (met.size > 1) for (const s of open) s.log = { read: true, logs: [], computers: [] };
+  }
   //
   // E.brought is there when a case has such logs. ``of`` has their events, each with its file, ``spans`` which records of a log each
   // computer wrote, and ``names`` the computers in the other logs. whoseLogs adds the rest: ``one`` is the computer that all of them
@@ -5760,7 +5787,7 @@ window.JEB_WORKER = function jebWorker() {
     const told = new Set(); // the collections whose programs were read
     // By the time in their names, the newest first. All but the first few are left, of each machine when its name stands in front.
     const aside = new Set(), full = new Map();
-    for (const s of sources) if (s.kind === "logs" && s.size && isRead(s)) { const m = SET_ASIDE.exec(s.name.toLowerCase()), of = m && (s.log ? "told " : "") + m[1]; if (m) { const l = full.get(of); if (l) l.push(s); else full.set(of, [s]); } }
+    for (const s of sources) if (s.kind === "logs" && s.size && isRead(s)) { const m = SET_ASIDE.exec(s.name.toLowerCase()), of = m && (s.log ? "told " + folderIn(s) : "") + m[1]; if (m) { const l = full.get(of); if (l) l.push(s); else full.set(of, [s]); } }
     for (const l of full.values()) for (const [, s] of l.map((s) => [s.name.slice(-28), s]).sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0)).slice(MOST_PUT_ASIDE)) aside.add(s);
     // A log can hold more than one kind of thing: a Linux machine that is a firewall writes what it let through and refused among
     // everything else, and a log server gets the lines of firewalls, sensors and Linux machines in one file. While a file is read
@@ -6958,7 +6985,6 @@ window.JEB_WORKER = function jebWorker() {
       await oneDrive(sources);
       E = newEvidence();
       E.sources = sources;
-      E.brought = brings(sources);
       for (const s of sources) {
         if (s.nth && (FROM_AFAR.has(s.kind) || s.kind === "weblog" || s.kind === "other")) s.name = s.name.replace(/(\.[a-z0-9]{1,6})?$/i, ` (${s.nth})$1`);
         E.byPath.set(s.path, s); E.byPlace.set((s.folder + "\\" + s.name).toLowerCase(), s);
@@ -7039,7 +7065,10 @@ window.JEB_WORKER = function jebWorker() {
     if (E) {
       E.index = index ? format : "";
       E.list = index;
-      await readEvidence(sources.filter((s) => s !== index), onRead, (text) => { what = text; posted = 0; onRead(0); }, index && index.kind === "index" ? index.drive : "");
+      const say = (text) => { what = text; posted = 0; onRead(0); };
+      await askWhose(sources, index, say);
+      E.brought = brings(sources);
+      await readEvidence(sources.filter((s) => s !== index), onRead, say, index && index.kind === "index" ? index.drive : "");
       // Event logs, with at most a note beside them, and not one event of a log that Trawl reads.
       const logs = sources.filter((s) => s.kind === "logs");
       if (!index && logs.length && (guessed || logs.length === sources.length) && [...E.kinds].every(([kind, k]) => kind === "logs" || !k.read) && !E.more.files.some((f) => f.records && f.known !== false)) throw refused || noLogIn(logs);

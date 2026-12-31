@@ -1038,9 +1038,10 @@
       }
 
       // The file and the event's number, and which log it is where the file's name does not say so.
+      const called = fileName.toLowerCase().replace("%254", "%4"), says = (channel) => called === channel.toLowerCase().replace(/\//g, "%4") + ".evtx";
       const origin = (id, channel) => {
         const at = apart ? id + channel : id;
-        return origins.get(at) || origins.set(at, fileName + (apart && channel ? " (" + logName(channel).replace(/ event log$/, "") + ")" : "") + ", event " + id).get(at);
+        return origins.get(at) || origins.set(at, fileName + (apart && channel && !says(channel) ? " (" + logName(channel).replace(/ event log$/, "") + ")" : "") + ", event " + id).get(at);
       };
       // ``nth`` is the number Windows gave the event in its log. Another tool names it by that too, and it stays the same in a copy.
       function add(t, kind, made, id, nth) {

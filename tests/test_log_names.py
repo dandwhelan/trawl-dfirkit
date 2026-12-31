@@ -125,6 +125,21 @@ GROUPS: list[dict[str, dict]] = [
         "halves": {"files": [file("a.evtx", log("Security", DC, *[signed(0, "admin.sample", AWAY, 4625)] * 18, first=1)), file("b.evtx", log("Security", DC, *[signed(0, "admin.sample", AWAY, 4625)] * 15, first=19))]},
     },
     {
+        # Windows' own names, which do not say whose a log is: a folder for each computer, or the whole path of each.
+        "a folder for each": {"files": [file(f"{one['computer'].split('.')[0]}/{named(one['channel'])}", one) for one in SENT]},
+        "a tree for each": {"files": [file(f"{one['computer'].split('.')[0]}/{OURS[2:]}{named(one['channel'])}", one) for one in SENT]},
+        "two of one name": {"files": [file("Security.evtx", SENT[0]), file("Security.evtx", SENT[2])]},
+        "one with its own name": {"files": [file("Security.evtx", SENT[0]), file("ws07.evtx", SENT[2])]},
+        # The log beside the file list, or in Windows' own folder, is this machine's.
+        "beside the list": {"files": [HERE[0], file("Security.evtx", HERE[1]["log"]), file("WS07/Security.evtx", SENT[2])]},
+        "dropped on a case": {"files": [file("C/mft.csv", MFT), HERE[1], file("Security.evtx", SENT[2])]},
+        "either": {"files": [*HERE, file("Security.evtx", SENT[2])]},
+        "an older Windows": {"files": [file("C/mft.csv", MFT), HERE[1], file("C/Windows.old/" + OURS[2:] + "Security.evtx", {**SENT[0], "computer": "OLD-PC"})]},
+        "one computer, two folders": {"files": [file("a/Security.evtx", SECURITY), file("b/System.evtx", SYSTEM), file(f"c/{named(SCRIPTS)}", POWERSHELL)], "asks": [LOGS]},
+        "put aside in folders": {"files": [file(f"{who}/Archive-Security-2026-03-{1 + i // 20:02d}-{i % 20:02d}-10-33-512.evtx", log("Security", on, signed(i * 60, f"user{i}", NEAR), first=1 + i))
+                                           for who, on in (("dc01", DC), ("fs01", FS)) for i in range(42 if who == "dc01" else 3)], "asks": [UNREAD, LOGS]},
+    },
+    {
         "unknown": {"files": [file("printer.evtx", PRINTER)]},
         "unknown, Windows' name": {"files": [file(named(PRINTER["channel"]), PRINTER)]},
         "two unknown": {"files": [file("logs/a.evtx", PRINTER), file("logs/b.evtx", PRINTER)]},
@@ -243,6 +258,29 @@ class LogNameTests(unittest.TestCase):
         self.assertEqual(found("three files", *with_machine), found("three", *with_machine))
         self.assertEqual([{**f, "from": ""} for f in GOT["three files, turned round"]["findings"]], [{**f, "from": ""} for f in GOT["three files"]["findings"]])  # nor does their order matter
 
+    def test_a_folder_for_each_computer(self):
+        whole = [*KEPT, "machine"]
+        self.assertEqual(found("a folder for each", *whole), found("three", *whole))
+        self.assertEqual([f for f in found("a tree for each", *whole) if f[0] not in ("event-logs", "ps-logs")], found("three", *whole))  # the files are findings too there
+        self.assertEqual({f["from"] for f in GOT["a folder for each"]["findings"] if f["rule"] == "ev-logon-failed"}, {"Security.evtx, event 4625"})
+        tries = [(FS, "ev-logon-failed", 25), (WS, "ev-net-outside", 1), (WS, "odd-program", 0)]
+        self.assertEqual(found("two of one name", "machine", "rule", "n"), tries)
+        self.assertEqual(found("one with its own name", "machine", "rule", "n"), tries)
+
+    def test_the_log_beside_this_machines_records_is_this_machines(self):
+        for name in ("beside the list", "dropped on a case"):
+            both = GOT[name]["findings"]
+            self.assertEqual([f for f in both if not f["machine"]], GOT["here"]["findings"], name)
+            self.assertEqual([(f["machine"], f["rule"]) for f in both if f["machine"]], [(WS, "odd-program"), (WS, "ev-net-outside")], name)
+        # Nothing says which of the two the list is of. So each is named, and neither is held against the files.
+        self.assertEqual({(f["rule"], f["machine"]) for f in GOT["either"]["findings"]},
+            {("odd-program", ""), ("odd-program", "PC09.example.test"), ("odd-program", WS), ("ev-net-outside", WS), ("ev-log-cleared", "PC09.example.test")} | {(f["rule"], "PC09.example.test") for f in GOT["here"]["findings"] if f["rule"].startswith("ev-")})
+
+    def test_one_computers_logs_in_several_folders_are_one_computers(self):
+        self.assertEqual(found("one computer, two folders"), found("own names"))
+        self.assertEqual({f["machine"] for n in ("one computer, two folders", "an older Windows") for f in GOT[n]["findings"]}, {""})
+        self.assertNotIn("on", [f["id"] for f in GOT["one computer, two folders"]["answers"][0]["filters"]])
+
     def test_another_computers_log_changes_nothing_here(self):
         both = GOT["here and there"]["findings"]
         self.assertEqual([f for f in both if not f["machine"]], GOT["here"]["findings"])
@@ -339,6 +377,9 @@ class LogNameTests(unittest.TestCase):
         unread, logs = GOT["put aside"]["answers"]
         self.assertEqual(sorted(row[0] for row in rows(unread)), [f"dc01 Archive-Security-2026-03-01-0{i}-10-33-512.evtx" for i in (0, 1)])
         self.assertEqual({row[2] for row in rows(unread)}, {"Not read: Windows put this log aside when it was full, and only the 40 newest of those are read."})
+        self.assertEqual([(o["value"], o["n"]) for f in logs["filters"] if f["id"] == "on" for o in f["options"]], [(DC, 40), (FS, 3)])
+        unread, logs = GOT["put aside in folders"]["answers"]
+        self.assertEqual(len(rows(unread)), 2)
         self.assertEqual([(o["value"], o["n"]) for f in logs["filters"] if f["id"] == "on" for o in f["options"]], [(DC, 40), (FS, 3)])
 
     def test_says_in_plain_words_why_nothing_was_read(self):

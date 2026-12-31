@@ -621,7 +621,9 @@ Frontend (`frontend/src/`):
   to read in any of them, `noLogIn` says why.
 - Whose events those are is `E.brought` ("whose events are in the logs that were known by what is in them"), which only a case with
   such a log has, so all others are as they always were. An event of another computer has `machine`: it is in the finding's key
-  (`onIt`), and whatever shows it says "On X" (`saidOn`, `onThat`). Its files are never joined to this drive's. Whatever counts or joins events
+  (`onIt`), and whatever shows it says "On X" (`saidOn`, `onThat`). Its files are never joined to this drive's. A log under Windows' own name is
+  this machine's in Windows' own folder, or beside the file list or another record of it. Anywhere else (a folder for each computer) `askWhose`
+  looks at the start of one log in each folder, and when they name more than one computer those logs are asked too. Whatever counts or joins events
   has to keep them apart too, or a sign-in on one computer explains the tries on another. Two names are one computer only when a
   file shows it, by numbers that go on under the new name: a wrong computer is worse than two names. A key never has the file's own name
   (`readIn`), an event in two files is known by its number (`oncePerEvent`, `EventRecordID`), and the order of the files changes

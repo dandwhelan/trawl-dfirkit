@@ -80,7 +80,7 @@ looks for something in one of `logs`, and `sent` whether other computers sent th
 - `spans`: for each log and computer the first and last number and time, so that the worker can tell a computer that was renamed.
 
 `where.apart` says that the file's name does not tell whose log it is, or which: `from` then names the log ("dc01.evtx (Security), event
-4624"). `where.numbered` says that another file can have the same events. With either, each event has its log's name in `channel`. The
+4624"), unless the file has Windows' own name for it. `where.numbered` says that another file can have the same events. With either, each event has its log's name in `channel`. The
 number in `record` is the event's own, which it keeps in every copy.
 
 A damaged file must never hang or crash the tab: check every offset and length
