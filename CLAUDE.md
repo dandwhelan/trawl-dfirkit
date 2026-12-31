@@ -574,6 +574,15 @@ Frontend (`frontend/src/`):
 - Lists somebody added ("lists somebody added" in the worker, `docs/lists.js` for the dialog, `Remember.lists` when kept) make the `list-*` findings, with
   `theirs: true`, after all of Trawl's own, whose numbers and keys must not move. All of a list is a stranger's text: `el()` or `esc()`, and through `standIns` in what an
   AI is given. No list is copied into the repository or fetched by the page.
+- What Hayabusa, Chainsaw and THOR found is the kind `hunt`: `docs/evidence/hunt.js` (its top has the forms and the versions they were read from) and
+  "what other tools found" in the worker. It is no record of the machine, so none of it is an event or in `seen`. `huntFindings` makes one finding of each
+  rule that matched, `hunt-<number>`, after all of Trawl's own, whose numbers and keys must not move; a rule its tool calls low is only counted. A result about
+  an event that one of Trawl's findings rests on (`tellOf`: by the event's number and `record`, else its second) has that finding in `again`. It is no second
+  sign, so it counts for nothing where findings are added up (`toldTwice`), and it is `calm` only when Trawl's own is as strong. A file is held against the file
+  findings by its path, and only when the result's computer is this one or is not said (`others`, on both). A new count or page has to look at `again`.
+  THOR's times mostly have no zone: they are `loose`, and never turned into UTC with the machine's zone, because THOR may have been told to use UTC. All of it is a stranger's
+  text: `el()` or `esc()`, titles with `titled(r)`, names through `standIns`. No rule and no real result of these tools goes in the repository. A new tool goes in
+  the same reader. `tests/test_evidence_hunt.py` has the reader (`evidence_hunt.js`) and whole cases (`evidence_hunt_case.js`).
 - The Respond page is `respond` in the worker (the plan), `docs/respond.js` (its words and links) and `docs/respondview.js` (the page, the box that
   shares, the look-up box on a card). The case report prints the same plan from the same place. A step is there because of rules it names in `on`. Its id is
   kept as `plan-<id>` with a case and in saved reviews: never change one or give it to another step. What is marked not relevant counts for nothing,
@@ -887,6 +896,15 @@ Frontend (`frontend/src/`):
   A new Windows file rule needs a place in `targets.json` too, or a line in `LEFT` in
   `tests/test_collector_places.py` and the reason in the collector's README. What can
   hold a password goes behind `-tool-settings`, what people wrote behind `-content`.
+- `-thor` in the collector runs somebody's own copy of THOR once the first zip is finished, and adds its logs to that zip:
+  `thor.go` and `thor_windows.go` in the program, "THOR" in the script. THOR is never in the repository, never downloaded and
+  never run by a test: `testdata/thor` is a made-up one that the tests build. Which copy is run, what it is told and what is
+  said of it are the same in both (`testdata/thor-cases.json`). Only one that Windows says Nextron Systems signed is run. No
+  security product is ever switched off or given an exception. The longer zip is written beside the finished one and takes its
+  place only when it is whole (`addToZip`, `Add-ToZip`), so there is always a finished one. In the script all that comes after
+  THOR stands in `finally`: Ctrl+C in THOR's window stops PowerShell too, and only a command notices that it was pressed.
+  The Evidence page goes by the step `thor` and the start of the note `thorLater` in `collection.json` (`E.collector`), which both
+  tools write alike, each under its own name.
 - The case report is `report` in `docs/worker.js`: one HTML page, every name
   escaped, with a policy that lets nothing run. The worker goes into the
   offline page, so it must not hold `</style` as text.

@@ -1,7 +1,8 @@
 // Opens cases of made-up Windows event logs, whatever their files are called, and prints what docs/worker.js makes of them.
 // tests/test_log_names.py reads it. Usage: node worker_lognames.js <repo> < a JSON list of cases
-// A case is { files: [{ path, log | text, gz }], asks: [[type, arguments], ...] }. ``log`` is what the writer in
-// docs/evidence/evtx.make.js takes, ``text`` is a file of words, and with ``gz`` the file is packed. What is printed for each is
+// A case is { files: [{ path, log | hunt | text, gz }], asks: [[type, arguments], ...] }. ``log`` is what the writer in
+// docs/evidence/evtx.make.js takes, ``hunt`` the results of Hayabusa as hunt.make.js beside it writes them, ``text`` is a file
+// of words, and with ``gz`` the file is packed. What is printed for each is
 // { error }, or its findings and what each question was answered, and for every file how many bytes of it were asked for.
 const path = require("path"), fs = require("fs"), zlib = require("zlib"), root = path.resolve(process.argv[2]);
 if (typeof File === "undefined") process.exit(3); // needs Node 20 or later
@@ -13,7 +14,7 @@ Object.assign(global, { TRAWL_READ: Object.fromEntries(Object.entries(window.TRA
   TRAWL_INTEL: window.TRAWL_INTEL, TRAWL_HOLES: window.TRAWL_HOLES, TRAWL_RESPOND: window.TRAWL_RESPOND, TRAWL_NOTES: window.TRAWL_NOTES, TRAWL_SIGMA: window.TRAWL_SIGMA });
 const R = window.JEB_RULES, on = new Set(R.defaultRegions), keep = (x) => !x.region || on.has(x.region);
 const rules = { ...R, patterns: R.patterns.filter(keep), detectors: R.detectors.filter(keep), folderDetectors: R.folderDetectors.filter(keep) };
-const maker = fresh(window.TRAWL_MAKERS.evtx);
+const maker = fresh(window.TRAWL_MAKERS.evtx), hunter = fresh(window.TRAWL_MAKERS.hunt);
 
 // A file that counts how much of it is asked for.
 let read = {};
@@ -32,12 +33,13 @@ global.postMessage = (d) => {
   if (d.id) { const [ok, no] = waiting.get(d.id); waiting.delete(d.id); return d.error ? no(new Error(d.error)) : ok(d.result); }
 };
 const made = new Map(), bytesOf = (f) => { // the same log is only written once
-  const k = JSON.stringify([f.log || f.text, !!f.gz]);
-  if (!made.has(k)) { const raw = f.log ? maker.log(f.log) : Buffer.from(f.text || ""); made.set(k, f.gz ? zlib.gzipSync(raw) : raw); }
+  const k = JSON.stringify([f.log || f.hunt || f.text, !!f.gz]);
+  if (!made.has(k)) { const raw = f.log ? maker.log(f.log) : f.hunt ? hunter.hayabusa(f.hunt, { bare: true }) : Buffer.from(f.text || ""); made.set(k, f.gz ? zlib.gzipSync(raw) : raw); }
   return made.get(k);
 };
 const short = (f) => ({ rule: f.rule, key: f.key, folder: f.folder, name: f.name, calm: !!f.calm, when: f.when, first: f.first, source: f.source || "", machine: f.machine || (f.event && f.event.machine) || "", what: f.event ? f.event.what : "", who: f.event ? f.event.who : "",
-  detail: f.event ? f.event.detail : "", from: f.event ? f.event.from : "", n: f.event ? f.event.n : 0, said: (f.said || []).map((x) => [x.t, x.what, x.who, x.detail, x.from].join(" | ")), ran: !!f.ran, log: !!f.log });
+  detail: f.event ? f.event.detail : "", from: f.event ? f.event.from : "", n: f.event ? f.event.n : 0, said: (f.said || []).map((x) => [x.t, x.what, x.who, x.detail, x.from].join(" | ")), ran: !!f.ran, log: !!f.log,
+  others: (f.others || []).map((x) => x.title), ...(f.hunt ? { on: f.hunt.on, says: f.hunt.says, again: !!f.again } : {}) });
 
 async function run({ files, asks = [] }) {
   read = {};

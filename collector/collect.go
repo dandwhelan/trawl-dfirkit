@@ -483,6 +483,24 @@ func plural(n int, what string) string {
 	return fmt.Sprintf("%d %ss", n, what)
 }
 
+// lastLines returns the last n non-empty lines of s on one line.
+func lastLines(s string, n int) string {
+	var keep []string
+	for _, line := range strings.Split(strings.ReplaceAll(s, "\r", ""), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			keep = append(keep, line)
+		}
+	}
+	if len(keep) > n {
+		keep = keep[len(keep)-n:]
+	}
+	out := strings.Join(keep, " | ")
+	if len(out) > 600 {
+		out = out[len(out)-600:]
+	}
+	return out
+}
+
 func joinRel(prefix, name string) string {
 	if prefix == "" {
 		return name

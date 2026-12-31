@@ -74,6 +74,11 @@
     Take at most this many MB of web server logs, the newest first. Default:
     2048. 0 means no limit.
 
+.PARAMETER Thor
+    When everything is saved, run your own copy of the THOR scanner, which lies in
+    a folder beside this script, and add what it finds to the zip. It can take
+    hours, needs a licence of its own, and antivirus may object to it.
+
 .PARAMETER List
     Print what is collected, in groups, and stop. Nothing is collected.
 
@@ -116,6 +121,7 @@ param(
     [switch]$NoStrange,
     [ValidateRange(0, 36500)][int]$WebDays = 60,
     [ValidateRange(0, 1000000)][int]$WebMaxMB = 2048,
+    [switch]$Thor,
     [switch]$List,
     [switch]$NoPersist,
     [switch]$Menu,
@@ -2304,8 +2310,9 @@ function Get-FileSha256([string]$Path) {
 
 # Runs a console program and returns its exit code and output. Used instead
 # of calling it directly so that text on its error stream is never turned
-# into a PowerShell error.
-function Invoke-Native([string]$Exe, [string]$Arguments, [int]$TimeoutSec = 600) {
+# into a PowerShell error. With Tail only that much of the end is kept, and the
+# program is ended with this script.
+function Invoke-Native([string]$Exe, [string]$Arguments, [int]$TimeoutSec = 600, [string]$Folder = '', [int]$Tail = 0) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $Exe
     $psi.Arguments = $Arguments
@@ -2313,6 +2320,7 @@ function Invoke-Native([string]$Exe, [string]$Arguments, [int]$TimeoutSec = 600)
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     $psi.CreateNoWindow = $true
+    if ($Folder -ne '') { $psi.WorkingDirectory = $Folder }
     $p = New-Object System.Diagnostics.Process
     $p.StartInfo = $psi
     [void]$p.Start()
@@ -2331,6 +2339,11 @@ function Invoke-Native([string]$Exe, [string]$Arguments, [int]$TimeoutSec = 600)
                 $idle = $false
                 $n = $one.From.EndRead($one.Wait)
                 if ($n -le 0) { $one.Open = $false; continue }
+                if ($Tail -gt 0 -and $one.Kept.Length -gt 2 * $Tail) {
+                    $end = $one.Kept.ToArray()
+                    $one.Kept.SetLength(0)
+                    $one.Kept.Write($end, $end.Length - $Tail, $Tail)
+                }
                 $one.Kept.Write($one.Buffer, 0, $n)
                 $one.Wait = $one.From.BeginRead($one.Buffer, 0, $one.Buffer.Length, $null, $null)
             }
@@ -2345,7 +2358,10 @@ function Invoke-Native([string]$Exe, [string]$Arguments, [int]$TimeoutSec = 600)
                 (New-Object System.IO.StreamReader($one.Kept, $p.StandardOutput.CurrentEncoding, $true)).ReadToEnd()
             })
         return @{ ExitCode = $p.ExitCode; StdOut = [string]$texts[0]; StdErr = [string]$texts[1] }
-    } finally { $p.Dispose() }
+    } finally {
+        if ($Tail -gt 0) { try { if (-not $p.HasExited) { $p.Kill(); [void]$p.WaitForExit(10000) } } catch { } }
+        $p.Dispose()
+    }
 }
 
 function Get-LastLine([string]$Text) {
@@ -3552,7 +3568,7 @@ $script:PageEndings = @('.asp', '.aspx', '.ashx', '.asmx', '.ascx', '.asax', '.a
 # A name like this is a sign of what is inside. The file is named, never opened.
 $script:SecretName = 'passw|passphrase|pwd|credential|creds|secret|logins?\.|id_(?:rsa|dsa|ecdsa|ed25519)|\.(?:kdbx?|pem|ppk|pfx|p12|key|rdg)$|(?:private|api|access|recovery|licen[cs]e)[ _.-]?key|token|wallet|seed[ _.-]?phrase|mnemonic|cookies|unattend|sysprep'
 # Folders this script, or the program, made for an earlier collection.
-$script:OwnFolder = '_\d{8}-\d{6}Z(?:-\d+)?\\'
+$script:OwnFolder = '_\d{8}-\d{6}Z(?:-\d+)?(?:-thor)?\\'
 
 # Where websites keep their pages, besides the folders their settings name.
 $script:SiteFolders = @('inetpub\wwwroot', 'xampp\htdocs', 'xampp\tomcat\webapps', 'wamp*\www', 'Apache*\htdocs', 'nginx*\html', 'Tomcat*\webapps', 'apache-tomcat*\webapps',
@@ -5803,83 +5819,207 @@ function Write-ZipEntries($Stream, $Entries) {
 $script:ZipBig = [long]4294967295     # a number that no longer fits in a plain zip; the tests lower it
 $script:ZipMost = [long]4294967295    # the size of one file that does not
 
-# A zip written by hand, for a .NET before 4.5. That one can only write gzip,
-# which is the same packing with ten bytes before it and, after it, the checksum
-# and the size a zip wants. The ten bytes land in the last ten of the entry's own
-# header, which is written over them once the sizes are known.
+# A zip written by hand, for a .NET before 4.5, and for adding to a finished one.
+# That .NET can only write gzip, which is the same packing with ten bytes before it
+# and, after it, the checksum and the size a zip wants. The ten bytes land in the
+# last ten of the entry's own header, which is written over them once the sizes are
+# known.
 function Write-OldZip($Stream, $Entries) {
-    $w = New-Object System.IO.BinaryWriter($Stream)
-    $list = New-Object System.IO.MemoryStream          # the list of files at the end of a zip
-    $lw = New-Object System.IO.BinaryWriter($list)
-    $buf = New-Object byte[] 1048576
-    $tail = New-Object byte[] 8
-    $far = $false
-    foreach ($f in $Entries) {
-        $name = $script:Utf8.GetBytes($f.Name)
-        $start = $Stream.Position
-        $data = $start + 30 + $name.Length
-        $size = [long]0
-        $in = Open-ZipSource $f.Path
-        try {
-            $Stream.Position = $data - 10
-            $gz = New-Object System.IO.Compression.GZipStream($Stream, [System.IO.Compression.CompressionMode]::Compress, $true)
-            try {
-                while ($true) {
-                    $n = $in.Read($buf, 0, $buf.Length)
-                    if ($n -le 0) { break }
-                    $size += $n
-                    if ($size -ge $script:ZipMost) { throw ('{0} is 4 GB or more, which needs .NET Framework 4.5 to zip' -f $f.Name) }
-                    $gz.Write($buf, 0, $n)
-                }
-            } finally { $gz.Close() }
-        } finally { $in.Dispose() }
-        $crc = [uint32]0; $way = 0; $end = $data
-        if ($size -gt 0) {
-            $end = $Stream.Position - 8
-            $Stream.Position = $end
-            $got = 0
-            while ($got -lt 8) { $n = $Stream.Read($tail, $got, 8 - $got); if ($n -le 0) { break }; $got += $n }
-            $crc = [System.BitConverter]::ToUInt32($tail, 0)
-            $way = 8
-            if ([System.BitConverter]::ToUInt32($tail, 4) -ne $size -or $end - $data -ge $script:ZipMost) { throw ('{0} could not be zipped' -f $f.Name) }
-        }
-        $t = $f.When
-        if ($t.Year -lt 1980) { $t = New-Object System.DateTime(1980, 1, 1) }
-        $same = {
-            param($To)       # what the entry's header and the list both say
-            $To.Write([uint16]0x0800); $To.Write([uint16]$way)                                                                   # names are UTF-8
-            $To.Write([uint16]($t.Hour * 2048 + $t.Minute * 32 + [math]::Floor($t.Second / 2))); $To.Write([uint16](($t.Year - 1980) * 512 + $t.Month * 32 + $t.Day))
-            $To.Write([uint32]$crc); $To.Write([uint32]($end - $data)); $To.Write([uint32]$size); $To.Write([uint16]$name.Length)
-        }
-        $Stream.Position = $start
-        $w.Write([uint32]0x04034b50); $w.Write([uint16]20); & $same $w; $w.Write([uint16]0)
-        $w.Write($name, 0, $name.Length)
-        $Stream.Position = $end
+    $z = New-OldZip $Stream
+    foreach ($f in $Entries) { Write-OldEntry $z $f }
+    Write-OldEnd $z $Entries.Length
+}
 
-        $big = $start -ge $script:ZipBig
-        $lw.Write([uint32]0x02014b50); $lw.Write([uint16]45); $lw.Write([uint16]$(if ($big) { 45 } else { 20 })); & $same $lw
-        $lw.Write([uint16]$(if ($big) { 12 } else { 0 })); $lw.Write([uint16]0); $lw.Write([uint16]0); $lw.Write([uint16]0); $lw.Write([uint32]0)
-        $lw.Write([uint32]$(if ($big) { 4294967295 } else { $start }))
-        $lw.Write($name, 0, $name.Length)
-        if ($big) { $far = $true; $lw.Write([uint16]1); $lw.Write([uint16]8); $lw.Write([uint64]$start) }
+function New-OldZip($Stream) {
+    $list = New-Object System.IO.MemoryStream          # the list of files at the end of a zip
+    return @{ Stream = $Stream; W = (New-Object System.IO.BinaryWriter($Stream)); List = $list; Lw = (New-Object System.IO.BinaryWriter($list)); Buffer = (New-Object byte[] 1048576); Tail = (New-Object byte[] 8) }
+}
+
+function Write-OldEntry([hashtable]$Z, $F) {
+    $stream = $Z.Stream; $w = $Z.W; $lw = $Z.Lw; $buf = $Z.Buffer; $tail = $Z.Tail
+    $name = $script:Utf8.GetBytes($F.Name)
+    $start = $stream.Position
+    $data = $start + 30 + $name.Length
+    $size = [long]0
+    $in = Open-ZipSource $F.Path
+    try {
+        $stream.Position = $data - 10
+        $gz = New-Object System.IO.Compression.GZipStream($stream, [System.IO.Compression.CompressionMode]::Compress, $true)
+        try {
+            while ($true) {
+                $n = $in.Read($buf, 0, $buf.Length)
+                if ($n -le 0) { break }
+                $size += $n
+                if ($size -ge $script:ZipMost) { throw ('{0} is 4 GB or more, which needs .NET Framework 4.5 to zip' -f $F.Name) }
+                $gz.Write($buf, 0, $n)
+            }
+        } finally { $gz.Close() }
+    } finally { $in.Dispose() }
+    $crc = [uint32]0; $way = 0; $end = $data
+    if ($size -gt 0) {
+        $end = $stream.Position - 8
+        $stream.Position = $end
+        $got = 0
+        while ($got -lt 8) { $n = $stream.Read($tail, $got, 8 - $got); if ($n -le 0) { break }; $got += $n }
+        $crc = [System.BitConverter]::ToUInt32($tail, 0)
+        $way = 8
+        if ([System.BitConverter]::ToUInt32($tail, 4) -ne $size -or $end - $data -ge $script:ZipMost) { throw ('{0} could not be zipped' -f $F.Name) }
     }
-    $lw.Flush()
-    $at = $Stream.Position
-    $list.WriteTo($Stream)
-    $count = $Entries.Length
-    if ($far -or $at -ge $script:ZipBig -or $count -ge 65535) {
+    $t = $F.When
+    if ($t.Year -lt 1980) { $t = New-Object System.DateTime(1980, 1, 1) }
+    $same = {
+        param($To)       # what the entry's header and the list both say
+        $To.Write([uint16]0x0800); $To.Write([uint16]$way)                                                                   # names are UTF-8
+        $To.Write([uint16]($t.Hour * 2048 + $t.Minute * 32 + [math]::Floor($t.Second / 2))); $To.Write([uint16](($t.Year - 1980) * 512 + $t.Month * 32 + $t.Day))
+        $To.Write([uint32]$crc); $To.Write([uint32]($end - $data)); $To.Write([uint32]$size); $To.Write([uint16]$name.Length)
+    }
+    $stream.Position = $start
+    $w.Write([uint32]0x04034b50); $w.Write([uint16]20); & $same $w; $w.Write([uint16]0)
+    $w.Write($name, 0, $name.Length)
+    $stream.Position = $end
+
+    $big = $start -ge $script:ZipBig
+    $lw.Write([uint32]0x02014b50); $lw.Write([uint16]45); $lw.Write([uint16]$(if ($big) { 45 } else { 20 })); & $same $lw
+    $lw.Write([uint16]$(if ($big) { 12 } else { 0 })); $lw.Write([uint16]0); $lw.Write([uint16]0); $lw.Write([uint16]0); $lw.Write([uint32]0)
+    $lw.Write([uint32]$(if ($big) { 4294967295 } else { $start }))
+    $lw.Write($name, 0, $name.Length)
+    if ($big) { $lw.Write([uint16]1); $lw.Write([uint16]8); $lw.Write([uint64]$start) }
+}
+
+function Write-OldEnd([hashtable]$Z, [long]$Count) {
+    $stream = $Z.Stream; $w = $Z.W; $list = $Z.List
+    $Z.Lw.Flush()
+    $at = $stream.Position
+    $list.WriteTo($stream)
+    if ($at -ge $script:ZipBig -or $Count -ge 65535) {
         # The same end once more, with room for large numbers, and where that is.
-        $here = $Stream.Position
+        $here = $stream.Position
         $w.Write([uint32]0x06064b50); $w.Write([uint64]44); $w.Write([uint16]45); $w.Write([uint16]45); $w.Write([uint32]0); $w.Write([uint32]0)
-        $w.Write([uint64]$count); $w.Write([uint64]$count); $w.Write([uint64]$list.Length); $w.Write([uint64]$at)
+        $w.Write([uint64]$Count); $w.Write([uint64]$Count); $w.Write([uint64]$list.Length); $w.Write([uint64]$at)
         $w.Write([uint32]0x07064b50); $w.Write([uint32]0); $w.Write([uint64]$here); $w.Write([uint32]1)
         $at = [long]4294967295
-        if ($count -ge 65535) { $count = 65535 }
+        if ($Count -ge 65535) { $Count = 65535 }
     }
-    $w.Write([uint32]0x06054b50); $w.Write([uint16]0); $w.Write([uint16]0); $w.Write([uint16]$count); $w.Write([uint16]$count)
+    $w.Write([uint32]0x06054b50); $w.Write([uint16]0); $w.Write([uint16]0); $w.Write([uint16]$Count); $w.Write([uint16]$Count)
     $w.Write([uint32]$list.Length); $w.Write([uint32]$at); $w.Write([uint16]0)
     $w.Flush()
-    $Stream.SetLength($Stream.Position)
+    $stream.SetLength($stream.Position)
+}
+
+function Read-Bytes($Stream, [long]$At, [int]$Count) {
+    $b = New-Object byte[] $Count
+    $Stream.Position = $At
+    $got = 0
+    while ($got -lt $Count) { $n = $Stream.Read($b, $got, $Count - $got); if ($n -le 0) { throw 'the zip is cut off' }; $got += $n }
+    return , $b
+}
+
+# The list of files at the end of a finished zip: @{ List; At; Count }. Only for a
+# zip made here, which has nothing after that.
+function Read-ZipList($Stream) {
+    $odd = 'the zip is not as it was written'
+    if ($Stream.Length -lt 22) { throw $odd }
+    $b = Read-Bytes $Stream ($Stream.Length - 22) 22
+    if ([System.BitConverter]::ToUInt32($b, 0) -ne 0x06054b50) { throw $odd }
+    $count = [long][System.BitConverter]::ToUInt16($b, 10); $size = [long][System.BitConverter]::ToUInt32($b, 12); $at = [long][System.BitConverter]::ToUInt32($b, 16)
+    if ($count -eq 65535 -or $size -eq 4294967295 -or $at -eq 4294967295) {
+        $b = Read-Bytes $Stream ($Stream.Length - 42) 20
+        if ([System.BitConverter]::ToUInt32($b, 0) -ne 0x07064b50) { throw $odd }
+        $b = Read-Bytes $Stream ([long][System.BitConverter]::ToUInt64($b, 8)) 56
+        if ([System.BitConverter]::ToUInt32($b, 0) -ne 0x06064b50) { throw $odd }
+        $count = [long][System.BitConverter]::ToUInt64($b, 32); $size = [long][System.BitConverter]::ToUInt64($b, 40); $at = [long][System.BitConverter]::ToUInt64($b, 48)
+    }
+    return @{ List = (Read-Bytes $Stream $at ([int]$size)); At = $at; Count = $count }
+}
+
+# Writes a finished zip once more with other entries at its end. What was in it goes
+# over as it is, all but its collection.json, so everything behind that moves up. In
+# the list only the numbers that say where an entry starts are changed.
+function Write-LongerZip($From, $To, $Entries) {
+    $old = Read-ZipList $From
+    $list = $old.List
+    $spots = New-Object System.Collections.ArrayList   # where each entry starts, where the list says so, and in how many bytes
+    $row = -1; $rowLength = 0; $gone = [long]-1
+    $at = 0
+    for ($i = 0; $i -lt $old.Count; $i++) {
+        if ($at + 46 -gt $list.Length -or [System.BitConverter]::ToUInt32($list, $at) -ne 0x02014b50) { throw 'the zip is not as it was written' }
+        $n = [System.BitConverter]::ToUInt16($list, $at + 28); $more = [System.BitConverter]::ToUInt16($list, $at + 30)
+        $length = 46 + $n + $more + [System.BitConverter]::ToUInt16($list, $at + 32)
+        $where = $at + 42; $bytes = 4
+        $start = [long][System.BitConverter]::ToUInt32($list, $where)
+        if ($start -eq 4294967295) {
+            $x = $at + 46 + $n
+            while ($x + 4 -le $at + 46 + $n + $more) {
+                if ([System.BitConverter]::ToUInt16($list, $x) -eq 1) {
+                    $where = $x + 4; $bytes = 8
+                    foreach ($k in 24, 20) { if ([System.BitConverter]::ToUInt32($list, $at + $k) -eq [uint32]4294967295) { $where += 8 } }     # the sizes come first, when they are large too
+                    $start = [long][System.BitConverter]::ToUInt64($list, $where)
+                    break
+                }
+                $x += 4 + [System.BitConverter]::ToUInt16($list, $x + 2)
+            }
+        }
+        if ($n -eq 15 -and $script:Utf8.GetString($list, $at + 46, 15) -ceq 'collection.json') { $row = $at; $rowLength = $length; $gone = $start }
+        [void]$spots.Add(@($start, $where, $bytes))
+        $at += $length
+    }
+    if ($at -ne $list.Length -or $row -lt 0) { throw 'the zip is not as it was written' }
+    $next = $old.At
+    foreach ($s in $spots) { if ($s[0] -gt $gone -and $s[0] -lt $next) { $next = $s[0] } }
+
+    $z = New-OldZip $To
+    foreach ($part in @([long]0, $gone), @($next, $old.At)) {
+        $From.Position = $part[0]
+        $left = $part[1] - $part[0]
+        while ($left -gt 0) {
+            $n = $From.Read($z.Buffer, 0, [int][math]::Min($left, $z.Buffer.Length))
+            if ($n -le 0) { throw 'the zip is cut off' }
+            $To.Write($z.Buffer, 0, $n)
+            $left -= $n
+        }
+    }
+    foreach ($s in $spots) {
+        if ($s[0] -le $gone) { continue }
+        $b = [System.BitConverter]::GetBytes([uint64]($s[0] - $next + $gone))
+        [System.Array]::Copy($b, 0, $list, $s[1], $s[2])
+    }
+    $z.List.Write($list, 0, $row)
+    $z.List.Write($list, $row + $rowLength, $list.Length - $row - $rowLength)
+    foreach ($f in $Entries) { Write-OldEntry $z $f }
+    Write-OldEnd $z ($old.Count - 1 + $Entries.Length)
+}
+
+# Adds to a finished zip. A new one is written beside it and takes its place only
+# when it is whole: whatever goes wrong, there is a finished zip. When the old one
+# cannot be replaced, since something has it open, the new one gets a name of its
+# own. Returns the path of the new one.
+function Add-ToZip([string]$ZipPath, $Entries) {
+    $part = $ZipPath + '.part'
+    $done = $false
+    $from = Open-ZipSource $ZipPath
+    try {
+        $to = New-Object System.IO.FileStream($part, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        try { Write-LongerZip $from $to $Entries; $done = $true }
+        finally {
+            try { $to.Dispose() }
+            finally { if (-not $done) { try { [System.IO.File]::Delete($part) } catch { } } }
+        }
+    } finally { $from.Dispose() }
+    $aside = $ZipPath + '.old'
+    for ($i = 0; $i -lt 5; $i++) {
+        if ($i -gt 0) { [System.Threading.Thread]::Sleep($script:ZipWait) }
+        try { [System.IO.File]::Move($ZipPath, $aside) } catch { continue }
+        try { [System.IO.File]::Move($part, $ZipPath) }
+        catch {
+            [System.IO.File]::Move($aside, $ZipPath)
+            continue
+        }
+        try { [System.IO.File]::Delete($aside) } catch { Write-Warning ('The zip as it was before could not be removed: ' + $aside) }
+        return $ZipPath
+    }
+    $other = $ZipPath.Substring(0, $ZipPath.Length - 4) + '-with-thor.zip'
+    try { [System.IO.File]::Move($part, $other) } catch { try { [System.IO.File]::Delete($part) } catch { }; throw }
+    return $other
 }
 
 # ---------------------------------------------------------------------------
@@ -6079,6 +6219,328 @@ function Add-DrivesLeft($List) {
 function Format-Colons([string[]]$Letters) { return ($Letters -join ':, ') + ':' }
 
 # ---------------------------------------------------------------------------
+# THOR
+# ---------------------------------------------------------------------------
+
+# A scanner with rules of its own, run with -Thor when the collection is finished.
+# THOR belongs to somebody else and is not part of this script: whoever wants it
+# puts their own copy, with its licence, in a folder beside this one. The program
+# does the same (thor.go), and testdata\thor-cases.json is for both.
+#
+# It runs last, and what it finds goes into the first zip afterwards. It can take
+# hours, antivirus can stop it and somebody can close the window, and none of that
+# may cost the evidence. No security product is touched or told anything.
+
+$script:ThorMaker = 'Nextron Systems'     # the start of the name its programs are signed with
+$script:ThorLater = 'THOR was asked for too. It starts when everything else is finished, so without a folder THOR in here its result is missing.'
+$script:ThorLogs = @('.txt', '.log', '.json', '.jsonl', '.csv', '.html', '.htm')
+$script:ZipWait = 1000                    # how long to wait, five times, for a zip that something has open
+
+# Looks for THOR in a folder and in the folders in it. One of those that holds a
+# single folder and nothing else is what unpacking a zip can give, and then it
+# looks in that one too. The 32-bit programs run on a 64-bit Windows as well, but
+# their maker says not to. Returns @{ Path; Why; None }.
+function Find-Thor([string]$Here, [bool]$Wide) {
+    $want = @('thor.exe', 'thor-lite.exe')
+    $narrow = @()
+    if ($Wide) { $narrow = $want; $want = @('thor64.exe', 'thor64-lite.exe') }
+    $dirs = @($Here)
+    $list = @()
+    try { $list = @((New-Object System.IO.DirectoryInfo($Here)).GetDirectories() | Sort-Object Name) } catch { }
+    foreach ($d in $list) {
+        if ($null -eq $d -or (([int]$d.Attributes -band 0x400) -ne 0 -and (Get-ReparseKind $d) -eq 'link')) { continue }
+        $dirs += $d.FullName
+        try {
+            $all = @($d.GetFileSystemInfos())
+            if ($all.Count -eq 1 -and $all[0] -is [System.IO.DirectoryInfo] -and ([int]$all[0].Attributes -band 0x400) -eq 0) { $dirs += $all[0].FullName }
+        } catch { }
+    }
+    $found = @()
+    $small = @()
+    foreach ($d in $dirs) {
+        $files = @()
+        try { $files = @([System.IO.Directory]::GetFiles($d, 'thor*.exe') | Sort-Object) } catch { }
+        foreach ($f in $files) {
+            if ($want -contains [System.IO.Path]::GetFileName($f)) { $found += $f }
+            if ($narrow -contains [System.IO.Path]::GetFileName($f)) { $small += $f }
+        }
+    }
+    $r = @{ Path = ''; Why = ''; None = $false }
+    $names = $want -join ' or '
+    if ($found.Count -eq 1) { $r.Path = $found[0] }
+    elseif ($found.Count -gt 1) { $r.Why = 'there are several here and it is not clear which to run, so leave only one: ' + ($found -join ', ') }
+    elseif ($small.Count -gt 0) { $r.Why = 'only the 32-bit one is here, {0}, and this Windows is 64-bit: that needs {1}' -f $small[0], $names }
+    else { $r.None = $true; $r.Why = 'there is no THOR here. Unpack your own copy into a folder in {0}, so that {1} is in it' -f $Here, $names }
+    return $r
+}
+
+# What went wrong, to go on after: Windows ends most of its own words with a full stop.
+function Get-ErrStart($Err) { return (Get-ErrText $Err).TrimEnd('.', ' ') }
+
+function Get-ThorFolder { return [System.IO.Path]::GetDirectoryName($script:Self) }
+
+# Finds THOR and makes sure that it is what its maker made: it is found by its name,
+# and it will run with all the rights this script has. The file stays open, so that
+# nobody can put another in its place. Path is '' when it cannot be used.
+function Open-Thor {
+    $r = Find-Thor (Get-ThorFolder) ([System.IntPtr]::Size -eq 8 -or $script:Wow64)
+    if ($r.Path -eq '') { return $r }
+    $path = $r.Path
+    $r.Path = ''
+    try { $held = New-Object System.IO.FileStream($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read) }
+    catch {
+        if (Test-Malware $_) { $r.Why = 'a security product on this machine says that {0} is malware, and lets nobody open it' -f $path }
+        else { $r.Why = '{0} could not be opened: {1}' -f $path, (Get-ErrStart $_) }
+        return $r
+    }
+    $signer = ''
+    try {
+        $sig = Get-Signature $path
+        if ([string]$sig.Status -eq 'Valid') { $signer = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) }
+    } catch { }
+    if (-not $signer.StartsWith($script:ThorMaker, [System.StringComparison]::Ordinal)) {
+        $held.Dispose()
+        $r.Why = 'Windows does not confirm that {0} is signed by {1}, who make THOR, so it is not run' -f $path, $script:ThorMaker
+        return $r
+    }
+    $sha = New-Sha256
+    try { $r.Sha256 = ([System.BitConverter]::ToString($sha.ComputeHash($held))).Replace('-', '').ToLowerInvariant() }
+    catch {
+        $held.Dispose()
+        $r.Why = '{0} could not be read: {1}' -f $path, (Get-ErrStart $_)
+        return $r
+    } finally { $sha.Clear() }
+    $r.Path = $path
+    $r.Signer = $signer
+    $r.Held = $held
+    return $r
+}
+
+function Get-ThorWords([string]$Said) { return ($Said -replace '\x1B\[[0-9;?]*[A-Za-z]', '') }
+
+# The number in what THOR says of its version, or ''.
+function Get-ThorVersion([string]$Said) {
+    if ((Get-ThorWords $Said) -match '\bthor\b[^0-9\r\n]{0,20}([0-9]+(?:\.[0-9]+)+)') { return $Matches[1] }
+    return ''
+}
+
+# What THOR is told: where to write, to write times in UTC with their year and zone,
+# and to leave no database of its own behind. Version 11 has other names for that,
+# and THOR stops at a name it does not know, so another version is only told where
+# to write. The rest is up to config\thor.yml in its own folder.
+function Get-ThorArguments([string]$Version, [string]$Folder) {
+    '-e'
+    $Folder
+    switch ($Version.Split('.')[0]) {
+        '10' { '--utc'; '--rfc3339'; '--nothordb' }
+        '11' { '--timestamp-utc'; '--no-thordb' }
+    }
+}
+
+# What ran, and how, for collection.json. Logs is how many files it wrote.
+function Get-ThorNotes([hashtable]$R, [int]$Logs) {
+    if ($R.Err -ne '') { return }
+    $version = $R.Version
+    if ($version -eq '') { $version = 'version not known' }
+    'After the collection THOR ran: {0} ({1}), signed by {2}, SHA-256 {3}.' -f $R.Path, $version, $R.Signer, $R.Sha256
+    $told = ''
+    if ($R.Args.Count -gt 2) { $told = ' with ' + ($R.Args[2..($R.Args.Count - 1)] -join ' ') }
+    $s = 'THOR ran from {0} to {1}{2} and ended with code {3}.' -f $R.Began.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv), $R.Ended.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv), $told, $R.Code
+    if ($Logs -gt 0) { $s += ' What it wrote is in the folder THOR.' }
+    if ($R.Stopped) { $s += ' Somebody pressed Ctrl+C while it ran.' }
+    if ($R.Elsewhere -ne '') { $s += ' It looked at the machine this ran on, not at drive {0}:.' -f $R.Elsewhere }
+    $s
+}
+
+# What went wrong, or ''.
+function Get-ThorTrouble([hashtable]$R, [int]$Logs) {
+    $said = ''
+    $lines = @((Get-ThorWords $R.Said) -split "`r?`n" | ForEach-Object { Format-Plain $_ } | Where-Object { $_ -ne '' })
+    if ($lines.Count -gt 0) {
+        $said = @($lines | Select-Object -Last 3) -join ' | '
+        if ($said.Length -gt 600) { $said = $said.Substring($said.Length - 600) }
+        $said = ' It said: ' + $said
+    }
+    if ($R.Malware) { return 'THOR did not start: a security product on this machine says it is malware.' }
+    if ($R.Err -ne '') { return 'THOR did not start: {0}.' -f $R.Err.TrimEnd('.', ' ') }
+    if ($R.Stopped -and $Logs -eq 0) { return 'THOR was stopped with Ctrl+C before it wrote anything.' }
+    if ($R.Stopped -and $R.Code -ne 0) { return 'THOR was stopped with Ctrl+C, so its scan is not whole.' }
+    if ($Logs -eq 0 -and $R.Code -ne 0) { return 'THOR ended with code {0} and wrote nothing. That is what it does without a valid licence in its folder.{1}' -f $R.Code, $said }
+    if ($Logs -eq 0) { return 'THOR wrote nothing into the folder it was given. The settings in its own config\thor.yml can send it elsewhere.' + $said }
+    if ($R.Code -ne 0) { return 'THOR ended with code {0}, so its scan may not be whole.{1}' -f $R.Code, $said }
+    return ''
+}
+
+# Runs THOR and waits for it. In a window THOR has the window: what it prints is
+# shown, and Ctrl+C is for THOR, which asks whether to stop. Without one the end of
+# what it prints is kept, and Ctrl+C ends it. After Ctrl+C PowerShell runs nothing
+# more but what is in a finally block, so what came of it is put into R there.
+function Start-Thor([hashtable]$R, [string[]]$What, [bool]$Window, [int]$Limit) {
+    $R.Args = $What
+    $R.Code = 0
+    $R.Said = ''
+    $R.Stopped = $true
+    $R.Began = [System.DateTime]::UtcNow
+    $folder = [System.IO.Path]::GetDirectoryName($R.Path)
+    $line = @($What | ForEach-Object { Format-Argument $_ }) -join ' '
+    try {
+        if ($Window) {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $R.Path
+            $psi.Arguments = $line
+            $psi.WorkingDirectory = $folder
+            $psi.UseShellExecute = $false
+            $p = New-Object System.Diagnostics.Process
+            $p.StartInfo = $psi
+            [void]$p.Start()
+            try { $p.WaitForExit() }
+            finally {
+                $R.Ended = [System.DateTime]::UtcNow
+                try { $R.Code = $p.ExitCode } catch { }
+                $p.Dispose()
+            }
+            Start-Sleep -Milliseconds 200       # only a command finds out that Ctrl+C was pressed
+        } else {
+            $got = Invoke-Native $R.Path $line $Limit $folder 4096
+            $R.Code = $got.ExitCode
+            $R.Said = $got.StdOut + "`n" + $got.StdErr
+        }
+        $R.Stopped = $false
+    } catch {
+        $R.Stopped = $false
+        $R.Malware = Test-Malware $_
+        if ((Get-ErrText $_) -like '* did not finish within *') { $R.Code = 1 } else { $R.Err = Get-ErrText $_ }
+    } finally {
+        if ($null -eq $R.Ended -or -not $Window) { $R.Ended = [System.DateTime]::UtcNow }
+        if ($R.Stopped -and -not $Window) { $R.Code = 1 }
+    }
+}
+
+# Runs THOR when the first zip is finished and adds what it wrote to it. First is
+# what came of the first drive, and it is changed to what the zip is afterwards.
+# Lines is what to say of it, and Well whether all of it went well.
+function Invoke-Thor([hashtable]$Thor, [hashtable]$First, [bool]$Window, [int]$Width) {
+    $Thor.Well = $false
+    $Thor.Lines = @()
+    $dir = $First.Result.Substring(0, $First.Result.Length - 4) + '-thor'
+    try {
+        if ([System.IO.Directory]::Exists($dir)) { throw 'it is there already' }
+        [void][System.IO.Directory]::CreateDirectory($dir)
+    } catch {
+        $Thor.Lines = @(New-Line ('THOR was not started: the folder {0} could not be made ({1}).' -f $dir, (Get-ErrStart $_)) 'first')
+        $Thor.Held.Dispose()
+        return
+    }
+    Show-Lines (Get-Heading 'THOR' $Width)
+    Write-Host ('The collection is finished and saved. THOR runs now: ' + $Thor.Path)
+    Write-Host 'It can take from 20 minutes to several hours.'
+    if ($Window) {
+        Write-Host "Below is THOR's own text. Ctrl+C lets you stop it, and what it has found is kept."
+        Write-Host 'Do not click in this window: THOR then waits until you press Enter.'
+    } else {
+        Write-Host 'What it prints is not shown here. Ctrl+C stops it, and what it has found is kept.'
+    }
+    Write-Host ''
+    $r = @{ Path = $Thor.Path; Signer = $Thor.Signer; Sha256 = $Thor.Sha256; Version = ''; Elsewhere = ''; Err = ''; Malware = $false; Args = @(); Said = ''; Code = 0; Stopped = $false; Ended = $null }
+    if (-not [string]::Equals($First.Drive + ':', [string]$env:SystemDrive, [System.StringComparison]::OrdinalIgnoreCase)) { $r.Elsewhere = $First.Drive }
+    try {
+        Start-Thor $r @('--version') $false 180
+        if ($r.Err -eq '') {
+            $r.Version = Get-ThorVersion $r.Said
+            $what = @(Get-ThorArguments $r.Version $dir)
+            Start-Thor $r $what $Window 31536000            # THOR has a limit of its own
+            if ($r.Err -eq '' -and $r.Code -ne 0 -and $what.Count -gt 2 -and ($r.Ended - $r.Began).TotalMinutes -lt 2 -and [System.IO.Directory]::GetFileSystemEntries($dir).Length -eq 0) {
+                Write-Host ''
+                Write-Host 'THOR ended at once. It may not know what it was told, so once more with less:'
+                Write-Host ''
+                Start-Thor $r $what[0..1] $Window 31536000
+            }
+        }
+    } finally {
+        # After Ctrl+C this is all that PowerShell still runs, once THOR has ended.
+        if ($Window) { try { [System.Console]::ResetColor() } catch { } }
+        Save-Thor $Thor $First $r $dir
+    }
+}
+
+function Save-Thor([hashtable]$Thor, [hashtable]$First, [hashtable]$R, [string]$Folder) {
+    $lines = New-Object System.Collections.ArrayList
+    if ($R.Err -eq '') {
+        $took = $R.Ended - $R.Began
+        Write-Host ''
+        Write-Host ('THOR took {0}. Adding what it wrote to the zip ...' -f (Format-Took $took))
+    }
+    $logs = @()
+    $others = @()
+    foreach ($f in @((New-Object System.IO.DirectoryInfo($Folder)).GetFileSystemInfos() | Sort-Object Name)) {
+        if ($null -eq $f) { continue }
+        if ($f -is [System.IO.FileInfo] -and ([int]$f.Attributes -band 0x400) -eq 0 -and $script:ThorLogs -contains $f.Extension) { $logs += $f } else { $others += $f.FullName }
+    }
+    $trouble = Get-ThorTrouble $R $logs.Count
+    try { $at = Add-Thor $First $R $logs $others $trouble }
+    catch {
+        [void]$lines.Add((New-Line ('What THOR wrote could not be added to the zip: {0}.' -f (Get-ErrStart $_)) 'first'))
+        [void]$lines.Add((New-Line ('Drop it on the website too: ' + $Folder) 'place'))
+        $Thor.Lines = $lines.ToArray()
+        $Thor.Held.Dispose()
+        return
+    }
+    if ($at -ne $First.Result) { [void]$lines.Add((New-Line ('Something had the first zip open. It is still there, without what THOR found: ' + $First.Result) 'look')) }
+    $First.Result = $at
+    if ($logs.Count -gt 0) { [void]$lines.Add((New-Line ('THOR             {0}, in the folder THOR of that zip' -f (Format-Count $logs.Count 'file')) 'place')) }
+    if ($trouble -ne '') { [void]$lines.Add((New-Line $trouble 'first')) }
+    foreach ($f in $logs) { try { [System.IO.File]::Delete($f.FullName) } catch { } }
+    if ($others.Count -gt 0) { [void]$lines.Add((New-Line ('THOR also wrote what is not a log. It was left in ' + $Folder) 'look')) }
+    else { try { [System.IO.Directory]::Delete($Folder, $false) } catch { [void]$lines.Add((New-Line ('This folder could not be removed: ' + $Folder) 'look')) } }
+    $Thor.Lines = $lines.ToArray()
+    $Thor.Well = $trouble -eq ''
+    $Thor.Held.Dispose()
+}
+
+# Hours, minutes and seconds, as the program writes them: 1h2m3s.
+function Format-Took([System.TimeSpan]$Took) {
+    $n = [long][math]::Round($Took.TotalSeconds)
+    $s = '{0}s' -f ($n % 60)
+    if ($n -ge 60) { $s = '{0}m{1}' -f ([math]::Floor($n / 60) % 60), $s }
+    if ($n -ge 3600) { $s = '{0}h{1}' -f [math]::Floor($n / 3600), $s }
+    return $s
+}
+
+# Puts what THOR wrote into the finished zip, and what is to be said of it into
+# collection.json. Returns the zip that has it. What the first drive's zip says of
+# itself was kept, because another drive can have been collected since.
+function Add-Thor([hashtable]$First, [hashtable]$R, $Logs, $Others, [string]$Trouble) {
+    $kept = $First.Kept
+    $script:Files.Clear(); $script:Files.AddRange($kept.Files)
+    $script:Errors.Clear(); $script:Errors.AddRange($kept.Errors)
+    $script:NotCollected.Clear(); $script:NotCollected.AddRange($kept.NotCollected)
+    $script:Notes.Clear()
+    foreach ($n in $kept.Notes) { if ($n -cne $script:ThorLater) { [void]$script:Notes.Add($n) } }
+    foreach ($n in @(Get-ThorNotes $R $Logs.Count)) { if ($null -ne $n) { [void]$script:Notes.Add($n) } }
+    $script:Listing = $kept.Listing
+    foreach ($f in $Others) { Add-NotCollected $f 'THOR wrote it and it is not a log, so it was left there' }
+    if ($Trouble -ne '') { Add-CollectionError 'thor' $R.Path $Trouble }
+    $new = @()
+    $size = [long]0
+    foreach ($f in $Logs) {
+        Add-CollectionFile ('THOR/' + $f.Name) ('written by THOR: ' + $f.FullName) $f.Length (Get-FileSha256 $f.FullName) 'generated' '' (Format-Utc $f.LastWriteTimeUtc)
+        $new += @{ Path = $f.FullName; Name = 'THOR/' + $f.Name; When = $f.LastWriteTimeUtc }
+        $size += $f.Length
+    }
+    $said = $First.Result + '.json'
+    try {
+        Write-Manifest $said $kept.Info
+        $new += @{ Path = $said; Name = 'collection.json'; When = [System.DateTime]::UtcNow }
+        $at = Add-ToZip $First.Result $new
+    } finally { try { [System.IO.File]::Delete($said) } catch { } }
+    $First.Files += $Logs.Count
+    $First.Size += $size
+    $First.Errors = $script:Errors.Count
+    $First.Left = $script:NotCollected.Count
+    return $at
+}
+
+# ---------------------------------------------------------------------------
 # The questions at the start
 # ---------------------------------------------------------------------------
 
@@ -6088,9 +6550,10 @@ function Format-Colons([string[]]$Letters) { return ($Letters -join ':, ') + ':'
 # both have to print. Plain numbered lines, no colours and no moving about, so
 # that it works in Safe Mode, in a small window and through a remote prompt.
 #
-# $Ask is @{ Admin; NoAdmin; Safe; System; Drives; Folder; Look; Command; Read; Write }:
+# $Ask is @{ Admin; NoAdmin; Safe; System; Drives; Folder; Look; Command; Read; Write; Thor; NoThor }:
 # Look finds out about a folder, Command gives the same run as a command line, and
-# Read gives a line, or nothing when there are no more.
+# Read gives a line, or nothing when there are no more. Thor is the copy of THOR that
+# can run afterwards, and NoThor why the one that is there cannot.
 
 function Write-Ask([string]$Text = '') { & $Ask.Write ($Text + "`n") }
 
@@ -6168,6 +6631,7 @@ function Read-Questions {
     while ($true) {
         $a = Read-What
         if ($a.Do -eq 'list') { return $a }
+        $a.Thor = Read-Thor $a.LiveOnly
         $a.Drives = Read-DriveChoice $a.LiveOnly
         $a.Out = Read-Folder $a
         if (Read-Sure $a) { return $a }
@@ -6216,6 +6680,22 @@ function Read-Own([hashtable]$A) {
     Write-Ask 'Web server logs, if there are any'
     $A.WebDays = Read-AskNumber 'From the last how many days? 0 takes all' $A.WebDays 0 36500
     $A.WebMaxMB = Read-AskNumber 'At most how many MB of them? 0 sets no limit' $A.WebMaxMB 0 1000000
+}
+
+# Asks whether THOR should run afterwards. Without one there is no question, and a
+# quick look is no time for it.
+function Read-Thor([bool]$OnlyLive) {
+    if ($OnlyLive -or ([string]$Ask.Thor -eq '' -and [string]$Ask.NoThor -eq '')) { return $false }
+    Write-Ask
+    if ([string]$Ask.Thor -eq '') {
+        foreach ($l in @(Format-Wrapped ('THOR is here too, but it cannot be used: ' + $Ask.NoThor + '.') 78)) { Write-Ask $l }
+        return $false
+    }
+    Write-Ask ('Your copy of THOR: ' + (Format-CutPath $Ask.Thor 58))
+    Write-Ask '  Adds what THOR finds: it looks inside files for signs of known attacks.'
+    Write-Ask '  It starts when everything is saved, and can take hours. It needs its own'
+    Write-Ask '  licence, and antivirus may object to it.'
+    return Read-AskYes 'Run it too?'
 }
 
 # Asks which drives to collect. The live data is about the computer and not about a drive.
@@ -6307,6 +6787,7 @@ function Read-Sure($A) {
         if ($letters.Count -gt 1) { Write-Ask ('  Drives    {0}, a zip for each' -f (Format-Colons $letters)) }
         else { Write-Ask ('  Drive     ' + (Format-Colons $letters)) }
     }
+    if ($A.Thor) { Write-Ask '  Then      run THOR, which can take hours' }
     Write-Ask ('  Save in   ' + $A.Out)
     Write-Ask
     Write-Ask 'The same again without questions, for your notes:'
@@ -6334,6 +6815,7 @@ function Get-SwitchLine($A) {
     if ($A.Drives -eq 'all') { $line += '-Drive All' } elseif ($A.Drives -ne 'C') { $line += '-Drive ' + $A.Drives }
     if ($A.LiveOnly) { $line += '-LiveOnly' }
     foreach ($e in $script:Extras) { if ($A[$e.Key]) { $line += $e.Switch } }
+    if ($A.Thor) { $line += '-Thor' }
     if ($A.WebDays -ne 60) { $line += '-WebDays {0}' -f $A.WebDays }
     if ($A.WebMaxMB -ne 2048) { $line += '-WebMaxMB {0}' -f $A.WebMaxMB }
     $line += '-Out ' + (Format-Argument $A.Out)
@@ -6403,7 +6885,7 @@ function Test-Redirected {
 }
 
 # Puts the questions to whoever started this.
-function Get-Answers([string]$System, $Drives) {
+function Get-Answers([string]$System, $Drives, $Scanner) {
     $safe = ''
     if ($script:SafeMode -ne '') { $safe = Get-SafeModeNote $script:SafeMode }
     return Invoke-Ask @{
@@ -6413,6 +6895,8 @@ function Get-Answers([string]$System, $Drives) {
         Command = { param($a) Get-CommandLine $a }
         Read = { [System.Console]::In.ReadLine() }
         Write = { param($t) Write-Host $t -NoNewline }
+        Thor = $Scanner.Path
+        NoThor = $(if ($Scanner.Path -eq '' -and -not $Scanner.None) { $Scanner.Why })
     }
 }
 
@@ -6432,8 +6916,9 @@ function Resolve-OutFolder([string]$Path) {
 }
 
 # Collects one drive into a zip of its own and returns @{ Exit; Drive; Result;
-# Files; Size; Errors; Left; Looked; Still }. The first one also gets what is about
-# the computer: the live data, and the check of what is still set to run.
+# Files; Size; Errors; Left; Looked; Still; Kept }. The first one also gets what is
+# about the computer: the live data, and the check of what is still set to run. Kept
+# is what its collection.json says, for when THOR adds to it.
 function Invoke-OneDrive([hashtable]$Run, [int]$At) {
     $first = $At -eq 0
     if (-not $first) { Reset-Collection }
@@ -6455,7 +6940,7 @@ function Invoke-OneDrive([hashtable]$Run, [int]$At) {
         Write-Host ''
         Write-Host ('Drive {0}:' -f $letter)
     }
-    $done = @{ Exit = 0; Drive = $letter; Result = ''; Files = 0; Size = [long]0; Errors = 0; Left = 0; Looked = @(); Still = $null }
+    $done = @{ Exit = 0; Drive = $letter; Result = ''; Files = 0; Size = [long]0; Errors = 0; Left = 0; Looked = @(); Still = $null; Kept = $null }
     try {
         $script:Stage = [System.IO.Path]::Combine($Run.Out, $base)
         $script:LiveDir = [System.IO.Path]::Combine($script:Stage, 'Live')
@@ -6470,6 +6955,7 @@ function Invoke-OneDrive([hashtable]$Run, [int]$At) {
     [void]$script:Notes.Add($Run.Missing)
     [void]$script:Notes.Add('Read-only collection. Not collected as files: documents, Recycle Bin $R contents, memory.')
     if (-not $script:IncludeSecrets) { [void]$script:Notes.Add('SAM and SECURITY were not collected (they hold password hashes; use -IncludeSecrets to include them).') }
+    if ($first -and $Run.Thor) { [void]$script:Notes.Add($script:ThorLater) }
     if ($first) {
         if ($Run.Letters.Count -gt 1 -or $Run.Asked) { Add-DrivesLeft $Run.Drives }
         try { Invoke-LiveCollection } catch { Add-CollectionError 'Live data' '' (Get-ErrText $_) }
@@ -6519,6 +7005,7 @@ function Invoke-OneDrive([hashtable]$Run, [int]$At) {
     }
     if ($Run.Letters.Count -gt 1) { $info.Parameters.drives = $Run.Letters -join ',' }
     if ($Run.Asked) { $info.Parameters.menu = $true; $info.Parameters.commandLine = $Run.Command }
+    if ($first -and $Run.Thor) { $info.Parameters.thor = $true }
     try { Remove-Unrecorded } catch { }
     $looked = @()
     try { $looked = @(Get-Looked) } catch { Add-CollectionError 'Counting' '' (Get-ErrText $_) }
@@ -6550,6 +7037,9 @@ function Invoke-OneDrive([hashtable]$Run, [int]$At) {
     foreach ($f in $script:Files) { $done.Size += $f.Size }
     $done.Errors = $script:Errors.Count
     $done.Left = $script:NotCollected.Count
+    if ($first -and $Run.Thor) {
+        $done.Kept = @{ Files = $script:Files.ToArray(); Errors = $script:Errors.ToArray(); Notes = $script:Notes.ToArray(); NotCollected = $script:NotCollected.ToArray(); Listing = $script:Listing; Info = $info }
+    }
     return $done
 }
 
@@ -6574,6 +7064,18 @@ function Invoke-Main {
         Write-Host 'This is a 32-bit PowerShell on 64-bit Windows, and this old one is only shown half of the registry. Start the 64-bit PowerShell and run this again.'
         return 2
     }
+    $scanner = @{ Path = '' }
+    if ($Thor) {
+        if ($NoZip) {
+            Write-Host '-Thor does not go with -NoZip: THOR would find the copies in that folder, and say everything twice.'
+            return 2
+        }
+        $scanner = Open-Thor
+        if ($scanner.Path -eq '') {
+            Write-Host ('-Thor: {0}.' -f $scanner.Why)
+            return 2
+        }
+    }
     $script:Elevated = Test-Elevated
     $script:SafeMode = Get-SafeMode
 
@@ -6587,7 +7089,8 @@ function Invoke-Main {
     $asked = $Menu -or ($script:Given -eq 0 -and (Test-SomeoneThere))
     $command = ''
     if ($asked) {
-        $a = Get-Answers $system $drives
+        $scanner = Open-Thor
+        $a = Get-Answers $system $drives $scanner
         if ($a.Do -eq 'stop') { $script:Stopped = $true; return 2 }
         if ($a.Do -eq 'list') { Write-Catalogue | Out-Host; return 0 }
         $script:Out = $a.Out
@@ -6598,6 +7101,7 @@ function Invoke-Main {
         $script:IncludeContent = $a.Content
         $script:WebDays = $a.WebDays
         $script:WebMaxMB = $a.WebMaxMB
+        if (-not $a.Thor -and $scanner.Path -ne '') { $scanner.Held.Dispose(); $scanner.Path = '' }
         $letters = @(Resolve-Drives $a.Drives $system $drives)
         $command = Get-CommandLine $a
         $started = [System.DateTime]::UtcNow
@@ -6655,7 +7159,7 @@ function Invoke-Main {
     $ending = '.zip'
     if ($NoZip) { $ending = '' }
     Set-DriveMarks $drives $letters $base $ending
-    $run = @{ Out = $outDir; Base = $base; Letters = $letters; Drives = $drives; Host = $hostName; Started = $started; Asked = $asked; Command = $command; Ending = $ending; Missing = $missing }
+    $run = @{ Out = $outDir; Base = $base; Letters = $letters; Drives = $drives; Host = $hostName; Started = $started; Asked = $asked; Command = $command; Ending = $ending; Missing = $missing; Thor = $scanner.Path -ne '' }
     $exit = 0
     $all = @()
     for ($i = 0; $i -lt $letters.Count; $i++) {
@@ -6701,26 +7205,42 @@ function Invoke-Main {
         try { Save-Sheet $sheet @(foreach ($e in $still.List) { Get-EntryRow $e }) }
         catch { $trouble = Get-ErrText $_; $sheet = '' }
     }
+    $said = @{ All = $all; Letters = $letters; Missing = $missing; Trouble = $trouble; Beside = $beside; Sheet = $sheet; Width = $width }
     # Last, so that it is what is still on the screen.
-    Show-Lines (Get-Heading 'Saved' $width)
+    Show-Saved $said
+    if ($scanner.Path -eq '') { return $exit }
+    if ($exit -ne 0) {
+        Write-Host 'THOR was not started, because the collection is not whole.'
+        return $exit
+    }
+    try { Invoke-Thor $scanner $all[0] ($Host.Name -eq 'ConsoleHost' -and -not (Test-Redirected)) $width }
+    finally { Show-Saved $said $scanner.Lines }
+    if (-not $scanner.Well) { return 1 }
+    return 0
+}
+
+# What was saved and where. More is what there is to say of THOR.
+function Show-Saved([hashtable]$S, $More = @()) {
+    $all = $S.All
+    Show-Lines (Get-Heading 'Saved' $S.Width)
     foreach ($d in $all) {
         $in = ''
-        if ($letters.Count -gt 1) { $in = $d.Drive + ': ' }
+        if ($S.Letters.Count -gt 1) { $in = $d.Drive + ': ' }
         Write-Host ('{0}{1}, {2} of evidence, {3} noted in collection.json' -f $in, (Format-Count $d.Files 'file'), (Format-Size $d.Size), (Format-Count $d.Errors 'problem'))
     }
     if ($all[0].Left -gt 0) { Write-Host ('{0} left out on purpose: see notCollected in collection.json' -f (Format-Count $all[0].Left 'thing')) }
-    Write-Host $missing
+    Write-Host $S.Missing
     Show-Lines (New-Line ('Collection       ' + $all[0].Result) 'place')
     for ($i = 1; $i -lt $all.Count; $i++) { Show-Lines (New-Line ('Drive ' + $all[$i].Drive + ':         ' + $all[$i].Result) 'place') }
-    if ($trouble -ne '') { Write-Host ('The list of what is still set to run could not be written to a file: ' + $trouble) }
-    elseif ($beside -ne '') { Show-Lines (New-Line ('Still set to run ' + $beside) 'place') }
-    if ($sheet -ne '') {
-        Show-Lines (New-Line ('The same as CSV  ' + $sheet) 'place')
+    foreach ($l in @($More)) { if ($null -ne $l) { Show-Lines $l } }
+    if ($S.Trouble -ne '') { Write-Host ('The list of what is still set to run could not be written to a file: ' + $S.Trouble) }
+    elseif ($S.Beside -ne '') { Show-Lines (New-Line ('Still set to run ' + $S.Beside) 'place') }
+    if ($S.Sheet -ne '') {
+        Show-Lines (New-Line ('The same as CSV  ' + $S.Sheet) 'place')
         Write-Host 'Drop the zip, or that CSV by itself, on the Trawl website to read it there.'
     }
     if ($all.Count -gt 1) { Write-Host 'Each drive has a zip of its own. Open them on the website one at a time.' }
     Write-Host 'The collection holds sensitive data. Handle it as evidence.'
-    return $exit
 }
 
 # Dot-sourcing the script (". .\Collect-Trawl.ps1") only defines the

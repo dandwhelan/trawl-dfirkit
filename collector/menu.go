@@ -29,7 +29,7 @@ type Asked struct {
 // Choice is the switches the questions are about.
 type Choice struct {
 	Secrets, Settings, Screens, Content bool
-	LiveOnly                            bool
+	LiveOnly, Thor                      bool
 	WebDays, WebMaxMB                   int64
 }
 
@@ -67,6 +67,8 @@ type menuFor struct {
 	Look    func(path string) Folder // looks at a folder without making it
 	Command func(a Asked) string     // the same run as a command line
 	NoIndex func(d Drive) string     // what this tool cannot get from a drive, or ""
+	Thor    string                   // the copy of THOR that can run afterwards, or ""
+	NoThor  string                   // why the one that is there cannot, or ""
 }
 
 // errNoMore is the end of the answers: Ctrl+Z, or an input that has ended.
@@ -181,6 +183,9 @@ func (m *menu) questions() (Asked, error) {
 		if err != nil || a.Do == askList {
 			return a, err
 		}
+		if a.Opt.Thor, err = m.thor(a.Opt.LiveOnly); err != nil {
+			return a, err
+		}
 		if a.Drives, err = m.drives(a.Opt.LiveOnly); err != nil {
 			return a, err
 		}
@@ -283,6 +288,26 @@ func (m *menu) own(c *Choice) error {
 	}
 	c.WebMaxMB, err = m.number("At most how many MB of them? 0 sets no limit", c.WebMaxMB, mostWebMaxMB)
 	return err
+}
+
+// thor asks whether THOR should run afterwards. Without one there is no question,
+// and a quick look is no time for it.
+func (m *menu) thor(liveOnly bool) (bool, error) {
+	if liveOnly || m.Thor == "" && m.NoThor == "" {
+		return false, nil
+	}
+	m.say("")
+	if m.Thor == "" {
+		for _, l := range wrap("THOR is here too, but it cannot be used: "+m.NoThor+".", 78) {
+			m.say("%s", l)
+		}
+		return false, nil
+	}
+	m.say("Your copy of THOR: %s", cutPath(m.Thor, 58))
+	m.say("  Adds what THOR finds: it looks inside files for signs of known attacks.")
+	m.say("  It starts when everything is saved, and can take hours. It needs its own")
+	m.say("  licence, and antivirus may object to it.")
+	return m.yes("Run it too?")
 }
 
 // line describes a drive in the question.
@@ -452,6 +477,9 @@ func (m *menu) sure(a Asked) (bool, error) {
 			m.say("  Drive     %s", colons(letters))
 		}
 	}
+	if a.Opt.Thor {
+		m.say("  Then      run THOR, which can take hours")
+	}
 	m.say("  Save in   %s", a.Out)
 	m.say("")
 	m.say("The same again without questions, for your notes:")
@@ -496,7 +524,7 @@ func (a Asked) commandLine() []string {
 	for _, s := range []struct {
 		on   bool
 		name string
-	}{{a.Opt.LiveOnly, "-live-only"}, {a.Opt.Secrets, switchSecrets}, {a.Opt.Settings, switchSettings}, {a.Opt.Screens, switchScreens}, {a.Opt.Content, switchContent}} {
+	}{{a.Opt.LiveOnly, "-live-only"}, {a.Opt.Secrets, switchSecrets}, {a.Opt.Settings, switchSettings}, {a.Opt.Screens, switchScreens}, {a.Opt.Content, switchContent}, {a.Opt.Thor, switchThor}} {
 		if s.on {
 			args = append(args, s.name)
 		}

@@ -515,3 +515,186 @@ Which drives would you like to collect?
 Your choice [1]: 
 There was no answer.
 Stopped. Nothing was collected.
+=== THOR is there, and it is wanted
+
+A few questions first. Enter takes the answer in [ ], Q stops.
+Nothing is collected before the last one.
+
+What would you like to do?
+  1  The usual collection (recommended)
+  2  Everything, password hashes and private content too
+  3  A quick look: what is running now, and no files
+  4  Choose for yourself
+  5  Show what is collected, and stop
+Your choice [1]: 
+
+Your copy of THOR: ...10.7lite-win-pack\thor10.7lite-win-pack\thor64-lite.exe
+  Adds what THOR finds: it looks inside files for signs of known attacks.
+  It starts when everything is saved, and can take hours. It needs its own
+  licence, and antivirus may object to it.
+Run it too? Y or N [N]: y
+
+The drives of this computer:
+  C:   476.0 GiB  NTFS    Windows
+Only C: can be collected, so there is nothing to choose.
+
+Where should it be saved? Another disk or a share is best.
+  C: is being collected too. Writing to it can overwrite deleted files on it.
+Folder [C:\Users\pat\Downloads]: 
+  120.0 GiB is free there.
+
+Ready to start:
+  Collect   the usual collection
+  Without   password hashes, tool settings, screens and what people wrote
+  Web logs  from the last 60 days, at most 2048 MB
+  Drive     C:
+  Then      run THOR, which can take hours
+  Save in   C:\Users\pat\Downloads
+
+The same again without questions, for your notes:
+  (the switches)
+
+Start? Y, or B to go back to the questions [Y]: 
+=== THOR is wanted, then not, and then only a quick look
+
+A few questions first. Enter takes the answer in [ ], Q stops.
+Nothing is collected before the last one.
+
+What would you like to do?
+  1  The usual collection (recommended)
+  2  Everything, password hashes and private content too
+  3  A quick look: what is running now, and no files
+  4  Choose for yourself
+  5  Show what is collected, and stop
+Your choice [1]: 2
+
+Everything is the usual collection, and these too:
+  - password hashes (the SAM and SECURITY hives)
+  - settings of remote access tools, copying tools and web servers
+  - small pictures of other computers' screens, from Remote Desktop
+  - what people wrote and looked at: notes, AI requests, small pictures
+Whoever has the zip can read all of it, and try to crack the passwords.
+Are you allowed to take that, and do you want to? Y or N [N]: y
+
+Your copy of THOR: D:\ir\thor\thor64.exe
+  Adds what THOR finds: it looks inside files for signs of known attacks.
+  It starts when everything is saved, and can take hours. It needs its own
+  licence, and antivirus may object to it.
+Run it too? Y or N [N]: yes
+
+The drives of this computer:
+  C:   476.0 GiB  NTFS    Windows
+Only C: can be collected, so there is nothing to choose.
+
+Where should it be saved? Another disk or a share is best.
+  C: is being collected too. Writing to it can overwrite deleted files on it.
+Folder [C:\Users\pat\Downloads]: 
+  120.0 GiB is free there.
+
+Ready to start:
+  Collect   everything
+  With      password hashes (the SAM and SECURITY hives)
+            settings of remote access tools, copying tools and web servers
+            small pictures of other computers' screens, from Remote Desktop
+            what people wrote and looked at: notes, AI requests, small pictures
+  Web logs  from the last 60 days, at most 2048 MB
+  Drive     C:
+  Then      run THOR, which can take hours
+  Save in   C:\Users\pat\Downloads
+
+The same again without questions, for your notes:
+  (the switches)
+
+Start? Y, or B to go back to the questions [Y]: b
+
+What would you like to do?
+  1  The usual collection (recommended)
+  2  Everything, password hashes and private content too
+  3  A quick look: what is running now, and no files
+  4  Choose for yourself
+  5  Show what is collected, and stop
+Your choice [1]: 1
+
+Your copy of THOR: D:\ir\thor\thor64.exe
+  Adds what THOR finds: it looks inside files for signs of known attacks.
+  It starts when everything is saved, and can take hours. It needs its own
+  licence, and antivirus may object to it.
+Run it too? Y or N [N]: 
+
+The drives of this computer:
+  C:   476.0 GiB  NTFS    Windows
+Only C: can be collected, so there is nothing to choose.
+
+Where should it be saved? Another disk or a share is best.
+  C: is being collected too. Writing to it can overwrite deleted files on it.
+Folder [C:\Users\pat\Downloads]: 
+  120.0 GiB is free there.
+
+Ready to start:
+  Collect   the usual collection
+  Without   password hashes, tool settings, screens and what people wrote
+  Web logs  from the last 60 days, at most 2048 MB
+  Drive     C:
+  Save in   C:\Users\pat\Downloads
+
+The same again without questions, for your notes:
+  (the switches)
+
+Start? Y, or B to go back to the questions [Y]: b
+
+What would you like to do?
+  1  The usual collection (recommended)
+  2  Everything, password hashes and private content too
+  3  A quick look: what is running now, and no files
+  4  Choose for yourself
+  5  Show what is collected, and stop
+Your choice [1]: 3
+
+Where should it be saved? Another disk or a share is best.
+Folder [C:\Users\pat\Downloads]: 
+  120.0 GiB is free there.
+
+Ready to start:
+  Collect   a quick look: what is running now, and no files
+  Save in   C:\Users\pat\Downloads
+
+The same again without questions, for your notes:
+  (the switches)
+
+Start? Y, or B to go back to the questions [Y]: y
+=== THOR is there, and cannot be used
+
+A few questions first. Enter takes the answer in [ ], Q stops.
+Nothing is collected before the last one.
+
+What would you like to do?
+  1  The usual collection (recommended)
+  2  Everything, password hashes and private content too
+  3  A quick look: what is running now, and no files
+  4  Choose for yourself
+  5  Show what is collected, and stop
+Your choice [1]: 
+
+THOR is here too, but it cannot be used: there are several here and it is not
+clear which to run, so leave only one: D:\ir\a\thor64.exe, D:\ir\b\thor64.exe.
+
+The drives of this computer:
+  C:   476.0 GiB  NTFS    Windows
+Only C: can be collected, so there is nothing to choose.
+
+Where should it be saved? Another disk or a share is best.
+  C: is being collected too. Writing to it can overwrite deleted files on it.
+Folder [C:\Users\pat\Downloads]: 
+  120.0 GiB is free there.
+
+Ready to start:
+  Collect   the usual collection
+  Without   password hashes, tool settings, screens and what people wrote
+  Web logs  from the last 60 days, at most 2048 MB
+  Drive     C:
+  Save in   C:\Users\pat\Downloads
+
+The same again without questions, for your notes:
+  (the switches)
+
+Start? Y, or B to go back to the questions [Y]: 

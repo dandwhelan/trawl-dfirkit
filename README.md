@@ -19,6 +19,7 @@ Only looking for personal data on a drive or share? [Trawl PII Check](https://gi
 
 - **Evidence**: reads the change journal, Prefetch, registry, event logs, SRUM, shortcuts, browser history, web server logs, remote tool logs and more; see [Evidence](#evidence-reading-a-collection)
 - **Logs by themselves**: drop the log of a firewall, a storage box, a cloud account or any other program, alone or onto an open case; see [Logs of other machines](#logs-of-other-machines)
+- **Results of other tools**: what Hayabusa, Chainsaw or THOR found on the same machine, beside Trawl's own findings; see [Results of other tools](#results-of-other-tools)
 - **Triage**: a file browser that marks where personal data is likely to be, for when you need to know what somebody could have taken; see [Whole-drive listings](#whole-drive-listings)
 - **Investigate**: signs of an intrusion on one time line, with a checklist, dates, and marks for what is relevant and what is not; see [Investigate](#investigate)
 - **Your rules**: run your own Sigma rules over a case's Windows event logs, in the browser; see [Your own Sigma rules](#your-own-sigma-rules)
@@ -94,6 +95,30 @@ Elastic's integrations, which are not in this repository. Few logs from real bre
 is less tried than on Windows. A maker's newer version can write its lines another way: the
 Evidence page then says how many lines were not understood.
 
+### Results of other tools
+
+Did you run one of these on the same machine? Drop what it saved with the collection or onto the open case, and Trawl
+shows what its rules matched beside its own findings.
+
+| Tool | What to give | What to know |
+| ---- | ------------ | ------------ |
+| [Hayabusa](https://github.com/Yamato-Security/hayabusa) | Its timeline as CSV, JSON or JSONL, with any profile: `dfir-timeline`, or `csv-timeline` and `json-timeline` before version 4 | Only the `super-verbose` profile says who wrote a rule |
+| [Chainsaw](https://github.com/WithSecureLabs/chainsaw) | What `hunt` saved with `--json`, `--jsonl` or `--csv` | Give the JSON if you have it. The CSV says neither how serious a rule is nor who wrote it. Its `mft.csv` is a list of files and is read as one |
+| [THOR](https://www.nextron-systems.com/thor/) and THOR Lite | The log, as text, JSON or CSV, or the list of flagged files (`_files_md5s.csv`) | Only the JSON of version 11, and a text log written with `--rfc3339`, say which time zone their times are in |
+
+- Each rule that matched is one finding, with the tool's name and level, the rule's title and author, how often it
+  matched and when. What the tool calls low, informational or a notice is counted and not listed one by one.
+- When Trawl has the same event, the finding says so and is no second sign. It is folded away as **Told already** when
+  Trawl's own is as strong. A file that both point at says so on both.
+- Trawl's own findings do not change. **What other tools found** in the Toolkit lists every result.
+- A THOR log or a CSV in which nothing matched is said as well. It does not show that nothing happened.
+- Times without a time zone are marked as local and never called UTC. Passwords and keys are hidden.
+- The report, the CSV files and the AI export have these findings too, and say whose rule each is.
+
+Trawl comes with none of these tools and none of their rules, and has not checked what they say. The website runs none of
+them. The collector can run your own copy of THOR when you ask it to, and puts the result in its zip; see
+[With THOR](collector/README.md#with-thor). The layouts are those of Hayabusa 4.7, Chainsaw 2.18 and THOR 10.7 and 11.
+
 ### What Trawl does not show
 
 Trawl never reads the `SECURITY` hive or password hashes, and never shows a
@@ -122,6 +147,8 @@ what has not been tested.
 Settings files that can hold a saved password or token
 (`rclone.conf`, WinSCP and FileZilla settings, saved `.rdp` files) are left
 behind unless asked for, and listed by path so you know to go back for them.
+With `-thor` it also runs your own copy of the [THOR](collector/README.md#with-thor)
+scanner when everything is saved, and adds what it finds to the zip.
 
 **Still set to run.** At the end the collector lists what is set to start by
 itself on the machine and looks out of place: new services, hidden tasks,
@@ -277,6 +304,7 @@ library behind it. How far each has been checked:
 | Browser history | Python's `sqlite3`: the same rows, on made-up files and two real profiles | Firefox and the less common browsers on a real machine |
 | Internet Explorer and opened files (`WebCacheV01.dat`) | Windows' own database engine on a made-up file, and ten files from five public training images. On NIST's, all 13 searches and the six files opened from the share and the CD have the times its answers give | What later versions of Windows write there |
 | Web server logs | Made-up logs in each format, and the public test files of Elastic for AWS, Azure, Google and Cloudflare | Exchange's layouts are from its documentation and may differ. Front Door, App Service, Akamai and AWS's older load balancer were tried on made-up lines only |
+| Results of Hayabusa, Chainsaw and THOR | Each tool's own source or manual, made-up results in each format, and 20 public result files of Hayabusa and Chainsaw. For THOR, the lines and test events its maker has published | A whole THOR log from a real scan, and THOR's CSV: no public one was found. Chainsaw's matches in a file table, as JSON |
 | Remote tool logs and other text logs | Made-up logs in each format; every text file in one real collection opened | A real log from any remote tool. Several layouts come from partial descriptions, so a line may be missed. Logs of ScreenConnect, SimpleHelp, MeshAgent, Tactical RMM, NetSupport, GoTo and Radmin are named and can be opened, but not put on the time line |
 
 A reader that cannot make sense of a file says so on the Evidence page and
@@ -1400,6 +1428,7 @@ what was taken from the threat lists and how to go through them again.
 | [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) | MIT | A second source for names |
 | [CISA's Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | CC0 1.0 | Which holes attackers have used, since when, and whether ransomware did |
 | [National Vulnerability Database](https://nvd.nist.gov) | Free to use. This product uses the NVD API but is not endorsed or certified by the NVD | Which versions of a program have each of those holes |
-| [Awesome Incident Response](https://github.com/meirwah/awesome-incident-response) | Apache-2.0: read, not copied | Ideas for the Respond page, and which plans and sites to link |
+| [Awesome Incident Response](https://github.com/meirwah/awesome-incident-response) | Apache-2.0: read, not copied | Ideas for the Respond page, which plans and sites to link, and which tools' results to read |
+| [Hayabusa](https://github.com/Yamato-Security/hayabusa), [Chainsaw](https://github.com/WithSecureLabs/chainsaw) and THOR's [manual](https://thor-manual.nextron-systems.com) and [log format](https://github.com/NextronSystems/jsonlog) | RPL-1.5, GPL-3.0, and MIT for the log format: read, not copied | How each tool writes its results |
 | [CISA advisories](https://www.cisa.gov/news-events/cybersecurity-advisories) and [The DFIR Report](https://thedfirreport.com) | Read, not copied | Which tools were seen in real cases |
 | Incident reports by [Huntress](https://www.huntress.com/blog), Cisco Talos, Google, Rapid7, Microsoft, Group-IB, Unit 42 and Arctic Wolf | Read, not copied | Which commands intruders used. [THREAT-DATA.md](THREAT-DATA.md) has the list |

@@ -88,6 +88,12 @@ HERE = [file("mft.csv", MFT), file(OURS + "Security.evtx", log("Security", "PC09
 
 NAMES = ["Security.evtx", "dc01-security.evtx", "Something.evtx", "DC01 Security 2026-03.EVTX", "security.evtx.bak", "export"]
 RULE = "title: A program in ProgramData\nid: aaaaaaaa-0000-4000-8000-000000000001\nlevel: high\nlogsource:\n    product: windows\n    category: process_creation\ndetection:\n    s:\n        Image|endswith: '\\up.exe'\n    condition: s\n"
+# What another tool found in the same logs. The third gives the time of one computer's event and the name of another.
+THEIRS = [{"rule": "Example: a service", "channel": "Sys", "event": 7045, "record": 301, "t": T + 330, "computer": DC, "fields": {"Svc": "Updater", "Path": UP}},
+          {"rule": "Example: a program there", "event": 4688, "record": 5016, "t": T + 530, "computer": "WS07", "fields": {"Cmdline": UP, "Proc": UP}},
+          {"rule": "Example: a number that two have", "event": 4625, "record": 5001, "t": T, "computer": WS, "fields": {"TgtUser": "admin.sample"}},
+          {"rule": "Example: a program here", "event": 4688, "record": 12, "t": T + 25, "computer": "PC09.example.test", "fields": {"Cmdline": UP, "Proc": UP}}]
+HUNTS = ["tool", {"tool": "hunts", "limit": 500}]
 MAP, UNREAD, LOGS = ["tool", {"tool": "signins", "as": "map", "limit": 500}], ["tool", {"tool": "unread", "limit": 500}], ["tool", {"tool": "logs", "limit": 500}]
 AI, PLAN, SIGMA = ["aiExport", {"hide": True, "size": "all"}], ["respond", {}], ["sigmaRun", {"files": [{"name": "up.yml", "text": RULE}]}]
 
@@ -114,6 +120,7 @@ GROUPS: list[dict[str, dict]] = [
         "here and there": {"files": [*HERE, file("evidence/ForwardedEvents.evtx", forwarded(*SENT))], "asks": [PLAN]},
         # The collector has a copy of what this machine wrote, and of what others did. And a file with some events saved from it.
         "twice": {"files": [*HERE, file("evidence/wec.evtx", forwarded(HERE[1]["log"], *SENT)), file("evidence/saved.evtx", {**SENT[2], "events": SENT[2]["events"][2:]})], "asks": [SIGMA]},
+        "another tool": {"files": [*HERE, file("evidence/ForwardedEvents.evtx", forwarded(*SENT)), {"path": "evidence/timeline.csv", "hunt": THEIRS, "gz": False}], "asks": [PLAN, HUNTS]},
         # Two halves of a log, with tries in the same second on both sides of where it was cut.
         "halves": {"files": [file("a.evtx", log("Security", DC, *[signed(0, "admin.sample", AWAY, 4625)] * 18, first=1)), file("b.evtx", log("Security", DC, *[signed(0, "admin.sample", AWAY, 4625)] * 15, first=19))]},
     },
@@ -256,6 +263,20 @@ class LogNameTests(unittest.TestCase):
         self.assertEqual(found("twice", *whole), found("here and there", *whole))
         # In the log with Windows' own name, when it is in that.
         self.assertEqual({f["from"].split(",")[0] for f in GOT["twice"]["findings"] if f["from"] and not f["machine"]}, {"Security.evtx"})
+
+    def test_what_another_tool_found_is_held_against_the_right_computer(self):
+        got = GOT["another tool"]["findings"]
+        self.assertEqual(sorted((f["rule"], f["machine"], *f["others"]) for f in got if f["others"]), [
+            ("ev-service", DC, "Example: a service"), ("odd-program", "", "Example: a program here"), ("odd-program", DC, "Example: a service"), ("odd-program", WS, "Example: a program there")])
+        theirs, away = [f for f in got if "on" in f], "which is not the machine this collection is from."
+        self.assertEqual(sorted((*f["on"], f["again"], f["says"][1].split(", ", 1)[-1] == away) for f in theirs), [("", True, False), (DC, True, True), (WS, False, True), (WS, True, True)])
+        # Trawl's own findings and keys are what they are without it.
+        self.assertEqual([(f["rule"], f["key"], f["machine"]) for f in got if "on" not in f], [(f["rule"], f["key"], f["machine"]) for f in GOT["here and there"]["findings"]])
+        plan, hunts = GOT["another tool"]["answers"]
+        self.assertEqual({row[3]: bool(row[8]) for row in rows(hunts)}, {one["rule"]: one["rule"] != "Example: a number that two have" for one in THEIRS})
+        self.assertEqual({r["cells"][3] for r in hunts["rows"] if r.get("name")}, {"Example: a program here"})  # the others are no files of this drive
+        [cut] = [x for p in plan["phases"] for x in p["steps"] if x["id"] == "isolate"]
+        self.assertEqual([(i["name"], i["note"].split()[0]) for i in cut["items"]], [("This machine", "1"), (DC, "2"), (WS, "2")])
 
     def test_alike_is_not_the_same(self):
         # 33 tries in one second, some at the end of one file and some at the start of the next.

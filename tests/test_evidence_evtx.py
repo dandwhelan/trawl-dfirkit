@@ -349,7 +349,7 @@ class EvtxTests(unittest.TestCase):
                 self.assertLessEqual(len(e["detail"]), 300)
                 self.assertLessEqual(len(e.get("command", "")), 4000)
                 self.assertTrue(e["from"].startswith(name + ", event "), e["from"])
-                self.assertLessEqual(set(e), {"t", "kind", "what", "who", "path", "detail", "from", "command", "decoded"})
+                self.assertLessEqual(set(e), {"t", "kind", "what", "who", "path", "detail", "from", "command", "decoded", "record"})
                 self.assertLessEqual(len(e.get("decoded", "")), 2000)
                 for key in ("who", "path", "detail"):
                     self.assertIsInstance(e[key], str)
@@ -420,7 +420,7 @@ class EvtxTests(unittest.TestCase):
         self.assertEqual(several["result"], {"what": "Security event log", "records": 1500, "from": T, "to": T + 1499, "notes": [], "events": 1500, "computers": ["FS01.example.test"], "counts": [[4688, 1500, "Security"]],
                                              "logs": [["Security", 1500]], "known": True, "sent": False, "own": True, "spans": [{"channel": "Security", "computer": "FS01.example.test", "first": 1, "last": 1500, "from": T, "to": T + 1499}]})
         self.assertEqual(several["first"], {"t": T, "kind": "process", "what": "Program started", "who": "FS01\\user0", "path": "C:\\Windows\\System32\\prog0.exe",
-                                            "detail": "Started by C:\\Windows\\explorer.exe", "from": "Security.evtx, event 4688", "command": "prog0.exe "})
+                                            "detail": "Started by C:\\Windows\\explorer.exe", "from": "Security.evtx, event 4688", "command": "prog0.exe ", "record": 1})
         self.assertEqual(several["last"]["path"], "C:\\Windows\\System32\\prog1499.exe")
 
     def test_in_pieces_of_any_size(self):
