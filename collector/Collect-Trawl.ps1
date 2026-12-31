@@ -6313,6 +6313,7 @@ function Open-Thor {
     $r.Path = $path
     $r.Signer = $signer
     $r.Held = $held
+    $script:ThorHeld = $held
     return $r
 }
 
@@ -7044,6 +7045,12 @@ function Invoke-OneDrive([hashtable]$Run, [int]$At) {
 }
 
 function Invoke-Main {
+    $script:ThorHeld = $null
+    try { Invoke-All }
+    finally { if ($null -ne $script:ThorHeld) { $script:ThorHeld.Dispose() } }      # however it ends: the window can stay open
+}
+
+function Invoke-All {
     $started = [System.DateTime]::UtcNow
     Reset-Collection
     $script:Started = $started
