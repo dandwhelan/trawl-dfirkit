@@ -7,6 +7,10 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-31", items: [
+    { kind: "new", name: "A map of sign-ins", words: "Sign-ins and accounts in the Toolkit is now also a map: who came in from where, with which account, and where they went on to. Press a machine or a line to see its records." },
+    { kind: "better", name: "More ways on to other machines", words: "Sign-ins and accounts now also lists other people's credentials that were used, and machines that were opened from a Remote Desktop shortcut or jump list." },
+    { kind: "fixed", name: "A computer's name in the AI export", words: "With names hidden, the AI export could still show part of the name of another computer that had signed in. It now gets a stand-in like the others." },
+    { kind: "fixed", name: "Addresses in several records", words: "In the Toolkit's list of internet addresses, the filter by kind of record now finds an address under every record that has it." },
     { kind: "new", name: "Respond", words: "A new step says how far a break-in got and what to do about it, in order. Each step names the findings it is there for, and what you tick stays with the case." },
     { kind: "new", name: "Share what to look for", words: "Copy or save the addresses, sites and file hashes that findings name, for other machines: as text, a spreadsheet, STIX, a MISP event or a hunting query." },
     { kind: "new", name: "Your threat lists", words: "Add lists of bad addresses, sites or file hashes on Investigate, and Trawl holds them against everything a case's records name. Nothing is sent anywhere." },

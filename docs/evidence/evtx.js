@@ -179,7 +179,7 @@
         if (type === 3 && memory && memory.dollarLogons) {
           const ip = address(d.IpAddress);
           if (ip && !PRIVATE_IP.test(ip)) {
-            const ev = { what: "Signed in over the network", who: account(d.TargetDomainName, name), detail: line(...from(d), d.ElevatedToken === "%%1842" && "with administrator rights") };
+            const ev = { what: "Signed in over the network", who: account(d.TargetDomainName, name), detail: line(...from(d), d.ElevatedToken === "%%1842" && "with administrator rights"), computer: e.computer };
             if (memory.createdUsers.has(name.toLowerCase())) return ev;
             if (memory.dollarLogons.length < MOST_DOLLAR) memory.dollarLogons.push([e.t, name.toLowerCase(), ev, e.id]);
             else memory.dollarDropped = (memory.dollarDropped || 0) + 1;
@@ -1031,6 +1031,8 @@
           e.command = said.text.slice(0, 4000);
           if (said.decoded && (kind === "powershell" || kind === "process")) e.decoded = said.decoded.slice(0, 2000);
         }
+        // A log can have the events of several computers, sent to it or from before the machine was renamed.
+        if (machines.size > 1) e.computer = made.computer || rComputer;
         events.push(e);
         if (events.length >= KEEP * 2) trim();
       }
@@ -1153,6 +1155,7 @@
         while (memory.late.length) add(...memory.late.pop());
         memory.blocks.clear(); memory.hosts.clear();
         trim();
+        if (machines.size > 1) { const [first] = machines; for (const e of events) if (!e.computer) e.computer = first; }
         let channel = "", most = 0;
         for (const [name, n] of channels) if (n > most) { most = n; channel = name; }
         const notes = [];
