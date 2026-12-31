@@ -338,10 +338,13 @@ if (what === "read") {
     namedEsxi: [place("hostd.log", "var\\run\\log"), [hostd("User sam@corp.local@203.0.113.66 logged in as pyvmomi"), hostd("Cannot login a@10.0.0.1@203.0.113.66")]],
     pastedEsxi: [place("shell.log", "var\\run\\log"), shell("cat > /tmp/k <<EOF", "-----BEGIN RSA PRIVATE KEY-----", S.replace(/-/g, "") + "AAAA", "-----END RSA PRIVATE KEY-----", "EOF", "ls")], sudoNoScreen: [place("auth.log"), [L + "sudo:   sam : PWD=/home/sam ; USER=root ; COMMAND=/usr/bin/id"]],
     sudoWords: [place("auth.log"), [L + `sudo:   sam : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/usr/bin/mysql -pa;b|${S} shop`]],
+    // A log server's own log goes from one machine to another and back. A machine that got a new name does not go back.
+    passedOn: [place("auth.log"), ["web01", "db01", "web01", "db01.example.test", "web01"].map((host, i) => `Mar 13 23:41:0${i} ${host} sshd[${i}]: Accepted password for sam from 10.0.0.${i} port 5 ssh2`)],
+    newName: [place("auth.log"), ["localhost", "old01", "old01", "web01", "web01"].map((host, i) => `Mar 13 23:41:0${i} ${host} sshd[${i}]: Accepted password for sam from 10.0.0.${i} port 5 ssh2`)],
   };
   print(Object.fromEntries(Object.entries(SMALL).map(([name, [where, l]]) => {
     const got = R.read(lines(...l), where), shown = R.look(lines(...l), where).view({ limit: 100, sort: "n", desc: false }).rows.map((r) => r.cells[r.cells.length - 2]), all = JSON.stringify([got, shown]);
-    return [name, { events: (got.events || []).map((e) => [e.t - T, e.kind, e.who, e.host || "", e.command || e.detail]), list: ((got.lists || [])[0] || { rows: [] }).rows.map((r) => r.text), shown, leak: all.includes(S) || all.includes(S.replace(/-/g, "")) || all.includes(btoa("root:" + S)) }];
+    return [name, { events: (got.events || []).map((e) => [e.t - T, e.kind, e.who, e.host || "", e.command || e.detail]), on: (got.events || []).map((e) => e.computer || ""), computers: got.computers || [], notes: got.notes || [], list: ((got.lists || [])[0] || { rows: [] }).rows.map((r) => r.text), shown, leak: all.includes(S) || all.includes(S.replace(/-/g, "")) || all.includes(btoa("root:" + S)) }];
   })));
 } else if (what === "look") {
   const out = {};
