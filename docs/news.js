@@ -7,6 +7,7 @@
 
 window.TRAWL_NEWS = [
   { date: "2026-12-31", items: [
+    { kind: "new", name: "Results of Hayabusa, Chainsaw and THOR", words: "Drop what one of these tools found with the collection, and its matches stand beside Trawl's own findings. When Trawl has the same event, it says so and does not count it twice." },
     { kind: "new", name: "A map of sign-ins", words: "Sign-ins and accounts in the Toolkit is now also a map: who came in from where, with which account, and where they went on to. Press a machine or a line to see its records." },
     { kind: "better", name: "More ways on to other machines", words: "Sign-ins and accounts now also lists other people's credentials that were used, and machines that were opened from a Remote Desktop shortcut or jump list." },
     { kind: "fixed", name: "A computer's name in the AI export", words: "With names hidden, the AI export could still show part of the name of another computer that had signed in. It now gets a stand-in like the others." },

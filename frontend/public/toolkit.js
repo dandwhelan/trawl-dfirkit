@@ -31,7 +31,7 @@ window.Toolkit = (() => {
     opened: "From shortcuts and recent lists, on any drive", web: "Requests to a web server that are worth reading", starts: "Services, sign-in programs and scheduled tasks",
     cloud: "Sign-ins and changes in Microsoft 365, AWS and Google", firewall: "What a firewall let in and out, or refused", nas: "Sign-ins and deleted files on a storage box", antivirus: "What Sophos, ESET, Symantec and others found", sensor: "What a sensor, a proxy or a name server saw", device: "Accounts and changes in the settings of a firewall or switch",
     anylog: "Any log with times in it, as a table", addresses: "Which records have the same address", summaries: "The busiest addresses, accounts and ports", unread: "Read one as a log, or open an archive",
-    lists: "The Run box, typed paths and recent files", notes: "What each record answers, and where it is kept", codes: "Event numbers and error codes, in words",
+    hunts: "Results of Hayabusa, Chainsaw and THOR", lists: "The Run box, typed paths and recent files", notes: "What each record answers, and where it is kept", codes: "Event numbers and error codes, in words",
   };
   const ruler = document.createElement("canvas").getContext("2d");
 
@@ -525,6 +525,7 @@ window.Toolkit = (() => {
     const isKey = (v) => (v.columns || []).length === 3 && ["name", "type", "value"].every((id, k) => v.columns[k].id === id); // a registry key's values
     // Some logs do not say which time zone they are in, and their reader's note says so.
     const isUtc = () => !((view && view.notes) || []).some((n) => /which time zone/i.test(n));
+    const full = (v, type) => (type === "time" && !isUtc() ? inFull(v, type).replace(/ UTC$/, "") : inFull(v, type));
     const unitNow = () => view.unit || (isKey(view) ? "value" : (view.columns || []).some((c) => c.id === "line") ? "line" : "") || ((!state.path && toolOf(state.tool)) || {}).unit || "row";
 
     function paintCount() {
@@ -706,7 +707,7 @@ window.Toolkit = (() => {
       const from = el("input", { type: "date" }), to = el("input", { type: "date" }), none = el("button", { type: "button", className: "link", onclick: () => { me.button.focus(); move({ from: 0, to: 0 }); } }, "Clear");
       from.onchange = to.onchange = () => { const a = read(from), b = read(to, true); if (a !== state.from || b !== state.to) move({ from: a, to: b }); };
       me.drop.ariaLabel = "Dates";
-      me.drop.append(el("div", { className: "tk-drop-top" }, el("b", {}, "Between two days"), none), el("label", {}, "First day", from), el("label", {}, "Last day", to), el("p", { className: "small" }, "Days are UTC. Leave one empty for no limit."));
+      me.drop.append(el("div", { className: "tk-drop-top" }, el("b", {}, "Between two days"), none), el("label", {}, "First day", from), el("label", {}, "Last day", to), el("p", { className: "small" }, (isUtc() ? "Days are UTC. " : "") + "Leave one empty for no limit."));
       me.set = () => {
         me.words.textContent = "Dates";
         me.button.classList.toggle("set", !!(state.from || state.to));
@@ -913,7 +914,7 @@ window.Toolkit = (() => {
       function add(more) {
         const from = paths.length;
         for (const row of more) {
-          const cells = row.cells || (row.cells = []), i = rows.length, name = cols.map((c, k) => (nothing(cells[k], c.type) ? "" : inFull(cells[k], c.type))).find(Boolean) || "row " + (i + 1);
+          const cells = row.cells || (row.cells = []), i = rows.length, name = cols.map((c, k) => (nothing(cells[k], c.type) ? "" : full(cells[k], c.type))).find(Boolean) || "row " + (i + 1);
           if (dated >= 0) {
             const t = cells[dated], day = isTime(t) ? Math.floor(t / DAY) : null;
             if (!days.length || days[days.length - 1].day !== day) {
@@ -928,6 +929,7 @@ window.Toolkit = (() => {
           const line = el("tr", { role: "row" }, el("td", { role: "cell", className: "tk-edge" }, why ? el("i", { className: "tk-mark", title: why.includes(" ") ? why : "Worth a look" }, el("span", { className: "sr" }, why.includes(" ") ? why : "Worth a look")) : ""), ...cols.map((c, k) => {
             const none = nothing(cells[k], c.type), td = el("td", { role: "cell", className: `${right(c)} k-${c.type}`.trim(), hidden: !shown[k] }, c.type === "path" && !none ? pathCell(row, k) : cellOf(cells[k], c.type, q, k === dated));
             if (k === heavy && isNumber(cells[k]) && Number(cells[k]) > 0) { const b = el("i", { className: "tk-bulk" }); td.prepend(b); bars.push([b, Number(cells[k])]); largest = Math.max(largest, Number(cells[k])); }
+            if (row.loose && c.type === "time" && !none) td.append(el("small", { className: "tk-local" }, "local time")); // others beside it are UTC
             td.dataset.label = c.label;
             return td;
           }), el("td", { role: "cell", className: "tk-open" }, twist));
@@ -1085,8 +1087,7 @@ window.Toolkit = (() => {
       const known = (row.sites || []).filter((s) => /^https:\/\//.test(s.href));
       if (row.name && ctx.findFile) acts.push(act(row.asName === false ? "Search the whole case for it" : "Show in folders", () => { keep(); ctx.findFile({ folder: row.folder || "", name: row.name }); }));
       if (isTime(row.t || 0) && ctx.showTime) acts.push(act("Show on the time line", () => { keep(); ctx.showTime(Number(row.t)); }));
-      const full = (v, type) => (type === "time" && !isUtc() ? inFull(v, type).replace(/ UTC$/, "") : inFull(v, type));
-      const top = [when && [when.label || "When", full(when.value, "time")], who && [who.label || "Account", text(who.value)], folder && ["Folder", folder]].filter(Boolean), headline = text(head.value);
+      const top = [when && [when.label || "When", full(when.value, "time") + (row.loose ? ", local time" : "")], who && [who.label || "Account", text(who.value)], folder && ["Folder", folder]].filter(Boolean), headline = text(head.value);
       return el("div", { className: "tk-panel" },
         why ? el("p", { className: "tk-why" }, el("i", { className: "tk-mark", ariaHidden: "true" }), why.includes(" ") ? why : "Worth a look") : "",
         el("h3", { className: head.type === "code" ? "tk-mono" : headline.length > 90 ? "tk-long" : "" }, ...marked(headline, q), what && what !== head ? el("small", {}, text(what.value)) : ""),
